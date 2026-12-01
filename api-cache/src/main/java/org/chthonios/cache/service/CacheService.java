@@ -1,0 +1,519 @@
+package org.chthonios.cache.service;
+
+import com.hazelcast.collection.IList;
+import com.hazelcast.core.HazelcastInstance;
+import com.hazelcast.map.IMap;
+import org.chthonios.core.lang.ThreadLocalState;
+import org.chthonios.encryption.service.EncryptionService;
+import org.apache.commons.lang3.StringUtils;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Component;
+
+import java.util.*;
+import java.util.concurrent.TimeUnit;
+
+import static org.chthonios.core.bus.Headers.CORRELATION_ID;
+import static org.chthonios.core.conf.Components.*;
+import static org.chthonios.core.conf.Properties.*;
+
+/**
+ * <p>The Cache service provides bus access to basic cache (map and list)
+ * operations.  It is a singleton facade over {@see http://www.hazelcast.com/}.</p>
+ *
+ * @since 1.0.0
+ */
+@Component(CACHE_SERVICE)
+public class CacheService {
+
+    Logger logger = LoggerFactory.getLogger(CacheService.class);
+
+    @Autowired
+    Map<String, String> reservedNamespaces;
+    @Autowired
+    @Qualifier(CACHE_HZ_REMOTE_INSTANCE)
+    HazelcastInstance hazelcastInstance;
+    @Autowired
+    EncryptionService encryptionService;
+
+    @Value(CACHE_NAMESPACE_TTL)
+    private String defaultTTLSeconds;
+    @Value(CACHE_NAMESPACE_IDLE)
+    private String defaultIdleSeconds;
+    @Value(CACHE_NAMESPACE)
+    private String cacheNamespace;
+    @Value(CACHE_NAMESPACE_PASSPHRASE)
+    private String cacheNamespacePassphrase;
+    @Value(CACHE_NAMESPACE_ITERATIONS)
+    private String cacheNamespaceIterations;
+
+    /*
+    =================
+    NAMESPACE METHODS
+    =================
+    */
+    private IMap<String, String> getNamespaceCache() throws Exception {
+        String cacheNameDigest = this.encryptionService.digest(cacheNamespacePassphrase, Integer.parseInt(cacheNamespaceIterations), cacheNamespace);
+        return hazelcastInstance.getMap(cacheNameDigest);
+    }
+
+    private IMap<String, String> getNamespaceStore() throws Exception {
+        String cacheNameDigest = this.encryptionService.digest(cacheNamespacePassphrase, Integer.parseInt(cacheNamespaceIterations), cacheNamespace);
+        return hazelcastInstance.getMap(cacheNameDigest);
+    }
+
+    private String leaseNamespace(String namespace, String secret, String salt, String iterations) throws Exception {
+        return this.leaseNamespace(namespace, secret, salt, iterations, this.defaultTTLSeconds, this.defaultIdleSeconds);
+    }
+
+    private String leaseNamespace(String namespace, String secret, String salt, String iterations, String ttl, String idle) throws Exception {
+
+        if (reservedNamespaces == null || reservedNamespaces.isEmpty()) {
+            throw new IllegalStateException("Cache reserved namespaces is empty or null.");
+        }
+        if (reservedNamespaces.get(namespace) != null && StringUtils.isEmpty(reservedNamespaces.get(namespace))) {
+            throw new IllegalAccessException(String.format("Cache namespace %s is reserved but not configured.", namespace));
+        }
+        if (StringUtils.isNotEmpty(reservedNamespaces.get(namespace)) && !reservedNamespaces.get(namespace).equals(secret)) {
+            throw new IllegalAccessException("Cache reserved namespace secret is invalid.");
+        }
+
+        // return if reserved
+        if (reservedNamespaces.get(namespace) != null) return this.encryptionService.digest(salt, Integer.parseInt(iterations), namespace);
+
+        IMap<String, String> map = getNamespaceCache();
+        String namespaceKey = this.encryptionService.digest(cacheNamespacePassphrase, Integer.parseInt(cacheNamespaceIterations), namespace);
+        String secretDigest = this.encryptionService.digest(cacheNamespacePassphrase, Integer.parseInt(cacheNamespaceIterations), secret);
+        String result = map.get(namespaceKey);
+        // If the namespace name exists in the namespace cache (avoid trying to take a lock)
+        if (result != null) {
+            // Check the validity of the provided secret
+            if (!secretDigest.equals(result)) {
+                throw new IllegalAccessException("Cache namespace secret is invalid.");
+            }
+        }
+        // If the namespace name does not exist, add it to the cache with its secret (ok try taking a lock)
+        else {
+            boolean fetched = false;
+            while (!fetched && map.tryLock(namespaceKey)) {
+                try {
+                    result = map.get(namespaceKey);
+                    // If the namespace name still does not exist in the namespace cache (wasn't created by a remote thread already)
+                    if (result == null) {
+                        map.put(namespaceKey, secretDigest, Long.parseLong(ttl), TimeUnit.SECONDS, Long.parseLong(idle), TimeUnit.SECONDS);
+                        logger.info("Leased cache namespace " + namespace + " for " + CORRELATION_ID + " " + ThreadLocalState.headers.get().get(CORRELATION_ID));
+                    }
+                } finally {
+                    map.unlock(namespaceKey);
+                }
+                fetched = true;
+            }
+        }
+        return storeNamespaceDigest(namespace, namespaceKey, salt, iterations);
+    }
+
+    private String storeNamespaceDigest(String namespace, String namespaceKey, String salt, String iterations) throws Exception {
+        String namespaceDigest = this.encryptionService.digest(salt, Integer.parseInt(iterations), namespace);
+        IMap<String, String> map = getNamespaceStore();
+        String result = map.get(namespaceKey);
+        // If the namespace digest doesn't in the namespace cache (avoids trying to take a lock)
+        if (result == null) {
+            boolean fetched = false;
+            while (!fetched && map.tryLock(namespaceKey)) {
+                try {
+                    map.put(namespaceKey, namespaceDigest);
+                } finally {
+                    map.unlock(namespaceKey);
+                }
+                fetched = true;
+            }
+        }
+        return namespaceDigest;
+    }
+
+    /**
+     * Scans for expired namespaces and destroys their backing Hazelcast maps and lists.
+     *
+     * <p>A namespace is considered expired when its entry is absent from the namespace
+     * cache (i.e., its TTL has elapsed) but still present in the namespace store. This
+     * method iterates the store, identifies such keys, clears and destroys both the
+     * {@link IMap} and the {@link IList} associated with each expired namespace digest,
+     * then removes the store entry.</p>
+     *
+     * @throws Exception if Hazelcast operations fail
+     */
+    public void recycleNamespaces() throws Exception {
+        IMap<String, String> namespaceCache = getNamespaceCache();
+        IMap<String, String> namespaceStore = getNamespaceStore();
+        List<String> expiredNamespaces = namespaceStore.keySet().stream().filter(namespaceKey ->
+                namespaceCache.get(namespaceKey) == null
+        ).toList();
+
+        expiredNamespaces.forEach(namespaceKey -> {
+            IMap<String, String> map = hazelcastInstance.getMap(namespaceStore.get(namespaceKey));
+            map.clear();
+            map.destroy();
+            IList<String> list = hazelcastInstance.getList(namespaceStore.get(namespaceKey));
+            list.clear();
+            list.destroy();
+            namespaceStore.remove(namespaceKey);
+        });
+    }
+
+    /*
+    ===========
+    MAP METHODS
+    ===========
+    */
+
+    /**
+     * Returns all key-value pairs stored in the specified namespace as a plain map.
+     *
+     * <p>Each value is decrypted using the provided passphrase. Keys are Base64-decoded
+     * from the encrypted payload prefix.</p>
+     *
+     * @param namespace  the cache namespace name
+     * @param passphrase the passphrase used to decrypt values
+     * @param salt       the salt used to derive the namespace digest
+     * @param iterations the number of digest iterations as a string
+     * @return an ordered map of plaintext key → plaintext value for all entries
+     * @throws Exception if namespace leasing, decryption, or Hazelcast access fails
+     */
+    public Map<String, String> map(String namespace, String passphrase, String salt, String iterations) throws Exception {
+        String namespaceDigest = this.leaseNamespace(namespace, passphrase, salt, iterations);
+        IMap<String, String> map = hazelcastInstance.getMap(namespaceDigest);
+        Map<String, String> result = new LinkedHashMap<>();
+        for (String it : map.values()) {
+            String decryptedResult = this.encryptionService.decrypt(passphrase, it);
+            String key = new String(Base64.getDecoder().decode(decryptedResult != null ? decryptedResult.substring(0, decryptedResult.indexOf(' ')) : ""));
+            String value = decryptedResult != null ? decryptedResult.substring((decryptedResult.contains(" ") ? decryptedResult.indexOf(" ") + 2 : 0)) : "";
+            result.put(key, value);
+        }
+        return result;
+    }
+
+    /**
+     * Stores an encrypted key-value pair in the specified namespace with explicit TTL and
+     * idle timeout.
+     *
+     * @param namespace  the cache namespace name
+     * @param passphrase the passphrase used to encrypt the value
+     * @param salt       the salt used to derive the namespace and key digests
+     * @param iterations the number of digest iterations as a string
+     * @param key        the plaintext cache key; must not be empty
+     * @param value      the plaintext cache value; must not be empty
+     * @param ttl        time-to-live in seconds as a string
+     * @param idle       max idle time in seconds as a string
+     * @throws IllegalStateException if the key or value is empty or null
+     * @throws Exception             if namespace leasing, encryption, or Hazelcast access fails
+     */
+    public void put(String namespace, String passphrase, String salt, String iterations, String key, String value, String ttl, String idle) throws Exception {
+        if (StringUtils.isEmpty(key)) {
+            throw new IllegalStateException("Cache key is empty or null.");
+        }
+        if (StringUtils.isEmpty(value)) {
+            throw new IllegalStateException("Cache value is empty or null.");
+        }
+        String namespaceDigest = this.leaseNamespace(namespace, passphrase, salt, iterations, ttl, idle);
+        String keyDigest = this.encryptionService.digest(salt, Integer.parseInt(iterations), key);
+        String keyEncoded = Base64.getEncoder().encodeToString(key.getBytes());
+        String encryptedValue = this.encryptionService.encrypt(passphrase, keyEncoded + "  " + value);
+
+        IMap<String, String> map = hazelcastInstance.getMap(namespaceDigest);
+
+        boolean fetched = false;
+        while (!fetched && map.tryLock(keyDigest)) {
+            try {
+                map.put(keyDigest, encryptedValue, Long.parseLong(ttl), TimeUnit.SECONDS, Long.parseLong(idle), TimeUnit.SECONDS);
+            } finally {
+                map.unlock(keyDigest);
+            }
+            fetched = true;
+        }
+    }
+
+    /**
+     * Retrieves and decrypts a value from the specified namespace by key.
+     *
+     * @param namespace  the cache namespace name
+     * @param passphrase the passphrase used to decrypt the value
+     * @param salt       the salt used to derive the namespace and key digests
+     * @param iterations the number of digest iterations as a string
+     * @param key        the plaintext cache key; must not be empty
+     * @return the decrypted plaintext value, or an empty string if the key is absent
+     * @throws IllegalStateException if the key is empty or null
+     * @throws Exception             if namespace leasing, decryption, or Hazelcast access fails
+     */
+    public String get(String namespace, String passphrase, String salt, String iterations, String key) throws Exception {
+        if (StringUtils.isEmpty(key)) {
+            throw new IllegalStateException("Cache key is empty or null.");
+        }
+        String namespaceDigest = this.leaseNamespace(namespace, passphrase, salt, iterations);
+        String keyDigest = this.encryptionService.digest(salt, Integer.parseInt(iterations), key);
+        IMap<String, String> map = hazelcastInstance.getMap(namespaceDigest);
+        String decryptedResult = this.encryptionService.decrypt(passphrase, map.get(keyDigest));
+        return decryptedResult != null ? decryptedResult.substring((decryptedResult.contains(" ") ? decryptedResult.indexOf(" ") + 2 : 0)) : "";
+    }
+
+    /**
+     * Evicts (removes without returning the value) a key from the specified namespace map.
+     *
+     * <p>Unlike {@link #remove(String, String, String, String, String)}, eviction does
+     * not decrypt or return the previous value; it is a faster operation suitable for
+     * cache invalidation.</p>
+     *
+     * @param namespace  the cache namespace name
+     * @param passphrase the passphrase used for namespace leasing
+     * @param salt       the salt used to derive the namespace and key digests
+     * @param iterations the number of digest iterations as a string
+     * @param key        the plaintext cache key; must not be empty
+     * @return the raw (encrypted) value that was evicted, or {@code null} if absent
+     * @throws IllegalStateException if the key is empty or null
+     * @throws Exception             if namespace leasing or Hazelcast access fails
+     */
+    public String evict(String namespace, String passphrase, String salt, String iterations, String key) throws Exception {
+        if (StringUtils.isEmpty(key)) {
+            throw new IllegalStateException("Cache key is empty or null.");
+        }
+        String namespaceDigest = this.leaseNamespace(namespace, passphrase, salt, iterations);
+        String keyDigest = this.encryptionService.digest(salt, Integer.parseInt(iterations), key);
+        IMap<String, String> map = hazelcastInstance.getMap(namespaceDigest);
+        String result = map.get(keyDigest);
+        map.evict(keyDigest);
+        return result;
+    }
+
+    /**
+     * Removes and returns the decrypted value associated with a key from the namespace map.
+     *
+     * @param namespace  the cache namespace name
+     * @param passphrase the passphrase used to decrypt the removed value
+     * @param salt       the salt used to derive the namespace and key digests
+     * @param iterations the number of digest iterations as a string
+     * @param key        the plaintext cache key
+     * @return the decrypted plaintext value that was removed, or {@code null} if absent
+     * @throws Exception if namespace leasing, decryption, or Hazelcast access fails
+     */
+    public String remove(String namespace, String passphrase, String salt, String iterations, String key) throws Exception {
+        String namespaceDigest = this.leaseNamespace(namespace, passphrase, salt, iterations);
+        String keyDigest = this.encryptionService.digest(salt, Integer.parseInt(iterations), key);
+        IMap<String, String> map = hazelcastInstance.getMap(namespaceDigest);
+        return this.encryptionService.decrypt(passphrase, map.remove(keyDigest));
+    }
+
+    /**
+     * Clears all entries from both the map and the list in the specified namespace.
+     *
+     * @param namespace  the cache namespace name
+     * @param passphrase the passphrase used for namespace leasing
+     * @param salt       the salt used to derive the namespace digest
+     * @param iterations the number of digest iterations as a string
+     * @throws Exception if namespace leasing or Hazelcast access fails
+     */
+    public void clear(String namespace, String passphrase, String salt, String iterations) throws Exception {
+        String namespaceDigest = this.leaseNamespace(namespace, passphrase, salt, iterations);
+        IMap<String, String> map = hazelcastInstance.getMap(namespaceDigest);
+        map.clear();
+        IList<String> list = hazelcastInstance.getList(namespaceDigest);
+        list.clear();
+    }
+
+    /*
+    ============
+    LIST METHODS
+    ============
+    */
+
+    /**
+     * Returns all entries in the namespace list as a decrypted list of strings.
+     *
+     * @param namespace  the cache namespace name
+     * @param passphrase the passphrase used to decrypt each list entry
+     * @param salt       the salt used to derive the namespace digest
+     * @param iterations the number of digest iterations as a string
+     * @return a list of decrypted plaintext values in list order
+     * @throws Exception if namespace leasing, decryption, or Hazelcast access fails
+     */
+    public List<String> list(String namespace, String passphrase, String salt, String iterations) throws Exception {
+        String namespaceDigest = this.leaseNamespace(namespace, passphrase, salt, iterations);
+        List<String> list = hazelcastInstance.getList(namespaceDigest);
+        List<String> result = new ArrayList<>();
+        for (String it : list) {
+            result.add(this.encryptionService.decrypt(passphrase, it));
+        }
+        return result;
+    }
+
+    /**
+     * Inserts an encrypted value at the specified index in the namespace list.
+     *
+     * @param namespace  the cache namespace name
+     * @param passphrase the passphrase used to encrypt the value
+     * @param salt       the salt used to derive the namespace digest
+     * @param iterations the number of digest iterations as a string
+     * @param value      the plaintext value to insert; must not be empty
+     * @param index      the zero-based position at which to insert the value
+     * @return the plaintext value that was inserted
+     * @throws IllegalStateException if the value is empty or null
+     * @throws Exception             if namespace leasing, encryption, or Hazelcast access fails
+     */
+    public String add(String namespace, String passphrase, String salt, String iterations, String value, int index) throws Exception {
+        if (StringUtils.isEmpty(value)) {
+            throw new IllegalStateException("List value is empty or null.");
+        }
+        String namespaceDigest = this.leaseNamespace(namespace, passphrase, salt, iterations);
+        String encryptedValue = this.encryptionService.encrypt(passphrase, value);
+
+        List<String> list = hazelcastInstance.getList(namespaceDigest);
+        list.add(index, encryptedValue);
+        return value;
+    }
+
+    /**
+     * Removes and returns the decrypted value at the specified index in the namespace list.
+     *
+     * @param namespace  the cache namespace name
+     * @param passphrase the passphrase used to decrypt the removed value
+     * @param salt       the salt used to derive the namespace digest
+     * @param iterations the number of digest iterations as a string
+     * @param index      the zero-based position of the value to remove
+     * @return the decrypted plaintext value that was removed
+     * @throws Exception if namespace leasing, decryption, or Hazelcast access fails
+     */
+    public String remove(String namespace, String passphrase, String salt, String iterations, int index) throws Exception {
+        String namespaceDigest = this.leaseNamespace(namespace, passphrase, salt, iterations);
+        List<String> list = hazelcastInstance.getList(namespaceDigest);
+        return this.encryptionService.decrypt(passphrase, list.remove(index));
+    }
+
+    /**
+     * Retrieves and decrypts the value at the specified index in the namespace list.
+     *
+     * @param namespace  the cache namespace name
+     * @param passphrase the passphrase used to decrypt the value
+     * @param salt       the salt used to derive the namespace digest
+     * @param iterations the number of digest iterations as a string
+     * @param index      the zero-based position of the value to retrieve
+     * @return the decrypted plaintext value at the given index
+     * @throws Exception if namespace leasing, decryption, or Hazelcast access fails
+     */
+    public String get(String namespace, String passphrase, String salt, String iterations, int index) throws Exception {
+        String namespaceDigest = this.leaseNamespace(namespace, passphrase, salt, iterations);
+        List<String> list = hazelcastInstance.getList(namespaceDigest);
+        return this.encryptionService.decrypt(passphrase, list.get(index));
+    }
+
+    /**
+     * Returns the number of entries currently in the namespace list.
+     *
+     * @param namespace  the cache namespace name
+     * @param passphrase the passphrase used for namespace leasing
+     * @param salt       the salt used to derive the namespace digest
+     * @param iterations the number of digest iterations as a string
+     * @return the current list size
+     * @throws Exception if namespace leasing or Hazelcast access fails
+     */
+    public int size(String namespace, String passphrase, String salt, String iterations) throws Exception {
+        String namespaceDigest = this.leaseNamespace(namespace, passphrase, salt, iterations);
+        List<String> list = hazelcastInstance.getList(namespaceDigest);
+        return list.size();
+    }
+
+    /**
+     * Retrieves and decrypts the first (index 0) entry in the namespace list.
+     *
+     * @param namespace  the cache namespace name
+     * @param passphrase the passphrase used to decrypt the value
+     * @param salt       the salt used to derive the namespace digest
+     * @param iterations the number of digest iterations as a string
+     * @return the decrypted plaintext value at index 0
+     * @throws Exception if namespace leasing, decryption, or Hazelcast access fails
+     */
+    public String first(String namespace, String passphrase, String salt, String iterations) throws Exception {
+        return this.get(namespace, passphrase, salt, iterations, 0);
+    }
+
+    /**
+     * Retrieves and decrypts the last entry in the namespace list.
+     *
+     * @param namespace  the cache namespace name
+     * @param passphrase the passphrase used to decrypt the value
+     * @param salt       the salt used to derive the namespace digest
+     * @param iterations the number of digest iterations as a string
+     * @return the decrypted plaintext value at the last index
+     * @throws Exception if namespace leasing, decryption, or Hazelcast access fails
+     */
+    public String last(String namespace, String passphrase, String salt, String iterations) throws Exception {
+        int size = this.size(namespace, passphrase, salt, iterations);
+        return this.get(namespace, passphrase, salt, iterations, size - 1);
+    }
+
+    /**
+     * Appends (pushes) an encrypted value to the end of the namespace list (LIFO stack
+     * semantics when paired with {@link #pop}).
+     *
+     * @param namespace  the cache namespace name
+     * @param passphrase the passphrase used to encrypt the value
+     * @param salt       the salt used to derive the namespace digest
+     * @param iterations the number of digest iterations as a string
+     * @param value      the plaintext value to push
+     * @return the plaintext value that was pushed
+     * @throws Exception if namespace leasing, encryption, or Hazelcast access fails
+     */
+    public String push(String namespace, String passphrase, String salt, String iterations, String value) throws Exception {
+        int size = this.size(namespace, passphrase, salt, iterations);
+        return this.add(namespace, passphrase, salt, iterations, value, size);
+    }
+
+    /**
+     * Removes and returns the last entry from the namespace list (LIFO stack semantics
+     * when paired with {@link #push}).
+     *
+     * @param namespace  the cache namespace name
+     * @param passphrase the passphrase used to decrypt the popped value
+     * @param salt       the salt used to derive the namespace digest
+     * @param iterations the number of digest iterations as a string
+     * @return the decrypted plaintext value that was removed from the end of the list
+     * @throws Exception if namespace leasing, decryption, or Hazelcast access fails
+     */
+    public String pop(String namespace, String passphrase, String salt, String iterations) throws Exception {
+        int size = this.size(namespace, passphrase, salt, iterations);
+        return this.remove(namespace, passphrase, salt, iterations, size - 1);
+    }
+
+    /**
+     * Appends (enqueues) an encrypted value to the end of the namespace list (FIFO queue
+     * semantics when paired with {@link #dequeue}).
+     *
+     * @param namespace  the cache namespace name
+     * @param passphrase the passphrase used to encrypt the value
+     * @param salt       the salt used to derive the namespace digest
+     * @param iterations the number of digest iterations as a string
+     * @param value      the plaintext value to enqueue
+     * @return the plaintext value that was enqueued
+     * @throws Exception if namespace leasing, encryption, or Hazelcast access fails
+     */
+    public String enqueue(String namespace, String passphrase, String salt, String iterations, String value) throws Exception {
+        int size = this.size(namespace, passphrase, salt, iterations);
+        this.add(namespace, passphrase, salt, iterations, value, size);
+        return value;
+    }
+
+    /**
+     * Removes and returns the first entry from the namespace list (FIFO queue semantics
+     * when paired with {@link #enqueue}).
+     *
+     * @param namespace  the cache namespace name
+     * @param passphrase the passphrase used to decrypt the dequeued value
+     * @param salt       the salt used to derive the namespace digest
+     * @param iterations the number of digest iterations as a string
+     * @return the decrypted plaintext value that was removed from the front of the list
+     * @throws Exception if namespace leasing, decryption, or Hazelcast access fails
+     */
+    public String dequeue(String namespace, String passphrase, String salt, String iterations) throws Exception {
+        return this.remove(namespace, passphrase, salt, iterations, 0);
+    }
+}

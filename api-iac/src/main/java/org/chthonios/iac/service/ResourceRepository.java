@@ -1,0 +1,129 @@
+package org.chthonios.iac.service;
+
+
+import org.chthonios.iac.model.core.*;
+import org.chthonios.iac.model.core.*;
+import org.chthonios.iac.service.repository.DatabaseResourceRepository;
+
+import java.util.List;
+
+/**
+ * Repository abstraction for IAC resource persistence and retrieval operations.
+ *
+ * <p>All methods provide default implementations that throw {@link UnsupportedOperationException},
+ * allowing concrete implementations to override only the operations they support.
+ * The primary implementation is {@link DatabaseResourceRepository};
+ * Kubernetes and LDAP implementations handle specific resource kinds.</p>
+ *
+ * @since 1.0.0
+ */
+public interface ResourceRepository {
+
+    /**
+     * Queries all resources of the given kind without selector filtering.
+     *
+     * @param kind   the resource kind
+     * @param offset pagination offset
+     * @param limit  maximum number of results
+     * @return a paginated {@link ResourceList}
+     * @throws Exception if the query fails
+     */
+    ResourceList queryKindredResources(String kind, int offset, int limit) throws Exception;
+
+    /**
+     * Queries all resources of the given kind with optional selector filtering.
+     *
+     * @param kind      the resource kind
+     * @param selectors label and field selectors
+     * @param offset    pagination offset
+     * @param limit     maximum number of results
+     * @return a paginated {@link ResourceList}
+     * @throws Exception if the query fails
+     */
+    ResourceList queryKindredResources(String kind, ResourceSelectors selectors, int offset, int limit) throws Exception;
+
+    /**
+     * Queries resources of the given kind in the specified namespace.
+     *
+     * @param apiVersion the API version
+     * @param kind       the resource kind
+     * @param namespace  the target namespace
+     * @param selectors  label and field selectors
+     * @param offset     pagination offset
+     * @param limit      maximum number of results
+     * @return a paginated {@link ResourceList}
+     * @throws Exception if the query fails
+     */
+    ResourceList queryNamespaceResources(String apiVersion, String kind, String namespace, ResourceSelectors selectors, int offset, int limit) throws Exception;
+
+    /**
+     * Queries all resources in the given namespace across all kinds.
+     *
+     * @param namespace the target namespace
+     * @param offset    pagination offset
+     * @param limit     maximum number of results
+     * @return a paginated {@link ResourceList}
+     * @throws Exception if the query fails
+     */
+    ResourceList queryNamespaceResources(String namespace, int offset, int limit) throws Exception;
+
+    default ResourceList queryNamespaceSubResources(String namespace, ResourceSelectors selectors, int offset, int limit) throws Exception{
+        throw new UnsupportedOperationException("queryNamespaceSubResources is not supported by this implementation");
+    }
+
+    default List<Resource> queryNamespaceResources(String apiVersion, String kind, String namespace, ResourceSelectors selectors) throws Exception {
+        throw new UnsupportedOperationException("queryNamespaceResources by selectors is not supported by this implementation");
+    }
+
+    default Resource queryResource(String apiVersion, String kind, String namespace, String name) throws Exception{
+        throw new UnsupportedOperationException("queryResource by name is not supported by this implementation");
+    }
+
+    default ResourceList queryKindredResourcesWithName(String kind, String name, ResourceSelectors selectors, int offset, int limit) throws Exception {
+        throw new UnsupportedOperationException("queryKindredResourcesWithName is not supported by this implementation");
+    }
+
+    default Resource moveResource(String apiVersion, String namespace, String kind, String name, String toNamespace, String toName) throws Exception{
+        throw new UnsupportedOperationException("moveResource is not supported by this implementation");
+    }
+
+    default ResourceList toResourceList(List<Resource> resources, int limit, int offset, int count) {
+        var md = new ResultListMetadata(limit, offset, count);
+        var spec = new ResourceListSpec(resources);
+        return new ResourceList(md, spec);
+    }
+
+    default Resource storeResource(Resource resource) throws Exception {
+        throw new UnsupportedOperationException("storeResource is not supported by this implementation");
+    }
+
+    default Resource storeResource(Resource resource, boolean checks) throws Exception {
+        throw new UnsupportedOperationException("storeResource is not supported by this implementation");
+    }
+
+    default Resource deleteResource(String apiVersion, String kind, String namespace, String name) throws Exception {
+        throw new UnsupportedOperationException("deleteResource is not supported by this implementation");
+    }
+
+    default ApiGroup findApiGroup(String name) throws Exception {
+        throw new UnsupportedOperationException("findApiGroup is not supported by this implementation");
+    }
+
+    default Aliases findAliases(String name) throws Exception {
+        throw new UnsupportedOperationException("findAliases is not supported by this implementation");
+    }
+
+    default <T extends Resource> List<T> queryKindredResources(Class<T> clazz) throws Exception {
+        throw new UnsupportedOperationException("queryKindredResources by class is not supported by this implementation");
+    }
+
+    default List<Resource> queryKindredResources(String kind, ResourceSelectors selectors) throws Exception {
+        throw new UnsupportedOperationException("queryKindredResources by selectors is not supported by this implementation");
+    }
+
+    default ResourceList queryResourceLog(String apiVersion, String kind, String namespace, String name, Long start, Long end, Long from, Long to, ResourceSelectors selectors, int offset, int limit) throws Exception {
+        throw new UnsupportedOperationException("queryResourceLog by selectors is not supported by this implementation");
+    }
+
+
+}

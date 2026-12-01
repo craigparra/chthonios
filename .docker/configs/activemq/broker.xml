@@ -1,0 +1,154 @@
+<configuration xmlns="urn:activemq"
+               xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+               xmlns:xi="http://www.w3.org/2001/XInclude"
+               xsi:schemaLocation="urn:activemq /schema/artemis-configuration.xsd">
+    <core xmlns="urn:activemq:core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+          xsi:schemaLocation="urn:activemq:core ">
+        <name>0.0.0.0</name>
+        <persistence-enabled>true</persistence-enabled>
+        <max-redelivery-records>1</max-redelivery-records>
+        <journal-type>ASYNCIO</journal-type>
+        <paging-directory>data/paging</paging-directory>
+        <bindings-directory>data/bindings</bindings-directory>
+        <journal-directory>data/journal</journal-directory>
+        <large-messages-directory>data/large-messages</large-messages-directory>
+        <journal-datasync>true</journal-datasync>
+        <journal-min-files>2</journal-min-files>
+        <journal-pool-files>10</journal-pool-files>
+        <journal-device-block-size>4096</journal-device-block-size>
+        <journal-file-size>10M</journal-file-size>
+        <journal-buffer-timeout>8000</journal-buffer-timeout>
+        <journal-max-io>4096</journal-max-io>
+        <disk-scan-period>5000</disk-scan-period>
+        <max-disk-usage>90</max-disk-usage>
+        <critical-analyzer>true</critical-analyzer>
+        <critical-analyzer-timeout>120000</critical-analyzer-timeout>
+        <critical-analyzer-check-period>60000</critical-analyzer-check-period>
+        <critical-analyzer-policy>HALT</critical-analyzer-policy>
+        <page-sync-timeout>272000</page-sync-timeout>
+        <global-max-messages>-1</global-max-messages>
+        <connectors>
+            <connector name="netty-connector">tcp://localhost:61616</connector>
+        </connectors>
+        <acceptors>
+            <acceptor name="artemis">tcp://0.0.0.0:61616?tcpSendBufferSize=1048576;tcpReceiveBufferSize=1048576;amqpMinLargeMessageSize=102400;protocols=CORE,AMQP,STOMP,HORNETQ,MQTT,OPENWIRE;useEpoll=true;amqpCredits=1000;amqpLowCredits=300;amqpDuplicateDetection=true;supportAdvisory=false;suppressInternalManagementObjects=false</acceptor>
+            <acceptor name="amqp">tcp://0.0.0.0:5672?tcpSendBufferSize=1048576;tcpReceiveBufferSize=1048576;protocols=AMQP;useEpoll=true;amqpCredits=1000;amqpLowCredits=300;amqpMinLargeMessageSize=102400;amqpDuplicateDetection=true</acceptor>
+            <acceptor name="stomp">tcp://0.0.0.0:61613?tcpSendBufferSize=1048576;tcpReceiveBufferSize=1048576;protocols=STOMP;useEpoll=true</acceptor>
+            <acceptor name="hornetq">tcp://0.0.0.0:5445?anycastPrefix=jms.queue.;multicastPrefix=jms.topic.;protocols=HORNETQ,STOMP;useEpoll=true</acceptor>
+            <acceptor name="mqtt">tcp://0.0.0.0:1883?tcpSendBufferSize=1048576;tcpReceiveBufferSize=1048576;protocols=MQTT;useEpoll=true</acceptor>
+        </acceptors>
+        <security-settings>
+            <security-setting match="#">
+                <permission type="createNonDurableQueue" roles="privileged,amq"/>
+                <permission type="deleteNonDurableQueue" roles="privileged,amq"/>
+                <permission type="createDurableQueue" roles="privileged,amq"/>
+                <permission type="deleteDurableQueue" roles="privileged,amq"/>
+                <permission type="createAddress" roles="privileged,amq"/>
+                <permission type="deleteAddress" roles="privileged,amq"/>
+                <permission type="consume" roles="privileged,amq"/>
+                <permission type="browse" roles="privileged,amq"/>
+                <permission type="send" roles="privileged,amq"/>
+                <!-- we need this otherwise ./artemis data imp wouldn't work -->
+                <permission type="manage" roles="amq"/>
+            </security-setting>
+            <!-- RBAC for address namespaces -->
+            <security-setting match="PUBLIC.TOPIC.#">
+                <permission type="createNonDurableQueue" roles="internal,privileged,amq"/>
+                <permission type="deleteNonDurableQueue" roles="internal,privileged,amq"/>
+                <permission type="createDurableQueue" roles="internal,privileged,amq"/>
+                <permission type="deleteDurableQueue" roles="internal,privileged,amq"/>
+                <permission type="createAddress" roles="internal,privileged,amq"/>
+                <permission type="deleteAddress" roles="internal,privileged,amq"/>
+                <permission type="consume" roles="public,internal,privileged,amq"/>
+                <permission type="browse" roles="public,internal,privileged,amq"/>
+                <permission type="send" roles="internal,privileged,amq"/>
+            </security-setting>
+            <security-setting match="INTERNAL.#">
+                <permission type="createNonDurableQueue" roles="internal,privileged,amq"/>
+                <permission type="deleteNonDurableQueue" roles="internal,privileged,amq"/>
+                <permission type="createDurableQueue" roles="internal,privileged,amq"/>
+                <permission type="deleteDurableQueue" roles="internal,privileged,amq"/>
+                <permission type="createAddress" roles="internal,privileged,amq"/>
+                <permission type="deleteAddress" roles="internal,privileged,amq"/>
+                <permission type="consume" roles="internal,privileged,amq"/>
+                <permission type="browse" roles="internal,privileged,amq"/>
+                <permission type="send" roles="internal,privileged,amq"/>
+            </security-setting>
+            <security-setting match="INTERNAL.TOPIC#">
+                <permission type="createNonDurableQueue" roles="internal,privileged,amq"/>
+                <permission type="deleteNonDurableQueue" roles="internal,privileged,amq"/>
+                <permission type="createDurableQueue" roles="internal,privileged,amq"/>
+                <permission type="deleteDurableQueue" roles="internal,privileged,amq"/>
+                <permission type="createAddress" roles="internal,privileged,amq"/>
+                <permission type="deleteAddress" roles="internal,privileged,amq"/>
+                <permission type="consume" roles="internal,privileged,amq"/>
+                <permission type="browse" roles="internal,privileged,amq"/>
+                <permission type="send" roles="internal,privileged,amq"/>
+            </security-setting>
+            <security-setting match="PROTECTED.#">
+                <permission type="createNonDurableQueue" roles="privileged,amq"/>
+                <permission type="deleteNonDurableQueue" roles="privileged,amq"/>
+                <permission type="createDurableQueue" roles="privileged,amq"/>
+                <permission type="deleteDurableQueue" roles="privileged,amq"/>
+                <permission type="createAddress" roles="privileged,amq"/>
+                <permission type="deleteAddress" roles="privileged,amq"/>
+                <permission type="consume" roles="privileged,amq"/>
+                <permission type="browse" roles="privileged,amq"/>
+                <permission type="send" roles="internal,privileged,amq"/>
+            </security-setting>
+        </security-settings>
+        <address-settings>
+            <address-setting match="activemq.management#">
+                <dead-letter-address>DLQ</dead-letter-address>
+                <expiry-address>ExpiryQueue</expiry-address>
+                <redelivery-delay>0</redelivery-delay>
+                <max-size-bytes>-1</max-size-bytes>
+                <message-counter-history-day-limit>10</message-counter-history-day-limit>
+                <address-full-policy>PAGE</address-full-policy>
+                <auto-create-queues>true</auto-create-queues>
+                <auto-create-addresses>true</auto-create-addresses>
+            </address-setting>
+            <!-- Single-segment auto-created queues only (UUID-shaped Camel temp-reply leakage).
+                 DLQ/ExpiryQueue are statically declared, so auto-delete-created-queues=true spares them.
+                 Multi-segment app addresses (CRM.*, ERP.*, ...) fall through to match="#". -->
+            <address-setting match="*">
+                <auto-delete-queues>true</auto-delete-queues>
+                <auto-delete-created-queues>true</auto-delete-created-queues>
+                <auto-delete-queues-delay>60000</auto-delete-queues-delay>
+                <auto-delete-queues-message-count>0</auto-delete-queues-message-count>
+                <auto-delete-addresses>true</auto-delete-addresses>
+                <auto-delete-addresses-delay>60000</auto-delete-addresses-delay>
+            </address-setting>
+            <address-setting match="#">
+                <dead-letter-address>DLQ</dead-letter-address>
+                <expiry-address>ExpiryQueue</expiry-address>
+                <redelivery-delay>0</redelivery-delay>
+                <message-counter-history-day-limit>10</message-counter-history-day-limit>
+                <address-full-policy>PAGE</address-full-policy>
+                <auto-create-queues>true</auto-create-queues>
+                <auto-create-addresses>true</auto-create-addresses>
+                <auto-delete-queues>false</auto-delete-queues>
+                <auto-delete-addresses>false</auto-delete-addresses>
+                <page-size-bytes>10M</page-size-bytes>
+                <max-size-bytes>-1</max-size-bytes>
+                <max-size-messages>-1</max-size-messages>
+                <max-read-page-messages>-1</max-read-page-messages>
+                <max-read-page-bytes>20M</max-read-page-bytes>
+                <page-limit-bytes>-1</page-limit-bytes>
+                <page-limit-messages>-1</page-limit-messages>
+            </address-setting>
+        </address-settings>
+        <addresses>
+            <address name="DLQ">
+                <anycast>
+                    <queue name="DLQ" />
+                </anycast>
+            </address>
+            <address name="ExpiryQueue">
+                <anycast>
+                    <queue name="ExpiryQueue" />
+                </anycast>
+            </address>
+        </addresses>
+    </core>
+</configuration>

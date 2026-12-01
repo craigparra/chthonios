@@ -1,0 +1,108 @@
+package org.chthonios.iac.service.controller;
+
+import org.chthonios.core.lang.BadRequestException;
+import org.chthonios.iac.model.core.Resource;
+import org.chthonios.iac.model.core.ResourceRule;
+import org.chthonios.iac.service.ResourceRegistry;
+import org.chthonios.iac.model.rbac.Role;
+import org.apache.commons.lang3.ObjectUtils;
+import org.apache.commons.lang3.StringUtils;
+
+import java.util.Objects;
+
+/**
+ * Decorator controller for the {@code Role} resource kind.
+ *
+ * <p>On create, validates that all resource kinds referenced in the role's rules are known
+ * (resolvable via {@link ResourceRegistry}). On delete,
+ * checks that no {@code RoleBinding} references this role before allowing deletion.</p>
+ *
+ * @since 1.0.0
+ */
+public class RoleController extends DelegatingController implements ResourceController {
+
+    private final ResourceRegistry resourceRegistry;
+
+    public RoleController(ResourceController delegate, ResourceRegistry resourceRegistry) {
+        super(delegate);
+        this.resourceRegistry = resourceRegistry;
+    }
+
+    public Resource patchResource( String namespace, String name, Object spec) throws Exception {
+        throw new BadRequestException(String.format("Update not supported for %s/%s", getApiVersion(), getKind()));
+    }
+
+    public Object execute(String namespace, String name, String verb, Object context) throws Exception {
+        var execute = (StringUtils.isEmpty(verb)) ? verb : verb.substring(0, 1).toUpperCase() + verb.substring(1);
+        throw new BadRequestException(String.format("%s not supported for %s/%s", execute, getApiVersion(), getKind()));
+    }
+
+    protected Resource beforeCreate(Resource resource) throws Exception {
+        validateRole((Role)resource);
+        return resource;
+    }
+
+    protected Resource afterCreate(Resource resource) throws Exception {
+        resourceRegistry.getResourceLocalCache().addRole((Role)resource);
+        return resource;
+    }
+
+    protected Resource beforeUpdate(Resource resource) throws Exception {
+        validateRole((Role)resource);
+        return resource;
+    }
+
+    protected void beforeDelete(String namespace, String name) throws Exception {
+        var role = resourceRegistry.getResourceLocalCache().getRole(namespace, name);
+
+        var roleBindingsKindXRefMap =  resourceRegistry.getResourceLocalCache().getRoleBindingsKindXRefMap();
+        for (var rule : role.getSpec().getRules()) {
+            for (var resource : rule.getResources()) {
+                for (var apiGroup : rule.getApiGroups()) {
+                    var ref = String.format("%s/%s",apiGroup,resource);
+                    if (ObjectUtils.isNotEmpty(roleBindingsKindXRefMap.get(ref))) {
+                        final var rl = role;
+                        if (roleBindingsKindXRefMap.get(ref).stream().anyMatch(r -> Objects.equals(rl.getMetadata().getNamespace(), r.getMetadata().getNamespace()) && Objects.equals(rl.getMetadata().getName(), r.getMetadata().getName()))) {
+                            if (StringUtils.isEmpty(role.getMetadata().getNamespace())){
+                                throw new BadRequestException(String.format("Role %s deletion failed: at least one RoleBinding reference exists.",
+                                        role.getMetadata().getName()));
+                            }
+                            throw new BadRequestException(String.format("Role %s.%s deletion failed: at least one RoleBinding reference exists.",
+                                    role.getMetadata().getName(),
+                                    role.getMetadata().getNamespace()));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private void validateRole(Role role) throws Exception {
+        for (ResourceRule rule : role.getSpec().getRules()){
+            for (String resource : rule.getResources()) {
+                if (!"*".equals(resource)) {
+                    var ckind = resourceRegistry.getCanonicalKind(resource);
+                    try {
+                        resourceRegistry.getResourceType(resourceRegistry.getApiVersion(ckind),ckind);
+                    } catch (BadRequestException e) {
+                        throw new BadRequestException(String.format("Role %s%s failed: attempting to reference kind %s that does not exist.",
+                                role.getMetadata().getName(),
+                                StringUtils.isEmpty(role.getMetadata().getNamespace()) ? "" : "." + role.getMetadata().getNamespace(),
+                                resource));
+                    }
+
+                    for (String verb : rule.getVerbs()) {
+                        try {
+                            resourceRegistry.confirmVerbSupported(ckind, verb);
+                        } catch (BadRequestException e) {
+                            throw new BadRequestException(String.format("Role %s%s failed: %s.",
+                                    role.getMetadata().getName(),
+                                    StringUtils.isEmpty(role.getMetadata().getNamespace()) ? "" : "." + role.getMetadata().getNamespace(),
+                                    e.getMessage()));
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

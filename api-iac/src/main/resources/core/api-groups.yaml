@@ -1,0 +1,73 @@
+apiVersion: iac.chthonios.org/v1
+kind: ApiGroup
+metadata:
+  name: iac.chthonios.org
+spec:
+  versions:
+    - path: 'v1'
+      resources:
+        - kind: Namespace
+          verbs: ['create','update','get','list','delete','delete-collection']
+        - kind: CustomResourceDefinition
+          verbs: [ 'create','update','get','list','delete','delete-collection' ]
+        - kind: ApiGroup
+          verbs: ['create','update','get','list','delete','delete-collection']
+        - kind: ResourceIndexPolicy
+          verbs: ['create','update','get','list','delete','delete-collection','reindex']
+        - kind: ResourceLogPolicy
+          verbs: [ 'create','update','get','list','delete','delete-collection' ]
+        - kind: ResourceSchema
+          verbs: ['create','update','get','list','delete','delete-collection']
+        - kind: Cryptograph
+          verbs: ['create','update','get','list','delete','delete-collection','encrypt','decrypt','digest','bind']
+        - kind: Document
+          verbs: ['create','update','get','list','delete','delete-collection']
+        - kind: Producer
+          verbs: [ 'create','update','get','list','delete','delete-collection','request', 'send' ]
+        - kind: Route
+          verbs: [ 'create','update','get','list','delete','delete-collection','start', 'stop' ]
+        - kind: Template
+          verbs: [ 'create','update','get','list','delete','delete-collection','process' ]
+        - kind: Aliases
+          verbs: [ 'create','update','get','list','delete','delete-collection' ]
+        - kind: Event
+          verbs: [ 'create','update','get','list','delete','delete-collection' ]
+---
+apiVersion: iac.chthonios.org/v1
+kind: ApiGroup
+metadata:
+  name: rbac.chthonios.org
+spec:
+  versions:
+    - path: 'v1'
+      resources:
+        - kind: Role
+          verbs: ['create','update','get','list','delete','delete-collection']
+        - kind: RoleBinding
+          verbs: ['create','update','get','list','delete','delete-collection']
+        - kind: User
+          verbs: ['get','list']
+        - kind: Group
+          verbs: [ 'get','list' ]
+---
+apiVersion: iac.chthonios.org/v1
+kind: ApiGroup
+metadata:
+  name: security.istio.io
+spec:
+  versions:
+    - path: 'v1beta1'
+      resources:
+        - kind: AuthorizationPolicy
+          verbs: ['get','list']
+---
+apiVersion: iac.chthonios.org/v1
+kind: ApiGroup
+metadata:
+  name: networking.istio.io
+spec:
+  versions:
+    - path: 'v1alpha3'
+      resources:
+        - kind: ServiceEntry
+          verbs: ['get','list']

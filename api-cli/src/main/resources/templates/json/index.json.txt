@@ -1,0 +1,13 @@
+{
+  "response_type" : "ephemeral",
+  "text" : "/ctl has responded",
+  "blocks": [
+    {
+      "type": "section",
+      "text": {
+        "type": "mrkdwn",
+        "text": [( ${text} )]
+      }
+    }
+  ]
+}

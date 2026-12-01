@@ -1,0 +1,12 @@
+<restrict>
+    <remote>
+        <host>localhost</host>
+        <host>127.0.0.1</host>
+        <host>0.0.0.0</host>
+    </remote>
+    <cors>
+        <allow-origin>*://localhost*</allow-origin>
+        <allow-origin>*://127.0.0.1*</allow-origin>
+        <allow-origin>*://0.0.0.0*</allow-origin>
+    </cors>
+</restrict>

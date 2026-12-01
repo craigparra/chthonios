@@ -1,0 +1,10 @@
+---
+apiVersion: iac.chthonios.org/v1
+kind: Resource
+metadata:
+  namespace: test-move
+  name: my-widget
+spec:
+  width: 100
+  height: 200
+  length : 200

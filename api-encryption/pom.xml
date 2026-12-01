@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>org.chthonios</groupId>
+        <artifactId>api</artifactId>
+        <version>${revision}${changelist}${sha1}</version>
+        <relativePath>../api/pom.xml</relativePath>
+    </parent>
+
+    <artifactId>api-encryption</artifactId>
+    <version>${revision}${changelist}${sha1}</version>
+    <packaging>jar</packaging>
+
+    <name>Chthonios :: API :: Encryption</name>
+    <description>Chthonios encryption support</description>
+
+    <properties>
+        <jacoco.coverage.minimum>0.85</jacoco.coverage.minimum>
+        <maven.compiler.source>21</maven.compiler.source>
+        <maven.compiler.target>21</maven.compiler.target>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    </properties>
+    <dependencies>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-webmvc-test</artifactId>
+            <version>${spring.boot.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.jasypt</groupId>
+            <artifactId>jasypt</artifactId>
+            <version>1.9.3</version>
+            <scope>compile</scope>
+        </dependency>
+    </dependencies>
+
+</project>

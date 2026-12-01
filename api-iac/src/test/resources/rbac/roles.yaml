@@ -1,0 +1,89 @@
+apiVersion: rbac.chthonios.org/v1
+kind: Role
+metadata:
+  name: super
+spec:
+  rules:
+    - apiGroups: ["*"]
+      resources: ["*"]
+      verbs: ["*"]
+---
+apiVersion: rbac.chthonios.org/v1
+kind: Role
+metadata:
+  name: super-writer
+spec:
+  rules:
+    - apiGroups: ["*"]
+      resources: ["*"]
+      verbs: ["create","update","delete", "delete-collection"]
+---
+apiVersion: rbac.chthonios.org/v1
+kind: Role
+metadata:
+  name: super-reader
+spec:
+  rules:
+    - apiGroups: ["*"]
+      resources: ["*"]
+      verbs: [ "get","list" ]
+---
+apiVersion: rbac.chthonios.org/v1
+kind: Role
+metadata:
+  name: iac-super
+spec:
+  rules:
+    - apiGroups: ["iac.chthonios.org"]
+      resources: ["*"]
+      verbs: ["*"]
+---
+apiVersion: rbac.chthonios.org/v1
+kind: Role
+metadata:
+  name: iac-writer
+spec:
+  rules:
+    - apiGroups: ["iac.chthonios.org"]
+      resources: ["*"]
+      verbs: ["create","update","delete","delete-collection"]
+---
+apiVersion: rbac.chthonios.org/v1
+kind: Role
+metadata:
+  name: iac-reader
+spec:
+  rules:
+    - apiGroups: [ "iac.chthonios.org","security.istio.io","networking.istio.io" ]
+      resources: [ "*" ]
+      verbs: [ "get","list" ]
+---
+apiVersion: rbac.chthonios.org/v1
+kind: Role
+metadata:
+  name: rbac-super
+spec:
+  rules:
+    - apiGroups: ["rbac.chthonios.org"]
+      resources: ["*"]
+      verbs: ["*"]
+---
+apiVersion: rbac.chthonios.org/v1
+kind: Role
+metadata:
+  name: rbac-writer
+spec:
+  rules:
+    - apiGroups: ["rbac.chthonios.org"]
+      resources: ["*"]
+      verbs: ["create","update","delete","delete-collection" ]
+---
+apiVersion: rbac.chthonios.org/v1
+kind: Role
+metadata:
+  name: rbac-reader
+spec:
+  rules:
+    - apiGroups: [ "rbac.chthonios.org" ]
+      resources: [ "*" ]
+      verbs: [ "get","list" ]

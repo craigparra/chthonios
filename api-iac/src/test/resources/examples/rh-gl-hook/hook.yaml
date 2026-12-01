@@ -1,0 +1,55 @@
+---
+apiVersion: iac.chthonios.org/v1
+kind: Route
+metadata:
+  namespace: 'rh-hook-test'
+  name: 'hook-1'
+spec:
+  id: "rh-hook-1"
+  dsl: yaml
+  definition:
+    - from:
+        uri: "direct:rh-hook-1"
+        steps:
+          - log: "${body}"
+          - to:
+              uri: "log:rh-hook-test/hook-1?level=INFO"
+          - setBody:
+              constant: "\"Hook Accepted\""
+---
+apiVersion: iac.chthonios.org/v1
+kind: Producer
+metadata:
+  namespace: 'rh-hook-test'
+  name: 'hook-1'
+spec:
+  uri: "direct:rh-hook-1"
+---
+apiVersion: rbac.chthonios.org/v1
+kind: Role
+metadata:
+  namespace: rh-hook-test
+  name: rh-hook
+spec:
+  rules:
+    - apiGroups: [ "iac.chthonios.org"]
+      resources: [ "Producer" ]
+      verbs: [ "request" ]
+---
+apiVersion: rbac.chthonios.org/v1
+kind: RoleBinding
+metadata:
+  namespace: 'rh-hook-test'
+  name: 'rh-hook'
+spec:
+  subjects:
+    - kind: Group
+      name: DG-Platform
+      apiGroup: rbac.chthonios.org
+    - kind: User
+      name: heugillr
+      apiGroup: rbac.chthonios.org
+  roleRef:
+    kind: Role
+    name: rh-hook
+    apiGroup: rbac.chthonios.org

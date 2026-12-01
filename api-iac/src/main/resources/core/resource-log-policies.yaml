@@ -1,0 +1,35 @@
+---
+apiVersion: iac.chthonios.org/v1
+kind: ResourceLogPolicy
+metadata:
+  name: seven-days
+spec:
+  duration : '7d'
+---
+apiVersion: iac.chthonios.org/v1
+kind: ResourceLogPolicy
+metadata:
+  name: one-month
+spec:
+  duration : '1M'
+---
+apiVersion: iac.chthonios.org/v1
+kind: ResourceLogPolicy
+metadata:
+  name: six-months
+spec:
+  duration : '6M'
+---
+apiVersion: iac.chthonios.org/v1
+kind: ResourceLogPolicy
+metadata:
+  name: one-year
+spec:
+  duration : '1y'
+---
+apiVersion: iac.chthonios.org/v1
+kind: ResourceLogPolicy
+metadata:
+  name: seven-years
+spec:
+  duration : '7y'

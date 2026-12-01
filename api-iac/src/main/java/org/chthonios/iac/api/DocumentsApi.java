@@ -1,0 +1,267 @@
+package org.chthonios.iac.api;
+
+import org.chthonios.iac.model.core.CreateResourcesRequest;
+import org.chthonios.core.lang.MimeUtils;
+import org.chthonios.iac.service.document.DocumentStore;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.Parameters;
+import io.swagger.v3.oas.annotations.enums.ParameterIn;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.io.InputStreamResource;
+import org.springframework.http.*;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.util.*;
+
+import static org.chthonios.core.bus.Headers.*;
+import static org.chthonios.core.conf.Properties.IAC_API_PATH;
+
+/**
+ * This API manages document resources, handling content encoding and rendering
+ *
+ * @since 1.0.0
+ * */
+@Tag(name = "IAC Service")
+@RestController()
+@RequestMapping(IAC_API_PATH)
+@CrossOrigin
+public class DocumentsApi extends AbstractResourceApi {
+
+    private DocumentStore documentStore;
+
+    /**
+     * Returns the document store backing this API.
+     *
+     * @return the {@link DocumentStore} instance
+     */
+    public DocumentStore getDocumentsService() {
+        return documentStore;
+    }
+
+    /**
+     * Injects the document store.
+     *
+     * @param documentStore the document store to set
+     */
+    @Autowired
+    public void setDocumentsService(DocumentStore documentStore) {
+        this.documentStore = documentStore;
+    }
+
+    @PostMapping(value = {"/documents"}, produces = {"application/json", "text/plain"})
+    @Operation(summary = "Upload a document (file)",
+            description = "Uploads document (file)")
+    @Parameters({
+            @Parameter(name = "id", description = "The unique id to use for the attachment(s)", in = ParameterIn.PATH, schema = @Schema(type = "string", example = "uuid")),
+            @Parameter(name = ATTACHMENTS_ID, description = "The unique id for the attachment(s)", in = ParameterIn.HEADER, schema = @Schema(type = "string", example = "uuid")),
+    })
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "Ok", content = {@Content(mediaType = "application/json", schema = @Schema(example = "attachment.txt"))}),
+    })
+    /**
+     * Stores the uploaded document and creates a {@code Document} resource in the default namespace.
+     *
+     * @param request     the HTTP servlet request
+     * @param response    the HTTP servlet response
+     * @param document    the multipart file to upload
+     * @param namespace   the target namespace (optional; uses request header if present)
+     * @param encoding    the desired encoding for inline storage ({@code base64} or {@code UTF-8})
+     * @param contentType the MIME content type of the document
+     * @return the created document resource as JSON or plain text
+     * @throws Exception if the upload or resource creation fails
+     */
+    public String handleDocumentUpload(HttpServletRequest request, HttpServletResponse response,
+                                       @RequestParam("document") MultipartFile document,
+                                       @RequestParam(name = "namespace", required = false) String namespace,
+                                       @RequestParam(name = "encoding", required = false) String encoding,
+                                       @RequestParam(name = "content-type", required = false) String contentType
+    ) throws Exception {
+        return formatResponseContent(request, response, this.create(request, response, namespace, encoding, contentType, document));
+    }
+
+    @PostMapping(value = {"/documents/{namespace}"}, produces = {"application/json", "text/plain"})
+    @Operation(summary = "Upload a document (file)",
+            description = "Uploads document (file)")
+    @Parameters({
+            @Parameter(name = "id", description = "The unique id to use for the attachment(s)", in = ParameterIn.PATH, schema = @Schema(type = "string", example = "uuid")),
+            @Parameter(name = ATTACHMENTS_ID, description = "The unique id for the attachment(s)", in = ParameterIn.HEADER, schema = @Schema(type = "string", example = "uuid")),
+    })
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "Ok", content = {@Content(mediaType = "application/json", schema = @Schema(example = "attachment.txt"))}),
+    })
+    /**
+     * Stores the uploaded document and creates a {@code Document} resource in the specified namespace.
+     *
+     * @param request     the HTTP servlet request
+     * @param response    the HTTP servlet response
+     * @param document    the multipart file to upload
+     * @param namespace   the target namespace path variable
+     * @param encoding    the desired encoding for inline storage
+     * @param contentType the MIME content type of the document
+     * @return the created document resource as JSON or plain text
+     * @throws Exception if the upload or resource creation fails
+     */
+    public String handleDocumentUploadAlt(HttpServletRequest request, HttpServletResponse response,
+                                          @RequestParam("document") MultipartFile document,
+                                          @PathVariable(name = "namespace") String namespace,
+                                          @RequestParam(name = "encoding", required = false) String encoding,
+                                          @RequestParam(name = "content-type", required = false) String contentType
+    ) throws Exception {
+        return formatResponseContent(request, response, this.create(request, response, namespace, encoding, contentType, document));
+    }
+
+    @PostMapping(value = {"/documents/{namespace}/{kind}/{name}"}, produces = {"application/json", "text/plain"})
+    @Operation(summary = "Upload a document (file)",
+            description = "Uploads document (file)")
+    @Parameters({
+            @Parameter(name = "id", description = "The unique id to use for the attachment(s)", in = ParameterIn.PATH, schema = @Schema(type = "string", example = "uuid")),
+            @Parameter(name = ATTACHMENTS_ID, description = "The unique id for the attachment(s)", in = ParameterIn.HEADER, schema = @Schema(type = "string", example = "uuid")),
+    })
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "Ok", content = {@Content(mediaType = "application/json", schema = @Schema(example = "attachment.txt"))}),
+    })
+    /**
+     * Stores the uploaded document, creates a {@code Document} resource, and links it as a child
+     * of the specified parent resource.
+     *
+     * @param request     the HTTP servlet request
+     * @param response    the HTTP servlet response
+     * @param document    the multipart file to upload
+     * @param namespace   the target namespace
+     * @param kind        the parent resource kind
+     * @param name        the parent resource name
+     * @param encoding    the desired encoding for inline storage
+     * @param contentType the MIME content type of the document
+     * @return the created document resource as JSON or plain text
+     * @throws Exception if the upload or resource creation fails
+     */
+    public String handleDocumentUploadParent(HttpServletRequest request, HttpServletResponse response,
+                                          @RequestParam("document") MultipartFile document,
+                                          @PathVariable(name = "namespace") String namespace,
+                                          @PathVariable(name = "kind") String kind,
+                                          @PathVariable(name = "name") String name,
+                                          @RequestParam(name = "encoding", required = false) String encoding,
+                                          @RequestParam(name = "content-type", required = false) String contentType
+    ) throws Exception {
+        return formatResponseContent(request, response, this.create(request, response, namespace, kind, name, "parent", encoding, contentType, document));
+    }
+
+    @GetMapping(value = {"/documents/{namespace}/{name}"}, produces = {"*/*"})
+    @Operation(summary = "Get a document (file)",
+            description = "Get a document (file)")
+    @Parameters({
+            @Parameter(name = "namespace", description = "The namespace of the document (default for none) ", in = ParameterIn.PATH, schema = @Schema(type = "string", example = "my-ns")),
+            @Parameter(name = "name", description = "The name of the document", in = ParameterIn.HEADER, schema = @Schema(type = "string", example = "my.pdf")),
+    })
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "Ok", content = {@Content(mediaType = "*/*")}),
+    })
+
+    /**
+     * Retrieves a document resource and streams its content as an HTTP response.
+     *
+     * @param request   the HTTP servlet request
+     * @param response  the HTTP servlet response
+     * @param namespace the document namespace
+     * @param name      the document name (filename)
+     * @param download  if non-null, sets the Content-Disposition header to attachment mode
+     * @return a {@link ResponseEntity} streaming the document content
+     * @throws Exception if the document cannot be found or streamed
+     */
+    public ResponseEntity<InputStreamResource> getDocument(HttpServletRequest request, HttpServletResponse response,
+                                              @PathVariable(name = "namespace") String namespace,
+                                              @PathVariable(name = "name") String name,
+                                              @RequestParam(name = "download", required = false) String download
+    ) throws Exception {
+        return formatResponseDocumentContent(request, response, this.getResource(request, response, "iac.chthonios.org/v1", namespace, "document", name),download);
+    }
+
+    /**
+     * Uploads a file to the backing store and creates the associated document resource without a parent.
+     *
+     * @param request     the HTTP servlet request
+     * @param response    the HTTP servlet response
+     * @param namespace   the target namespace
+     * @param encoding    the desired encoding
+     * @param contentType the MIME content type
+     * @param file        the file to upload
+     * @return the created document resource
+     * @throws Exception if the upload or resource creation fails
+     */
+    protected Object create(HttpServletRequest request, HttpServletResponse response, String namespace, String encoding, String contentType, MultipartFile file) throws Exception {
+        return create(request,response,namespace, null, null, null,  encoding,  contentType,  file);
+    }
+
+    /**
+     * Uploads a file to the backing store and creates the associated document resource, optionally
+     * linking it to a parent resource.
+     *
+     * @param request      the HTTP servlet request
+     * @param response     the HTTP servlet response
+     * @param namespace    the target namespace
+     * @param kind         the parent resource kind (may be {@code null})
+     * @param name         the parent resource name (may be {@code null})
+     * @param relationship the relationship annotation to apply (e.g. {@code parent})
+     * @param encoding     the desired encoding
+     * @param contentType  the MIME content type
+     * @param file         the file to upload
+     * @return the created document resource
+     * @throws Exception if the upload or resource creation fails
+     */
+    protected Object create(HttpServletRequest request, HttpServletResponse response, String namespace, String kind, String name, String relationship, String encoding, String contentType, MultipartFile file) throws Exception {
+        var ns = request.getHeader(IAC_NAMESPACE) != null ? request.getHeader(IAC_NAMESPACE) : namespace;
+        var enc = request.getHeader(ENCODING) != null ? request.getHeader(ENCODING) : encoding;
+        var ct = request.getHeader(CONTENT_TYPE) != null ? request.getHeader(CONTENT_TYPE) : contentType;
+        ct = ct != null ? ct : MimeUtils.getMimeType(file.getOriginalFilename());
+
+        var document = documentStore.put(file, ns, ct, enc);
+
+        try {
+            return resources.applyResources(getHeaders(request, true), null, namespace, kind, name, relationship, new CreateResourcesRequest(document, this.getSelectors(request)), false);
+        } catch (Exception e) {
+            documentStore.delete(document);
+            throw e;
+        }
+    }
+
+    /**
+     * Formats a document resource response by resolving the document's MIME type,
+     * setting response headers, and streaming the content.
+     *
+     * @param request  the HTTP servlet request
+     * @param response the HTTP servlet response
+     * @param content  the document resource (as a raw map from the service response)
+     * @param download if non-null, adds a Content-Disposition attachment header
+     * @return a {@link ResponseEntity} with the document stream and appropriate headers
+     * @throws Exception if document retrieval or header construction fails
+     */
+    protected ResponseEntity<InputStreamResource> formatResponseDocumentContent(HttpServletRequest request, HttpServletResponse response, Object content, String download) throws Exception {
+        var resource = (Map<String,Object>) content;
+        var metadata = (Map<String,Object>) resource.get("metadata");
+        var spec = (Map<String,Object>) resource.get("spec");
+        var contentType = (String) spec.get("contentType");
+        var size = Long.parseLong( spec.get("size").toString() );
+        var down = request.getHeader(IAC_DOCUMENT_DOWNLOAD) != null ? request.getHeader(IAC_DOCUMENT_DOWNLOAD) : download;
+
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(new MediaType(contentType.split("/")[0], contentType.split("/")[1]));
+        headers.setContentLength(size);
+
+        if (down != null) {
+            ContentDisposition contentDisposition = ContentDisposition.builder("attachment")
+                    .filename(metadata.get("name").toString())
+                    .build();
+            headers.setContentDisposition(contentDisposition);
+        }
+
+        return new ResponseEntity<>(new InputStreamResource(documentStore.get(content)), headers, HttpStatus.OK);
+    }}

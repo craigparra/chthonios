@@ -1,0 +1,51 @@
+---
+apiVersion: rbac.chthonios.org/v1
+kind: RoleBinding
+metadata:
+  name: iac-reader
+spec:
+  subjects:
+    - kind: Group
+      name: system:authenticated
+      apiGroup: rbac.chthonios.org
+    - kind: Group
+      name: system:unauthenticated
+      apiGroup: rbac.chthonios.org
+  roleRef:
+    kind: Role
+    name: iac-reader
+    apiGroup: rbac.chthonios.org
+---
+apiVersion: rbac.chthonios.org/v1
+kind: RoleBinding
+metadata:
+  name: rbac-reader
+spec:
+  subjects:
+    - kind: Group
+      name: system:authenticated
+      apiGroup: rbac.chthonios.org
+    - kind: Group
+      name: system:unauthenticated
+      apiGroup: rbac.chthonios.org
+  roleRef:
+    kind: Role
+    name: rbac-reader
+    apiGroup: rbac.chthonios.org
+---
+apiVersion: rbac.chthonios.org/v1
+kind: RoleBinding
+metadata:
+  name: super
+spec:
+  subjects:
+    - kind: Cryptograph
+      name: super
+      apiGroup: iac.chthonios.org
+    - kind: Group
+      name: DG-Super
+      apiGroup: rbac.chthonios.org
+  roleRef:
+    kind: Role
+    name: super
+    apiGroup: rbac.chthonios.org

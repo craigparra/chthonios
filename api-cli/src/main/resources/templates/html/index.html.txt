@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en" xmlns:v-on="http://www.w3.org/1999/xhtml" xmlns:v-bind="http://www.w3.org/1999/xhtml">
+<head>
+    <!-- Required meta tags -->
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
+    <meta name="description" content="Chthonios (web console)">
+    <meta name="author" content="Chthonios">
+    <title>Chthonios (web console)</title>
+
+    <link rel="icon" href="favicon.ico">
+
+    <style>
+        body {
+            background-color: black;
+            color : green;
+            font-family: monospace;
+        }
+    </style>
+</head>
+ <body>
+     <form action="[( ${contextPath} )]/parse" method="post">
+      <label for="args">~> ctl</label>>.
+      <input type="text" id="args" name="args" placeholder="command line arguments" style="color:green; background-color: black; border: none; font-style: italic; width:50%">
+      <input type="submit" style="display: none" />
+    </form>
+    <pre>
+
+[( ${text} )]
+    </pre>
+    </body>
+</html>

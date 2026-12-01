@@ -1,0 +1,138 @@
+name: chthonios
+services:
+
+  #####################
+  ## PLATFORM SERVICES
+  #####################
+
+  zookeeper:
+    container_name: zookeeper
+    hostname: zookeeper
+    image: zookeeper:3.9.1-jre-17
+    restart: always
+    ports:
+      - 2181:2181
+      - 8081:8080
+    networks:
+      - chthonios
+
+  activemq:
+    container_name: activemq
+    hostname: activemq
+    image: apache/activemq-artemis:2.36.0-alpine
+    restart: always
+    ports:
+      - 61616:61616
+      - 8161:8161
+    networks:
+      - chthonios
+    configs:
+      - source: amq_users
+        target: /var/lib/artemis-instance/etc-override/artemis-users.properties
+      - source: amq_roles
+        target: /var/lib/artemis-instance/etc-override/artemis-roles.properties
+      - source: amq_broker
+        target: /var/lib/artemis-instance/etc-override/broker.xml
+      - source: amq_management
+        target: /var/lib/artemis-instance/etc-override/management.xml
+      - source: amq_profile
+        target: /var/lib/artemis-instance/etc-override/artemis.profile
+
+  hazelcast:
+    container_name: hazelcast
+    hostname: hazelcast
+    image: hazelcast/hazelcast:5.3.6-slim
+    restart: always
+    ports:
+      - 5701:5701
+    networks:
+      - chthonios
+    environment:
+      HZ_NETWORK_PUBLICADDRESS: hazelcast:5701
+      HZ_CLUSTERNAME: hazelcast
+      JAVA_OPTS: '-Dhazelcast.logging.type=none'
+
+  hazelcast-management-center:
+    container_name: hazelcast-management-center
+    image: hazelcast/management-center:5.3.3
+    ports:
+      - 8082:8080
+    networks:
+      - chthonios
+    environment:
+      HZ_CLUSTERNAME: hazelcast
+      JAVA_OPTS: '-Dhazelcast.mc.log.level=WARN'
+    entrypoint:
+      - "bash"
+      - "-c"
+      - "set -euo pipefail && [ -f $${MC_DATA}/sql/mc.mv.db ] || ./bin/mc-conf.sh user create -H=$${MC_DATA} -n=hazelcast -p=p@ssw0rd -r=admin && ./bin/mc-start.sh"
+
+  postgres:
+    container_name: postgres
+    hostname: postgres
+    image: postgres:17
+    restart: always
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - 5432:5432
+    networks:
+      - chthonios
+    volumes:
+      - postgres:/var/lib/postgresql/data
+
+  kafka:
+    container_name: kafka
+    hostname: kafka
+    image: apache/kafka:3.9.2
+    restart: always
+    ports:
+      - 9092:9092
+    networks:
+      - chthonios
+
+  ldap:
+    image: mlan/openldap:latest
+    # No arm64 build is published; run under amd64 emulation on Apple Silicon
+    platform: linux/amd64
+    container_name: ldap
+    ports:
+      - "389:389"
+    environment:
+      # Suffix (base DN) of the directory database; data is seeded from /ldif/1/*.ldif on first start
+      LDAPBASE: dc=dev,dc=chthonios,dc=org
+      # Admin (root) DN becomes cn=admin,dc=dev,dc=chthonios,dc=org
+      LDAPROOT_CN: admin
+      LDAPROOT_PW: ldap
+    configs:
+      - source: ldap_ldif
+        target: /ldif/1/chthonios.ldif
+
+networks:
+  chthonios:
+    name: chthonios
+
+volumes:
+  postgres:
+
+configs:
+  zoo_cfg:
+    file: .docker/configs/zookeeper/zoo.cfg
+  zoo_jaas:
+    file: .docker/configs/zookeeper/jaas.cfg
+  amq_users:
+    file: .docker/configs/activemq/artemis-users.properties
+  amq_roles:
+    file: .docker/configs/activemq/artemis-roles.properties
+  amq_broker:
+    file: .docker/configs/activemq/broker.xml
+  amq_profile:
+    file: .docker/configs/activemq/artemis.profile
+  amq_management:
+    file: .docker/configs/activemq/management.xml
+  hz_log4j:
+    file: .docker/configs/hazelcast/log4j2.properties
+  ldap_ldif:
+    file: .docker/configs/ldap/chthonios.ldif
+

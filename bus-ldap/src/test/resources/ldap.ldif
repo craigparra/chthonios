@@ -1,0 +1,161 @@
+dn: dc=dev,dc=chthonios,dc=org
+objectclass: top
+objectclass: domain
+objectclass: extensibleObject
+dc: dev
+
+dn: ou=groups,dc=dev,dc=chthonios,dc=org
+objectclass: top
+objectclass: organizationalUnit
+ou: groups
+
+dn: ou=subgroups,ou=groups,dc=dev,dc=chthonios,dc=org
+objectclass: top
+objectclass: organizationalUnit
+ou: subgroups
+
+dn: ou=people,dc=dev,dc=chthonios,dc=org
+objectclass: top
+objectclass: organizationalUnit
+ou: people
+
+dn: ou=space cadets,dc=dev,dc=chthonios,dc=org
+objectclass: top
+objectclass: organizationalUnit
+ou: space cadets
+
+dn: ou=\"quoted people\",dc=dev,dc=chthonios,dc=org
+objectclass: top
+objectclass: organizationalUnit
+ou: "quoted people"
+
+dn: ou=otherpeople,dc=dev,dc=chthonios,dc=org
+objectclass: top
+objectclass: organizationalUnit
+ou: otherpeople
+
+# Existing users
+dn: uid=ben,ou=people,dc=dev,dc=chthonios,dc=org
+objectclass: top
+objectclass: person
+objectclass: organizationalPerson
+objectclass: inetOrgPerson
+cn: Ben Alex
+sn: Alex
+uid: ben
+userPassword: $2a$10$c6bSeWPhg06xB1lvmaWNNe4NROmZiSpYhlocU/98HNr2MhIOiSt36
+
+dn: uid=bob,ou=people,dc=dev,dc=chthonios,dc=org
+objectclass: top
+objectclass: person
+objectclass: organizationalPerson
+objectclass: inetOrgPerson
+cn: Bob Hamilton
+sn: Hamilton
+uid: bob
+userPassword: bobspassword
+
+dn: uid=joe,ou=otherpeople,dc=dev,dc=chthonios,dc=org
+objectclass: top
+objectclass: person
+objectclass: organizationalPerson
+objectclass: inetOrgPerson
+cn: Joe Smeth
+sn: Smeth
+uid: joe
+userPassword: joespassword
+
+dn: uid=space cadet,ou=space cadets,dc=dev,dc=chthonios,dc=org
+objectclass: top
+objectclass: person
+objectclass: organizationalPerson
+objectclass: inetOrgPerson
+cn: Space Cadet
+sn: Cadet
+uid: space cadet
+userPassword: spacecadetspassword
+
+# Additional users for testing
+dn: uid=alice,ou=people,dc=dev,dc=chthonios,dc=org
+objectclass: top
+objectclass: person
+objectclass: organizationalPerson
+objectclass: inetOrgPerson
+cn: Alice Johnson
+sn: Johnson
+uid: alice
+userPassword: alicespassword
+
+dn: uid=charlie,ou=people,dc=dev,dc=chthonios,dc=org
+objectclass: top
+objectclass: person
+objectclass: organizationalPerson
+objectclass: inetOrgPerson
+cn: Charlie Brown
+sn: Brown
+uid: charlie
+userPassword: charliespassword
+
+dn: uid=dave,ou=people,dc=dev,dc=chthonios,dc=org
+objectclass: top
+objectclass: person
+objectclass: organizationalPerson
+objectclass: inetOrgPerson
+cn: Dave Smith
+sn: Smith
+uid: dave
+userPassword: davespassword
+
+# Existing groups
+dn: cn=developers,ou=groups,dc=dev,dc=chthonios,dc=org
+objectclass: top
+objectclass: groupOfUniqueNames
+cn: developers
+ou: developer
+uniqueMember: uid=ben,ou=people,dc=dev,dc=chthonios,dc=org
+uniqueMember: uid=bob,ou=people,dc=dev,dc=chthonios,dc=org
+
+dn: cn=managers,ou=groups,dc=dev,dc=chthonios,dc=org
+objectclass: top
+objectclass: groupOfUniqueNames
+cn: managers
+ou: manager
+uniqueMember: uid=ben,ou=people,dc=dev,dc=chthonios,dc=org
+
+dn: cn=submanagers,ou=subgroups,ou=groups,dc=dev,dc=chthonios,dc=org
+objectclass: top
+objectclass: groupOfUniqueNames
+cn: submanagers
+ou: submanager
+uniqueMember: uid=ben,ou=people,dc=dev,dc=chthonios,dc=org
+
+# Additional groups for testing
+dn: cn=testers,ou=groups,dc=dev,dc=chthonios,dc=org
+objectclass: top
+objectclass: groupOfUniqueNames
+cn: testers
+ou: tester
+uniqueMember: uid=alice,ou=people,dc=dev,dc=chthonios,dc=org
+
+dn: cn=admins,ou=groups,dc=dev,dc=chthonios,dc=org
+objectclass: top
+objectclass: groupOfUniqueNames
+cn: admins
+ou: admin
+uniqueMember: uid=ben,ou=people,dc=dev,dc=chthonios,dc=org
+
+dn: cn=projectx,ou=groups,dc=dev,dc=chthonios,dc=org
+objectclass: top
+objectclass: groupOfUniqueNames
+cn: projectx
+ou: project
+uniqueMember: uid=bob,ou=people,dc=dev,dc=chthonios,dc=org
+uniqueMember: uid=alice,ou=people,dc=dev,dc=chthonios,dc=org
+
+# Empty group for testing additions
+dn: cn=newproject,ou=groups,dc=dev,dc=chthonios,dc=org
+objectclass: top
+objectclass: groupOfUniqueNames
+cn: newproject
+ou: project
+uniqueMember: uid=admin,ou=system,dc=dev,dc=chthonios,dc=org

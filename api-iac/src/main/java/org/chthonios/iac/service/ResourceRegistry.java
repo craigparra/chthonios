@@ -1,0 +1,248 @@
+package org.chthonios.iac.service;
+
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
+import org.chthonios.core.lang.BadRequestException;
+import org.chthonios.core.lang.ResourceNotFoundException;
+import org.chthonios.iac.model.core.ApiGroup;
+import org.chthonios.iac.model.core.GlobalResource;
+import org.chthonios.iac.model.core.Resource;
+import org.chthonios.iac.service.controller.ResourceController;
+import org.apache.commons.lang3.ObjectUtils;
+import org.apache.commons.lang3.StringUtils;
+import org.springframework.beans.BeansException;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.context.ApplicationContext;
+import org.springframework.context.ApplicationContextAware;
+import org.springframework.stereotype.Component;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+import static org.chthonios.core.conf.Components.IAC_API_VERSIONS_PACKAGE_MAP;
+
+/**
+ * Registry for resolving IAC resource types, controllers, API versions, and canonical kind names.
+ *
+ * <p>Provides the mapping from {@code apiVersion/kind} strings to Java classes and from kind
+ * aliases to their canonical kind names. Custom resource definitions are queried from
+ * {@link ResourceLocalCache} as a fallback when a built-in class mapping is not found.
+ * Also confirms that a requested verb is supported for a given kind against the registered
+ * {@link ApiGroup} configuration.</p>
+ *
+ * @since 1.0.0
+ */
+@Component
+public class ResourceRegistry implements ApplicationContextAware {
+
+    private final Map<String, String> apiVersionPackageMap;
+    private final ObjectMapper objectMapper;
+
+    ApplicationContext applicationContext;
+
+    @Autowired
+    public ResourceRegistry(ObjectMapper objectMapper, @Qualifier (IAC_API_VERSIONS_PACKAGE_MAP) Map<String, String> apiVersionPackageMap) {
+        this.objectMapper = objectMapper;
+        this.apiVersionPackageMap = apiVersionPackageMap;
+    }
+
+    public <T extends Resource> List<T> convertResourceTypes(Object object) throws Exception {
+        return switch (object) {
+            case List<?> list -> convertResourceTypes(objectMapper.convertValue(list, new TypeReference<>(){}));
+            case Resource resource -> List.of(convertResourceType(resource));
+            case HashMap<?, ?> map -> List.of(convertResourceType(objectMapper.convertValue(map, Resource.class)));
+            default -> throw new BadRequestException("Cannot convert non-Resource(s) to Resource subclass");
+        };
+    }
+
+    public <T extends Resource> List<T> convertResourceTypes(List<Resource> resources) throws Exception {
+        List<T> specificResources = new ArrayList<>();
+
+        for (var r : resources) {
+            if (r == null) throw new BadRequestException("Cannot convert null resource to Resource (or subclass)");
+            specificResources.add(convertResourceType(r));
+        }
+
+        return specificResources;
+    }
+
+    public <T extends Resource> T convertResourceType(Object object) throws Exception {
+        return switch (object) {
+            case Resource resource -> convertResourceType(resource);
+            case HashMap<?, ?> map -> convertResourceType(objectMapper.convertValue(map, Resource.class));
+            default -> throw new BadRequestException("Cannot convert non-Resource(s) to Resource (or subclass)");
+        };
+    }
+
+    public <T extends Resource> T convertResourceType(Resource resource) throws Exception {
+        if (resource.apiVersion == null || resource.kind == null) throw new BadRequestException("Cannot convert non-Resource to Resource (or subclass)");
+        return objectMapper.convertValue(resource, getResourceType(resource.apiVersion, resource.kind));
+    }
+
+    public Resource clone(Resource resource) throws Exception {
+        return convertResourceType(resource);
+    }
+
+    public <T extends Resource> Class<T> getResourceType(String apiVersion, String kind) throws Exception {
+        try {
+            @SuppressWarnings("unchecked")
+            Class<T> clazz = (Class<T>) Class.forName(String.format("org.chthonios.iac.%s.%s", apiVersionPackageMap.get(apiVersion), kind));
+            return clazz;
+        } catch (ClassNotFoundException e) {
+            @SuppressWarnings("unchecked")
+            Class<T> crdType = (Class<T>) customResourceType(apiVersion, kind);
+            if (crdType != null)
+                return crdType;
+            else
+                throw new BadRequestException(String.format("Could not find Resource subclass or CRD for '%s/%s'", apiVersion, kind));
+        }
+    }
+
+    @Override
+    public void setApplicationContext(ApplicationContext applicationContext) throws BeansException {
+        this.applicationContext = applicationContext;
+    }
+
+    public ResourceController getController(String apiVersion, String kind) throws Exception {
+        var k = kind != null ? kind : "";
+        var v = StringUtils.isNotEmpty(apiVersion) ? apiVersion : getApiVersion(k);
+        try {
+            return applicationContext.getBean(v + "/" + k.toLowerCase() + "/controller", ResourceController.class);
+        } catch (BeansException e) {
+            return getControllerFactory().customResourceControllerFactory(v, k);
+        }
+    }
+
+    public ResourceControllerFactory getControllerFactory(){
+        return applicationContext.getBean(ResourceControllerFactory.class);
+    }
+
+    public ResourceService getResourceService() {
+        return applicationContext.getBean("resourceService",ResourceService.class);
+    }
+
+    public ResourceRepository getResourceRepository() {
+        return applicationContext.getBean(ResourceRepository.class);
+    }
+
+    public ResourceLocalCache getResourceLocalCache() {
+        return applicationContext.getBean(ResourceLocalCache.class);
+    }
+
+    public String getApiVersion(String kind) throws Exception {
+        return switch (getCanonicalKind(kind).toLowerCase()) {
+            case "configmap",
+                 "pod",
+                 "service" -> "v1";
+            case "aliases",
+                 "apigroup",
+                 "cryptograph",
+                 "customresourcedefinition",
+                 "doc",
+                 "document",
+                 "event",
+                 "expression",
+                 "namespace",
+                 "producer",
+                 "resource",
+                 "resourceindexpolicy",
+                 "resourcelogpolicy",
+                 "resourcelogpolicybinding",
+                 "resourceschema",
+                 "route",
+                 "ruleset",
+                 "rulesession",
+                 "predicate",
+                 "template"-> "iac.chthonios.org/v1";
+            case "authorizationpolicy" -> "security.istio.io/v1beta1";
+            case "serviceentry" -> "networking.istio.io/v1alpha3";
+            case "group",
+                 "role",
+                 "rolebinding",
+                 "user" -> "rbac.chthonios.org/v1";
+            default -> customResourceApiVersion(kind);
+        };
+    }
+
+    public String getCanonicalKind(String kind) throws Exception {
+        String ckind = getResourceLocalCache().getAliases().get(kind != null ? kind.toLowerCase() : null);
+        return ckind != null ? ckind.substring(ckind.lastIndexOf("/") + 1) : kind;
+    }
+
+    public Class<? extends Resource> customResourceType(String apiVersion, String kind) throws Exception {
+        var crds = getResourceLocalCache().getCustomResourceDefinitions();
+        var matches = crds.stream().filter(crd -> crd.getSpec().getKind().equalsIgnoreCase(kind) && crd.getSpec().getApiVersion().equalsIgnoreCase(apiVersion)).toList();
+        if (matches.isEmpty()) {
+            return null;
+        }
+        if (matches.size() == 1 && matches.getFirst().getSpec().isGlobal()) {
+            return GlobalResource.class;
+        }
+
+        return Resource.class;
+    }
+
+    public String customResourceApiVersion(String kind) throws Exception {
+        var ckind = getCanonicalKind(kind);
+        var cached = getResourceLocalCache().getApiVersions().get(ckind);
+        if (cached instanceof BadRequestException bre) {
+            throw bre;
+        }
+        if (cached instanceof String apiVersion) {
+            return apiVersion;
+        }
+        var crds = getResourceLocalCache().getCustomResourceDefinitions();
+        var candidates = crds.stream().filter(crd -> crd.getSpec().getKind().equalsIgnoreCase(kind)).toList();
+        if (candidates.size() > 1) {
+            var apis = candidates.stream().map(crd -> crd.getSpec().getApiVersion()).toList();
+            var err = new BadRequestException(String.format("Ambiguous unspecified apiVersion found for %s, candidates are [%s].", kind, apis));
+            getResourceLocalCache().getApiVersions().put(ckind, err);
+            throw err;
+        }
+        if (candidates.size() == 1) {
+            return candidates.getFirst().getSpec().getApiVersion();
+        }
+
+        var kinds = new ArrayList<String>();
+        var apis = new ArrayList<String>();
+        for (var crd : crds) {
+            if (ObjectUtils.isNotEmpty(crd.getSpec().getAliases()) && crd.getSpec().getAliases().stream().anyMatch(alias -> alias.equalsIgnoreCase(kind))) {
+                kinds.add(crd.getSpec().getKind());
+                apis.add(crd.getSpec().getApiVersion());
+            }
+        }
+        if (kinds.size() > 1) {
+            var err = new BadRequestException(String.format("Ambiguous unspecified apiVersion found for %s, candidates are [%s].", kind, apis));
+            getResourceLocalCache().getApiVersions().put(ckind, err);
+            throw err;
+        }
+        if (kinds.size() == 1) {
+            getResourceLocalCache().getApiVersions().put(ckind, apis.getFirst());
+            return apis.getFirst();
+        }
+        getResourceLocalCache().getApiVersions().put(ckind, "iac.chthonios.org/v1");
+        return "iac.chthonios.org/v1";
+    }
+
+    public void confirmVerbSupported(String kind, String verb) throws Exception {
+        var apiVersion = getApiVersion(kind);
+        var group = apiVersion.substring(0, apiVersion.lastIndexOf("/"));
+        var version = apiVersion.substring(apiVersion.lastIndexOf("/") + 1);
+        ApiGroup apiGroup = null;
+        try {
+            apiGroup = getResourceLocalCache().findApiGroup(group);
+        } catch (ResourceNotFoundException rnf){
+            // if the ApiGroup is not found, then allow the verb and delegate to the in-built controller verbs
+            return;
+        }
+        var matchingVersions = apiGroup.getSpec().getVersions().stream().filter(v -> v.getPath().equalsIgnoreCase(version)).toList();
+        if (!matchingVersions.isEmpty()) {
+            var resource = matchingVersions.getFirst().getResources().stream().filter(r -> r.getKind().equalsIgnoreCase(kind)).toList();
+            if (!resource.isEmpty() && resource.getFirst().getVerbs().stream().noneMatch(v -> v.equalsIgnoreCase(verb)))
+                throw new BadRequestException(String.format("%s not supported for %s/%s", verb.substring(0, 1).toUpperCase() + verb.substring(1), apiVersion, kind));
+        }
+    }
+}

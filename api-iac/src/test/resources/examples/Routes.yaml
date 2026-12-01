@@ -1,0 +1,19 @@
+apiVersion: iac.chthonios.org/v1
+kind: Route
+metadata:
+  namespace: test-ns
+  name: my-route
+spec:
+  id: "my-route-id"
+  dsl : yaml
+  definition:
+    - route:
+        id: "my-route-id"
+        from:
+          uri: "timer:tick?period=10s"
+          steps:
+            - setBody:
+                constant: "Hello World!"
+            - log: "oooh -> ${body}"
+            - to:
+                uri: "log:test-ns/my-route?level=INFO"

@@ -1,0 +1,9 @@
+apiVersion: iac.chthonios.org/v1
+kind: Cryptograph
+metadata:
+  name: my-cryptograph
+spec:
+  key: blah
+  passphrase: 'this is my passphrase'
+  salt: 'salty dogs'
+  iterations : 10
