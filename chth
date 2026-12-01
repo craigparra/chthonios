@@ -1,0 +1,173 @@
+#!/bin/bash
+# setup vars
+if [ -z "${X_CHTH_BASE_URL}" ]; then
+  X_CHTH_BASE_URL=https://localhost:8080/cli/v1/
+fi
+if [ -z "${X_CHTH_BASE_AUTH_URL}" ]; then
+  X_CHTH_BASE_AUTH_URL=$X_CHTH_BASE_URL/esb/iam/v1
+  X_CHTH_BASE_AUTH_URL=https://localhost:8080/iam/v1
+fi
+if [ -z "${X_CHTH_CLI_CHANNEL}" ]; then
+  X_CHTH_CLI_CHANNEL=console
+fi
+if [ -z "${X_CHTH_HOME}" ]; then
+  X_CHTH_HOME=~/.tlc
+fi
+if [ -z "${X_CHTH_CREDENTIAL_FILE}" ]; then
+  X_CHTH_CREDENTIAL_FILE=credential
+fi
+# handle login subcommand locally
+if [ "$1" == "login" ]; then
+  echo -n Username:
+  read X_CHTH_USERNAME
+  echo -n Password:
+  read -s X_CHTH_PASSWORD
+  echo
+  X_CHTH_AUTH_BASIC=$(echo -n ${X_CHTH_USERNAME}:${X_CHTH_PASSWORD} | base64)
+  X_CHTH_AUTH_TTL=0
+  X_CHTH_AUTH_IDLE=1800000
+  if [ "$2" == "-r" ] || [ "$2" == "--remember-me" ]; then
+    X_CHTH_AUTH_TTL=604800000
+    X_CHTH_AUTH_IDLE=259200000
+  fi;
+  X_CHTH_AUTH_RESP=$(curl -X GET -sw "%{http_code}" \
+  -H "authorization: Basic $X_CHTH_AUTH_BASIC" \
+  -H 'accept: text/plain' \
+  -H 'x-chth-iam-token-type: uuid' \
+  -H "x-chth-iam-token-ttl: $X_CHTH_AUTH_TTL" \
+  -H "x-chth-iam-token-idle: $X_CHTH_AUTH_IDLE" \
+  "$X_CHTH_BASE_AUTH_URL/auth/token")
+
+  X_CHTH_AUTH_OUT=${X_CHTH_AUTH_RESP::${#X_CHTH_AUTH_RESP}-3}
+  X_CHTH_AUTH_STATUS=$(echo -n $X_CHTH_AUTH_RESP | grep -o '...$')
+
+  if [[ $X_CHTH_AUTH_STATUS != 200 ]]; then
+    echo $X_CHTH_AUTH_OUT 1>&2
+    exit 1
+  else
+    mkdir -p `dirname ${X_CHTH_HOME}/${X_CHTH_CREDENTIAL_FILE}`
+    echo -n $X_CHTH_AUTH_OUT > ${X_CHTH_HOME}/${X_CHTH_CREDENTIAL_FILE}
+    echo Success
+    exit 0
+  fi
+fi
+
+X_CHTH_AUTH_BEARER_TOKEN=$(cat ${X_CHTH_HOME}/${X_CHTH_CREDENTIAL_FILE} 2>/dev/null)
+
+# look for file and stdin input
+infile=""
+for (( i=1; i <= "$#"; i++ )); do
+    np1=$((${i}+1))
+    current=${!i}
+    next=${!np1}
+    if [[ "$current" == "--file" ]] || [[ "$current" == "-f" ]]; then
+       infile=$next
+    fi
+    if [[ "$current" == --file=* ]]; then
+       infile=${current:7}
+    fi
+    if [[ "$current" == -f=* ]]; then
+       infile=${current:3}
+    fi
+done
+
+X_CHTH_CLI_METHOD=GET
+X_CHTH_CLI_POST_CONTENT_TYPE='text/plain'
+if [[ "$infile" != "" ]]; then
+   X_CHTH_CLI_POST_DATA="$infile"
+fi
+if [[ "$infile" == *.yaml ]]; then
+   X_CHTH_CLI_POST_CONTENT_TYPE="application/yaml"
+fi
+if [[ "$infile" == *.yml ]]; then
+   X_CHTH_CLI_POST_CONTENT_TYPE="application/yaml"
+fi
+if [[ "$infile" == *.json ]]; then
+   X_CHTH_CLI_POST_CONTENT_TYPE="application/json"
+fi
+
+for (( i=1; i <= "$#"; i++ )); do
+    np1=$((${i}+1))
+    current=${!i}
+    next=${!np1}
+    if [[ "$current" == "--content-type" ]] || [[ "$current" == "-ct" ]]; then
+       X_CHTH_CLI_POST_CONTENT_TYPE=$next
+    fi
+    if [[ "$current" == --content-type=* ]]; then
+       X_CHTH_CLI_POST_CONTENT_TYPE=${current:15}
+    fi
+    if [[ "$current" == -ct=* ]]; then
+       X_CHTH_CLI_POST_CONTENT_TYPE=${current:4}
+    fi
+done
+
+X_CHTH_CLI_ACCEPT='text/plain'
+for (( i=1; i <= "$#"; i++ )); do
+    np1=$((${i}+1))
+    current=${!i}
+    next=${!np1}
+    if [[ "$current" == "--output" ]] || [[ "$current" == "-o" ]]; then
+       X_CHTH_CLI_ACCEPT=$next
+    fi
+    if [[ "$current" == --output=* ]]; then
+       X_CHTH_CLI_ACCEPT=${current:9}
+    fi
+    if [[ "$current" == -o=* ]]; then
+       X_CHTH_CLI_ACCEPT=${current:3}
+    fi
+done
+
+if [[ "$infile" == "" ]]; then
+X_CHTH_CLI_RESP=$(curl -X GET -sw "%{http_code}" \
+  -H "authorization: Bearer $X_CHTH_AUTH_BEARER_TOKEN" \
+  -H "accept: $X_CHTH_CLI_ACCEPT" \
+  -H "x-chth-cli-channel: $X_CHTH_CLI_CHANNEL" \
+  -H "x-chth-cli-arg1: $1" \
+  -H "x-chth-cli-arg2: $2" \
+  -H "x-chth-cli-arg3: $3" \
+  -H "x-chth-cli-arg4: $4" \
+  -H "x-chth-cli-arg5: $5" \
+  -H "x-chth-cli-arg6: $6" \
+  -H "x-chth-cli-arg7: $7" \
+  -H "x-chth-cli-arg8: $8" \
+  -H "x-chth-cli-arg9: $9" \
+  -H "x-chth-cli-arg10: ${10}" \
+  -H "x-chth-cli-arg11: ${11}" \
+  -H "x-chth-cli-arg12: ${12}" \
+  -H "x-chth-cli-arg13: ${13}" \
+  -H "x-chth-cli-arg14: ${14}" \
+  "$X_CHTH_BASE_URL")
+else
+  X_CHTH_CLI_RESP=$(curl -X POST -sw "%{http_code}" \
+    -H "authorization: Bearer $X_CHTH_AUTH_BEARER_TOKEN" \
+    -H "accept: $X_CHTH_CLI_ACCEPT" \
+    -H "Content-Type: $X_CHTH_CLI_POST_CONTENT_TYPE" \
+    -H 'x-chth-cli-channel: console' \
+    -H "x-chth-cli-arg1: $1" \
+    -H "x-chth-cli-arg2: $2" \
+    -H "x-chth-cli-arg3: $3" \
+    -H "x-chth-cli-arg4: $4" \
+    -H "x-chth-cli-arg5: $5" \
+    -H "x-chth-cli-arg6: $6" \
+    -H "x-chth-cli-arg7: $7" \
+    -H "x-chth-cli-arg8: $8" \
+    -H "x-chth-cli-arg9: $9" \
+    -H "x-chth-cli-arg10: ${10}" \
+    -H "x-chth-cli-arg11: ${11}" \
+    -H "x-chth-cli-arg12: ${12}" \
+    -H "x-chth-cli-arg13: ${13}" \
+    -H "x-chth-cli-arg14: ${14}" \
+    --data-binary @$X_CHTH_CLI_POST_DATA \
+    "$X_CHTH_BASE_URL")
+fi
+
+X_CHTH_CLI_OUT=${X_CHTH_CLI_RESP::${#X_CHTH_CLI_RESP}-3}
+X_CHTH_CLI_STATUS=$(echo -n $X_CHTH_CLI_RESP | grep -o '...$')
+
+if [[ $X_CHTH_CLI_STATUS != 200 ]]; then
+  echo -n "$X_CHTH_CLI_OUT" 1>&2
+  exit 1
+else
+  mkdir -p `dirname ${X_CHTH_HOME}/${X_CHTH_CREDENTIAL_FILE}`
+  echo -n "$X_CHTH_CLI_OUT"
+fi
