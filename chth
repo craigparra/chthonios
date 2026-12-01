@@ -11,7 +11,7 @@ if [ -z "${X_CHTH_CLI_CHANNEL}" ]; then
   X_CHTH_CLI_CHANNEL=console
 fi
 if [ -z "${X_CHTH_HOME}" ]; then
-  X_CHTH_HOME=~/.tlc
+  X_CHTH_HOME=~/.chth
 fi
 if [ -z "${X_CHTH_CREDENTIAL_FILE}" ]; then
   X_CHTH_CREDENTIAL_FILE=credential
