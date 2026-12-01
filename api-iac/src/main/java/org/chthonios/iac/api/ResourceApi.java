@@ -33,8 +33,7 @@ import static org.chthonios.core.conf.Properties.IAC_API_PATH;
 @OpenAPIDefinition(info = @Info(title = "Chthonios"))
 @Tag(name = "IAC Service", description = "This service is the Integration as Code (IAC) service — a declarative, Kubernetes-inspired\n" +
         "control plane for the bus. Camel routes, Drools rule sets, JSON schemas, templates, notifications, RBAC and custom\n" +
-        "resource definitions are applied as YAML and reconciled at runtime. It also supports the \"launch V2\" initiative for\n" +
-        "provisioning infrastructure (virtual machines, containers, etc & their dependencies, such directory groups, DNS records and the like)", externalDocs = @ExternalDocumentation(description = "Source Code Repository", url = "https://github.com/craigparra/chthonios"))
+        "resource definitions are applied as YAML and reconciled at runtime.", externalDocs = @ExternalDocumentation(description = "Source Code Repository", url = "https://github.com/craigparra/chthonios"))
 @RestController()
 @RequestMapping(IAC_API_PATH)
 @CrossOrigin

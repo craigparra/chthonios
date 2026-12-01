@@ -28,8 +28,7 @@ import static org.chthonios.core.bus.Headers.CLI_ARGS;
 import static org.chthonios.core.conf.Properties.CLI_API_PATH;
 
 @OpenAPIDefinition(info = @Info(title = "Chthonios"))
-@Tag(name = "CLI Service", description = "This service ...,\n" +
-        "supporting the \"launch V2\" initiative for provisioning infrastructure (virtual machines, containers, etc & their dependencies, such directory groups, DNS records and the like)", externalDocs = @ExternalDocumentation(description = "Source Code Repository", url = "https://github.com/craigparra/chthonios"))
+@Tag(name = "CLI Service", description = "CLI service interface.", externalDocs = @ExternalDocumentation(description = "Source Code Repository", url = "https://github.com/craigparra/chthonios"))
 /**
  * REST controller exposing the Chthonios CLI service over HTTP.
  *

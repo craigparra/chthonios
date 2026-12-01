@@ -65,49 +65,4 @@ public class PredicateTests extends AbstractIacServiceTest {
         var resource = resourceRegistry.convertResourceType(fromYaml(result));
         Assertions.assertNotNull(resource);
     }
-
-    @Test
-    public void simplePredicateMatches() throws Exception {
-        var resourceContent = """
-                apiVersion: iac.chthonios.org/v1
-                kind: Predicate
-                metadata:
-                  name: a-second-predicate
-                  namespace: test-predicates
-                spec:
-                  lang: groovy
-                  expression: "body[0].metadata.name == 'RHEL-sandbox-server-2'"
-                """;
-        // note, the yaml content is marshalled as an array
-        var vmContent = """
-                apiVersion: launch.chthonios.org/v2
-                kind: LaunchVirtualMachine
-                metadata:
-                  namespace: launch-sandbox
-                  name: RHEL-sandbox-server-2
-                  annotations:
-                    here: there
-                    one: two
-                spec:
-                  displayName: Craig's second RHEL sandbox demo
-                  buildspec: RHEL9-Base.launch-system
-                  cmdbEnvironmentRef: Development.cmdb-system
-                """;
-
-        mvc.perform(MockMvcRequestBuilders.post("/apply")
-                        .content(resourceContent)
-                        .contentType("application/yaml")
-                        .header(IAM_PASSPHRASE, "changeit")
-                        .accept("application/json"))
-                .andExpect(status().isOk());
-
-        var result = mvc.perform(MockMvcRequestBuilders.post("/namespaces/test-predicates/predicates/a-second-predicate/matches")
-                        .content(vmContent)
-                        .contentType("application/yaml")
-                        .header(IAM_PASSPHRASE, "changeit")
-                        .accept("application/json"))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-
-        Assertions.assertEquals("true", result);
-    }
 }

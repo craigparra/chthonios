@@ -23,7 +23,7 @@ public class StringUtilsTests {
                 " A ",
                 "SELECT * FROM users WHERE id = 1;",
                 "   \n   \t   ",
-                "Launch - Deployment Is Sad"
+                "Deployment Is Sad"
         };
 
         String[] expected = {
@@ -37,7 +37,7 @@ public class StringUtilsTests {
                 "a",
                 "select-from-users-where-id-1",
                 "",
-                "launch-deployment-is-sad"
+                "deployment-is-sad"
         };
 
         for (int i = 0; i < testStrings.length; i++) {
