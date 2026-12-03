@@ -53,7 +53,7 @@ public class DocumentStoresConf implements EnvironmentAware  {
         var stores = environment.getProperty("chthonios.service.iac.document.stores","").split(",");
         var documentStores = new HashMap<String,DocumentStore>();
         var defaultStore = new DocumentStore("default");
-        defaultStore.setMaxSize(50000);
+        defaultStore.setMaxSize(Long.parseLong(defaultMaxSize));
 
         defaultStore.setType("crdb");
         documentStores.put("default",defaultStore);

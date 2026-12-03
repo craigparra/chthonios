@@ -28,6 +28,18 @@ class MimeUtilsTest {
         // Image types — JVM file-name map resolves .jpg/.png before the custom map
         "photo.jpg,     image/jpeg",
         "logo.png,      image/png",
+        // RDF and semantic web
+        "index.ttl,     text/turtle",
+        "data.nt,       application/n-triples",
+        "data.nq,       application/n-quads",
+        "data.trig,     application/trig",
+        "rules.n3,      text/n3",
+        "context.jsonld, application/ld+json",
+        "schema.rdf,    application/rdf+xml",
+        "ontology.owl,  application/rdf+xml",
+        // Data
+        "resources.yaml, application/yaml",
+        "resources.yml, application/yaml",
         // Unknown extension falls back to octet-stream
         "file.xyz123,   application/octet-stream",
     })

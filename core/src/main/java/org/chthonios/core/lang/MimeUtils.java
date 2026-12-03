@@ -65,9 +65,21 @@ public class MimeUtils {
         fileExtensionMap.put("txt", "text/plain");
         fileExtensionMap.put("rtf", "application/rtf");
         fileExtensionMap.put("pdf", "application/pdf");
-        fileExtensionMap.put("jpg", "image/x-citrix-jpeg");
-        fileExtensionMap.put("jpeg", "image/x-citrix-jpeg");
-        fileExtensionMap.put("png", "image/image/x-png");
+        fileExtensionMap.put("jpg", "image/jpeg");
+        fileExtensionMap.put("jpeg", "image/jpeg");
+        fileExtensionMap.put("png", "image/png");
+        // RDF and semantic web
+        fileExtensionMap.put("ttl", "text/turtle");
+        fileExtensionMap.put("nt", "application/n-triples");
+        fileExtensionMap.put("nq", "application/n-quads");
+        fileExtensionMap.put("trig", "application/trig");
+        fileExtensionMap.put("n3", "text/n3");
+        fileExtensionMap.put("jsonld", "application/ld+json");
+        fileExtensionMap.put("rdf", "application/rdf+xml");
+        fileExtensionMap.put("owl", "application/rdf+xml");
+        // Data
+        fileExtensionMap.put("yaml", "application/yaml");
+        fileExtensionMap.put("yml", "application/yaml");
     }
 
     /**

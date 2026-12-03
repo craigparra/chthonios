@@ -24,6 +24,15 @@ deployment.
 
 ### Changed
 
+- The default document store's maximum upload size is read from
+  `chthonios.service.iac.document.stores.default.max.size` (default 50000 bytes). It was fixed at 50000,
+  and the property was ignored. `application-default.properties` in `api-iac` sets it to 20000000
+  (20 MB).
+- `DocumentsApi` takes a document's content type from the multipart part's own `Content-Type` when the
+  `x-chth-content-type` header and the `content-type` query parameter are both absent. It falls back to
+  the file extension only when the part's type is missing or `application/octet-stream`. Previously
+  the part's type was ignored.
+
 - **Breaking:** JMS request/reply producer URIs in `org.chthonios.core.conf.Properties` default to
   Camel temporary reply queues instead of named exclusive reply queues (`replyToType=Exclusive`).
   Activate the `amq-exclusive-reply-to` profile to keep the previous queues. Brokers must allow
@@ -38,6 +47,12 @@ deployment.
     which used the gateway's consumer URI.
 
 ### Fixed
+
+- `MimeUtils.getMimeType` knows RDF and data formats, which previously fell back to
+  `application/octet-stream`: `.ttl` (`text/turtle`), `.nt`, `.nq`, `.trig`, `.n3`, `.jsonld`, `.rdf` and
+  `.owl` (`application/rdf+xml`), and `.yaml`/`.yml` (`application/yaml`). Its `.jpg`/`.jpeg` and
+  `.png` entries are `image/jpeg` and `image/png`, instead of `image/x-citrix-jpeg` and
+  `image/image/x-png`.
 
 - The secure IAM queue URI reads `chthonios.service.iam.queue.secure.uri` instead of sharing
   `chthonios.service.iam.queue.trusted.uri` with the trusted queue, so overriding one no longer points

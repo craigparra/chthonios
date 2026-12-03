@@ -221,6 +221,11 @@ public class DocumentsApi extends AbstractResourceApi {
         var ns = request.getHeader(IAC_NAMESPACE) != null ? request.getHeader(IAC_NAMESPACE) : namespace;
         var enc = request.getHeader(ENCODING) != null ? request.getHeader(ENCODING) : encoding;
         var ct = request.getHeader(CONTENT_TYPE) != null ? request.getHeader(CONTENT_TYPE) : contentType;
+        // Then the multipart part's own Content-Type, unless it's missing or the generic octet-stream.
+        if (ct == null && file.getContentType() != null && !file.getContentType().isBlank()
+                && !file.getContentType().equalsIgnoreCase("application/octet-stream")) {
+            ct = file.getContentType();
+        }
         ct = ct != null ? ct : MimeUtils.getMimeType(file.getOriginalFilename());
 
         var document = documentStore.put(file, ns, ct, enc);
