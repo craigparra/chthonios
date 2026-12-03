@@ -81,8 +81,10 @@ public class VersionsRoutes extends RouteBuilder implements InitializingBean {
     @Value(VERSIONS_DEPLOY_PIPELINE) private String deployPipeline;
 
     @Value(CACHE_QUEUE_URI) private String cacheUri;
-    @Value(CACHE_QUEUE_URI_FWD) private String cacheUriFwd;
-    @Value(CACHE_QUEUE_URI_SDK_PARAMS_VERSIONS) private String cacheUriParams;
+    @Value(CACHE_QUEUE_URI_FWD_VERSIONS_SIZE) private String cacheUriFwdSize;
+    @Value(CACHE_QUEUE_URI_FWD_VERSIONS_LIST) private String cacheUriFwdList;
+    @Value(CACHE_QUEUE_URI_FWD_VERSIONS_CLEAR) private String cacheUriFwdClear;
+    @Value(CACHE_QUEUE_URI_FWD_VERSIONS_PUSH) private String cacheUriFwdPush;
 
     ObjectMapper objectMapper;
 
@@ -183,15 +185,15 @@ public class VersionsRoutes extends RouteBuilder implements InitializingBean {
                 .setProperty(CACHE_SIZE).simple("${body}")
                 .log(LoggingLevel.INFO,"Polling results for "+CORRELATION_ID+" ${header["+CORRELATION_ID+"]} at route "+this.queueId)
                 .setHeader(CACHE_OPERATION).constant(CACHE_OPERATION_SIZE)
-                .to(String.format("%s-0",this.cacheUriFwd))
+                .to(this.cacheUriFwdSize)
                 .log(LoggingLevel.INFO,"${body} results so far for "+CORRELATION_ID+" ${header["+CORRELATION_ID+"]} at route "+this.queueId)
                 .end() // end loop
                 .log(LoggingLevel.INFO,"Fetching ${body} results for "+CORRELATION_ID+" ${header["+CORRELATION_ID+"]} at route "+this.queueId)
                 .setHeader(CACHE_OPERATION).constant(CACHE_OPERATION_LIST)
-                .to(String.format("%s-1%s",this.cacheUriFwd,cacheUriParams))
+                .to(this.cacheUriFwdList)
                 .log(LoggingLevel.INFO,"Clearing results for "+CORRELATION_ID+" ${header["+CORRELATION_ID+"]} at route "+this.queueId)
                 .setHeader(CACHE_OPERATION).constant(CACHE_OPERATION_CLEAR)
-                .to(String.format("%s-2%s",this.cacheUriFwd,cacheUriParams))
+                .to(this.cacheUriFwdClear)
                 .process(new Processor() {
                     @Override
                     public void process(Exchange exchange) throws Exception {
@@ -218,7 +220,7 @@ public class VersionsRoutes extends RouteBuilder implements InitializingBean {
                 .process(CORRELATION_PROCESSOR)
                 .setHeader(CACHE_OPERATION).constant(CACHE_OPERATION_PUSH)
                 .setBody().constant(this.versionString)
-                .to(String.format("%s-3%s",this.cacheUriFwd,cacheUriParams))
+                .to(this.cacheUriFwdPush)
                 .end();
     }
 }

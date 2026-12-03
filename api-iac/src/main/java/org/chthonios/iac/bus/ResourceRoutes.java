@@ -44,8 +44,8 @@ public class ResourceRoutes extends AbstractProcessor {
 
     Logger logger = LoggerFactory.getLogger(ResourceRoutes.class);
 
-    @Value(POLICY_QUEUE_URI_FWD)
-    private String policyGatewayUriFwd;
+    @Value(POLICY_QUEUE_URI_FWD_IAC)
+    private String policyGatewayUriFwdIac;
     @Value(AUDIENCE_IAC)
     private String iacAudience;
 
@@ -84,9 +84,9 @@ public class ResourceRoutes extends AbstractProcessor {
                 .to(format("log:%s%s",this.getClass(), groupLoggingParameters))
                 .setHeader(POLICY_AUDIENCE).constant(iacAudience)
                 .choice().when(groovy("headers['x-chth-iam-token'] != null"))
-                    // per-caller reply-to: distinct exclusive reply queue avoids crossover when
-                    // co-bundled (all-in-one) with other policy forwarders sharing the suffix
-                    .to(policyGatewayUriFwd + ".IAC")
+                    // own URI property: with exclusive reply queues (amq-exclusive-reply-to profile) it needs a
+                    // distinct reply queue to avoid crossover when co-bundled with other policy forwarders
+                    .to(policyGatewayUriFwdIac)
                     .removeHeader(POLICY_AUDIENCE)
                 .otherwise()
                     .removeHeader(IAM_AUTH_SUBJECT)

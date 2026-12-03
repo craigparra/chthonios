@@ -47,7 +47,7 @@ public class IamRoutes extends AbstractProcessor {
     private String trustedUri;
     @Value(VERSIONS_AUDIENCE)
     private String serviceAudience;
-    @Value(POLICY_QUEUE_URI)
+    @Value(POLICY_QUEUE_URI_FWD_IAM)
     private String policyGatewayUri;
 
     @Autowired

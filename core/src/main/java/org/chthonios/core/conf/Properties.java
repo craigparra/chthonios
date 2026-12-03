@@ -45,9 +45,11 @@ public class Properties {
     public static final String CACHE_QUEUE_ID_RECYCLE = "${chthonios.service.cache.recycle.id:Cache - Recycle}";
     public static final String CACHE_QUEUE_URI = "${chthonios.service.cache.queue.uri:jms:queue:PUBLIC.QUEUE.SERVICE.CACHE.REQ.V1}";
     public static final String CACHE_QUEUE_URI_RECYCLE = "${chthonios.service.cache.recycle.uri:jms:queue:PUBLIC.QUEUE.SERVICE.CACHE.V1.RECYCLE}";
-    public static final String CACHE_QUEUE_URI_FWD = "${chthonios.service.cache.queue.uri.fwd:jms:queue:PUBLIC.QUEUE.SERVICE.CACHE.REQ.V1?replyToType=Exclusive&replyTo=PUBLIC.QUEUE.SERVICE.CACHE.REP.V1.FWD.${chthonios.service.replyto.suffix}}";
-    public static final String CACHE_QUEUE_URI_SDK = "${chthonios.service.cache.queue.uri.sdk:jms:queue:PUBLIC.QUEUE.SERVICE.CACHE.REQ.V1?replyToType=Exclusive&replyTo=PUBLIC.QUEUE.SERVICE.CACHE.REP.V1.${chthonios.service.replyto.suffix}}";
-    public static final String CACHE_QUEUE_URI_SDK_PARAMS_VERSIONS = "${chthonios.service.cache.queue.sdk.params.versions:&requestTimeout=20000}";
+    public static final String CACHE_QUEUE_URI_FWD_VERSIONS_CLEAR = "${chthonios.service.cache.queue.uri.fwd.versions.clear:jms:queue:PUBLIC.QUEUE.SERVICE.CACHE.REQ.V1?requestTimeout=20000}";
+    public static final String CACHE_QUEUE_URI_FWD_VERSIONS_LIST = "${chthonios.service.cache.queue.uri.fwd.versions.list:jms:queue:PUBLIC.QUEUE.SERVICE.CACHE.REQ.V1?requestTimeout=20000}";
+    public static final String CACHE_QUEUE_URI_FWD_VERSIONS_PUSH = "${chthonios.service.cache.queue.uri.fwd.versions.push:jms:queue:PUBLIC.QUEUE.SERVICE.CACHE.REQ.V1?requestTimeout=20000}";
+    public static final String CACHE_QUEUE_URI_FWD_VERSIONS_SIZE = "${chthonios.service.cache.queue.uri.fwd.versions.size:jms:queue:PUBLIC.QUEUE.SERVICE.CACHE.REQ.V1}";
+    public static final String CACHE_QUEUE_URI_SDK = "${chthonios.service.cache.queue.uri.sdk:jms:queue:PUBLIC.QUEUE.SERVICE.CACHE.REQ.V1}";
     public static final String CACHE_RECYCLE_QUARTZ_CRONTAB = "${chthonios.service.cache.namespace.recycle.quartz.cron.tab:0+0+0+?+*+MON-SUN}";
     public static final String CACHE_RECYCLE_QUARTZ_ID = "${chthonios.service.cache.namespace.recycle.quartz.id:Cache - Recycle Schedule}";
     public static final String CACHE_RECYCLE_QUARTZ_URI = "${chthonios.service.cache.namespace.recycle.quartz.uri:master:cache/v1/recycle:quartz:PRIVILEGED.QUEUE.SERVICE.CACHE.V1.RECYCLE?cron=}";
@@ -58,7 +60,7 @@ public class Properties {
     public static final String CLI_API_PATH = "${chthonios.service.cli.api.path:}";
     public static final String CLI_QUEUE_ID = "${chthonios.service.cli.id:CLI - (Command Line Interface) Service - Public | Internal (API)}";
     public static final String CLI_QUEUE_URI = "${chthonios.service.cli.uri:jms:queue:PUBLIC.QUEUE.SERVICE.CLI.REQ.V1}";
-    public static final String CLI_QUEUE_URI_SDK = "${chthonios.service.cli.uri.sdk:jms:queue:PUBLIC.QUEUE.SERVICE.CLI.REQ.V1?requestTimeout=60000&replyToType=Exclusive&replyTo=PUBLIC.QUEUE.SERVICE.CLI.REP.V1.${chthonios.service.replyto.suffix}}";
+    public static final String CLI_QUEUE_URI_SDK = "${chthonios.service.cli.uri.sdk:jms:queue:PUBLIC.QUEUE.SERVICE.CLI.REQ.V1?requestTimeout=60000}";
     public static final String CLI_SERVICE_NAME = "${chthonios.service.name.cli:service-cli}";
 
     public static final String DATABASE_DATASTORE_PASSWORD_BLUE = "${chthonios.service.dbschemas.db.flyway.placeholders.datastore.password.blue:store}";
@@ -84,7 +86,7 @@ public class Properties {
     public static final String DATASTORE_NAMESPACE_STORE = "${chthonios.service.datastore.namespace.store:chthonios:datastore:admin}";
     public static final String DATASTORE_QUEUE_ID = "${chthonios.service.datastore.queue.id:Datastore - Service - Public (API)}";
     public static final String DATASTORE_QUEUE_URI = "${chthonios.service.datastore.queue.uri:jms:queue:PUBLIC.QUEUE.SERVICE.DATASTORE.REQ.V1}";
-    public static final String DATASTORE_QUEUE_URI_SDK = "${chthonios.service.datastore.queue.uri.sdk:jms:queue:PUBLIC.QUEUE.SERVICE.DATASTORE.REQ.V1?replyToType=Exclusive&replyTo=PUBLIC.QUEUE.SERVICE.DATASTORE.REP.V1.${chthonios.service.replyto.suffix}}";
+    public static final String DATASTORE_QUEUE_URI_SDK = "${chthonios.service.datastore.queue.uri.sdk:jms:queue:PUBLIC.QUEUE.SERVICE.DATASTORE.REQ.V1}";
     public static final String DATASTORE_SEQUENCE_TYPE_DEFAULT = "${chthonios.service.datastore.default.sequence.type:numeric}";
     public static final String DATASTORE_SERVICE_NAME = "${chthonios.service.name.datastore:service-datastore}";
     public static final String DATASTORE_URL_REDIRECT = "${chthonios.service.datastore.namespace.url-redirect:chthonios:datastore:url}";
@@ -99,7 +101,7 @@ public class Properties {
     public static final String ENCRYPTION_DEFAULT_SALT = "${chthonios.service.encryption.default.salt:changeit}";
     public static final String ENCRYPTION_QUEUE_ID = "${chthonios.service.encryption.queue.id:Encryption - Service - Public (API)}";
     public static final String ENCRYPTION_QUEUE_URI = "${chthonios.service.encryption.queue.uri:jms:queue:PUBLIC.QUEUE.SERVICE.ENCRYPTION.REQ.V1}";
-    public static final String ENCRYPTION_QUEUE_URI_SDK = "${chthonios.service.encryption.queue.uri.sdk:jms:queue:PUBLIC.QUEUE.SERVICE.ENCRYPTION.REQ.V1?replyToType=Exclusive&replyTo=PUBLIC.QUEUE.SERVICE.ENCRYPTION.REP.V1.${chthonios.service.replyto.suffix}}";
+    public static final String ENCRYPTION_QUEUE_URI_SDK = "${chthonios.service.encryption.queue.uri.sdk:jms:queue:PUBLIC.QUEUE.SERVICE.ENCRYPTION.REQ.V1}";
     public static final String ENCRYPTION_SERVICE_NAME = "${chthonios.service.name.encryption:service-encryption}";
 
     public static final String EXCHANGE_PROPERTY_AUTH_DETAILS = "authenticationDetails";
@@ -108,7 +110,7 @@ public class Properties {
     public static final String HEALTH_MAX_STARTUP_ATTEMPTS = "${chthonios.service.health.max.startup.attempts:16}";
     public static final String HEALTH_QUEUE_ID = "${chthonios.service.health.queue.id:Health - Public (API)}";
     public static final String HEALTH_QUEUE_URI = "${chthonios.service.health.queue.uri:jms:queue:PUBLIC.QUEUE.SERVICE.HEALTH.REQ.V1.#{'${chthonios.service.health.category:COMMON}'.toUpperCase()}}";
-    public static final String HEALTH_QUEUE_URI_SDK = "${chthonios.service.health.queue.uri.sdk:jms:queue:PUBLIC.QUEUE.SERVICE.HEALTH.REQ.V1.#{'${chthonios.service.health.category:COMMON}'.toUpperCase()}?replyToType=Exclusive&replyTo=PUBLIC.QUEUE.SERVICE.HEALTH.REP.V1.${chthonios.service.replyto.suffix}}";
+    public static final String HEALTH_QUEUE_URI_SDK = "${chthonios.service.health.queue.uri.sdk:jms:queue:PUBLIC.QUEUE.SERVICE.HEALTH.REQ.V1.#{'${chthonios.service.health.category:COMMON}'.toUpperCase()}}";
 
     public static final String HTTP_PARALLEL_QUEUE_SUFFIX = "${chthonios.adapter.http.parallel.queue.suffix:.BATCH}";
 
@@ -158,9 +160,9 @@ public class Properties {
     public static final String IAC_QUEUE_URI_EVENT_PARAMS = "${chthonios.service.iac.event.queue.uri.params:?concurrentConsumers=200&maxConcurrentConsumers=200}";
     public static final String IAC_QUEUE_URI_EVENT_SDK_PARAMS = "${chthonios.service.iac.event.queue.uri.sdk.params:?requestTimeout=60000}";
     public static final String IAC_QUEUE_URI_PRIVILEGED = "${chthonios.service.iac.privileged.consumer.queue.uri:jms:queue:PRIVILEGED.QUEUE.SERVICE.IAC.REQ.V1?concurrentConsumers=200&maxConcurrentConsumers=200}";
-    public static final String IAC_QUEUE_URI_PRIVILEGED_FWD = "${chthonios.service.iac.privileged.producer.queue.uri.fwd:jms:queue:PRIVILEGED.QUEUE.SERVICE.IAC.REQ.V1?requestTimeout=60000&replyToType=Exclusive&replyTo=PRIVILEGED.QUEUE.SERVICE.IAC.REP.V1.FWD.${chthonios.service.replyto.suffix}}";
-    public static final String IAC_QUEUE_URI_PRIVILEGED_FWD_IAC = "${chthonios.service.iac.privileged.producer.queue.uri.fwd.iac:jms:queue:PRIVILEGED.QUEUE.SERVICE.IAC.REQ.V1?requestTimeout=60000&replyToType=Exclusive&replyTo=PRIVILEGED.QUEUE.SERVICE.IAC.REP.V1.FWD.IAC.${chthonios.service.replyto.suffix}}";
-    public static final String IAC_QUEUE_URI_PRIVILEGED_SDK = "${chthonios.service.iac.privileged.producer.queue.uri.sdk:jms:queue:PRIVILEGED.QUEUE.SERVICE.IAC.REQ.V1?requestTimeout=60000&replyToType=Exclusive&replyTo=PRIVILEGED.QUEUE.SERVICE.IAC.REP.V1.${chthonios.service.replyto.suffix}}";
+    public static final String IAC_QUEUE_URI_PRIVILEGED_FWD = "${chthonios.service.iac.privileged.producer.queue.uri.fwd:jms:queue:PRIVILEGED.QUEUE.SERVICE.IAC.REQ.V1?requestTimeout=60000}";
+    public static final String IAC_QUEUE_URI_PRIVILEGED_FWD_IAC = "${chthonios.service.iac.privileged.producer.queue.uri.fwd.iac:jms:queue:PRIVILEGED.QUEUE.SERVICE.IAC.REQ.V1?requestTimeout=60000}";
+    public static final String IAC_QUEUE_URI_PRIVILEGED_SDK = "${chthonios.service.iac.privileged.producer.queue.uri.sdk:jms:queue:PRIVILEGED.QUEUE.SERVICE.IAC.REQ.V1?requestTimeout=60000}";
     public static final String IAC_QUEUE_URI_SDK = "${chthonios.service.iac.uri.sdk:jms:queue:INTERNAL.QUEUE.SERVICE.IAC.REQ.V1?requestTimeout=60000}";
     public static final String IAC_SERVICE_NAME = "${chthonios.service.name.iac:service-iac}";
     public static final String IAC_TOPIC_URI_EVENT = "${chthonios.service.iac.event.topic.uri:jms:topic:PRIVILEGED.TOPIC.SERVICE.IAC.V1.EVENT?concurrentConsumers=1&maxConcurrentConsumers=1}";
@@ -191,12 +193,12 @@ public class Properties {
     public static final String IAM_QUEUE_ID_SECURE = "${chthonios.service.iam.queue.id:IAM - Secure}";
     public static final String IAM_QUEUE_ID_TRUSTED = "${chthonios.service.iam.queue.id:IAM - Trusted}";
     public static final String IAM_QUEUE_URI = "${chthonios.service.iam.queue.uri:jms:queue:INTERNAL.QUEUE.SERVICE.IAM.REQ.V1}";
-    public static final String IAM_QUEUE_URI_FWD = "${chthonios.service.iam.queue.uri.fwd:jms:queue:INTERNAL.QUEUE.SERVICE.IAM.REQ.V1?replyToType=Exclusive&replyTo=INTERNAL.QUEUE.SERVICE.IAM.REP.V1.FWD.${chthonios.service.replyto.suffix}}";
-    public static final String IAM_QUEUE_URI_SDK = "${chthonios.service.iam.queue.uri.sdk:jms:queue:INTERNAL.QUEUE.SERVICE.IAM.REQ.V1?replyToType=Exclusive&replyTo=INTERNAL.QUEUE.SERVICE.IAM.REP.V1.${chthonios.service.replyto.suffix}}";
-    public static final String IAM_QUEUE_URI_SECURE = "${chthonios.service.iam.queue.trusted.uri:jms:queue:INTERNAL.QUEUE.SERVICE.IAM.REQ.V1.SECURE}";
-    public static final String IAM_QUEUE_URI_SECURE_SDK = "${chthonios.service.iam.queue.secure.uri.sdk:jms:queue:INTERNAL.QUEUE.SERVICE.IAM.REQ.V1.SECURE?replyToType=Exclusive&replyTo=INTERNAL.QUEUE.SERVICE.IAM.REP.V1.SECURE.${chthonios.service.replyto.suffix}}";
+    public static final String IAM_QUEUE_URI_FWD = "${chthonios.service.iam.queue.uri.fwd:jms:queue:INTERNAL.QUEUE.SERVICE.IAM.REQ.V1}";
+    public static final String IAM_QUEUE_URI_SDK = "${chthonios.service.iam.queue.uri.sdk:jms:queue:INTERNAL.QUEUE.SERVICE.IAM.REQ.V1}";
+    public static final String IAM_QUEUE_URI_SECURE = "${chthonios.service.iam.queue.secure.uri:jms:queue:INTERNAL.QUEUE.SERVICE.IAM.REQ.V1.SECURE}";
+    public static final String IAM_QUEUE_URI_SECURE_SDK = "${chthonios.service.iam.queue.secure.uri.sdk:jms:queue:INTERNAL.QUEUE.SERVICE.IAM.REQ.V1.SECURE}";
     public static final String IAM_QUEUE_URI_TRUSTED = "${chthonios.service.iam.queue.trusted.uri:jms:queue:INTERNAL.QUEUE.SERVICE.IAM.REQ.V1.TRUSTED}";
-    public static final String IAM_QUEUE_URI_TRUSTED_SDK = "${chthonios.service.iam.queue.trusted.uri.sdk:jms:queue:INTERNAL.QUEUE.SERVICE.IAM.REQ.V1.TRUSTED?replyToType=Exclusive&replyTo=INTERNAL.QUEUE.SERVICE.IAM.REP.V1.TRUSTED.${chthonios.service.replyto.suffix}}";
+    public static final String IAM_QUEUE_URI_TRUSTED_SDK = "${chthonios.service.iam.queue.trusted.uri.sdk:jms:queue:INTERNAL.QUEUE.SERVICE.IAM.REQ.V1.TRUSTED}";
     public static final String IAM_RESERVED_ISSUER_ALGORITHM = "${chthonios.service.iam.reserved.issuer.algorithm:HS256}";
     public static final String IAM_RESERVED_ISSUER_NAME = "${chthonios.service.iam.reserved.issuer.name:Chthonios}";
     public static final String IAM_RESERVED_ISSUER_SECRET = "${chthonios.service.iam.reserved.issuer.secret:changeit}";
@@ -208,11 +210,12 @@ public class Properties {
     public static final String JWT_ISSUER_DEFAULT_TTL = "${chthonios.service.jwt.issuer.default.ttl.seconds:1800}";
     public static final String JWT_QUEUE_ID = "${chthonios.service.jwt.queue.id:JWT - (JSON Web Tokens) Service - Public (API)}";
     public static final String JWT_QUEUE_URI = "${chthonios.service.jwt.queue.uri:jms:queue:PUBLIC.QUEUE.SERVICE.JWT.REQ.V1}";
-    public static final String JWT_QUEUE_URI_SDK = "${chthonios.service.jwt.queue.uri.sdk:jms:queue:PUBLIC.QUEUE.SERVICE.JWT.REQ.V1?replyToType=Exclusive&replyTo=PUBLIC.QUEUE.SERVICE.JWT.REP.V1.${chthonios.service.replyto.suffix}}";
+    public static final String JWT_QUEUE_URI_SDK = "${chthonios.service.jwt.queue.uri.sdk:jms:queue:PUBLIC.QUEUE.SERVICE.JWT.REQ.V1}";
     public static final String JWT_RESERVED_ISSUER_1_NAME = "${chthonios.service.jwt.reserved.issuer.1.name:Chthonios}";
     public static final String JWT_RESERVED_ISSUER_1_PASSPHRASE = "${chthonios.service.jwt.reserved.issuer.1.passphrase:changeit}";
     public static final String JWT_SERVICE_NAME = "${chthonios.service.name.jwt:service-jwt}";
 
+    public static final String LDAP_API_PATH = "${chthonios.adapter.ldap.api.path:}";
     public static final String LDAP_DEFAULT_BASE = "${chthonios.adapter.ldap.default.base:ou=people,dc=dev,dc=chthonios,dc=org}";
     public static final String LDAP_DEFAULT_PAGE_SIZE = "${chthonios.adapter.ldap.default.page.size:1000}";
     public static final String LDAP_DEFAULT_SCOPE = "${chthonios.adapter.ldap.default.scope:subtree}";
@@ -221,7 +224,7 @@ public class Properties {
     public static final String LDAP_PROPERTIES_PREFIX = "chthonios.adapter.ldap";
     public static final String LDAP_QUEUE_ID = "${chthonios.adapter.ldap.queue.id:LDAP - Adapter}";
     public static final String LDAP_QUEUE_URI = "${chthonios.adapter.ldap.queue.uri:jms:queue:PRIVILEGED.QUEUE.ADAPTER.INBOUND.LDAP.REQ.V1}";
-    public static final String LDAP_QUEUE_URI_SDK = "${chthonios.adapter.ldap.queue.uri.sdk:jms:queue:PRIVILEGED.QUEUE.ADAPTER.INBOUND.LDAP.REQ.V1?replyToType=Exclusive&replyTo=PRIVILEGED.QUEUE.ADAPTER.INBOUND.LDAP.REP.V1.${chthonios.service.replyto.suffix}}";
+    public static final String LDAP_QUEUE_URI_SDK = "${chthonios.adapter.ldap.queue.uri.sdk:jms:queue:PRIVILEGED.QUEUE.ADAPTER.INBOUND.LDAP.REQ.V1}";
     public static final String LDAP_SERVICE_NAME = "${chthonios.service.name.ldap:adapter-ldap}";
     public static final String LDAP_USER_BASE_PRIVILEGED = "${chthonios.adapter.ldap.user.base.privileged:OU=Accounts,OU=RBAC,dc=dev,dc=chthonios,dc=org}";
     public static final String LDAP_USER_BASE_SERVICE = "${chthonios.adapter.ldap.user.base.svc:OU=Service Accounts,OU=RBAC,dc=dev,dc=chthonios,dc=org}";
@@ -232,12 +235,15 @@ public class Properties {
 
     public static final String POLICY_ENTRA_CLIENT_ID = "${chthonios.gateway.policy.entra.client-id}";
     public static final String POLICY_ENTRA_ISSUER_URI = "${chthonios.gateway.policy.entra.issuer-uri}";
+    public static final String POLICY_API_PATH = "${chthonios.gateway.policy.api.path:}";
     public static final String POLICY_QUEUE_ID = "${chthonios.gateway.policy.queue.id:Policy - Gateway}";
     public static final String POLICY_QUEUE_ID_NOOP = "${chthonios.gateway.policy.queue.id:Policy - No-Operation Forward}";
     public static final String POLICY_QUEUE_URI = "${chthonios.gateway.policy.queue.uri:jms:queue:INTERNAL.QUEUE.GATEWAY.POLICY.REQ.V1?concurrentConsumers=200&maxConcurrentConsumers=200}";
     public static final String POLICY_QUEUE_URI_NOOP = "${chthonios.gateway.policy.queue.noop.uri:direct:policy-forward-noop}";
-    public static final String POLICY_QUEUE_URI_FWD = "${chthonios.gateway.policy.queue.uri.fwd:jms:queue:INTERNAL.QUEUE.GATEWAY.POLICY.REQ.V1?requestTimeout=60000&replyToType=Exclusive&replyTo=INTERNAL.QUEUE.GATEWAY.POLICY.REP.V1.FWD.${chthonios.service.replyto.suffix}}";
-    public static final String POLICY_QUEUE_URI_SDK = "${chthonios.gateway.policy.queue.uri.sdk:jms:queue:INTERNAL.QUEUE.GATEWAY.POLICY.REQ.V1?requestTimeout=60000&replyToType=Exclusive&replyTo=INTERNAL.QUEUE.GATEWAY.POLICY.REP.V1.${chthonios.service.replyto.suffix}}";
+    public static final String POLICY_QUEUE_URI_FWD = "${chthonios.gateway.policy.queue.uri.fwd:jms:queue:INTERNAL.QUEUE.GATEWAY.POLICY.REQ.V1?requestTimeout=60000}";
+    public static final String POLICY_QUEUE_URI_FWD_IAC = "${chthonios.gateway.policy.queue.uri.fwd.iac:jms:queue:INTERNAL.QUEUE.GATEWAY.POLICY.REQ.V1?requestTimeout=60000}";
+    public static final String POLICY_QUEUE_URI_FWD_IAM = "${chthonios.gateway.policy.queue.uri.fwd.iam:jms:queue:INTERNAL.QUEUE.GATEWAY.POLICY.REQ.V1}";
+    public static final String POLICY_QUEUE_URI_SDK = "${chthonios.gateway.policy.queue.uri.sdk:jms:queue:INTERNAL.QUEUE.GATEWAY.POLICY.REQ.V1?requestTimeout=60000}";
     public static final String POLICY_RESERVED_ISSUER_ALGORITHM = "${chthonios.gateway.policy.reserved.issuer.algorithm:HS256}";
     public static final String POLICY_RESERVED_ISSUER_NAME = "${chthonios.gateway.policy.reserved.issuer.name:Chthonios}";
     public static final String POLICY_RESERVED_ISSUER_SECRET = "${chthonios.gateway.policy.reserved.issuer.secret:changeit}";
@@ -278,7 +284,7 @@ public class Properties {
     public static final String VERSIONS_DEPLOY_TIMESTAMP = "${X_CHTH_VERSION_DEPLOY_TIMESTAMP:}";
     public static final String VERSIONS_QUEUE_ID = "${chthonios.service.versions.queue.id:Versions - (Bill of Materials) Service - Public (API)}";
     public static final String VERSIONS_QUEUE_URI = "${chthonios.service.versions.queue.uri:jms:queue:PUBLIC.QUEUE.VERSIONS.REQ.V1}";
-    public static final String VERSIONS_QUEUE_URI_SDK = "${chthonios.service.versions.queue.uri.sdk:jms:queue:PUBLIC.QUEUE.VERSIONS.REQ.V1?requestTimeout=180000&replyToType=Exclusive&replyTo=PUBLIC.QUEUE.VERSIONS.REP.V1.${chthonios.service.replyto.suffix}}";
+    public static final String VERSIONS_QUEUE_URI_SDK = "${chthonios.service.versions.queue.uri.sdk:jms:queue:PUBLIC.QUEUE.VERSIONS.REQ.V1?requestTimeout=180000}";
     public static final String VERSIONS_TOPIC_ID = "${chthonios.service.versions.topic.id:Versions - Topic}";
     public static final String VERSIONS_TOPIC_URI = "${chthonios.service.versions.topic.uri:jms:topic:PUBLIC.TOPIC.VERSIONS.V1?concurrentConsumers=1&maxConcurrentConsumers=1}";
 
