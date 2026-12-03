@@ -376,9 +376,10 @@ public class ResourceApi extends AbstractResourceApi {
     public Object listKindredResourcesMapping(HttpServletRequest request, HttpServletResponse response,
                                           @PathVariable(name = "kind") String kind,
                                           @RequestParam(required = false, name = "offset") String offset,
-                                          @RequestParam(required = false, name = "limit") String limit
+                                          @RequestParam(required = false, name = "limit") String limit,
+                                          @RequestParam(required = false, name = "apiVersion") String apiVersion
     ) throws Exception {
-        return formatResponseContent(request, response, this.listKindredResources(request, response, kind, offset, limit));
+        return formatResponseContent(request, response, this.listKindredResources(request, response, apiVersion, kind, offset, limit));
     }
 
     @GetMapping(value = "/kinds/{kind}/{name}", produces = {"application/json", "application/yaml", "text/plain"})
@@ -394,9 +395,10 @@ public class ResourceApi extends AbstractResourceApi {
                                           @PathVariable(name = "kind") String kind,
                                           @PathVariable(name = "name") String name,
                                           @RequestParam(required = false, name = "offset") String offset,
-                                          @RequestParam(required = false, name = "limit") String limit
+                                          @RequestParam(required = false, name = "limit") String limit,
+                                          @RequestParam(required = false, name = "apiVersion") String apiVersion
     ) throws Exception {
-        return formatResponseContent(request, response, this.listKindredResourcesWithName(request, response, kind, name, offset, limit));
+        return formatResponseContent(request, response, this.listKindredResourcesWithName(request, response, apiVersion, kind, name, offset, limit));
     }
 
     @DeleteMapping(value = "/namespaces/{namespace}", produces = {"application/json", "application/yaml", "text/plain"})

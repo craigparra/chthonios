@@ -55,6 +55,8 @@ public class ResourceIndexPolicyOperator extends AbstractResourceEventWatcher {
     }
 
     public Resource updateResource(Resource resource) throws Exception {
+        // drop the previous version first: a changed spec.apiVersion or items changes its keys and columns
+        resourceLocalCache.removeResourceIndexPolicy(resource.getMetadata().getName());
         resourceLocalCache.addResourceIndexPolicy((ResourceIndexPolicy)resource);
         return resource;
     }

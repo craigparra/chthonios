@@ -496,36 +496,135 @@ public class ResourceLocalCache {
         return getResourceLogPolicyBindingsKindXRef(apiGroup, kind);
     }
 
+    /** The API version an index policy applies to when its spec doesn't say. */
+    public static final String DEFAULT_INDEX_POLICY_API_VERSION = "iac.chthonios.org/v1";
+
+    /**
+     * The API version of the kind a policy indexes: {@code spec.apiVersion}, or {@code iac.chthonios.org/v1}.
+     *
+     * @param policy the index policy
+     * @return the API version the policy applies to
+     */
+    public static String indexedApiVersion(ResourceIndexPolicy policy) {
+        var apiVersion = policy.getSpec() != null ? policy.getSpec().getApiVersion() : null;
+        return StringUtils.isNotEmpty(apiVersion) ? apiVersion : DEFAULT_INDEX_POLICY_API_VERSION;
+    }
+
+    /**
+     * The kind a policy indexes: its name, without the qualified prefix when the name is the long form
+     * ({@code rdf-chthonios-org-v1-Statement} with {@code spec.apiVersion: rdf.chthonios.org/v1} indexes {@code Statement}).
+     *
+     * @param policy the index policy
+     * @return the kind the policy applies to
+     */
+    public static String indexedKind(ResourceIndexPolicy policy) {
+        var name = policy.getMetadata().getName();
+        var prefix = qualifiedResourceIndexPolicyName(indexedApiVersion(policy), "");
+        return name.startsWith(prefix) && name.length() > prefix.length() ? name.substring(prefix.length()) : name;
+    }
+
+    /**
+     * The keys a policy is registered under: its qualified key ({@code <apiVersion-with-dashes>-<kind>}) and
+     * its metadata name. Lookups by apiVersion and kind use the qualified key; the name keeps
+     * {@link #getResourceIndexPolicy(String)} and kind-only column lookups working.
+     */
+    private static List<String> resourceIndexPolicyKeys(ResourceIndexPolicy policy) {
+        var qualified = qualifiedResourceIndexPolicyName(indexedApiVersion(policy), indexedKind(policy));
+        var name = policy.getMetadata().getName();
+        return qualified.equals(name) ? List.of(qualified) : List.of(qualified, name);
+    }
+
     public void addResourceIndexPolicy(ResourceIndexPolicy resourceIndexPolicy) {
-        this.resourceIndexPoliciesMap.put(String.format("%s.default", resourceIndexPolicy.getMetadata().getName()), resourceIndexPolicy);
-        for (ResourceIndexPolicySpecItem item:  resourceIndexPolicy.getSpec().getItems()) {
-            resourceIndexPolicyColumnsMap.put(String.format("%s.%s", resourceIndexPolicy.getMetadata().getName(),item.getName()),item.getColumn());
+        for (var key : resourceIndexPolicyKeys(resourceIndexPolicy)) {
+            this.resourceIndexPoliciesMap.put(String.format("%s.default", key), resourceIndexPolicy);
+            for (ResourceIndexPolicySpecItem item : resourceIndexPolicy.getSpec().getItems()) {
+                resourceIndexPolicyColumnsMap.put(String.format("%s.%s", key, item.getName()), item.getColumn());
+            }
         }
     }
 
     public void removeResourceIndexPolicy(ResourceIndexPolicy resourceIndexPolicy) {
-        for (ResourceIndexPolicySpecItem item:  resourceIndexPolicy.getSpec().getItems()) {
-            resourceIndexPolicyColumnsMap.remove(String.format("%s.%s", resourceIndexPolicy.getMetadata().getName(),item.getName()),item.getColumn());
+        for (var key : resourceIndexPolicyKeys(resourceIndexPolicy)) {
+            for (ResourceIndexPolicySpecItem item : resourceIndexPolicy.getSpec().getItems()) {
+                resourceIndexPolicyColumnsMap.remove(String.format("%s.%s", key, item.getName()), item.getColumn());
+            }
+            this.resourceIndexPoliciesMap.remove(String.format("%s.default", key), resourceIndexPolicy);
         }
-        this.resourceIndexPoliciesMap.remove(String.format("%s.default", resourceIndexPolicy.getMetadata().getName()));
     }
 
     public void removeResourceIndexPolicy(String name) {
         var rip = this.resourceIndexPoliciesMap.get(String.format("%s.default", name));
-        for (ResourceIndexPolicySpecItem item:  rip.getSpec().getItems()) {
-            resourceIndexPolicyColumnsMap.remove(String.format("%s.%s", rip.getMetadata().getName(),item.getName()),item.getColumn());
-        }
-        this.resourceIndexPoliciesMap.remove(String.format("%s.default", name));
+        if (rip != null) removeResourceIndexPolicy(rip);
     }
 
+    /**
+     * Returns the index policy registered under a key: a metadata name or a qualified key.
+     */
     public ResourceIndexPolicy getResourceIndexPolicy(String name) throws Exception {
         loadResourceIndexPolicies();
         return resourceIndexPoliciesMap.get(String.format("%s.default", name));
     }
 
+    /**
+     * Returns the index policy for a kind in an API version, see {@link #getResourceIndexPolicyName(String, String)}.
+     *
+     * @param apiVersion the resource's API version, may be empty
+     * @param kind       the resource's kind
+     * @return the matching policy, or {@code null} if none
+     */
+    public ResourceIndexPolicy getResourceIndexPolicy(String apiVersion, String kind) throws Exception {
+        var name = getResourceIndexPolicyName(apiVersion, kind);
+        return name != null ? getResourceIndexPolicy(name) : null;
+    }
+
+    /**
+     * Returns the key of the index policy for a kind in an API version, used for indexing and for index column
+     * lookups ({@link #getResourceIndexPolicyColumn(String, String)}):
+     * <ul>
+     *   <li>the policy whose {@code spec.apiVersion} (default {@code iac.chthonios.org/v1}) and kind match, by its
+     *       qualified key, for example {@code rdf-chthonios-org-v1-Statement};</li>
+     *   <li>otherwise a policy named after the bare kind with no {@code spec.apiVersion}, which applies to the kind in
+     *       any API version (the behaviour before policies had an apiVersion);</li>
+     *   <li>without an apiVersion, the bare kind, as kind-only callers always used.</li>
+     * </ul>
+     *
+     * @param apiVersion the resource's API version, may be empty
+     * @param kind       the resource's kind
+     * @return the policy key, the bare kind when no apiVersion was given, or {@code null} if no policy applies
+     */
+    public String getResourceIndexPolicyName(String apiVersion, String kind) throws Exception {
+        loadResourceIndexPolicies();
+        if (StringUtils.isEmpty(apiVersion) || StringUtils.isEmpty(kind)) return kind;
+        var qualified = qualifiedResourceIndexPolicyName(apiVersion, kind);
+        if (resourceIndexPoliciesMap.containsKey(String.format("%s.default", qualified))) return qualified;
+        var bare = resourceIndexPoliciesMap.get(String.format("%s.default", kind));
+        if (bare != null && (bare.getSpec() == null || StringUtils.isEmpty(bare.getSpec().getApiVersion()))) return kind;
+        return null;
+    }
+
+    /**
+     * The qualified index policy key for a kind, matching the qualified CustomResourceDefinition and
+     * Aliases names: {@code rdf.chthonios.org/v1} + {@code Statement} -> {@code rdf-chthonios-org-v1-Statement}.
+     *
+     * @param apiVersion the API version
+     * @param kind       the kind
+     * @return the qualified policy key
+     */
+    public static String qualifiedResourceIndexPolicyName(String apiVersion, String kind) {
+        return String.format("%s-%s", apiVersion.replace(".", "-").replace("/", "-"), kind);
+    }
+
+    /**
+     * Returns the column for a named index item of a policy. {@code kind} is a policy key (from
+     * {@link #getResourceIndexPolicyName(String, String)}) or a bare kind; a bare kind with no policy of that name
+     * falls back to the kind's {@code iac.chthonios.org/v1} policy.
+     */
     public String getResourceIndexPolicyColumn(String kind, String name) throws Exception {
         loadResourceIndexPolicies();
-        return resourceIndexPolicyColumnsMap.get(String.format("%s.%s", StringUtils.isNotEmpty(kind)?kind:"null",name));
+        var column = resourceIndexPolicyColumnsMap.get(String.format("%s.%s", StringUtils.isNotEmpty(kind) ? kind : "null", name));
+        if (column == null && StringUtils.isNotEmpty(kind))
+            column = resourceIndexPolicyColumnsMap.get(String.format("%s.%s", qualifiedResourceIndexPolicyName(DEFAULT_INDEX_POLICY_API_VERSION, kind), name));
+        return column;
     }
 
     private void loadResourceIndexPolicies() throws Exception {

@@ -178,18 +178,21 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
         List<Map<String, Object>> rows;
         var cid = ThreadLocalState.headers.get().get(CORRELATION_ID);
         var start = System.currentTimeMillis();
+        // Index columns come from the policy for this apiVersion and kind (qualified name first, then bare kind).
+        var indexPolicy = resourceRegistry.getResourceLocalCache()
+                .getResourceIndexPolicyName(apiVersion != null ? apiVersion : "iac.chthonios.org/v1", kind);
         rows = jdbcTemplate.queryForList("""
                         select count(*) as count 
                         from resources r 
                         where api_version = ? 
                         and kind = ? 
                         and namespace = ?
-                        """ + getWhereClauseConditions(selectors, kind),
+                        """ + getWhereClauseConditions(selectors, indexPolicy),
                 ArrayUtils.addAll(new Object[]{
                                 apiVersion != null ? apiVersion : "iac.chthonios.org/v1",
                                 kind.toLowerCase(),
                                 namespace.toLowerCase()
-                        }, getWhereClauseVariables(selectors, kind)
+                        }, getWhereClauseVariables(selectors, indexPolicy)
                 )
 
         );
@@ -203,15 +206,15 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
                         and kind = ? 
                         and namespace = ?
                         """
-                        + getWhereClauseConditions(selectors, kind)
-                        + getOrderByClause(selectors, kind)
+                        + getWhereClauseConditions(selectors, indexPolicy)
+                        + getOrderByClause(selectors, indexPolicy)
                         + " LIMIT ? OFFSET ?",
                 ArrayUtils.addAll(new Object[]{
                                 apiVersion != null ? apiVersion : "iac.chthonios.org/v1",
                                 kind.toLowerCase(),
                                 namespace.toLowerCase()
                         },
-                        ArrayUtils.addAll(getWhereClauseVariables(selectors, kind),
+                        ArrayUtils.addAll(getWhereClauseVariables(selectors, indexPolicy),
                                 new Object[]{ceiling(limit), offset})
                 )
         );
@@ -297,60 +300,60 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
     }
 
     public ResourceList queryKindredResources(String kind, ResourceSelectors selectors, int offset, int limit) throws Exception {
-        List<Map<String, Object>> rows = new ArrayList<>();
-        var count = 0;
-        if (kind != null && !kind.isEmpty()) {
-            var cid = ThreadLocalState.headers.get().get(CORRELATION_ID);
-            var start = System.currentTimeMillis();
-            rows = jdbcTemplate.queryForList("select count(*) as count from resources r where kind = ?"
-                            + getWhereClauseConditions(selectors, kind),
-                    ArrayUtils.addAll(new Object[]{kind.toLowerCase()}, getWhereClauseVariables(selectors, kind)));
+        return queryKindredResources(null, kind, selectors, offset, limit);
+    }
 
-            count = Integer.parseInt(rows.getFirst().get("count").toString());
-
-            rows = jdbcTemplate.queryForList("""
-                            select r.id,  api_version, kind, kind_val, namespace, namespace_val, name, name_val, labels, annotations, spec
-                            from resources r 
-                            where kind = ?
-                            """
-                            + getWhereClauseConditions(selectors, kind)
-                            + getOrderByClause(selectors, kind)
-                            + " LIMIT ? OFFSET ?",
-                    ArrayUtils.addAll(new Object[]{
-                                    kind.toLowerCase()
-                            },
-                            ArrayUtils.addAll(getWhereClauseVariables(selectors, kind),
-                                    new Object[]{ceiling(limit), offset})
-                    ));
-            logger.trace("{} resources found in {}ms for x-chth-correlation-id {}", rows.size(), System.currentTimeMillis() - start, cid);
-        }
-        return matchSelectors(mapResources(rows), selectors, rows.size(), offset, count);
+    @Override
+    public ResourceList queryKindredResources(String apiVersion, String kind, ResourceSelectors selectors, int offset, int limit) throws Exception {
+        return queryKindred(apiVersion, kind, null, selectors, offset, limit);
     }
 
     @Override
     public ResourceList queryKindredResourcesWithName(String kind, String name, ResourceSelectors selectors, int offset, int limit) throws Exception {
+        return queryKindredResourcesWithName(null, kind, name, selectors, offset, limit);
+    }
+
+    @Override
+    public ResourceList queryKindredResourcesWithName(String apiVersion, String kind, String name, ResourceSelectors selectors, int offset, int limit) throws Exception {
+        return queryKindred(apiVersion, kind, name, selectors, offset, limit);
+    }
+
+    /**
+     * Queries resources of a kind across namespaces, optionally limited to an API version and a name.
+     * With an apiVersion, index columns come from that API version's index policy (qualified name first,
+     * then the bare kind); without one they come from the bare kind's policy, as before.
+     */
+    private ResourceList queryKindred(String apiVersion, String kind, String name, ResourceSelectors selectors, int offset, int limit) throws Exception {
         List<Map<String, Object>> rows = new ArrayList<>();
         var count = 0;
         if (kind != null && !kind.isEmpty()) {
             var cid = ThreadLocalState.headers.get().get(CORRELATION_ID);
             var start = System.currentTimeMillis();
-            rows = jdbcTemplate.queryForList("select count(*) as count from resources r where kind = ? and name = ?"
-                            + getWhereClauseConditions(selectors, kind),
-                    ArrayUtils.addAll(new Object[]{kind.toLowerCase(), name.toLowerCase()}, getWhereClauseVariables(selectors, kind))
-            );
+            var hasApiVersion = StringUtils.isNotEmpty(apiVersion);
+            var indexPolicy = hasApiVersion ? resourceRegistry.getResourceLocalCache().getResourceIndexPolicyName(apiVersion, kind) : kind;
+            var conditions = "where kind = ?" + (name != null ? " and name = ?" : "") + (hasApiVersion ? " and api_version = ?" : "") + "\n";
+            List<Object> params = new ArrayList<>();
+            params.add(kind.toLowerCase());
+            if (name != null) params.add(name.toLowerCase());
+            if (hasApiVersion) params.add(apiVersion);
+
+            rows = jdbcTemplate.queryForList("select count(*) as count from resources r " + conditions
+                            + getWhereClauseConditions(selectors, indexPolicy),
+                    ArrayUtils.addAll(params.toArray(), getWhereClauseVariables(selectors, indexPolicy)));
 
             count = Integer.parseInt(rows.getFirst().get("count").toString());
 
             rows = jdbcTemplate.queryForList("""
                             select r.id,  api_version, kind, kind_val, namespace, namespace_val, name, name_val, labels, annotations, spec
                             from resources r
-                            where kind = ?
-                            and name = ?
                             """
-                            + getWhereClauseConditions(selectors, kind)
-                            + getOrderByClause(selectors, kind) + " LIMIT ? OFFSET ?",
-                    ArrayUtils.addAll(new Object[]{kind.toLowerCase(), name.toLowerCase()},
-                            ArrayUtils.addAll(getWhereClauseVariables(selectors,kind), new Object[]{ceiling(limit), offset})
+                            + conditions
+                            + getWhereClauseConditions(selectors, indexPolicy)
+                            + getOrderByClause(selectors, indexPolicy)
+                            + " LIMIT ? OFFSET ?",
+                    ArrayUtils.addAll(params.toArray(),
+                            ArrayUtils.addAll(getWhereClauseVariables(selectors, indexPolicy),
+                                    new Object[]{ceiling(limit), offset})
                     ));
             logger.trace("{} resources found in {}ms for x-chth-correlation-id {}", rows.size(), System.currentTimeMillis() - start, cid);
         }
@@ -767,7 +770,7 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
     }
 
     public Map<String, Object> indexResource(Resource resource, String verb) throws Exception {
-        var rip = resourceRegistry.getResourceLocalCache().getResourceIndexPolicy(resource.getKind());
+        var rip = resourceRegistry.getResourceLocalCache().getResourceIndexPolicy(resource.getApiVersion(), resource.getKind());
         Map<String, Object> indexes = new HashMap<>();
         if (rip != null) {
             var annotations = new HashMap<String,Object>();

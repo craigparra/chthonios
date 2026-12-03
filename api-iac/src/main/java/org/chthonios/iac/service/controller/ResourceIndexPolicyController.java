@@ -2,6 +2,7 @@ package org.chthonios.iac.service.controller;
 
 import org.chthonios.core.lang.BadRequestException;
 import org.chthonios.iac.model.core.Resource;
+import org.chthonios.iac.model.core.ResourceIndexPolicy;
 import org.chthonios.iac.bus.ResourceIndexRoutes;
 import org.chthonios.iac.service.ResourceLocalCache;
 import org.chthonios.iac.service.ResourceRegistry;
@@ -34,13 +35,26 @@ public class ResourceIndexPolicyController extends NoopController {
     }
 
     public Resource createResource(Resource resource) throws Exception {
-        resourceIndexRoutes.reindex( resource.getApiVersion(), resource.getMetadata().getName());
+        reindex(resource);
         return resource;
     }
 
     public Resource updateResource(Resource resource) throws Exception {
-        resourceIndexRoutes.reindex( resource.getApiVersion(), resource.getMetadata().getName());
+        reindex(resource);
         return resource;
+    }
+
+    /**
+     * Re-indexes the resources a policy applies to: its {@code spec.apiVersion} (default
+     * {@code iac.chthonios.org/v1}) and kind (its name, without the qualified prefix when it's the long form).
+     * Kinds are stored in lower case.
+     */
+    private void reindex(Resource resource) throws Exception {
+        if (resource instanceof ResourceIndexPolicy rip) {
+            resourceIndexRoutes.reindex(ResourceLocalCache.indexedApiVersion(rip), ResourceLocalCache.indexedKind(rip).toLowerCase());
+        } else {
+            resourceIndexRoutes.reindex(ResourceLocalCache.DEFAULT_INDEX_POLICY_API_VERSION, resource.getMetadata().getName().toLowerCase());
+        }
     }
 
     public Object execute(String namespace, String name, String verb, Object context) throws Exception {
@@ -49,7 +63,8 @@ public class ResourceIndexPolicyController extends NoopController {
         switch (verb.toLowerCase()) {
             case "reindex" -> {
                 var rip = resourceLocalCache.getResourceIndexPolicy(name);
-                resourceIndexRoutes.reindex( resourceRegistry.getApiVersion(rip.getMetadata().getName()), rip.getMetadata().getName());
+                if (rip == null) throw new BadRequestException(String.format("No ResourceIndexPolicy named %s.", name));
+                reindex(rip);
             }
             default -> {throw new BadRequestException(String.format("%s not supported for %s/%s", execute, getApiVersion(), getKind()));}
         }

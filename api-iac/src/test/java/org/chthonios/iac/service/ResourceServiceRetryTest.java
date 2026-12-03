@@ -233,7 +233,7 @@ class ResourceServiceRetryTest {
             }
 
             @Override
-            public void confirmVerbSupported(String kind, String verb) {
+            public void confirmVerbSupported(String apiVersion, String kind, String verb) {
             }
 
             @Override

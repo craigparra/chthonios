@@ -192,9 +192,14 @@ public class Resources extends AbstractClient {
     }
 
     public RemoteExchange<Object> listKindredResources(Map<String, String> headers, String kind, ResourceSelectors selectors, String offset, String limit) throws Exception {
+        return this.listKindredResources(headers, null, kind, selectors, offset, limit);
+    }
+
+    public RemoteExchange<Object> listKindredResources(Map<String, String> headers, String apiVersion, String kind, ResourceSelectors selectors, String offset, String limit) throws Exception {
         RemoteExchange<Object> remoteExchange = new RemoteExchange<>(selectors);
         remoteExchange.setHeaders(headers);
         remoteExchange.setHeader(IAC_VERB, VERB_LIST_KIND);
+        remoteExchange.setHeader(IAC_API_VERSION, apiVersion);
         remoteExchange.setHeader(IAC_KIND, kind);
         remoteExchange.setHeader(CHTHONIOS_QUERY_OFFSET, offset);
         remoteExchange.setHeader(CHTHONIOS_QUERY_LIMIT, limit);
@@ -207,9 +212,14 @@ public class Resources extends AbstractClient {
 
 
     public RemoteExchange<Object> listKindredResourcesWithName(Map<String, String> headers, String kind, String name, ResourceSelectors selectors, String offset, String limit) throws Exception {
+        return this.listKindredResourcesWithName(headers, null, kind, name, selectors, offset, limit);
+    }
+
+    public RemoteExchange<Object> listKindredResourcesWithName(Map<String, String> headers, String apiVersion, String kind, String name, ResourceSelectors selectors, String offset, String limit) throws Exception {
         RemoteExchange<Object> remoteExchange = new RemoteExchange<>(selectors);
         remoteExchange.setHeaders(headers);
         remoteExchange.setHeader(IAC_VERB, VERB_LIST_KIND_WITH_NAME);
+        remoteExchange.setHeader(IAC_API_VERSION, apiVersion);
         remoteExchange.setHeader(IAC_KIND, kind);
         remoteExchange.setHeader(IAC_NAME, name);
         remoteExchange.setHeader(CHTHONIOS_QUERY_OFFSET, offset);

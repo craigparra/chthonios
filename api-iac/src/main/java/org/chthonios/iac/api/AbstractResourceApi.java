@@ -237,10 +237,15 @@ public class AbstractResourceApi extends AbstractApi {
     }
 
     protected Object listKindredResources(HttpServletRequest request, HttpServletResponse response, String kind, String offset, String limit) throws Exception {
+        return listKindredResources(request, response, null, kind, offset, limit);
+    }
+
+    protected Object listKindredResources(HttpServletRequest request, HttpServletResponse response, String apiVersion, String kind, String offset, String limit) throws Exception {
         return setHttpResponseHeaders(
                 response,
                 resources.listKindredResources(
                         getHeaders(request,true),
+                        request.getHeader(IAC_API_VERSION) != null ? request.getHeader(IAC_API_VERSION) : apiVersion,
                         request.getHeader(IAC_KIND) != null ? request.getHeader(IAC_KIND) : kind,
                         this.getSelectors(request),
                         request.getHeader(CHTHONIOS_QUERY_OFFSET) != null ? request.getHeader(CHTHONIOS_QUERY_OFFSET) : offset,
@@ -249,10 +254,15 @@ public class AbstractResourceApi extends AbstractApi {
     }
 
     protected Object listKindredResourcesWithName(HttpServletRequest request, HttpServletResponse response, String kind, String name, String offset, String limit) throws Exception {
+        return listKindredResourcesWithName(request, response, null, kind, name, offset, limit);
+    }
+
+    protected Object listKindredResourcesWithName(HttpServletRequest request, HttpServletResponse response, String apiVersion, String kind, String name, String offset, String limit) throws Exception {
         return setHttpResponseHeaders(
                 response,
                 resources.listKindredResourcesWithName(
                         getHeaders(request,true),
+                        request.getHeader(IAC_API_VERSION) != null ? request.getHeader(IAC_API_VERSION) : apiVersion,
                         request.getHeader(IAC_KIND) != null ? request.getHeader(IAC_KIND) : kind,
                         request.getHeader(IAC_NAME) != null ? request.getHeader(IAC_NAME) : name,
                         this.getSelectors(request),

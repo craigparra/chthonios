@@ -244,6 +244,7 @@ public class ResourceRoutes extends AbstractProcessor {
                 case "list-kind":
                     setBody(exchange,
                             this.resourceService.listKindredResources(
+                                    exchange.getMessage().getHeader(IAC_API_VERSION, String.class),
                                     exchange.getMessage().getHeader(IAC_KIND, String.class),
                                     getBody(exchange, new TypeReference<>(){}),
                                     getQueryOffset(exchange),
@@ -252,6 +253,7 @@ public class ResourceRoutes extends AbstractProcessor {
                 case "list-kind-with-name":
                     setBody(exchange,
                             this.resourceService.listKindredResourcesWithName(
+                                    exchange.getMessage().getHeader(IAC_API_VERSION, String.class),
                                     exchange.getMessage().getHeader(IAC_KIND, String.class),
                                     exchange.getMessage().getHeader(IAC_NAME, String.class),
                                     getBody(exchange, new TypeReference<>(){}),

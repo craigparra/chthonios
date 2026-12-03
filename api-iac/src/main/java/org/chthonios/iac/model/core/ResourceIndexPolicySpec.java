@@ -10,6 +10,14 @@ import java.util.List;
  */
 public class ResourceIndexPolicySpec {
 
+    /**
+     * The API version of the kind this policy indexes (the kind is the policy's name, or the name without the
+     * {@code <apiVersion-with-dashes>-} prefix). Optional: {@code null} means {@code iac.chthonios.org/v1}, and a
+     * policy named after a bare kind with no apiVersion also applies to that kind in other API versions that
+     * have no policy of their own.
+     */
+    private String apiVersion;
+
     /** The ordered list of index policy items. */
     private List<ResourceIndexPolicySpecItem> items;
 
@@ -26,6 +34,24 @@ public class ResourceIndexPolicySpec {
      */
     public ResourceIndexPolicySpec(List<ResourceIndexPolicySpecItem> items) {
         this.items = items;
+    }
+
+    /**
+     * Returns the API version of the kind this policy indexes.
+     *
+     * @return the API version, or {@code null} for the default ({@code iac.chthonios.org/v1})
+     */
+    public String getApiVersion() {
+        return apiVersion;
+    }
+
+    /**
+     * Sets the API version of the kind this policy indexes.
+     *
+     * @param apiVersion the API version, or {@code null} for the default ({@code iac.chthonios.org/v1})
+     */
+    public void setApiVersion(String apiVersion) {
+        this.apiVersion = apiVersion;
     }
 
     /**
@@ -49,7 +75,8 @@ public class ResourceIndexPolicySpec {
     @Override
     public String toString() {
         return "ResourceIndexPolicySpec{" +
-                "items=" + items +
+                "apiVersion='" + apiVersion + '\'' +
+                ", items=" + items +
                 '}';
     }
 }

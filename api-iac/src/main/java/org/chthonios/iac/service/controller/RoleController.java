@@ -8,6 +8,8 @@ import org.chthonios.iac.model.rbac.Role;
 import org.apache.commons.lang3.ObjectUtils;
 import org.apache.commons.lang3.StringUtils;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 
 /**
@@ -82,27 +84,60 @@ public class RoleController extends DelegatingController implements ResourceCont
             for (String resource : rule.getResources()) {
                 if (!"*".equals(resource)) {
                     var ckind = resourceRegistry.getCanonicalKind(resource);
-                    try {
-                        resourceRegistry.getResourceType(resourceRegistry.getApiVersion(ckind),ckind);
-                    } catch (BadRequestException e) {
-                        throw new BadRequestException(String.format("Role %s%s failed: attempting to reference kind %s that does not exist.",
+                    // The kind must exist in one of the rule's API groups: a kind may be defined in several
+                    // (for example Statement), so it can't be resolved from its name alone.
+                    var candidates = new ArrayList<String>();
+                    for (var apiVersion : resourceRegistry.getApiVersions(ckind)) {
+                        if (inApiGroups(apiVersion, rule.getApiGroups()) && kindExists(apiVersion, ckind)) {
+                            candidates.add(apiVersion);
+                        }
+                    }
+                    if (candidates.isEmpty()) {
+                        throw new BadRequestException(String.format("Role %s%s failed: attempting to reference kind %s that does not exist in apiGroups %s.",
                                 role.getMetadata().getName(),
                                 StringUtils.isEmpty(role.getMetadata().getNamespace()) ? "" : "." + role.getMetadata().getNamespace(),
-                                resource));
+                                resource,
+                                rule.getApiGroups()));
                     }
 
                     for (String verb : rule.getVerbs()) {
-                        try {
-                            resourceRegistry.confirmVerbSupported(ckind, verb);
-                        } catch (BadRequestException e) {
+                        BadRequestException unsupported = null;
+                        var supported = false;
+                        for (var apiVersion : candidates) {
+                            try {
+                                resourceRegistry.confirmVerbSupported(apiVersion, ckind, verb);
+                                supported = true;
+                                break;
+                            } catch (BadRequestException e) {
+                                unsupported = e;
+                            }
+                        }
+                        if (!supported) {
                             throw new BadRequestException(String.format("Role %s%s failed: %s.",
                                     role.getMetadata().getName(),
                                     StringUtils.isEmpty(role.getMetadata().getNamespace()) ? "" : "." + role.getMetadata().getNamespace(),
-                                    e.getMessage()));
+                                    unsupported.getMessage()));
                         }
                     }
                 }
             }
+        }
+    }
+
+    /** Whether an API version belongs to one of a rule's API groups ({@code *} matches any). */
+    private static boolean inApiGroups(String apiVersion, List<String> apiGroups) {
+        if (ObjectUtils.isEmpty(apiGroups)) return false;
+        var group = apiVersion.contains("/") ? apiVersion.substring(0, apiVersion.lastIndexOf("/")) : "";
+        return apiGroups.stream().anyMatch(g -> "*".equals(g) || group.equalsIgnoreCase(g));
+    }
+
+    /** Whether a kind is a built-in resource or has a CustomResourceDefinition in an API version. */
+    private boolean kindExists(String apiVersion, String kind) throws Exception {
+        try {
+            resourceRegistry.getResourceType(apiVersion, kind);
+            return true;
+        } catch (BadRequestException e) {
+            return false;
         }
     }
 }

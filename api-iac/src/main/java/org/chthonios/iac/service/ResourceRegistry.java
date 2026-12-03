@@ -227,8 +227,48 @@ public class ResourceRegistry implements ApplicationContextAware {
         return "iac.chthonios.org/v1";
     }
 
+    /**
+     * Returns every API version that defines a kind: each CustomResourceDefinition of the kind, or, when
+     * there are none, the built-in API version. Unlike {@link #getApiVersion(String)} this doesn't fail for a
+     * kind defined in more than one API group. Callers should still confirm the kind exists in a returned
+     * API version, as an unknown kind resolves to {@code iac.chthonios.org/v1}.
+     *
+     * @param kind the kind or one of its aliases
+     * @return the API versions defining the kind, possibly empty
+     */
+    public List<String> getApiVersions(String kind) throws Exception {
+        var ckind = getCanonicalKind(kind);
+        var versions = new ArrayList<String>();
+        for (var crd : getResourceLocalCache().getCustomResourceDefinitions()) {
+            if (crd.getSpec().getKind().equalsIgnoreCase(ckind) && !versions.contains(crd.getSpec().getApiVersion())) {
+                versions.add(crd.getSpec().getApiVersion());
+            }
+        }
+        if (versions.isEmpty()) {
+            try {
+                versions.add(getApiVersion(ckind));
+            } catch (BadRequestException ignored) {
+                // ambiguous by alias only: no CRD defines the canonical kind itself
+            }
+        }
+        return versions;
+    }
+
     public void confirmVerbSupported(String kind, String verb) throws Exception {
-        var apiVersion = getApiVersion(kind);
+        confirmVerbSupported(null, kind, verb);
+    }
+
+    /**
+     * Confirms the verb is supported for a kind. When the caller knows the apiVersion (from the request or
+     * the resource) it is used as is; only when it's empty is it resolved from the kind, which fails for a
+     * kind defined in more than one API group.
+     *
+     * @param apiVersion the API version, may be empty
+     * @param kind       the kind
+     * @param verb       the verb
+     */
+    public void confirmVerbSupported(String apiVersion, String kind, String verb) throws Exception {
+        if (StringUtils.isEmpty(apiVersion)) apiVersion = getApiVersion(kind);
         var group = apiVersion.substring(0, apiVersion.lastIndexOf("/"));
         var version = apiVersion.substring(apiVersion.lastIndexOf("/") + 1);
         ApiGroup apiGroup = null;

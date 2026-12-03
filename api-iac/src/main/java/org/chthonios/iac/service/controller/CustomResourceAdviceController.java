@@ -256,7 +256,6 @@ public class CustomResourceAdviceController extends DelegatingController {
         kieSession.setGlobal("applicationContext", applicationContext);
         kieSession.setGlobal("resourceService", applicationContext.getBean("resourceService"));
         kieSession.setGlobal("resourceRepository", applicationContext.getBean("resourceRepository"));
-        kieSession.setGlobal("knative", applicationContext.getBean("knativeServiceAdapter"));
         kieSession.setGlobal("cloudEventSource", cloudEventSource);
         var result = context;
 

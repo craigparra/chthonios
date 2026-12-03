@@ -4,7 +4,6 @@ import org.chthonios.iac.model.core.*;
 import org.chthonios.iac.model.core.*;
 import org.chthonios.iac.service.ResourceRegistry;
 import org.chthonios.iac.service.ResourceRepository;
-import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Primary;
@@ -134,6 +133,22 @@ public class AggregatingResourceRepository implements ResourceRepository {
      * {@inheritDoc}
      */
     @Override
+    public ResourceList queryKindredResources(String apiVersion, String kind, ResourceSelectors selectors, int offset, int limit) throws Exception {
+        return selectRepository(kind).queryKindredResources(apiVersion, kind, selectors, offset, limit);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public ResourceList queryKindredResourcesWithName(String apiVersion, String kind, String name, ResourceSelectors selectors, int offset, int limit) throws Exception {
+        return selectRepository(kind).queryKindredResourcesWithName(apiVersion, kind, name, selectors, offset, limit);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
     public Resource moveResource(String apiVersion, String namespace, String kind, String name, String toNamespace, String toName) throws Exception {
         return selectRepository(kind).moveResource(apiVersion, namespace, kind, name, toNamespace, toName);
     }
@@ -212,17 +227,15 @@ public class AggregatingResourceRepository implements ResourceRepository {
     /**
      * Selects the appropriate backing repository for the given resource kind.
      *
-     * <p>Routes LDAP kinds ({@code user}, {@code group}) to the LDAP repository,
-     * Istio kinds to the Kubernetes repository, and all others to the database repository.</p>
+     * <p>Routes LDAP kinds ({@code user}, {@code group}) to the LDAP repository and all others to the
+     * database repository. Routing is by kind name only: resolving the kind's apiVersion here would fail
+     * for a kind defined in more than one API group (for example {@code Statement} in
+     * {@code context.chthonios.org/v1} and {@code rdf.chthonios.org/v1}), even when the caller knows it.</p>
      *
      * @param kind the resource kind to route
      * @return the backing repository to use
-     * @throws Exception if the API version cannot be resolved
      */
     private ResourceRepository selectRepository(String kind) throws Exception {
-        String apiVersion = resourceRegistry.getApiVersion(kind);
-        String apiGroup = StringUtils.isEmpty(apiVersion) || !apiVersion.contains("/") ?
-                "" : apiVersion.substring(0, apiVersion.lastIndexOf("/"));
         return ("user".equalsIgnoreCase(kind) || "group".equalsIgnoreCase(kind))
                 ? ldapResourceRepository
                 :  dbResourceRepository;

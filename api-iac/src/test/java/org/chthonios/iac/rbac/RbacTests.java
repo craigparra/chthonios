@@ -98,7 +98,7 @@ public class RbacTests extends AbstractIacServiceTest {
                         .accept("application/json"))
                 .andExpect(status().is4xxClientError()).andReturn().getResponse().getContentAsString();
 
-        Assertions.assertEquals("\"Role route-writer-3.rbac-test failed: attempting to reference kind Unkind that does not exist.\"", result);
+        Assertions.assertEquals("\"Role route-writer-3.rbac-test failed: attempting to reference kind Unkind that does not exist in apiGroups [iac.chthonios.org].\"", result);
     }
 
     @Test

@@ -333,7 +333,7 @@ public class ResourceService {
      */
     public ResourceList deleteCollection(String apiVersion, String namespace, String kind, ResourceSelectors selectors, boolean dryRun, int offset, int limit) throws Exception {
         String ckind = resourceRegistry.getCanonicalKind(kind);
-        resourceRegistry.confirmVerbSupported(ckind, "delete");
+        resourceRegistry.confirmVerbSupported(apiVersion, ckind, "delete");
         var controller = resourceRegistry.getController(apiVersion, ckind);
         var resources = resourceRepository.queryNamespaceResources(StringUtils.isNotEmpty(apiVersion) ? apiVersion : resourceRegistry.getApiVersion(kind), ckind, Namespace.sqlise(namespace), selectors, offset, limit);
         authorizeResources(resources, "delete-collection", true);
@@ -390,7 +390,7 @@ public class ResourceService {
     public Object deleteResource(String apiVersion, String namespace, String kind, String name, boolean dryRun, ResourceSelectors selectors) throws Exception {
         return retryOnContention("deleting resource", () -> {
             String ckind = resourceRegistry.getCanonicalKind(kind);
-            resourceRegistry.confirmVerbSupported(ckind, "delete");
+            resourceRegistry.confirmVerbSupported(apiVersion, ckind, "delete");
             var controller = resourceRegistry.getController(apiVersion, ckind);
             var result = dryRun ? new Resource(apiVersion, kind, new ResourceMetadata(name, namespace)) : controller.deleteResource(Namespace.sqlise(namespace), name);
             if (!dryRun) publishEvent(result, "delete");
@@ -400,7 +400,7 @@ public class ResourceService {
 
     public Object execute(String apiVersion, String namespace, String kind, String name, String verb, Object context, boolean dryRun) throws Exception {
         String ckind = resourceRegistry.getCanonicalKind(kind);
-        resourceRegistry.confirmVerbSupported(ckind, verb);
+        resourceRegistry.confirmVerbSupported(apiVersion, ckind, verb);
         var controller = resourceRegistry.getController(apiVersion, ckind);
         var result = controller.execute(Namespace.sqlise(namespace), name, verb, context);
         var resource = (Resource) getResource(apiVersion, namespace, kind, name);
@@ -437,7 +437,7 @@ public class ResourceService {
      */
     public Object getResource(String apiVersion, String namespace, String kind, String name, ResourceSelectors selectors) throws Exception {
         String ckind = resourceRegistry.getCanonicalKind(kind);
-        resourceRegistry.confirmVerbSupported(ckind, "get");
+        resourceRegistry.confirmVerbSupported(apiVersion, ckind, "get");
         var controller = resourceRegistry.getController(apiVersion, ckind);
         var result = controller.getResource(Namespace.sqlise(namespace), name);
         publishEvent(result, "get");
@@ -447,7 +447,7 @@ public class ResourceService {
     public Object getResourceParent(String apiVersion, String namespace, String kind, String name, ResourceSelectors selectors) throws Exception {
 
         String ckind = resourceRegistry.getCanonicalKind(kind);
-        resourceRegistry.confirmVerbSupported(ckind, "get");
+        resourceRegistry.confirmVerbSupported(apiVersion, ckind, "get");
         var resource = (Resource) getResource(apiVersion, namespace, ckind, name);
 
         String parentRelation = (String) resource.getMetadata().getAnnotations().get("iac.chthonios.org/parent-resource");
@@ -527,12 +527,22 @@ public class ResourceService {
     }
 
     public Object listKindredResources(String kind, ResourceSelectors selectors, int offset, int limit) throws Exception {
+        return listKindredResources(null, kind, selectors, offset, limit);
+    }
+
+    /**
+     * Lists resources of a kind across all namespaces, limited to one API version when given.
+     *
+     * @param apiVersion the API version to match, or empty for any (fails for a kind defined in several API groups)
+     * @param kind       the kind or one of its aliases
+     */
+    public Object listKindredResources(String apiVersion, String kind, ResourceSelectors selectors, int offset, int limit) throws Exception {
         String ckind = resourceRegistry.getCanonicalKind(kind);
-        resourceRegistry.confirmVerbSupported(ckind, "list");
+        resourceRegistry.confirmVerbSupported(apiVersion, ckind, "list");
         return transform(selectors,
                 publishResources(
                         listResources(
-                                resourceRepository.queryKindredResources(ckind, selectors, offset, limit), ckind, false), "list"),"list", ckind);
+                                resourceRepository.queryKindredResources(apiVersion, ckind, selectors, offset, limit), ckind, false), "list"),"list", ckind);
     }
 
     public Object listNamespaceChildren(String apiVersion, String namespace, String kind, String name) throws Exception {
@@ -547,12 +557,23 @@ public class ResourceService {
     }
 
     public Object listKindredResourcesWithName(String kind, String name, ResourceSelectors selectors, int offset, int limit) throws Exception {
+        return listKindredResourcesWithName(null, kind, name, selectors, offset, limit);
+    }
+
+    /**
+     * Lists resources of a kind with a name across all namespaces, limited to one API version when given.
+     *
+     * @param apiVersion the API version to match, or empty for any (fails for a kind defined in several API groups)
+     * @param kind       the kind or one of its aliases
+     * @param name       the resource name
+     */
+    public Object listKindredResourcesWithName(String apiVersion, String kind, String name, ResourceSelectors selectors, int offset, int limit) throws Exception {
         String ckind = resourceRegistry.getCanonicalKind(kind);
-        resourceRegistry.confirmVerbSupported(ckind, "list");
+        resourceRegistry.confirmVerbSupported(apiVersion, ckind, "list");
         return transform(selectors,
                 publishResources(
                         listResources(
-                                resourceRepository.queryKindredResourcesWithName(ckind, name, selectors, offset, limit), ckind, false), "list"),"list", ckind);
+                                resourceRepository.queryKindredResourcesWithName(apiVersion, ckind, name, selectors, offset, limit), ckind, false), "list"),"list", ckind);
     }
 
     public Object listResourceChildren(String apiVersion, String namespace, String kind, String subkind, String name, ResourceSelectors selectors, int offset, int limit) throws Exception {
@@ -587,7 +608,7 @@ public class ResourceService {
 
     public Object listResourceRevisions(String apiVersion, String namespace, String kind, String name, ResourceSelectors selectors, String start, String end, String from, String to, int offset, int limit) throws Exception {
         String ckind = resourceRegistry.getCanonicalKind(kind);
-        resourceRegistry.confirmVerbSupported(ckind, "get");
+        resourceRegistry.confirmVerbSupported(apiVersion, ckind, "get");
         String apiv = StringUtils.isNotEmpty(apiVersion) ? apiVersion : resourceRegistry.getApiVersion(ckind);
 
         authorizeResource(apiv, namespace, kind, name, "get");
@@ -617,7 +638,7 @@ public class ResourceService {
      */
     public Object listResources(String apiVersion, String namespace, String kind, ResourceSelectors selectors, int offset, int limit) throws Exception {
         String ckind = resourceRegistry.getCanonicalKind(kind);
-        resourceRegistry.confirmVerbSupported(ckind, "list");
+        resourceRegistry.confirmVerbSupported(apiVersion, ckind, "list");
         resourceRegistry.getController(apiVersion, ckind); // will err if unsupported
         return transform(selectors.getOutputTransformers(),
                 publishResources(
@@ -666,7 +687,7 @@ public class ResourceService {
 
     public Resource patchResource(String apiVersion, String namespace, String kind, String name, Object spec, boolean dryRun) throws Exception {
         String ckind = resourceRegistry.getCanonicalKind(kind);
-        resourceRegistry.confirmVerbSupported(ckind, "patch");
+        resourceRegistry.confirmVerbSupported(apiVersion, ckind, "patch");
         var controller = resourceRegistry.getController(apiVersion, ckind);
         var result = dryRun ? new Resource(apiVersion, kind, new ResourceMetadata(name, namespace), spec) : controller.patchResource(namespace, name, spec);
         if (!dryRun) publishEvent(result, "patch");

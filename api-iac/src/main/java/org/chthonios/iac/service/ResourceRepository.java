@@ -83,6 +83,39 @@ public interface ResourceRepository {
         throw new UnsupportedOperationException("queryKindredResourcesWithName is not supported by this implementation");
     }
 
+    /**
+     * Queries all resources of a kind across namespaces, limited to one API version when given. A kind may be
+     * defined in more than one API group (for example {@code Statement}), so without an apiVersion the result
+     * mixes them. Implementations that don't support the filter ignore the apiVersion.
+     *
+     * @param apiVersion the API version to match, or empty for any
+     * @param kind       the resource kind
+     * @param selectors  label and field selectors
+     * @param offset     pagination offset
+     * @param limit      maximum number of results
+     * @return a paginated {@link ResourceList}
+     * @throws Exception if the query fails
+     */
+    default ResourceList queryKindredResources(String apiVersion, String kind, ResourceSelectors selectors, int offset, int limit) throws Exception {
+        return queryKindredResources(kind, selectors, offset, limit);
+    }
+
+    /**
+     * Queries resources of a kind with a name across namespaces, limited to one API version when given.
+     *
+     * @param apiVersion the API version to match, or empty for any
+     * @param kind       the resource kind
+     * @param name       the resource name
+     * @param selectors  label and field selectors
+     * @param offset     pagination offset
+     * @param limit      maximum number of results
+     * @return a paginated {@link ResourceList}
+     * @throws Exception if the query fails
+     */
+    default ResourceList queryKindredResourcesWithName(String apiVersion, String kind, String name, ResourceSelectors selectors, int offset, int limit) throws Exception {
+        return queryKindredResourcesWithName(kind, name, selectors, offset, limit);
+    }
+
     default Resource moveResource(String apiVersion, String namespace, String kind, String name, String toNamespace, String toName) throws Exception{
         throw new UnsupportedOperationException("moveResource is not supported by this implementation");
     }
