@@ -82,6 +82,39 @@ services:
     volumes:
       - postgres:/var/lib/postgresql/data
 
+  neo4j:
+    container_name: neo4j
+    hostname: neo4j
+    image: neo4j:5-community
+    restart: always
+    environment:
+      # Neo4j refuses the stock neo4j/neo4j pair (password must differ and be >= 8 chars)
+      NEO4J_AUTH: neo4j/password
+    ports:
+      - 7474:7474   # HTTP / Browser
+      - 7687:7687   # Bolt
+    networks:
+      - chthonios
+    volumes:
+      - neo4j:/data
+
+  fuseki:
+    container_name: fuseki
+    hostname: fuseki
+    image: stain/jena-fuseki:latest
+    # No arm64 build is published; run under amd64 emulation on Apple Silicon
+    platform: linux/amd64
+    restart: always
+    environment:
+      # Admin user is 'admin'
+      ADMIN_PASSWORD: admin
+    ports:
+      - 3030:3030
+    networks:
+      - chthonios
+    volumes:
+      - fuseki:/fuseki
+
   kafka:
     container_name: kafka
     hostname: kafka
@@ -115,6 +148,8 @@ networks:
 
 volumes:
   postgres:
+  neo4j:
+  fuseki:
 
 configs:
   zoo_cfg:
