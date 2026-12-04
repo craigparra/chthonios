@@ -357,6 +357,7 @@ public abstract class AbstractApi {
                   "org.springframework.web.method.annotation.MethodArgumentTypeMismatchException",
                   "org.chthonios.adapter.slackbot.web.SlackVerificationException",
                  "org.apache.camel.BadRequestException",
+                  "org.chthonios.core.lang.BadRequestException",
                   "java.time.format.DateTimeParseException",
                   "java.lang.NumberFormatException",
                   "tools.jackson.databind.exc.InvalidFormatException" ->

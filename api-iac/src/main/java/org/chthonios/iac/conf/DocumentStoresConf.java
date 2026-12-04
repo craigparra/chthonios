@@ -69,7 +69,7 @@ public class DocumentStoresConf implements EnvironmentAware  {
                 documentStore.setSecret(properties.getOrDefault(String.format("chthonios.service.iac.document.stores.%s.secret",store),"").toString());
                 documentStore.setFolder(properties.getOrDefault(String.format("chthonios.service.iac.document.stores.%s.folder",store),store).toString());
                 documentStore.setBucket(properties.getOrDefault(String.format("chthonios.service.iac.document.stores.%s.bucket",store),store).toString());
-                documentStore.setMaxSize(Long.parseLong(properties.getOrDefault(String.format("chthonios.service.iac.document.stores.%s.max.size",store),"50000").toString()));
+                documentStore.setMaxSize(Long.parseLong(properties.getOrDefault(String.format("chthonios.service.iac.document.stores.%s.max.size",store),defaultMaxSize).toString()));
                 documentStore.setRegion(properties.getOrDefault(String.format("chthonios.service.iac.document.stores.%s.region",store),store).toString());
 
                 var headers = new HashMap<String, String>();
