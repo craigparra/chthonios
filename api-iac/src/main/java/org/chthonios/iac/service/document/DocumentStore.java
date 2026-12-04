@@ -219,6 +219,10 @@ public class DocumentStore {
      * @return the corresponding {@link org.chthonios.iac.model.core.DocumentStore}
      */
     protected org.chthonios.iac.model.core.DocumentStore getDocumentStore(Document document) {
+        // A document without a spec (or without a store name) falls back to the store matching its namespace.
+        if (document.getSpec() == null || document.getSpec().getStore() == null) {
+            return getMatchingDocumentStore(document.getMetadata().getNamespace());
+        }
         return getDocumentStore(document.getSpec().getStore());
     }
 

@@ -135,7 +135,7 @@ public class ResourceControllerFactory implements ApplicationContextAware {
                         new StoreAndForwardController(
                                 new DocumentController(
                                 new NoopController("iac.chthonios.org/v1", "Document"),
-                                        documentStore),
+                                        documentStore, resourceRepository),
                                 resourceRepository),
                         resourceLocalCache,
                         objectMapper,

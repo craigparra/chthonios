@@ -100,6 +100,40 @@ public class DocumentTests extends AbstractIacServiceTest {
 
 
     @Test
+    public void deleteUploadedDocumentSucceeds() throws Exception {
+        uploadThenDelete("test-docs", "to-delete.txt");
+    }
+
+    @Test
+    public void deleteUploadedDocumentInStoreSucceeds() throws Exception {
+        uploadThenDelete("test-store", "to-delete-in-store.txt");
+    }
+
+    private void uploadThenDelete(String namespace, String name) throws Exception {
+        MockMultipartFile mpf = new MockMultipartFile("document", name, "text/plain", "delete me".getBytes());
+        mvc.perform(MockMvcRequestBuilders.multipart("/documents/" + namespace)
+                        .file(mpf)
+                        .header(IAM_PASSPHRASE, "changeit")
+                        .accept("application/json"))
+                .andExpect(status().isOk());
+        mvc.perform(MockMvcRequestBuilders.get("/documents/" + namespace + "/" + name)
+                        .header(IAM_PASSPHRASE, "changeit"))
+                .andExpect(status().isOk());
+
+        mvc.perform(MockMvcRequestBuilders.delete("/namespaces/" + namespace + "/Document/" + name)
+                        .param("apiVersion", "iac.chthonios.org/v1")
+                        .header(IAM_PASSPHRASE, "changeit")
+                        .accept("application/json"))
+                .andExpect(status().isOk());
+
+        mvc.perform(MockMvcRequestBuilders.get("/namespaces/" + namespace + "/Document/" + name)
+                        .param("apiVersion", "iac.chthonios.org/v1")
+                        .header(IAM_PASSPHRASE, "changeit")
+                        .accept("application/json"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
     public void simpleUploadToStoreWithFolderSucceeds() throws Exception {
         MockMultipartFile mpf = new MockMultipartFile(
                 "document",     // Name of the request parameter in the controller (@RequestParam("file"))
