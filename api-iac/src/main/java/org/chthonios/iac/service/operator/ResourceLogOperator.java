@@ -94,7 +94,7 @@ public class ResourceLogOperator extends AbstractLeaderElectedResourceEventWatch
                 .process(this)
                 .end();
 
-        from("master:iac/v1/resourceLogOperator/purgeSchedule:quartz:ResourceLogOperator?cron="+this.purgeCrontab)
+        from(masterUri("iac/v1/resourceLogOperator/purgeSchedule", "quartz:ResourceLogOperator?cron="+this.purgeCrontab))
                 .id("IAC - Resource Log Operator - Purge Schedule")
                 .description("Resource Log Operator - Purge Schedule")
                 .process( exchange -> {

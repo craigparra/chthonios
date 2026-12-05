@@ -18,9 +18,15 @@ deployment.
 - `amq-exclusive-reply-to` Spring profile, in `core` `application-amq-exclusive-reply-to.properties`,
   with named exclusive reply queues per service instance (the previous defaults). When both AMQ
   profiles are active, the one listed last in `spring.profiles.active` wins.
-- `direct` Spring profile for `deployment-all`, in `application-direct.properties`, mapping every JMS
-  queue to an in-VM `direct:` endpoint (`seda:` for the one-way cache recycle queue). Topics stay on
-  JMS, as they reach every replica.
+- `standalone` Spring profile for `deployment-all`, in `application-standalone.properties`, for a single
+  instance with no ActiveMQ or ZooKeeper. Every JMS queue maps to an in-VM `direct:` endpoint (`seda:` for
+  the one-way cache recycle queue), and every JMS topic to a `disruptor:` endpoint with
+  `multipleConsumers=true`. `master:` leader election is switched off and the ZooKeeper cluster service
+  bean isn't created. Publishing large IAC payloads that raise many resource events no longer goes
+  through the broker.
+- `camel-disruptor-starter` dependency in `deployment-all`.
+- `chthonios.camel.master.enabled` (default `true`). When `false`, the IAC leader-elected event watchers
+  and the resource log purge schedule consume without the `master:` wrapper.
 
 ### Changed
 

@@ -23,15 +23,30 @@ public abstract class AbstractLeaderElectedResourceEventWatcher extends Abstract
     @Value(IAC_QUEUE_URI_EVENT) protected String eventQueueUri;
     @Value(IAC_QUEUE_URI_EVENT_PARAMS) protected String eventQueueUriParams;
     @Value(IAC_QUEUE_URI_EVENT_SDK_PARAMS) protected String eventQueueUriSdkParams;
+    @Value(CAMEL_MASTER_ENABLED) protected boolean masterEnabled = true;
 
     /**
      * Returns the events topic URI prefixed with the Camel master component directive for this watcher's group.
      *
-     * @return the master-prefixed topic URI ensuring leader-election behaviour
+     * @return the master-prefixed topic URI ensuring leader-election behaviour, or the plain topic URI
+     *         when {@code chthonios.camel.master.enabled} is false
      */
     @Override
     public String getEventsTopicUri() {
-        return "master:" + getWatcherMasterGroup() + ":" + super.getEventsTopicUri();
+        return masterUri(getWatcherMasterGroup(), super.getEventsTopicUri());
+    }
+
+    /**
+     * Wraps a consumer URI in the Camel master component for the given group, so only the cluster leader
+     * consumes from it. Returns the URI unchanged when {@code chthonios.camel.master.enabled} is false,
+     * as in the single-instance {@code standalone} profile.
+     *
+     * @param group the master group (lock) name
+     * @param uri   the consumer endpoint URI
+     * @return the master-wrapped or plain URI
+     */
+    protected String masterUri(String group, String uri) {
+        return masterEnabled ? "master:" + group + ":" + uri : uri;
     }
 
     /**
