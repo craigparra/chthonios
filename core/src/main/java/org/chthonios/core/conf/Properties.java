@@ -13,6 +13,9 @@ public class Properties {
     public static final String CAMEL_COMPONENT_HZ_CLUSTER_ADDRESS_4 = "${camel.component.hazelcast.cluster.address.4:0}";
     public static final String CAMEL_COMPONENT_HZ_CLUSTER_NAME = "${camel.component.hazelcast.cluster.name:hazelcast}";
 
+    /** When false, routes that would be wrapped in a Camel {@code master:} endpoint consume directly (single instance, no cluster service). */
+    public static final String CAMEL_MASTER_ENABLED = "${chthonios.camel.master.enabled:true}";
+
     public static final String CAMEL_COMPONENT_ZK_SERVICE_BASE_PATH = "${camel.component.zookeeper.cluster.service.base-path:0.0.0.0:2181}";
     public static final String CAMEL_COMPONENT_ZK_SERVICE_ID = "${camel.component.zookeeper.cluster.service.id:camel}";
     public static final String CAMEL_COMPONENT_ZK_SERVICE_NODES = "${camel.component.zookeeper.cluster.service.nodes:/camel/cluster}";
