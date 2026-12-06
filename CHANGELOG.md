@@ -51,6 +51,13 @@ deployment.
 
 ### Changed
 
+- **Breaking:** `deployment-all` runs `standalone` when no profile is set: its `Application` makes
+  `standalone` Spring's default profile (`spring.profiles.default`) in place of `default`, so the embedded
+  Hazelcast, LDAP and leader-election conditions match as well as the properties. Activate the new `compose`
+  profile (`application-compose.properties`) for the services in `compose.yml` on localhost: ZooKeeper,
+  Artemis, Hazelcast, Postgres and OpenLDAP. `SPRING_PROFILES_DEFAULT` overrides the default profile.
+- `standalone`'s H2 file URLs set `DB_CLOSE_ON_EXIT=FALSE`, so H2's shutdown hook no longer closes a
+  database under a query still running when the JVM stops; Spring closes the pools.
 - **Breaking:** The `unit-test` Spring profile is replaced by `in-memory`, and
   `Properties.PROFILE_UNIT_TEST` and `PROFILE_NOT_UNIT_TEST` by `PROFILE_IN_MEMORY`, `PROFILE_STANDALONE`,
   `PROFILE_EMBEDDED` and `PROFILE_NOT_EMBEDDED`. Tests activate `in-memory`. Their overrides of the shared

@@ -23,13 +23,13 @@
         </encoder>
     </appender>
 
-    <springProfile name="default | standalone | docker | docker-cluster | in-memory">
+    <springProfile name="default | standalone | compose | docker | docker-cluster | in-memory">
         <root level="info">
             <appender-ref ref="CONSOLE"/>
         </root>
     </springProfile>
 
-    <springProfile name="!default &amp; !standalone &amp; !docker &amp; !docker-cluster &amp; !in-memory">
+    <springProfile name="!default &amp; !standalone &amp; !compose &amp; !docker &amp; !docker-cluster &amp; !in-memory">
         <root level="info">
             <appender-ref ref="JSON"/>
         </root>

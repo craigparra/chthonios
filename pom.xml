@@ -92,6 +92,7 @@
         <maven-compiler-plugin-version>3.14.0</maven-compiler-plugin-version>
         <maven-dependency-plugin-version>3.8.1</maven-dependency-plugin-version>
         <maven-jar-plugin-version>3.4.2</maven-jar-plugin-version>
+        <maven-surefire-plugin-version>3.2.5</maven-surefire-plugin-version>
         <maven-javadoc-plugin-version>3.11.2</maven-javadoc-plugin-version>
 
     </properties>
@@ -123,6 +124,27 @@
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-maven-plugin</artifactId>
                 <version>${spring.boot.version}</version>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <version>${maven-surefire-plugin-version}</version>
+                <configuration>
+                    <systemPropertyVariables>
+                        <!-- No startup banners in test output: Spring Boot's, and Chthonios' ready banner (Ready). -->
+                        <spring.main.banner-mode>off</spring.main.banner-mode>
+                        <chthonios.main.banner-mode>off</chthonios.main.banner-mode>
+                        <!-- One INFO line per message correlated; noise in tests. -->
+                        <logging.level.org.chthonios.core.bus.CorrelationProcessor>OFF</logging.level.org.chthonios.core.bus.CorrelationProcessor>
+                        <!-- Correlation chatter at INFO; timeouts are still logged at ERROR. -->
+                        <logging.level.org.chthonios.core.sdk.AbstractClient>WARN</logging.level.org.chthonios.core.sdk.AbstractClient>
+                        <!-- Route, broker, scheduler and cache start-up and shutdown in every test context. -->
+                        <logging.level.org.apache.camel>WARN</logging.level.org.apache.camel>
+                        <logging.level.org.apache.activemq.artemis>WARN</logging.level.org.apache.activemq.artemis>
+                        <logging.level.org.quartz>WARN</logging.level.org.quartz>
+                        <logging.level.com.hazelcast>OFF</logging.level.com.hazelcast>
+                    </systemPropertyVariables>
+                </configuration>
             </plugin>
             <plugin>
                 <groupId>org.jacoco</groupId>
