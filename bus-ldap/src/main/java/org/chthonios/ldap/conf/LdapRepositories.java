@@ -12,6 +12,7 @@ import org.springframework.core.env.Environment;
 import org.springframework.ldap.core.LdapTemplate;
 import org.springframework.ldap.core.support.BaseLdapPathContextSource;
 import org.springframework.ldap.core.support.LdapContextSource;
+import org.springframework.util.ObjectUtils;
 
 import javax.naming.directory.DirContext;
 
@@ -45,7 +46,7 @@ public class LdapRepositories {
      *
      * @return a {@link LdapProperties} instance populated from application properties
      */
-    @Bean(name = LDAP_PROPERTIES_ALT)
+    @Bean(name = LDAP_PROPERTIES_ALT, defaultCandidate = false)
     @ConfigurationProperties(prefix = LDAP_PROPERTIES_PREFIX)
     LdapProperties ldapProperties() {
         return new LdapProperties();
@@ -63,7 +64,7 @@ public class LdapRepositories {
         LdapContextSource source = new LdapContextSource();
         source.setUserDn(ldapProperties.getUsername());
         source.setPassword(ldapProperties.getPassword());
-        source.setUrls(ldapProperties.determineUrls(this.environment));
+        source.setUrls(determineUrls(ldapProperties));
         source.setReferral("follow");
         return source;
     }
@@ -78,5 +79,21 @@ public class LdapRepositories {
     @Scope(value = ConfigurableBeanFactory.SCOPE_PROTOTYPE)
     DirContext dirContext(@Qualifier(LDAP_CONTEXT_SOURCE_ALT) BaseLdapPathContextSource contextSource) {
         return contextSource.getReadOnlyContext();
+    }
+
+    /**
+     * Resolves the LDAP URLs to connect to: the configured URLs if present, otherwise
+     * {@code ldap://localhost} on the embedded server's {@code local.ldap.port} (or 389).
+     *
+     * <p>Replaces {@code LdapProperties.determineUrls(Environment)}, removed in Spring Boot 4.2.</p>
+     *
+     * @param ldapProperties the LDAP connection properties
+     * @return the LDAP URLs
+     */
+    private String[] determineUrls(LdapProperties ldapProperties) {
+        if (!ObjectUtils.isEmpty(ldapProperties.getUrls())) {
+            return ldapProperties.getUrls();
+        }
+        return new String[] {"ldap://localhost:" + this.environment.getProperty("local.ldap.port", Integer.class, 389)};
     }
 }

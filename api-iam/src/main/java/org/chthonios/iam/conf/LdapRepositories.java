@@ -11,6 +11,7 @@ import org.springframework.core.env.Environment;
 import org.springframework.ldap.core.LdapTemplate;
 import org.springframework.ldap.core.support.BaseLdapPathContextSource;
 import org.springframework.ldap.core.support.LdapContextSource;
+import org.springframework.util.ObjectUtils;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.config.ldap.LdapBindAuthenticationManagerFactory;
 import org.springframework.security.ldap.authentication.ad.DefaultActiveDirectoryAuthoritiesPopulator;
@@ -63,7 +64,7 @@ public class LdapRepositories {
      *
      * @return a {@link LdapProperties} instance populated from application properties
      */
-    @Bean(IAM_LDAP_PROPERTIES)
+    @Bean(name = IAM_LDAP_PROPERTIES, defaultCandidate = false)
     @ConfigurationProperties(prefix = LDAP_PROPERTIES_PREFIX)
     LdapProperties ldapPropertiesIam() {
         return new LdapProperties();
@@ -83,7 +84,7 @@ public class LdapRepositories {
         source.setUserDn(ldapProperties.getUsername());
         source.setPassword(ldapProperties.getPassword());
         source.setBase(ldapProperties.getBase());
-        source.setUrls(ldapProperties.determineUrls(environment));
+        source.setUrls(determineUrls(ldapProperties, environment));
         source.setBaseEnvironmentProperties(Collections.unmodifiableMap(ldapProperties.getBaseEnvironment()));
         return source;
     }
@@ -179,5 +180,22 @@ public class LdapRepositories {
     @Scope(value = ConfigurableBeanFactory.SCOPE_PROTOTYPE)
     DirContext dirContext(@Qualifier(IAM_LDAP_CONTEXT_SOURCE_ALT) BaseLdapPathContextSource contextSource) {
         return contextSource.getReadOnlyContext();
+    }
+
+    /**
+     * Resolves the LDAP URLs to connect to: the configured URLs if present, otherwise
+     * {@code ldap://localhost} on the embedded server's {@code local.ldap.port} (or 389).
+     *
+     * <p>Replaces {@code LdapProperties.determineUrls(Environment)}, removed in Spring Boot 4.2.</p>
+     *
+     * @param ldapProperties the LDAP connection properties
+     * @param environment    the Spring environment holding {@code local.ldap.port}
+     * @return the LDAP URLs
+     */
+    private static String[] determineUrls(LdapProperties ldapProperties, Environment environment) {
+        if (!ObjectUtils.isEmpty(ldapProperties.getUrls())) {
+            return ldapProperties.getUrls();
+        }
+        return new String[] {"ldap://localhost:" + environment.getProperty("local.ldap.port", Integer.class, 389)};
     }
 }

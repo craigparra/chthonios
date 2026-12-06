@@ -1,4 +1,4 @@
-FROM azul-zulu:21-jdk-alpine3.23
+FROM azul-zulu:25-jdk-alpine3.23
 RUN adduser -D nonroot
 USER nonroot
 VOLUME /tmp

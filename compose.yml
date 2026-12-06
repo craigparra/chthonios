@@ -8,7 +8,7 @@ services:
   zookeeper:
     container_name: zookeeper
     hostname: zookeeper
-    image: zookeeper:3.9.1-jre-17
+    image: zookeeper:3.9.7-jre-17
     restart: always
     ports:
       - 2181:2181
@@ -19,7 +19,7 @@ services:
   activemq:
     container_name: activemq
     hostname: activemq
-    image: apache/activemq-artemis:2.36.0-alpine
+    image: apache/artemis:2.57.0-alpine
     restart: always
     ports:
       - 61616:61616
@@ -41,7 +41,7 @@ services:
   hazelcast:
     container_name: hazelcast
     hostname: hazelcast
-    image: hazelcast/hazelcast:5.3.6-slim
+    image: hazelcast/hazelcast:5.7.0-slim
     restart: always
     ports:
       - 5701:5701
@@ -54,7 +54,7 @@ services:
 
   hazelcast-management-center:
     container_name: hazelcast-management-center
-    image: hazelcast/management-center:5.3.3
+    image: hazelcast/management-center:5.7.1
     ports:
       - 8082:8080
     networks:
