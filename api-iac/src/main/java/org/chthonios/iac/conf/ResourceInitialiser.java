@@ -111,7 +111,6 @@ public class ResourceInitialiser extends AbstractResourceLoader implements Comma
                     (chthonios.passphrase) in production.
                     
                     Add RBAC roles and role bindings to secure the service.
-                    
                     """, key, CRYPTOGRAPH_NAME);
         }
     }
@@ -143,7 +142,7 @@ public class ResourceInitialiser extends AbstractResourceLoader implements Comma
         if (items.isEmpty()) {
             return;
         }
-        logger.info("Primer: loading {} {} resource(s) from {}.", items.size(), kind,
+        logger.info("Initialiser: loading {} {} resource(s) from {}.", items.size(), kind,
                 files.stream().map(Resource::getFilename).collect(Collectors.joining(", ")));
         resources.applyResources(headers(key), new CreateResourcesRequest(items), false);
     }
