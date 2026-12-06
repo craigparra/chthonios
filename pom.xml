@@ -57,7 +57,7 @@
 
         <artemis.version>2.57.0</artemis.version>
         <camel.version>4.24.0</camel.version>
-        <commons-lang3.version>3.17.0</commons-lang3.version>
+        <commons-lang3.version>3.21.0</commons-lang3.version>
         <commons-collections4.version>4.4</commons-collections4.version>
         <drools.version>10.0.0</drools.version>
         <google.cloud.version>1.30.0</google.cloud.version>
