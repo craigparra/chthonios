@@ -1,0 +1,68 @@
+# Build and test the app, then publish deployment-all to Docker Hub as :unstable and :latest
+# (the same image .docker/publish-unstable.sh pushes by hand), plus an immutable :sha-<commit> tag.
+#
+# Needs, under Settings > Secrets and variables > Actions:
+#   Variables: DOCKERHUB_USERNAME  the Docker Hub account to push as (e.g. craigparra)
+#   Secrets:   DOCKERHUB_TOKEN     a Docker Hub personal access token with Read & Write scope
+name: Publish unstable image
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to main supersedes an in-flight build.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  IMAGE: docker.io/craigparra/chthonios
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: zulu
+          java-version: '25'
+          cache: maven
+
+      - name: Build and test
+        run: mvn -B -ntp clean install
+
+      - uses: docker/setup-qemu-action@v4
+
+      - uses: docker/setup-buildx-action@v4
+
+      - uses: docker/login-action@v4
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=raw,value=unstable
+            type=raw,value=latest
+            type=sha
+
+      - uses: docker/build-push-action@v7
+        with:
+          context: deployment-all
+          file: Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
