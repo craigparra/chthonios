@@ -28,7 +28,7 @@ import org.springframework.http.MediaType;
 
 @SpringBootTest(webEnvironment = MOCK)
 @AutoConfigureMockMvc
-@ActiveProfiles("unit-test")
+@ActiveProfiles("in-memory")
 public class DocumentTests extends AbstractIacServiceTest {
 
     private final MockMvc mvc;

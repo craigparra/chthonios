@@ -129,7 +129,6 @@ public class Components {
 
     public static final String PACKAGE_POLICY = "org.chthonios.policy";
     public static final String PACKAGE_TEST = "org.chthonios.test";
-    public static final String PACKAGE_TEST_CONF_HAZELCAST = "org.chthonios.test.conf.hazelcast";
     public static final String PACKAGE_TEST_CONF_ZOOKEEPER = "org.chthonios.test.conf.zookeeper";
 
     public static final String POLICY_OPERATION_ROLES = "policyOperationRoles";

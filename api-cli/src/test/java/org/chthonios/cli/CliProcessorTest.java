@@ -11,7 +11,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 
 import static org.chthonios.core.bus.Headers.CLI_CHANNEL;
-import static org.chthonios.core.conf.Properties.PROFILE_UNIT_TEST;
+import static org.chthonios.core.conf.Properties.PROFILE_IN_MEMORY;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -25,7 +25,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  *
  * @since 1.0.0
  */
-@ActiveProfiles(PROFILE_UNIT_TEST)
+@ActiveProfiles(PROFILE_IN_MEMORY)
 @SpringBootTest(classes = TestConf.class)
 class CliProcessorTest {
 

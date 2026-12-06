@@ -23,14 +23,14 @@ import java.util.stream.Stream;
 import static org.chthonios.core.bus.Headers.EXCEPTION;
 import static org.chthonios.core.bus.Headers.EXCEPTION_MESSAGE;
 import static org.chthonios.core.bus.Headers.EXCEPTION_TRACE;
-import static org.chthonios.core.conf.Properties.PROFILE_UNIT_TEST;
+import static org.chthonios.core.conf.Properties.PROFILE_IN_MEMORY;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Regression tests for {@link ExceptionProcessor}.
  * Uses real DefaultExchange / DefaultCamelContext — no mocking.
  */
-@ActiveProfiles(PROFILE_UNIT_TEST)
+@ActiveProfiles(PROFILE_IN_MEMORY)
 class ExceptionProcessorTest {
 
     private ExceptionProcessor processor;

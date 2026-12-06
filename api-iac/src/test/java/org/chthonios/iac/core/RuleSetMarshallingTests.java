@@ -15,7 +15,7 @@ import static org.springframework.boot.test.context.SpringBootTest.WebEnvironmen
 
 @SpringBootTest(webEnvironment = MOCK)
 @AutoConfigureMockMvc
-@ActiveProfiles("unit-test")
+@ActiveProfiles("in-memory")
 public class RuleSetMarshallingTests extends AbstractIacServiceTest {
 
     public RuleSetMarshallingTests(@Autowired ObjectMapper objectMapper, @Autowired YAMLFactory yamlFactory) {

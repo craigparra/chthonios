@@ -13,7 +13,7 @@ import org.springframework.test.context.ActiveProfiles;
 import java.util.UUID;
 
 import static org.chthonios.core.bus.Headers.CORRELATION_ID;
-import static org.chthonios.core.conf.Properties.PROFILE_UNIT_TEST;
+import static org.chthonios.core.conf.Properties.PROFILE_IN_MEMORY;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
@@ -21,7 +21,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * Uses real DefaultExchange / DefaultCamelContext — no mocking.
  * ThreadLocalState is cleared after each test for isolation.
  */
-@ActiveProfiles(PROFILE_UNIT_TEST)
+@ActiveProfiles(PROFILE_IN_MEMORY)
 class CorrelationProcessorTest {
 
     private CorrelationProcessor processor;

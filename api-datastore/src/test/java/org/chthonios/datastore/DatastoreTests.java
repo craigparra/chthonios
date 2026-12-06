@@ -24,14 +24,14 @@ import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 import static org.chthonios.core.bus.Headers.POLICY_AUDIENCE;
 import static org.chthonios.core.conf.Components.PACKAGE_CORE_CONF_JACKSON;
 import static org.chthonios.core.conf.Components.PACKAGE_ENCRYPTION_SERVICE;
-import static org.chthonios.core.conf.Properties.PROFILE_UNIT_TEST;
+import static org.chthonios.core.conf.Properties.PROFILE_IN_MEMORY;
 import static org.springframework.boot.test.context.SpringBootTest.WebEnvironment.MOCK;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest(webEnvironment = MOCK,classes = {})
 @AutoConfigureMockMvc
-@ActiveProfiles(PROFILE_UNIT_TEST)
+@ActiveProfiles(PROFILE_IN_MEMORY)
 @ComponentScan(basePackages = {
         PACKAGE_ENCRYPTION_SERVICE,
         PACKAGE_CORE_CONF_JACKSON

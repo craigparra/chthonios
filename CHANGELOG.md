@@ -33,9 +33,30 @@ deployment.
   groups, resource schemas, namespaces, aliases, resource log policies and resource index policies, in
   that order and alphabetically within a kind. Without a configured passphrase it generates one from four
   datastore mnemonics and logs it once. If the Cryptograph exists, the primer does nothing.
+- `standalone` keeps its stores under `chthonios.home` (default `~/.chthonios`, environment
+  `CHTHONIOS_HOME`): H2 files at `data/datastore`, `data/iac` and `data/iam`, and the LDAP directory's
+  seed data at `data/ldif/1/chthonios.ldif`, the path the compose directory reads. On first start the
+  bundled default (`bus-ldap` `ldap/chthonios.ldif`, a copy of the compose seed) is copied there
+  (`LdifInitialiser`). An existing file is left as it is.
+- `in-memory` Spring profile, in `core` `application-in-memory.properties`: in-memory H2 databases, an
+  embedded LDAP directory loaded from the bundled seed data, and an embedded Hazelcast member, so an
+  instance needs nothing outside its JVM and leaves nothing behind. In `deployment-all` it also
+  activates `standalone` (`spring.profiles.group.in-memory`) for the in-VM messaging.
+- Hazelcast and LDAP run embedded under `standalone` and `in-memory`: `HazelcastEmbeddedConf` in
+  `api-cache` (a single member with discovery switched off) replaces the remote client, and Spring
+  Boot's embedded UnboundID directory listens on port 8389, with the adapters bound as
+  `cn=admin,dc=dev,dc=chthonios,dc=org`. IAM finds a user's groups by group search
+  (`uniqueMember`) instead of Active Directory's `memberOf`.
+- `unboundid-ldapsdk` is a compile dependency of `api-iam`.
 
 ### Changed
 
+- **Breaking:** The `unit-test` Spring profile is replaced by `in-memory`, and
+  `Properties.PROFILE_UNIT_TEST` and `PROFILE_NOT_UNIT_TEST` by `PROFILE_IN_MEMORY`, `PROFILE_STANDALONE`,
+  `PROFILE_EMBEDDED` and `PROFILE_NOT_EMBEDDED`. Tests activate `in-memory`. Their overrides of the shared
+  settings are in `src/test/resources/config/application-in-memory.properties`, which Spring Boot ranks
+  above `core`'s file. `core-test` no longer has the embedded Hazelcast configuration or the
+  `test-common-ldap.properties` and `test-common-iam-db.properties` imports.
 - The default document store's maximum upload size is read from
   `chthonios.service.iac.document.stores.default.max.size` (default 50000 bytes). It was fixed at 50000,
   and the property was ignored. `application-default.properties` in `api-iac` sets it to 20000000

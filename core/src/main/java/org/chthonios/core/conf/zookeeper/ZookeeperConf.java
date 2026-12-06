@@ -28,14 +28,14 @@ public class ZookeeperConf {
      * Returns a {@link ZooKeeperClusterService} configured with the Chthonios ZooKeeper connection
      * settings, used by Apache Camel's master component for distributed leader election.
      *
-     * <p>Not active in the {@code unit-test} Spring profile — tests use a
+     * <p>Not active in the {@code in-memory} Spring profile — tests use a
      * {@code FileLockClusterService} instead — nor in the {@code standalone} profile, which runs a
      * single instance without leader election.</p>
      *
      * @return the configured {@link ZooKeeperClusterService} bean
      */
     @Bean
-    @Profile("!unit-test & !standalone")
+    @Profile(PROFILE_NOT_EMBEDDED)
     ZooKeeperClusterService zooKeeperClusterService(){
         ZooKeeperClusterService service = new ZooKeeperClusterService();
         service.setId(this.id);

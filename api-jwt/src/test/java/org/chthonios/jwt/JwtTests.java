@@ -21,7 +21,7 @@ import static org.springframework.boot.test.context.SpringBootTest.WebEnvironmen
 
 @SpringBootTest(webEnvironment = MOCK,classes = {})
 @AutoConfigureMockMvc
-@ActiveProfiles(PROFILE_UNIT_TEST)
+@ActiveProfiles(PROFILE_IN_MEMORY)
 public class JwtTests {
 
     @Autowired private MockMvc mvc;

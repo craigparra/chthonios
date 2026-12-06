@@ -25,7 +25,7 @@ import static org.chthonios.core.conf.Properties.CHTHONIOS_PASSPHRASE;
  *
  * <p>The application primes the core resources and the {@code chthonios} Cryptograph on startup
  * ({@link ResourceInitialiser}), with {@code chthonios.passphrase} from the
- * {@code unit-test} profile. This class adds the test fixtures on top, once per JVM: the RBAC roles and
+ * {@code in-memory} profile. This class adds the test fixtures on top, once per JVM: the RBAC roles and
  * role bindings the tests authorise against. The in-memory database outlives each Spring context, so
  * later contexts find them already loaded.</p>
  */

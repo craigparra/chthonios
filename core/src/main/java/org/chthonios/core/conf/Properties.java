@@ -222,6 +222,8 @@ public class Properties {
     public static final String JWT_SERVICE_NAME = "${chthonios.service.name.jwt:service-jwt}";
 
     public static final String LDAP_API_PATH = "${chthonios.adapter.ldap.api.path:}";
+    public static final String LDAP_EMBEDDED_LDIF = "${spring.ldap.embedded.ldif:}";
+    public static final String LDAP_EMBEDDED_LDIF_DEFAULT = "classpath:ldap/chthonios.ldif";
     public static final String LDAP_DEFAULT_BASE = "${chthonios.adapter.ldap.default.base:ou=people,dc=dev,dc=chthonios,dc=org}";
     public static final String LDAP_DEFAULT_PAGE_SIZE = "${chthonios.adapter.ldap.default.page.size:1000}";
     public static final String LDAP_DEFAULT_SCOPE = "${chthonios.adapter.ldap.default.scope:subtree}";
@@ -259,9 +261,13 @@ public class Properties {
     public static final String PROFILE_H2 = "h2";
     public static final String PROFILE_LOCAL = "local";
     public static final String PROFILE_NOT_H2 = "!h2";
-    public static final String PROFILE_NOT_UNIT_TEST = "!unit-test";
     public static final String PROFILE_POSTGRES = "postgres";
-    public static final String PROFILE_UNIT_TEST = "unit-test";
+    public static final String PROFILE_STANDALONE = "standalone";
+    public static final String PROFILE_IN_MEMORY = "in-memory";
+    /** Hazelcast and LDAP run embedded, in this JVM: the standalone and in-memory profiles. */
+    public static final String PROFILE_EMBEDDED = "standalone | in-memory";
+    /** Hazelcast and LDAP are external services. */
+    public static final String PROFILE_NOT_EMBEDDED = "!standalone & !in-memory";
 
     public static final String BANNER_MODE = "${chthonios.main.banner-mode:CONSOLE}";
 

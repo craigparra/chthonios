@@ -17,7 +17,6 @@ import static org.chthonios.core.conf.Components.*;
                 PACKAGE_ENCRYPTION,
                 PACKAGE_JWT,
                 PACKAGE_POLICY,
-                PACKAGE_TEST_CONF_HAZELCAST,
                 PACKAGE_TEST_CONF_ZOOKEEPER
         },
         excludeFilters = @ComponentScan.Filter(type = FilterType.ASSIGNABLE_TYPE, classes = JwtValidationService.class)

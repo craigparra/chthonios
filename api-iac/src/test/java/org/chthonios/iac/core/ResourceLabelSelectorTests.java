@@ -17,7 +17,7 @@ import static org.springframework.boot.test.context.SpringBootTest.WebEnvironmen
 
 @SpringBootTest(webEnvironment = MOCK)
 @AutoConfigureMockMvc
-@ActiveProfiles("unit-test")
+@ActiveProfiles("in-memory")
 public class ResourceLabelSelectorTests {
 
     @Test

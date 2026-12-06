@@ -138,25 +138,26 @@ public class LdapRepositories {
 
     /**
      * Creates a {@link LdapAuthoritiesPopulator} that uses {@link DefaultActiveDirectoryAuthoritiesPopulator}
-     * in all non-unit-test profiles.
+     * when LDAP is an external directory (not the {@code standalone} or {@code in-memory} profiles).
      *
      * @return an Active Directory–aware authorities populator
      */
     @Bean
-    @Profile(PROFILE_NOT_UNIT_TEST)
+    @Profile(PROFILE_NOT_EMBEDDED)
     LdapAuthoritiesPopulator activeDirectoryAuthorities() {
         return new DefaultActiveDirectoryAuthoritiesPopulator();
     }
 
     /**
      * Creates a {@link LdapAuthoritiesPopulator} backed by {@link DefaultLdapAuthoritiesPopulator} for use
-     * in the unit-test profile, where Active Directory is unavailable.
+     * with the embedded LDAP directory of the {@code standalone} and {@code in-memory} profiles, which
+     * has no Active Directory {@code memberOf} attribute: groups are found by searching for the user.
      *
      * @param contextSource the primary LDAP context source
-     * @return a group-search–based authorities populator configured for the unit-test environment
+     * @return a group-search–based authorities populator for the embedded directory
      */
     @Bean
-    @Profile(PROFILE_UNIT_TEST)
+    @Profile(PROFILE_EMBEDDED)
     LdapAuthoritiesPopulator authorities(@Qualifier(IAM_LDAP_CONTEXT_SOURCE_ALT) BaseLdapPathContextSource contextSource) {
         String groupSearchBase = this.groupBase;
         DefaultLdapAuthoritiesPopulator authorities =

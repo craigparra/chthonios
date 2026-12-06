@@ -17,14 +17,14 @@ import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
 
-import static org.chthonios.core.conf.Properties.PROFILE_UNIT_TEST;
+import static org.chthonios.core.conf.Properties.PROFILE_IN_MEMORY;
 import static org.springframework.boot.test.context.SpringBootTest.WebEnvironment.MOCK;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest(webEnvironment = MOCK)
 @AutoConfigureMockMvc
-@ActiveProfiles(PROFILE_UNIT_TEST)
+@ActiveProfiles(PROFILE_IN_MEMORY)
 @DirtiesContext
 public class IamUuidTests {
 

@@ -1,10 +1,9 @@
 package org.chthonios.cache.sdk;
 
 import tools.jackson.core.type.TypeReference;
-import com.hazelcast.config.Config;
-import com.hazelcast.core.Hazelcast;
 import com.hazelcast.core.HazelcastInstance;
 import com.hazelcast.map.IMap;
+import org.chthonios.cache.conf.LoopbackHazelcast;
 import org.chthonios.core.bus.Headers;
 import org.chthonios.core.sdk.AbstractClient;
 
@@ -33,14 +32,12 @@ public class Cache  extends AbstractClient {
     @Value(CACHE_DEFAULT_TTL) private int defaultTTL;
     @Value(CACHE_DEFAULT_IDLE) private int defaultIdle;
 
-    /** Embedded local Hazelcast instance used for client-side cache invalidation. */
-    public static final HazelcastInstance hazelcastInstance;
-    static {
-        Config config = new Config();
-        config.getNetworkConfig().setPort( 5900 )
-                .setPortAutoIncrement( true );
-        hazelcastInstance=  Hazelcast.newHazelcastInstance(config);
-    }
+    /**
+     * Client-side cache, private to this JVM: a single Hazelcast member that never joins another, listening
+     * only on loopback on an ephemeral port. Entries are invalidated through the cache's local invalidate
+     * topic, not by clustering.
+     */
+    public static final HazelcastInstance hazelcastInstance = LoopbackHazelcast.newInstance("chthonios-client-cache");
 
     /**
      * {@inheritDoc}

@@ -23,7 +23,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import java.util.List;
 import java.util.Map;
 
-import static org.chthonios.core.conf.Properties.PROFILE_UNIT_TEST;
+import static org.chthonios.core.conf.Properties.PROFILE_IN_MEMORY;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
@@ -32,7 +32,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * flat-jitter retry only covered annotate/label/link/move/transform, apply/delete had none, and
  * backoff never grew with contention.
  */
-@ActiveProfiles(PROFILE_UNIT_TEST)
+@ActiveProfiles(PROFILE_IN_MEMORY)
 class ResourceServiceRetryTest {
 
     @AfterEach

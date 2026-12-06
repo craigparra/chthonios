@@ -11,10 +11,10 @@ import org.springframework.test.context.ActiveProfiles;
 
 import java.util.*;
 
-import static org.chthonios.core.conf.Properties.PROFILE_UNIT_TEST;
+import static org.chthonios.core.conf.Properties.PROFILE_IN_MEMORY;
 import static org.assertj.core.api.Assertions.assertThat;
 
-@ActiveProfiles(PROFILE_UNIT_TEST)
+@ActiveProfiles(PROFILE_IN_MEMORY)
 @SpringBootTest()
 public class LdapTest {
 

@@ -1,5 +1,5 @@
 /**
- * File-lock Camel cluster service configuration for the {@code unit-test} profile.
+ * File-lock Camel cluster service configuration for the {@code in-memory} profile used by tests.
  *
  * @since 1.0.0
  */

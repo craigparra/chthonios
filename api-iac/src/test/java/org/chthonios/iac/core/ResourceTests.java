@@ -29,7 +29,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest(webEnvironment = MOCK)
 @AutoConfigureMockMvc
-@ActiveProfiles("unit-test")
+@ActiveProfiles("in-memory")
 public class ResourceTests extends AbstractIacServiceTest {
 
     private final MockMvc mvc;

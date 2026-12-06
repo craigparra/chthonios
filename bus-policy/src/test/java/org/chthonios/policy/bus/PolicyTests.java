@@ -17,7 +17,7 @@ import static org.chthonios.core.conf.Properties.*;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-@ActiveProfiles(PROFILE_UNIT_TEST)
+@ActiveProfiles(PROFILE_IN_MEMORY)
 @SpringBootTest(classes = TestConf.class)
 public class PolicyTests {
 

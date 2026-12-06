@@ -15,12 +15,12 @@ import org.springframework.test.context.ActiveProfiles;
 
 import static org.chthonios.core.bus.Headers.POLICY_AUDIENCE;
 import static org.chthonios.core.conf.Properties.POLICY_QUEUE_URI_FWD;
-import static org.chthonios.core.conf.Properties.PROFILE_UNIT_TEST;
+import static org.chthonios.core.conf.Properties.PROFILE_IN_MEMORY;
 import static org.springframework.boot.test.context.SpringBootTest.WebEnvironment.MOCK;
 
 @SpringBootTest(webEnvironment = MOCK)
 @AutoConfigureMockMvc
-@ActiveProfiles(PROFILE_UNIT_TEST)
+@ActiveProfiles(PROFILE_IN_MEMORY)
 @DirtiesContext
 public class PolicyErrTests {
 

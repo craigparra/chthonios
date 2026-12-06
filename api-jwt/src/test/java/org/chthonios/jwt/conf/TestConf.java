@@ -10,7 +10,8 @@ import static org.chthonios.core.conf.Components.*;
 @ComponentScan(basePackages = {
 //        "org.chthonios.encryption.*",
 //        "org.chthonios.cache.*",
-        PACKAGE_TEST_CONF_HAZELCAST,
+        PACKAGE_CACHE,
+        PACKAGE_ENCRYPTION_SERVICE,
         PACKAGE_TEST_CONF_ZOOKEEPER
         })
 public class TestConf {

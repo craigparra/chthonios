@@ -32,13 +32,13 @@ public class HazelcastConf {
      *
      * <p>Auto-detection is disabled; up to four cluster member addresses are
      * registered from application properties. An address value of {@code "0"} is
-     * treated as absent and skipped. Not active under the {@code unit-test} profile,
-     * which supplies its own embedded Hazelcast instance.</p>
+     * treated as absent and skipped. Not active under the {@code standalone} and {@code in-memory}
+     * profiles, which run an embedded instance instead ({@link HazelcastEmbeddedConf}).</p>
      *
      * @return a fully configured remote {@link HazelcastInstance}
      */
     @Bean (CACHE_HZ_REMOTE_INSTANCE)
-    @Profile("!unit-test")
+    @Profile(PROFILE_NOT_EMBEDDED)
     HazelcastInstance remoteHazelcastInstance(){
         ClientConfig clientConfig = new ClientConfig();
         clientConfig.setClusterName(this.clusterName);
