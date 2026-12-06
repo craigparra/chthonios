@@ -1,0 +1,41 @@
+---
+apiVersion: iac.chthonios.org/v1
+kind: ResourceSchema
+metadata:
+  name: iac-chthonios-org-v1-Notification
+spec:
+  type: 'https://json-schema.org/draft/2020-12/schema'
+  schema:
+    $id: 'https://iac.chthonios.org/json-schemas/iac-chthonios-org-v1-Notification'
+    $schema: 'https://json-schema.org/draft/2020-12/schema'
+    title: 'iac.chthonios.org/v1/ResourceSchema/Notification'
+    type: object
+    additionalProperties: false
+    properties:
+      apiVersion:
+        const: 'iac.chthonios.org/v1'
+      kind:
+        const: 'Notification'
+      metadata:
+        $ref: "https://iac.chthonios.org/json-schemas/iac-chthonios-org-v1-Metadata"
+      spec:
+        type: object
+        properties:
+          contextSchema:
+            ref: "https://iac.chthonios.org/json-schemas/iac-chthonios-org-v1-ResourceReference"
+          service:
+            type: string
+          event:
+            type: string
+          severity:
+            type: string
+          users:
+            type: array
+            items:
+              type: string
+          groups:
+            type: array
+            items:
+              type: string
+          content:
+            type: string

@@ -1,0 +1,9 @@
+---
+apiVersion: iac.chthonios.org/v1
+kind: Aliases
+metadata:
+  name: iac-chthonios-org-v1-Producer
+spec:
+  apiVersion: iac.chthonios.org/v1
+  kind: Producer
+  names: [ 'producer', 'producers' ]

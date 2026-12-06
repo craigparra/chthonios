@@ -1,0 +1,31 @@
+---
+apiVersion: iac.chthonios.org/v1
+kind: ResourceSchema
+metadata:
+  name: iac-chthonios-org-v1-Template
+spec:
+  type: 'https://json-schema.org/draft/2020-12/schema'
+  schema:
+    $id: 'https://iac.chthonios.org/json-schemas/iac-chthonios-org-v1-Template'
+    $schema: 'https://json-schema.org/draft/2020-12/schema'
+    title: 'iac.chthonios.org/v1/ResourceSchema/Template'
+    type: object
+    additionalProperties: false
+    properties:
+      apiVersion:
+        const: 'iac.chthonios.org/v1'
+      kind:
+        const: 'Template'
+      metadata:
+        $ref: "https://iac.chthonios.org/json-schemas/iac-chthonios-org-v1-Metadata"
+      spec:
+        type: object
+        properties:
+          type:
+            type: string
+          mode:
+            type: string
+          contentType:
+            type: string
+          definition:
+            type: string

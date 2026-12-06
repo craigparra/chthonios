@@ -1,5 +1,6 @@
 package org.chthonios.iac.service.repository;
 
+import org.chthonios.core.lang.ConflictException;
 import org.chthonios.iac.model.core.*;
 import org.chthonios.iac.service.ResourceRepository;
 import tools.jackson.core.JacksonException;
@@ -856,7 +857,7 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
                             ThreadLocalState.headers.get().get(CORRELATION_ID),
                             target.getMetadata().getAnnotations().get(Resource.Annotations.REVISION));
                     logger.error(err);
-                    throw new BadRequestException(err);
+                    throw new ConflictException(err);
                 }
             }
         }

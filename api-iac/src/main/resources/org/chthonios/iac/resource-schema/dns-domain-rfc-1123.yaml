@@ -1,0 +1,14 @@
+---
+apiVersion: iac.chthonios.org/v1
+kind: ResourceSchema
+metadata:
+  name: iac-chthonios-org-v1-dns-domain-rfc-1123
+spec:
+  type: 'https://json-schema.org/draft/2020-12/schema'
+  schema:
+    $id: 'https://iac.chthonios.org/json-schemas/iac-chthonios-org-v1-dns-domain-rfc-1123'
+    $schema: 'https://json-schema.org/draft/2020-12/schema'
+    title: 'iac.chthonios.org/v1/ResourceSchema/dns-domain-rfc-1123'
+    type: string
+    maxLength: 253
+    pattern: "^[a-zA-Z0-9]([a-zA-Z0-9\\-]{0,61}[a-zA-Z0-9])?(\\.[a-zA-Z0-9]([a-zA-Z0-9\\-]{0,61}[a-zA-Z0-9])?)*$"

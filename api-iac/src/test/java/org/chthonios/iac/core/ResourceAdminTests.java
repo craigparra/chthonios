@@ -3,7 +3,6 @@ package org.chthonios.iac.core;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.dataformat.yaml.YAMLFactory;
 import org.chthonios.iac.AbstractIacServiceTest;
-import org.chthonios.iac.conf.ResourceLoader;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -23,9 +22,8 @@ public class ResourceAdminTests extends AbstractIacServiceTest {
 
     private final MockMvc mvc;
 
-    public ResourceAdminTests(@Autowired ObjectMapper objectMapper, @Autowired YAMLFactory yamlFactory,
-                              @Autowired ResourceLoader resourceLoader, @Autowired MockMvc mvc) {
-        super(objectMapper, yamlFactory, resourceLoader);
+    public ResourceAdminTests(@Autowired ObjectMapper objectMapper, @Autowired YAMLFactory yamlFactory, @Autowired MockMvc mvc) {
+        super(objectMapper, yamlFactory);
         this.mvc = mvc;
     }
 

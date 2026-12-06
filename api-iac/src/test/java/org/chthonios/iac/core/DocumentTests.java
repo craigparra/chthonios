@@ -3,7 +3,6 @@ package org.chthonios.iac.core;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.dataformat.yaml.YAMLFactory;
 import org.chthonios.iac.AbstractIacServiceTest;
-import org.chthonios.iac.conf.ResourceLoader;
 import org.chthonios.iac.service.ResourceRegistry;
 import org.chthonios.iac.service.ResourceService;
 import org.junit.jupiter.api.Test;
@@ -36,11 +35,10 @@ public class DocumentTests extends AbstractIacServiceTest {
     private final ResourceService resourceService;
     private final ResourceRegistry resourceRegistry;
 
-    public DocumentTests(@Autowired ObjectMapper objectMapper, @Autowired YAMLFactory yamlFactory,
-                         @Autowired ResourceLoader resourceLoader, @Autowired MockMvc mvc,
+    public DocumentTests(@Autowired ObjectMapper objectMapper, @Autowired YAMLFactory yamlFactory, @Autowired MockMvc mvc,
                          @Autowired @Qualifier(IAC_RESOURCE_SERVICE) ResourceService resourceService,
                          @Autowired ResourceRegistry resourceRegistry) {
-        super(objectMapper, yamlFactory, resourceLoader);
+        super(objectMapper, yamlFactory);
         this.mvc = mvc;
         this.resourceService = resourceService;
         this.resourceRegistry = resourceRegistry;

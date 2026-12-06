@@ -29,12 +29,13 @@ public class ZookeeperConf {
      * settings, used by Apache Camel's master component for distributed leader election.
      *
      * <p>Not active in the {@code unit-test} Spring profile — tests use a
-     * {@code FileLockClusterService} instead.</p>
+     * {@code FileLockClusterService} instead — nor in the {@code standalone} profile, which runs a
+     * single instance without leader election.</p>
      *
      * @return the configured {@link ZooKeeperClusterService} bean
      */
     @Bean
-    @Profile("!unit-test")
+    @Profile("!unit-test & !standalone")
     ZooKeeperClusterService zooKeeperClusterService(){
         ZooKeeperClusterService service = new ZooKeeperClusterService();
         service.setId(this.id);

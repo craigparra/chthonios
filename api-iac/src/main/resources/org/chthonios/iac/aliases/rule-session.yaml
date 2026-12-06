@@ -1,0 +1,9 @@
+---
+apiVersion: iac.chthonios.org/v1
+kind: Aliases
+metadata:
+  name: iac-chthonios-org-v1-RuleSession
+spec:
+  apiVersion: iac.chthonios.org/v1
+  kind: RuleSession
+  names: [ 'rule-session', 'rule-sessions', 'rulesession', 'rulesessions' ]

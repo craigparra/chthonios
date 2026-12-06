@@ -1,0 +1,11 @@
+---
+apiVersion: iac.chthonios.org/v1
+kind: ApiGroup
+metadata:
+  name: security.istio.io
+spec:
+  versions:
+    - path: 'v1beta1'
+      resources:
+        - kind: AuthorizationPolicy
+          verbs: ['get','list']

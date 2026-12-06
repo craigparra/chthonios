@@ -1,0 +1,49 @@
+---
+apiVersion: iac.chthonios.org/v1
+kind: ResourceSchema
+metadata:
+  name: rbac-chthonios-org-v1-RoleBindingSubject
+spec:
+  type: 'https://json-schema.org/draft/2020-12/schema'
+  schema:
+    $id: 'https://iac.chthonios.org/json-schemas/rbac-chthonios-org-v1-RoleBindingSubject'
+    $schema: 'https://json-schema.org/draft/2020-12/schema'
+    title: 'iac.chthonios.org/v1/ResourceSchema/RoleBindingSubject'
+    type: object
+    required: [apiGroup, kind, name]
+    additionalProperties: false
+    properties:
+      apiGroup:
+        type: 'string'
+      kind:
+        enum: ["User","Group","Cryptograph"]
+      name:
+        type: 'string'
+    anyOf:
+      - if:
+          properties:
+            kind:
+              const: 'Cryptograph'
+        then:
+          properties:
+            apiGroup:
+              const: 'iac.chthonios.org'
+        else:
+          properties:
+            apiGroup:
+              const: 'rbac.chthonios.org'
+      - if:
+            properties:
+              kind:
+                const: 'Group'
+        then:
+          properties:
+            name:
+              anyOf:
+                - $ref: "https://iac.chthonios.org/json-schemas/iac-chthonios-org-v1-dns-label-rfc-1123"
+                - const: 'system:authenticated'
+                - const: 'system:unauthenticated'
+        else:
+          properties:
+            name:
+              $ref: "https://iac.chthonios.org/json-schemas/iac-chthonios-org-v1-dns-label-rfc-1123"

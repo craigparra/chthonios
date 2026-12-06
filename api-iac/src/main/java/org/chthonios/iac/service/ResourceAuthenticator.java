@@ -136,7 +136,7 @@ public class ResourceAuthenticator {
                                                                 cryptograph = resourceLocalCache.getCryptograph(roleBinding.getMetadata().getNamespace(), ruleSubject.getName());
 
                                                             } else {
-                                                                cryptograph = resourceLocalCache.getCryptograph(roleRef.getName());
+                                                                cryptograph = resourceLocalCache.getCryptograph(ruleSubject.getName());
                                                             }
                                                             if (ObjectUtils.isNotEmpty(cryptograph)) {
                                                                 if (cryptograph.getSpec().getKey().equals(

@@ -59,6 +59,7 @@ public class ExceptionUtils {
     public static boolean loggingIsSuppressedFor(RemoteException exception) {
         switch (exception.getRemoteExceptionName()) {
             case "org.chthonios.core.lang.BadRequestException",
+                 "org.chthonios.core.lang.ConflictException",
                  "org.chthonios.core.lang.UnauthenticatedAccessException",
                  "org.chthonios.core.lang.UnauthorisedAccessException",
                  "org.chthonios.core.lang.ServiceUnavailableException",

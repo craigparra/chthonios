@@ -1,0 +1,37 @@
+---
+apiVersion: iac.chthonios.org/v1
+kind: ResourceSchema
+metadata:
+  name: iac-chthonios-org-v1-Cryptograph
+spec:
+  type: 'https://json-schema.org/draft/2020-12/schema'
+  schema:
+    $id: 'https://iac.chthonios.org/json-schemas/iac-chthonios-org-v1-Cryptograph'
+    $schema: 'https://json-schema.org/draft/2020-12/schema'
+    title: 'iac.chthonios.org/v1/ResourceSchema/Cryptograph'
+    type: object
+    additionalProperties: false
+    properties:
+      apiVersion:
+        const: 'iac.chthonios.org/v1'
+      kind:
+        const: 'Cryptograph'
+      metadata:
+        $ref: "https://iac.chthonios.org/json-schemas/iac-chthonios-org-v1-Metadata"
+      spec:
+        type: object
+        required: ['key', 'passphrase']
+        properties:
+          key:
+            type: string
+          passphrase:
+            type: string
+          encryptionAlgorithm:
+            type: ["string", "null"]
+          digestAlgorithm:
+            type: ["string", "null"]
+          salt:
+            type: ["string", "null"]
+          iterations:
+            type: ["integer", "null"]
+            minimum: 0

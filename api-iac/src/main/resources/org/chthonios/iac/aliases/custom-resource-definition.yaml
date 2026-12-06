@@ -1,0 +1,9 @@
+---
+apiVersion: iac.chthonios.org/v1
+kind: Aliases
+metadata:
+  name: iac-chthonios-org-v1-CustomResourceDefinition
+spec:
+  apiVersion: iac.chthonios.org/v1
+  kind: CustomResourceDefinition
+  names: [ 'custom-resource-definition', 'custom-resource-definitions', 'customresourcedefinition', 'customresourcedefinitions', 'crd', 'crds' ]

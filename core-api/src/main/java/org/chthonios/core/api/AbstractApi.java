@@ -421,6 +421,9 @@ public abstract class AbstractApi {
             case "tools.jackson.databind.exc.InvalidFormatException":
                 code = HttpStatus.BAD_REQUEST.value();
                 break;
+            case "org.chthonios.core.lang.ConflictException" :
+                code = HttpStatus.CONFLICT.value();
+                break;
             case "org.hibernate.ObjectNotFoundException":
             case "jakarta.persistence.NoResultException":
             case "org.chthonios.core.lang.ResourceNotFoundException":

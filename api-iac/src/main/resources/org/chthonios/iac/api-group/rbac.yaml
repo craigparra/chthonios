@@ -1,0 +1,17 @@
+---
+apiVersion: iac.chthonios.org/v1
+kind: ApiGroup
+metadata:
+  name: rbac.chthonios.org
+spec:
+  versions:
+    - path: 'v1'
+      resources:
+        - kind: Role
+          verbs: ['create','update','get','list','delete','delete-collection']
+        - kind: RoleBinding
+          verbs: ['create','update','get','list','delete','delete-collection']
+        - kind: User
+          verbs: ['get','list']
+        - kind: Group
+          verbs: [ 'get','list' ]

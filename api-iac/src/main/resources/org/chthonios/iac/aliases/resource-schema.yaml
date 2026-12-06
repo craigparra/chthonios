@@ -1,0 +1,8 @@
+apiVersion: iac.chthonios.org/v1
+kind: Aliases
+metadata:
+  name: iac-chthonios-org-v1-ResourceSchema
+spec:
+  apiVersion: iac.chthonios.org/v1
+  kind: ResourceSchema
+  names: [ 'resource-schema', 'resource-schemas', 'resourceschema', 'resourceschemas' ]

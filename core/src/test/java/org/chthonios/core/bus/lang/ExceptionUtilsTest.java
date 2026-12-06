@@ -40,7 +40,8 @@ class ExceptionUtilsTest {
             new RemoteException("org.chthonios.core.lang.ServiceUnavailableException",    "msg", "trace", "corr-4"),
             new RemoteException("org.chthonios.core.lang.ResourceNotFoundException",      "msg", "trace", "corr-5"),
             new RemoteException("org.chthonios.core.lang.InvalidCredentialException",     "msg", "trace", "corr-6"),
-            new RemoteException("org.apache.camel.ExchangeTimedOutException",                       "msg", "trace", "corr-7")
+            new RemoteException("org.apache.camel.ExchangeTimedOutException",             "msg", "trace", "corr-7"),
+                new RemoteException("org.chthonios.core.lang.ConflictException",          "msg", "trace", "corr-8")
         );
     }
 

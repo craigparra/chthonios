@@ -27,6 +27,12 @@ deployment.
 - `camel-disruptor-starter` dependency in `deployment-all`.
 - `chthonios.camel.master.enabled` (default `true`). When `false`, the IAC leader-elected event watchers
   and the resource log purge schedule consume without the `master:` wrapper.
+- `ResourcePrimer` in `api-iac` primes an empty IAC database on startup. If there is no global
+  `chthonios` Cryptograph, it creates one whose key is `chthonios.passphrase` (environment
+  `CHTHONIOS_PASSPHRASE`), then loads the core resources from `org/chthonios/iac/<kind>/*.yaml`: API
+  groups, resource schemas, namespaces, aliases, resource log policies and resource index policies, in
+  that order and alphabetically within a kind. Without a configured passphrase it generates one from four
+  datastore mnemonics and logs it once. If the Cryptograph exists, the primer does nothing.
 
 ### Changed
 
@@ -54,6 +60,8 @@ deployment.
 
 ### Fixed
 
+- A RoleBinding without a namespace authorised a Cryptograph subject by looking up the Cryptograph
+  named after the bound Role instead of the subject. It worked only while both were named the same.
 - `MimeUtils.getMimeType` knows RDF and data formats, which previously fell back to
   `application/octet-stream`: `.ttl` (`text/turtle`), `.nt`, `.nq`, `.trig`, `.n3`, `.jsonld`, `.rdf` and
   `.owl` (`application/rdf+xml`), and `.yaml`/`.yml` (`application/yaml`). Its `.jpg`/`.jpeg` and

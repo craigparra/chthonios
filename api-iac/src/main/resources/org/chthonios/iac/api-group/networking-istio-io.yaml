@@ -1,0 +1,11 @@
+---
+apiVersion: iac.chthonios.org/v1
+kind: ApiGroup
+metadata:
+  name: networking.istio.io
+spec:
+  versions:
+    - path: 'v1alpha3'
+      resources:
+        - kind: ServiceEntry
+          verbs: ['get','list']

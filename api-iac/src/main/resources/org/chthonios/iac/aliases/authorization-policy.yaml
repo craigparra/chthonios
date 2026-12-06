@@ -1,0 +1,9 @@
+---
+apiVersion: iac.chthonios.org/v1
+kind: Aliases
+metadata:
+  name: iac-chthonios-org-v1-AuthorizationPolicy
+spec:
+  apiVersion: security.istio.io/v1beta1
+  kind: AuthorizationPolicy
+  names: [ 'authorizationpolicies' ]

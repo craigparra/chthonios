@@ -1,0 +1,9 @@
+---
+apiVersion: iac.chthonios.org/v1
+kind: Aliases
+metadata:
+  name: iac-chthonios-org-v1-Route
+spec:
+  apiVersion: iac.chthonios.org/v1
+  kind: Route
+  names: [ 'route', 'routes' ]

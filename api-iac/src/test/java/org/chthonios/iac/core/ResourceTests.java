@@ -5,7 +5,6 @@ import tools.jackson.dataformat.yaml.YAMLFactory;
 import org.chthonios.iac.AbstractIacServiceTest;
 import org.chthonios.core.lang.BadRequestException;
 import org.chthonios.core.lang.ThreadLocalState;
-import org.chthonios.iac.conf.ResourceLoader;
 import org.chthonios.iac.model.core.Resource;
 import org.chthonios.iac.model.core.ResourceList;
 import org.chthonios.iac.service.ResourceRegistry;
@@ -37,11 +36,10 @@ public class ResourceTests extends AbstractIacServiceTest {
     private final ResourceService resourceService;
     private final ResourceRegistry resourceRegistry;
 
-    public ResourceTests(@Autowired ObjectMapper objectMapper, @Autowired YAMLFactory yamlFactory,
-                         @Autowired ResourceLoader resourceLoader, @Autowired MockMvc mvc,
+    public ResourceTests(@Autowired ObjectMapper objectMapper, @Autowired YAMLFactory yamlFactory, @Autowired MockMvc mvc,
                          @Autowired @Qualifier(IAC_RESOURCE_SERVICE) ResourceService resourceService,
                          @Autowired ResourceRegistry resourceRegistry) {
-        super(objectMapper, yamlFactory, resourceLoader);
+        super(objectMapper, yamlFactory);
         this.mvc = mvc;
         this.resourceService = resourceService;
         this.resourceRegistry = resourceRegistry;

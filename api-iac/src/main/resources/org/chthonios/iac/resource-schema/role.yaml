@@ -1,0 +1,29 @@
+---
+apiVersion: iac.chthonios.org/v1
+kind: ResourceSchema
+metadata:
+  name: rbac-chthonios-org-v1-Role
+spec:
+  type: 'https://json-schema.org/draft/2020-12/schema'
+  schema:
+    $id: 'https://iac.chthonios.org/json-schemas/iac-chthonios-org-v1-Role'
+    $schema: 'https://json-schema.org/draft/2020-12/schema'
+    title: 'iac.chthonios.org/v1/ResourceSchema/Role'
+    type: object
+    additionalProperties: false
+    properties:
+      apiVersion:
+        const: 'rbac.chthonios.org/v1'
+      kind:
+        const: 'Role'
+      metadata:
+        $ref: "https://iac.chthonios.org/json-schemas/iac-chthonios-org-v1-Metadata"
+      spec:
+        type: object
+        required: [rules]
+        properties:
+          rules:
+            type: array
+            minItems: 1
+            items:
+              $ref: 'https://iac.chthonios.org/json-schemas/rbac-chthonios-org-v1-RoleRule'

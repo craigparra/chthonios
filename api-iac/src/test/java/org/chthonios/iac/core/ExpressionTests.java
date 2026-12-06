@@ -3,7 +3,6 @@ package org.chthonios.iac.core;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.dataformat.yaml.YAMLFactory;
 import org.chthonios.iac.AbstractIacServiceTest;
-import org.chthonios.iac.conf.ResourceLoader;
 import org.chthonios.iac.service.ResourceRegistry;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -26,10 +25,9 @@ public class ExpressionTests extends AbstractIacServiceTest {
     private final MockMvc mvc;
     private final ResourceRegistry resourceRegistry;
 
-    public ExpressionTests(@Autowired ObjectMapper objectMapper, @Autowired YAMLFactory yamlFactory,
-                           @Autowired ResourceLoader resourceLoader, @Autowired MockMvc mvc,
+    public ExpressionTests(@Autowired ObjectMapper objectMapper, @Autowired YAMLFactory yamlFactory, @Autowired MockMvc mvc,
                            @Autowired ResourceRegistry resourceRegistry) {
-        super(objectMapper, yamlFactory, resourceLoader);
+        super(objectMapper, yamlFactory);
         this.mvc = mvc;
         this.resourceRegistry = resourceRegistry;
     }

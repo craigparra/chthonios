@@ -1,0 +1,9 @@
+---
+apiVersion: iac.chthonios.org/v1
+kind: Aliases
+metadata:
+  name: iac-chthonios-org-v1-Namespace
+spec:
+  apiVersion: iac.chthonios.org/v1
+  kind: Namespace
+  names: [ 'namespace', 'namespaces', 'ns' ]

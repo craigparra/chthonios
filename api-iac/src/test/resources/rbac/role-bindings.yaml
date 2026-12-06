@@ -40,7 +40,7 @@ metadata:
 spec:
   subjects:
     - kind: Cryptograph
-      name: super
+      name: chthonios
       apiGroup: iac.chthonios.org
     - kind: Group
       name: DG-Super

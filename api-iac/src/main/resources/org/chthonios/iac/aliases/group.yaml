@@ -1,0 +1,9 @@
+---
+apiVersion: iac.chthonios.org/v1
+kind: Aliases
+metadata:
+  name: iac-chthonios-org-v1-Group
+spec:
+  apiVersion: iac.chthonios.org/v1
+  kind: Group
+  names: [ 'group', 'groups' ]

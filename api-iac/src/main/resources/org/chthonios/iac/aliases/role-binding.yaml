@@ -1,0 +1,9 @@
+---
+apiVersion: iac.chthonios.org/v1
+kind: Aliases
+metadata:
+  name: iac-chthonios-org-v1-RoleBinding
+spec:
+  apiVersion: iac.chthonios.org/v1
+  kind: RoleBinding
+  names: [ 'role-binding', 'role-bindings', 'rolebinding', 'rolebindings' ]

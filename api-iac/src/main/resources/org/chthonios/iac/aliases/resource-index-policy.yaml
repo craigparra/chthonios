@@ -1,0 +1,9 @@
+---
+apiVersion: iac.chthonios.org/v1
+kind: Aliases
+metadata:
+  name: iac-chthonios-org-v1-ResourceIndexPolicy
+spec:
+  apiVersion: iac.chthonios.org/v1
+  kind: ResourceIndexPolicy
+  names: [ 'resource-index-policy', 'resource-index-policies', 'resourceindexpolicy', 'resourceindexpolicies', 'rip','rips' ]

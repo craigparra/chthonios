@@ -16,6 +16,9 @@ public class Properties {
     /** When false, routes that would be wrapped in a Camel {@code master:} endpoint consume directly (single instance, no cluster service). */
     public static final String CAMEL_MASTER_ENABLED = "${chthonios.camel.master.enabled:true}";
 
+    /** The Chthonios passphrase (env CHTHONIOS_PASSPHRASE): the key of the primer {@code chthonios} Cryptograph. Empty means generate one on first start. */
+    public static final String CHTHONIOS_PASSPHRASE = "${chthonios.passphrase:}";
+
     public static final String CAMEL_COMPONENT_ZK_SERVICE_BASE_PATH = "${camel.component.zookeeper.cluster.service.base-path:0.0.0.0:2181}";
     public static final String CAMEL_COMPONENT_ZK_SERVICE_ID = "${camel.component.zookeeper.cluster.service.id:camel}";
     public static final String CAMEL_COMPONENT_ZK_SERVICE_NODES = "${camel.component.zookeeper.cluster.service.nodes:/camel/cluster}";

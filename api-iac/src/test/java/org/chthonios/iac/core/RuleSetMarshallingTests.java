@@ -3,7 +3,6 @@ package org.chthonios.iac.core;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.dataformat.yaml.YAMLFactory;
 import org.chthonios.iac.AbstractIacServiceTest;
-import org.chthonios.iac.conf.ResourceLoader;
 import org.chthonios.iac.model.core.RuleSet;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -19,9 +18,8 @@ import static org.springframework.boot.test.context.SpringBootTest.WebEnvironmen
 @ActiveProfiles("unit-test")
 public class RuleSetMarshallingTests extends AbstractIacServiceTest {
 
-    public RuleSetMarshallingTests(@Autowired ObjectMapper objectMapper, @Autowired YAMLFactory yamlFactory,
-                                   @Autowired ResourceLoader resourceLoader) {
-        super(objectMapper, yamlFactory, resourceLoader);
+    public RuleSetMarshallingTests(@Autowired ObjectMapper objectMapper, @Autowired YAMLFactory yamlFactory) {
+        super(objectMapper, yamlFactory);
     }
 
     @Test

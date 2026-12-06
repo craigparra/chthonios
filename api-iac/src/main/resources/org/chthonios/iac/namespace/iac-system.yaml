@@ -1,0 +1,5 @@
+---
+apiVersion: iac.chthonios.org/v1
+kind: Namespace
+metadata:
+  name: iac-system

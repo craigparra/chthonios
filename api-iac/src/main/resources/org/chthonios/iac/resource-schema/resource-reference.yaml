@@ -1,0 +1,24 @@
+---
+apiVersion: iac.chthonios.org/v1
+kind: ResourceSchema
+metadata:
+  name: iac-chthonios-org-v1-ResourceReference
+spec:
+  type: 'https://json-schema.org/draft/2020-12/schema'
+  schema:
+    $id: 'https://iac.chthonios.org/json-schemas/iac-chthonios-org-v1-ResourceReference'
+    $schema: 'https://json-schema.org/draft/2020-12/schema'
+    title: 'iac.chthonios.org/v1/ResourceSchema/ResourceReference'
+    type: object
+    additionalProperties: false
+    properties:
+      apiVersion:
+        $ref: "https://iac.chthonios.org/json-schemas/iac-chthonios-org-v1-ApiVersion-label"
+      kind:
+        $ref: "https://iac.chthonios.org/json-schemas/iac-chthonios-org-v1-Kind"
+      name:
+        $ref: "https://iac.chthonios.org/json-schemas/iac-chthonios-org-v1-dns-label-rfc-1123"
+      namespace:
+        anyOf:
+          - $ref: "https://iac.chthonios.org/json-schemas/iac-chthonios-org-v1-dns-label-rfc-1123"
+          - "null"

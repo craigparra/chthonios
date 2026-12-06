@@ -1,0 +1,7 @@
+---
+apiVersion: iac.chthonios.org/v1
+kind: ResourceLogPolicy
+metadata:
+  name: seven-years
+spec:
+  duration : '7y'

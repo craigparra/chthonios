@@ -3,7 +3,6 @@ package org.chthonios.iac.core;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.dataformat.yaml.YAMLFactory;
 import org.chthonios.iac.AbstractIacServiceTest;
-import org.chthonios.iac.conf.ResourceLoader;
 import org.chthonios.iac.bus.ResourceIndexRoutes;
 import org.chthonios.iac.service.ResourceRegistry;
 import org.chthonios.iac.service.operator.ResourceLogOperator;
@@ -30,12 +29,11 @@ public class ResourceIndexTests extends AbstractIacServiceTest {
     private final ResourceRegistry resourceRegistry;
     private final ResourceIndexRoutes resourceIndexRoutes;
 
-    public ResourceIndexTests(@Autowired ObjectMapper objectMapper, @Autowired YAMLFactory yamlFactory,
-                              @Autowired ResourceLoader resourceLoader, @Autowired MockMvc mvc,
+    public ResourceIndexTests(@Autowired ObjectMapper objectMapper, @Autowired YAMLFactory yamlFactory, @Autowired MockMvc mvc,
                               @Autowired ResourceLogOperator resourceLogOperator,
                               @Autowired ResourceRegistry resourceRegistry,
                               @Autowired ResourceIndexRoutes resourceIndexRoutes) {
-        super(objectMapper, yamlFactory, resourceLoader);
+        super(objectMapper, yamlFactory);
         this.mvc = mvc;
         this.resourceLogOperator = resourceLogOperator;
         this.resourceRegistry = resourceRegistry;

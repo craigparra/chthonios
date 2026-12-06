@@ -1,0 +1,12 @@
+---
+apiVersion: iac.chthonios.org/v1
+kind: ResourceSchema
+metadata:
+  name: iac-chthonios-org-v1-ApiGroup-label
+spec:
+  type: 'https://json-schema.org/draft/2020-12/schema'
+  schema:
+    $id: 'https://iac.chthonios.org/json-schemas/iac-chthonios-org-v1-ApiGroup-label'
+    $schema: 'https://json-schema.org/draft/2020-12/schema'
+    title: 'iac.chthonios.org/v1/ResourceSchema/ApiGroup-label'
+    $ref: "https://iac.chthonios.org/json-schemas/iac-chthonios-org-v1-dns-domain-rfc-1123"

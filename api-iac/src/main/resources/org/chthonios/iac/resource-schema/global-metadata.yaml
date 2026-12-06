@@ -1,0 +1,20 @@
+---
+apiVersion: iac.chthonios.org/v1
+kind: ResourceSchema
+metadata:
+  name: iac-chthonios-org-v1-GlobalMetadata
+spec:
+  type: 'https://json-schema.org/draft/2020-12/schema'
+  schema:
+    $id: 'https://iac.chthonios.org/json-schemas/iac-chthonios-org-v1-GlobalMetadata'
+    $schema: 'https://json-schema.org/draft/2020-12/schema'
+    title: 'iac.chthonios.org/v1/ResourceSchema/GlobalMetadata'
+    type: object
+    additionalProperties: false
+    properties:
+      name:
+        $ref: "https://iac.chthonios.org/json-schemas/iac-chthonios-org-v1-dns-label-rfc-1123"
+      labels:
+        $ref: "https://iac.chthonios.org/json-schemas/iac-chthonios-org-v1-Metadata-labels"
+      annotations:
+        $ref: "https://iac.chthonios.org/json-schemas/iac-chthonios-org-v1-Metadata-annotations"

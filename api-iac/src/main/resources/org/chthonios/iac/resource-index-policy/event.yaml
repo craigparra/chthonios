@@ -1,0 +1,47 @@
+---
+apiVersion: iac.chthonios.org/v1
+kind: ResourceIndexPolicy
+metadata:
+  name: Event
+spec:
+  items:
+    - name: type
+      column: s0
+      expression:
+        lang: groovy
+        expression: "body?.spec?.type?.name()"
+    - name: reason
+      column: s1
+      expression:
+        lang: groovy
+        expression: "body?.spec?.reason"
+    - name: note
+      column: s2
+      expression:
+        lang: groovy
+        expression: "body?.spec?.note"
+    - name: action
+      column: s3
+      expression:
+        lang: groovy
+        expression: "body?.spec?.action"
+    - name: reporter
+      column: s4
+      expression:
+        lang: groovy
+        expression: "body?.spec?.reporter"
+    - name: time
+      column: i0
+      expression:
+        lang: groovy
+        expression: "body.spec?.time"
+    - name: count
+      column: i1
+      expression:
+        lang: groovy
+        expression: "body.spec?.series?.count"
+    - name: last_observed_time
+      column: i2
+      expression:
+        lang: groovy
+        expression: "body.spec?.series?.lastObservedTime?:body.spec?.time"

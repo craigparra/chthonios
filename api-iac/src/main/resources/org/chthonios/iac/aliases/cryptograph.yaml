@@ -1,0 +1,9 @@
+---
+apiVersion: iac.chthonios.org/v1
+kind: Aliases
+metadata:
+  name: iac-chthonios-org-v1-Cryptograph
+spec:
+  apiVersion: iac.chthonios.org/v1
+  kind: Cryptograph
+  names: [ 'cryptograph', 'cryptographs', 'secret', 'secrets', 'passphrase', 'passphrases', 'password', 'passwords' ]

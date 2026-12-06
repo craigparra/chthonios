@@ -1,25 +1,54 @@
 package org.chthonios.iac;
 
+import org.chthonios.iac.conf.ResourceInitialiser;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.dataformat.yaml.YAMLFactory;
-import org.chthonios.iac.conf.ResourceLoader;
+import org.chthonios.core.lang.ThreadLocalState;
+import org.chthonios.iac.model.core.CreateResourcesRequest;
+import org.chthonios.iac.sdk.Resources;
+import org.chthonios.iac.service.ResourceLocalCache;
 import org.chthonios.iam.sdk.Iam;
 import org.junit.jupiter.api.BeforeEach;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.Resource;
 
+import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.Map;
+
+import static org.chthonios.core.bus.Headers.IAM_PASSPHRASE;
+import static org.chthonios.core.conf.Properties.CHTHONIOS_PASSPHRASE;
+
+/**
+ * Base class for IAC service tests.
+ *
+ * <p>The application primes the core resources and the {@code chthonios} Cryptograph on startup
+ * ({@link ResourceInitialiser}), with {@code chthonios.passphrase} from the
+ * {@code unit-test} profile. This class adds the test fixtures on top, once per JVM: the RBAC roles and
+ * role bindings the tests authorise against. The in-memory database outlives each Spring context, so
+ * later contexts find them already loaded.</p>
+ */
 public class AbstractIacServiceTest {
+
+    private static volatile boolean fixturesLoaded = false;
 
     protected final ObjectMapper objectMapper;
     protected final YAMLFactory yamlFactory;
-    protected final ResourceLoader resourceLoader;
     protected String bobToken;
     protected String benToken;
     protected String joeToken;
     protected String spaceCadetToken;
 
-    public AbstractIacServiceTest(ObjectMapper objectMapper, YAMLFactory yamlFactory, ResourceLoader resourceLoader) {
+    @Autowired private Resources resources;
+    @Autowired private ResourceLocalCache resourceLocalCache;
+    @Value(CHTHONIOS_PASSPHRASE) private String passphrase;
+    @Value("classpath:rbac/roles.yaml") private Resource roles;
+    @Value("classpath:rbac/role-bindings.yaml") private Resource roleBindings;
+
+    public AbstractIacServiceTest(ObjectMapper objectMapper, YAMLFactory yamlFactory) {
         this.objectMapper = objectMapper;
         this.yamlFactory = yamlFactory;
-        this.resourceLoader = resourceLoader;
     }
 
     protected Object fromJson(String json) throws Exception {
@@ -32,8 +61,20 @@ public class AbstractIacServiceTest {
     }
 
     @BeforeEach
-    public void awaitStartup() throws Exception {
-        resourceLoader.awaitStarted();
+    public void loadFixtures() throws Exception {
+        synchronized (AbstractIacServiceTest.class) {
+            if (fixturesLoaded) return;
+            apply(roles);
+            apply(roleBindings);
+            resourceLocalCache.clear();
+            fixturesLoaded = true;
+        }
+    }
+
+    private void apply(Resource resource) throws Exception {
+        var items = objectMapper.readValues(yamlFactory.createParser(resource.getContentAsString(StandardCharsets.UTF_8)), Object.class).readAll();
+        ThreadLocalState.clear();
+        resources.applyResources(new HashMap<>(Map.of(IAM_PASSPHRASE, passphrase)), new CreateResourcesRequest(items), false);
     }
 
     protected void setup(Iam iam) throws Exception {

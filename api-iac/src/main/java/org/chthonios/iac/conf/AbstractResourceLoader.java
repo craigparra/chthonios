@@ -11,9 +11,7 @@ import org.chthonios.iac.model.core.ResourceSelectors;
 import org.apache.commons.lang3.ObjectUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.Resource;
-import org.springframework.stereotype.Component;
 
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
@@ -22,22 +20,17 @@ import java.util.Map;
 
 import static org.chthonios.core.bus.Headers.IAM_PASSPHRASE;
 
-@Component
 /**
- * Spring component that loads seed IAC resources from YAML classpath files at startup.
-
- * <p>Reads resource YAML files, applies them via the {@link Resources}
- * client, and ensures the local cache is populated before any routes begin processing requests.
- * Subclasses implement the loading order and file path discovery.</p>
+ * Base class for components that load IAC resources from YAML or JSON classpath files.
+ *
+ * <p>Reads resource files and applies them via the {@link Resources} client. Subclasses decide what
+ * to load, in what order, and with which passphrase.</p>
  *
  * @since 1.0.0
  */
-public class AbstractResourceLoader {
+public abstract class AbstractResourceLoader {
 
     private final Logger logger = LoggerFactory.getLogger(AbstractResourceLoader.class);
-
-    @Value("${chthonios.service.iac.cryptograph.super.key:changeit}")
-    protected String cryptographSuperKey;
 
     protected final ResourceLocalCache resourceLocalCache;
     protected final Resources resources;
@@ -55,7 +48,7 @@ public class AbstractResourceLoader {
         return objectMapper.readValue(json, Object.class);
     }
 
-    private List<Object> fromYaml(String yaml) throws Exception {
+    protected List<Object> fromYaml(String yaml) throws Exception {
         JsonParser yamlParser = yamlFactory.createParser(yaml);
         return objectMapper.readValues(yamlParser, Object.class).readAll();
     }

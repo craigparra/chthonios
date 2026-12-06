@@ -1,0 +1,25 @@
+---
+apiVersion: iac.chthonios.org/v1
+kind: ResourceSchema
+metadata:
+  name: iac-chthonios-org-v1-Metadata
+spec:
+  type: 'https://json-schema.org/draft/2020-12/schema'
+  schema:
+    $id: 'https://iac.chthonios.org/json-schemas/iac-chthonios-org-v1-Metadata'
+    $schema: 'https://json-schema.org/draft/2020-12/schema'
+    title: 'iac.chthonios.org/v1/ResourceSchema/Metadata'
+    type: object
+    additionalProperties: false
+    required: ["name"]
+    properties:
+      name:
+        $ref: "https://iac.chthonios.org/json-schemas/iac-chthonios-org-v1-dns-label-rfc-1123"
+      namespace:
+        anyOf:
+          - $ref: "https://iac.chthonios.org/json-schemas/iac-chthonios-org-v1-dns-label-rfc-1123"
+          - "null"
+      labels:
+        $ref: "https://iac.chthonios.org/json-schemas/iac-chthonios-org-v1-Metadata-labels"
+      annotations:
+        $ref: "https://iac.chthonios.org/json-schemas/iac-chthonios-org-v1-Metadata-annotations"

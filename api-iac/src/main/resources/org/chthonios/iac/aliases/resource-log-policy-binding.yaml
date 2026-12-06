@@ -1,0 +1,9 @@
+---
+apiVersion: iac.chthonios.org/v1
+kind: Aliases
+metadata:
+  name: iac-chthonios-org-v1-ResourceLogPolicyBinding
+spec:
+  apiVersion: iac.chthonios.org/v1
+  kind: ResourceLogPolicyBinding
+  names: [ 'resource-log-policy-binding', 'resource-log-policy-bindings', 'resourcelogpolicybinding', 'resourcelogpolicybindings', 'rlpb','rlpbs' ]

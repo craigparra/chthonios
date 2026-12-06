@@ -1,0 +1,9 @@
+---
+apiVersion: iac.chthonios.org/v1
+kind: Aliases
+metadata:
+  name: iac-chthonios-org-v1-Predicate
+spec:
+  apiVersion: iac.chthonios.org/v1
+  kind: Predicate
+  names: [ 'predicate', 'predicates' ]
