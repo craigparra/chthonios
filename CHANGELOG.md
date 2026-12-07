@@ -124,6 +124,17 @@ publishes an `unstable` Docker image.
   namespace, where namespaces are stored. It now removes both and returns 200.
 - The guard that stops the default namespace from being deleted never fired: it compared the
   normalised name with `default`, which normalises to the empty string.
+- Deleting a CustomResourceDefinition with a schema answered 500, though the CRD was deleted: removing
+  its ResourceSchema passed null selectors. The clean-up after it never ran, so the kind's ApiGroup and
+  Aliases were left behind. That clean-up was broken too:
+  - Removing the kind from its ApiGroup added the group's other kinds to the list it was iterating,
+    which failed when the group had more than one kind and never dropped the deleted kind. The ApiGroup
+    now loses the kind and is deleted when no kinds remain.
+  - A CRD's Aliases were looked up as `<apiVersion>/<kind>` instead of by their name,
+    `<apiVersion>-<kind>` with `.` and `/` as `-`, so deleting a CRD, or removing all its aliases on
+    update, left them behind.
+- Updating a CRD whose aliases include its own kind in another case (`widget` for `Widget`) answered 400
+  ("alias already exists as a resource kind"). The check now ignores the CRD's own kind.
 - A RoleBinding without a namespace authorised a Cryptograph subject by looking up the Cryptograph
   named after the bound Role instead of the subject. It worked only while both were named the same.
 - `MimeUtils.getMimeType` knows RDF and data formats, which previously fell back to

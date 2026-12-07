@@ -113,6 +113,85 @@ public class CrdTests extends AbstractIacServiceTest {
         Assertions.assertNotNull(resource);
     }
 
+    private static String crd(String apiVersion, String kind, String aliases) {
+        var id = apiVersion.replace(".", "-").replace("/", "-") + "-" + kind;
+        return """
+                apiVersion: iac.chthonios.org/v1
+                kind: CustomResourceDefinition
+                metadata:
+                  name: %2$s
+                spec:
+                  apiVersion: '%1$s'
+                  kind: '%2$s'
+                  aliases: %3$s
+                  schema:
+                    type: 'https://json-schema.org/draft/2020-12/schema'
+                    schema:
+                        $id: 'https://iac.chthonios.org/json-schemas/%4$s'
+                        $schema: 'https://json-schema.org/draft/2020-12/schema'
+                        type: object
+                """.formatted(apiVersion, kind, aliases, id);
+    }
+
+    private void applyYaml(String content) throws Exception {
+        mvc.perform(MockMvcRequestBuilders.post("/apply")
+                        .content(content)
+                        .contentType("application/yaml")
+                        .header(IAM_PASSPHRASE, "changeit")
+                        .accept("application/json"))
+                .andExpect(status().isOk());
+    }
+
+    private String getStatus(String path, int expected) throws Exception {
+        return mvc.perform(MockMvcRequestBuilders.get(path)
+                        .header(IAM_PASSPHRASE, "changeit")
+                        .accept("application/json"))
+                .andExpect(status().is(expected)).andReturn().getResponse().getContentAsString();
+    }
+
+    @Test
+    public void deleteCrdWithSchemaRemovesSchemaApiGroupAndAliases() throws Exception {
+        applyYaml(crd("uninstall.chthonios.org/v1", "Gizmo", "['gizmo', 'gizmos']"));
+        getStatus("/namespaces/default/resource-schemas/uninstall-chthonios-org-v1-Gizmo", 200);
+        getStatus("/namespaces/default/api-groups/uninstall.chthonios.org", 200);
+        getStatus("/namespaces/default/Aliases/uninstall-chthonios-org-v1-Gizmo", 200);
+
+        mvc.perform(MockMvcRequestBuilders.delete("/namespaces/default/CustomResourceDefinition/Gizmo")
+                        .header(IAM_PASSPHRASE, "changeit")
+                        .accept("application/json"))
+                .andExpect(status().isOk());
+
+        getStatus("/namespaces/default/resource-schemas/uninstall-chthonios-org-v1-Gizmo", 404);
+        getStatus("/namespaces/default/api-groups/uninstall.chthonios.org", 404);
+        getStatus("/namespaces/default/Aliases/uninstall-chthonios-org-v1-Gizmo", 404);
+    }
+
+    @Test
+    public void deleteOneCrdKeepsApiGroupForTheOthers() throws Exception {
+        applyYaml(crd("shared.chthonios.org/v1", "Sprocket", "[]"));
+        applyYaml(crd("shared.chthonios.org/v1", "Cog", "[]"));
+
+        mvc.perform(MockMvcRequestBuilders.delete("/namespaces/default/CustomResourceDefinition/Sprocket")
+                        .header(IAM_PASSPHRASE, "changeit")
+                        .accept("application/json"))
+                .andExpect(status().isOk());
+
+        var group = getStatus("/namespaces/default/api-groups/shared.chthonios.org", 200);
+        Assertions.assertTrue(group.contains("Cog"), group);
+        Assertions.assertFalse(group.contains("Sprocket"), group);
+    }
+
+    @Test
+    public void updateCrdAliasesUpdatesAndRemovesAliases() throws Exception {
+        applyYaml(crd("aliased.chthonios.org/v1", "Widgetron", "['widgetron']"));
+        applyYaml(crd("aliased.chthonios.org/v1", "Widgetron", "['widgetron', 'widgetrons']"));
+        var aliases = getStatus("/namespaces/default/Aliases/aliased-chthonios-org-v1-Widgetron", 200);
+        Assertions.assertTrue(aliases.contains("widgetrons"), aliases);
+
+        applyYaml(crd("aliased.chthonios.org/v1", "Widgetron", "[]"));
+        getStatus("/namespaces/default/Aliases/aliased-chthonios-org-v1-Widgetron", 404);
+    }
+
     @Test
     public void simpleUpdateCrdSucceeds() throws Exception {
         var resourceContent = """

@@ -10,6 +10,7 @@ import org.chthonios.iac.service.ResourceRepository;
 import org.chthonios.iac.service.ResourceService;
 import org.apache.commons.lang3.ObjectUtils;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -76,8 +77,10 @@ public class CustomResourceDefinitionController extends DelegatingController {
 
         if (ObjectUtils.isNotEmpty(customResourceDefinition.getSpec().getAliases())) {
             for (String alias : customResourceDefinition.getSpec().getAliases()) {
+                // Another kind named like the alias; this CRD's own kind (present on update) doesn't count.
                 found = crds.stream().anyMatch(
                         crd -> crd.getSpec().getApiVersion().equalsIgnoreCase(customResourceDefinition.getSpec().getApiVersion()) &&
+                                !crd.getSpec().getKind().equalsIgnoreCase(customResourceDefinition.getSpec().getKind()) &&
                                 crd.getSpec().getKind().equalsIgnoreCase(alias)
                 );
                 if (found) {
@@ -109,7 +112,7 @@ public class CustomResourceDefinitionController extends DelegatingController {
             var name = String.format("%s-%s",
                     customResourceDefinition.getSpec().getApiVersion().replace(".", "-").replace("/", "-"),
                     customResourceDefinition.getSpec().getKind());
-            resourceService.deleteResource("iac.chthonios.org/v1", "", "ResourceSchema", name, false, null);
+            resourceService.deleteResource("iac.chthonios.org/v1", "", "ResourceSchema", name, false, ResourceSelectors.emptySet());
         }
     }
 
@@ -173,7 +176,8 @@ public class CustomResourceDefinitionController extends DelegatingController {
                 for (ApiGroupSpecVersion apiGroupSpecVersion : apiGroup.getSpec().getVersions()) {
                     if (apiGroupSpecVersion.getPath().equals(versionPath)) {
                         if (apiGroupSpecVersion.getResources() != null) {
-                            List<ApiGroupSpecResource> apiGroupSpecResources = apiGroupSpecVersion.getResources();
+                            // The version's resources without the deleted kind (a new, mutable list).
+                            List<ApiGroupSpecResource> apiGroupSpecResources = new ArrayList<>();
                             for (ApiGroupSpecResource apiGroupSpecResource : apiGroupSpecVersion.getResources()) {
                                 if (!apiGroupSpecResource.getKind().equals(customResourceDefinition.getSpec().getKind())) {
                                     apiGroupSpecResources.add(apiGroupSpecResource);
@@ -206,11 +210,11 @@ public class CustomResourceDefinitionController extends DelegatingController {
         var aliases = new Aliases(crd.getSpec());
 
         try {
-            Aliases existing = resourceRepository.findAliases(crd.getSpec().getApiVersion() + "/" + crd.getSpec().getKind());
+            Aliases existing = resourceRepository.findAliases(aliases.getMetadata().getName());
 
             if (ObjectUtils.isNotEmpty(existing.getSpec().getNames())) {
                 if (ObjectUtils.isEmpty(crd.getSpec().getAliases()))
-                    resourceService.deleteResource("iac.chthonios.org/v1", "", "Aliases", crd.getSpec().getKind());
+                    resourceService.deleteResource("iac.chthonios.org/v1", "", "Aliases", existing.getMetadata().getName());
                 else if (!existing.getSpec().getNames().equals(crd.getSpec().getAliases()))
                     resourceService.updateResource(aliases);
             }
@@ -223,7 +227,8 @@ public class CustomResourceDefinitionController extends DelegatingController {
 
     private void deleteAliases(CustomResourceDefinition crd) throws Exception {
         try {
-            Aliases existing = resourceRepository.findAliases(crd.getSpec().getApiVersion() + "/" + crd.getSpec().getKind());
+            // Aliases are named after the CRD's api version and kind (see Aliases(CustomResourceDefinitionSpec)).
+            Aliases existing = resourceRepository.findAliases(new Aliases(crd.getSpec()).getMetadata().getName());
             resourceService.deleteResource("iac.chthonios.org/v1", "", "Aliases", existing.getMetadata().getName());
         } catch (ResourceNotFoundException e) {
             // nothing to do
