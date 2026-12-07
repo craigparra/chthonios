@@ -127,7 +127,7 @@ public class Ready implements ApplicationContextAware, CommandLineRunner  {
 
     /**
      * The component's version: the Maven build's version with its git commit as build metadata
-     * ({@code 0.0.0-RC+57e0b06}, {@code +57e0b06.dirty} for uncommitted changes); otherwise the deployed
+     * ({@code v0.0.0-RC+57e0b06}, {@code +57e0b06.dirty} for uncommitted changes); otherwise the deployed
      * image's tag ({@code X_CHTH_VERSION_DEPLOY_IMAGE}); otherwise {@code development}.
      */
     private String version(){
