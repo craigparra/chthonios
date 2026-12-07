@@ -128,6 +128,55 @@ public class ResourceAdminTests extends AbstractIacServiceTest {
     }
 
     @Test
+    public void deleteNamespaceRemovesContentsAndNamespace() throws Exception {
+        for (var content : new String[]{"""
+                apiVersion: iac.chthonios.org/v1
+                kind: Namespace
+                metadata:
+                  name: admin-ns-del
+                """, """
+                apiVersion: iac.chthonios.org/v1
+                kind: Resource
+                metadata:
+                  namespace: admin-ns-del
+                  name: admin-widget-del
+                spec:
+                  width: 10
+                  height: 20
+                """}) {
+            mvc.perform(MockMvcRequestBuilders.post("/apply")
+                            .content(content)
+                            .contentType("application/yaml")
+                            .header(IAM_PASSPHRASE, "changeit")
+                            .accept("application/json"))
+                    .andExpect(status().isOk());
+        }
+
+        mvc.perform(MockMvcRequestBuilders.delete("/namespaces/admin-ns-del")
+                        .header(IAM_PASSPHRASE, "changeit")
+                        .accept("application/json"))
+                .andExpect(status().isOk());
+
+        mvc.perform(MockMvcRequestBuilders.get("/namespaces/admin-ns-del/Resource/admin-widget-del")
+                        .header(IAM_PASSPHRASE, "changeit")
+                        .accept("application/json"))
+                .andExpect(status().isNotFound());
+
+        mvc.perform(MockMvcRequestBuilders.get("/namespaces/default/namespaces/admin-ns-del")
+                        .header(IAM_PASSPHRASE, "changeit")
+                        .accept("application/json"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    public void deleteDefaultNamespaceIsRejected() throws Exception {
+        mvc.perform(MockMvcRequestBuilders.delete("/namespaces/default")
+                        .header(IAM_PASSPHRASE, "changeit")
+                        .accept("application/json"))
+                .andExpect(status().is4xxClientError());
+    }
+
+    @Test
     public void listNamespacedResourcesByKindSucceeds() throws Exception {
         var resourceContent = """
                 apiVersion: iac.chthonios.org/v1

@@ -358,7 +358,7 @@ public class ResourceService {
      * @throws Exception if the default namespace is targeted or the operation fails
      */
     public Object deleteNamespace(String namespace, boolean dryRun, int offset, int limit) throws Exception {
-        if (Namespace.sqlise(namespace).equals("default")) {
+        if (Namespace.sqlise(namespace).isEmpty()) {
             throw new UnauthorisedAccessException("The default (empty) namespace cannot be deleted.");
         }
         var resources = resourceRepository.queryNamespaceResources(namespace, offset, limit);
@@ -371,7 +371,8 @@ public class ResourceService {
                 publishEvent(resource, "delete");
             }
         }
-        resources.add(namespaceController.getResource(namespace, namespace));
+        // Namespace is a global resource, stored in the default ("") namespace
+        resources.add(namespaceController.getResource("", namespace));
         if (!dryRun) {
             var resource = namespaceController.deleteResource("", namespace);
             publishEvent(resource, "delete");
