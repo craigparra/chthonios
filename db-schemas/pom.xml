@@ -52,6 +52,8 @@
                             <excludes>
                                 <exclude>*.properties</exclude>
                                 <exclude>logback-spring.xml</exclude>
+                                <!-- The application's identity: only its exec jar carries it (git.properties is matched above). -->
+                                <exclude>META-INF/build-info.properties</exclude>
                             </excludes>
                             <classesDirectory/>
                             <outputDirectory/>

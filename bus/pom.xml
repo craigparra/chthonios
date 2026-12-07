@@ -47,17 +47,18 @@
                             <outputDirectory/>
                         </configuration>
                     </execution>
+                    <!-- Configures the jar lifecycle's own default-jar execution. No phase or goal here: binding one
+                         would also run it in the pom-packaged modules (bus, api, deployment), where it replaced the
+                         installed .pom with a jar. -->
                     <execution>
                         <id>default-jar</id>
-                        <phase>package</phase>
-                        <goals>
-                            <goal>jar</goal>
-                        </goals>
                         <configuration>
                             <forceCreation>true</forceCreation>
                             <excludes>
                                 <exclude>*.properties</exclude>
                                 <exclude>logback-spring.xml</exclude>
+                                <!-- The application's identity: only its exec jar carries it (git.properties is matched above). -->
+                                <exclude>META-INF/build-info.properties</exclude>
                             </excludes>
                             <classesDirectory/>
                             <outputDirectory/>
@@ -78,7 +79,42 @@
                             <goal>repackage</goal>
                         </goals>
                     </execution>
+                    <!-- META-INF/build-info.properties (version, artifact, build time): Spring Boot's BuildProperties
+                         bean, which Ready prints as the component's version. -->
+                    <execution>
+                        <id>build-info</id>
+                        <goals>
+                            <goal>build-info</goal>
+                        </goals>
+                    </execution>
                 </executions>
+            </plugin>
+            <!-- git.properties (commit id, time, dirty): Spring Boot's GitProperties bean, which Ready appends to the
+                 version. Skipped without a .git directory, e.g. a build from a source archive. -->
+            <plugin>
+                <groupId>io.github.git-commit-id</groupId>
+                <artifactId>git-commit-id-maven-plugin</artifactId>
+                <version>${git-commit-id-plugin-version}</version>
+                <executions>
+                    <execution>
+                        <id>git-properties</id>
+                        <goals>
+                            <goal>revision</goal>
+                        </goals>
+                    </execution>
+                </executions>
+                <configuration>
+                    <generateGitPropertiesFile>true</generateGitPropertiesFile>
+                    <generateGitPropertiesFilename>${project.build.outputDirectory}/git.properties</generateGitPropertiesFilename>
+                    <failOnNoGitDirectory>false</failOnNoGitDirectory>
+                    <includeOnlyProperties>
+                        <includeOnlyProperty>^git.branch$</includeOnlyProperty>
+                        <includeOnlyProperty>^git.commit.id$</includeOnlyProperty>
+                        <includeOnlyProperty>^git.commit.id.abbrev$</includeOnlyProperty>
+                        <includeOnlyProperty>^git.commit.time$</includeOnlyProperty>
+                        <includeOnlyProperty>^git.dirty$</includeOnlyProperty>
+                    </includeOnlyProperties>
+                </configuration>
             </plugin>
         </plugins>
     </build>

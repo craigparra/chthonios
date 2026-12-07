@@ -61,6 +61,13 @@ publishes an `unstable` Docker image.
 
 ### Changed
 
+- The ready banner and log line show the Maven build's version with its git commit, for example
+  `v0.0.0-RC+57e0b06` (`.dirty` for a build with uncommitted changes). Every `*-exec.jar` (through the `bus`
+  parent pom) carries Spring Boot's `META-INF/build-info.properties` and a `git.properties` from
+  `git-commit-id-maven-plugin`. The library jars don't. Without them, as when running from IDE-compiled
+  classes, the version falls back to the deployed image's tag (`X_CHTH_VERSION_DEPLOY_IMAGE`), which
+  was previously the only source, and then to `development`.
+
 - **Breaking:** Java 25 is required to build and run (`jdk.version` in the root pom; `api-iam` no longer
   pins release 21). The Docker image is based on `azul-zulu:25-jdk-alpine3.23`.
 - Dependency upgrades: Spring Boot 4.2.0, Spring Framework 7.1.0, Spring Security 7.2.0, springdoc
@@ -118,6 +125,14 @@ publishes an `unstable` Docker image.
     which used the gateway's consumer URI.
 
 ### Fixed
+
+- A module built on its own against installed artifacts (`mvn -pl deployment-all spring-boot:run`)
+  failed to resolve its dependencies, for two reasons:
+  - Installed poms kept `${revision}${changelist}${sha1}` as their parent version. `flatten-maven-plugin`
+    (`resolveCiFriendliesOnly`) now installs them with the resolved version.
+  - The pom-packaged modules `bus`, `api` and `deployment` installed a jar in place of their `.pom`.
+    `bus` bound the jar plugin's `default-jar` execution to `package`, which also ran it in pom-packaged
+    modules.
 
 - `DELETE /namespaces/<ns>` deleted the namespace's resources but then returned 404 and left the
   `Namespace` resource behind. It looked the `Namespace` up in `<ns>` rather than in the default
