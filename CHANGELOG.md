@@ -9,9 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 JMS request/reply settings are moved into Spring profiles, so a deployment chooses how services reach
 each other: temporary reply queues, exclusive reply queues, or in-VM endpoints for the all-in-one
-deployment.
+deployment. Chthonios now builds and runs on Java 25 with Spring Boot 4.2, and every push to `main`
+publishes an `unstable` Docker image.
 
 ### Added
+
+- `.github/workflows/publish-unstable.yml`: on every push to `main` (or a manual run), builds and tests
+  the project, then pushes `deployment-all` to Docker Hub as `docker.io/craigparra/chthonios` for
+  `linux/amd64` and `linux/arm64`, tagged `unstable`, `latest` and `sha-<commit>`. It needs the
+  `DOCKERHUB_USERNAME` Actions variable and the `DOCKERHUB_TOKEN` secret.
+- `.docker/publish-unstable.sh` pushes the same image by hand (`--build` packages `deployment-all`
+  first; `--local` loads it into the local Docker for this machine's platform instead of pushing).
+  `CHTHONIOS_IMAGE` and `CHTHONIOS_PLATFORMS` override the repository and platforms.
 
 - `amq` Spring profile, in `core` `application-amq.properties`, stating the default JMS request/reply
   URIs with Camel temporary reply queues.
@@ -27,7 +36,7 @@ deployment.
 - `camel-disruptor-starter` dependency in `deployment-all`.
 - `chthonios.camel.master.enabled` (default `true`). When `false`, the IAC leader-elected event watchers
   and the resource log purge schedule consume without the `master:` wrapper.
-- `ResourcePrimer` in `api-iac` primes an empty IAC database on startup. If there is no global
+- `ResourceInitialiser` in `api-iac` primes an empty IAC database on startup. If there is no global
   `chthonios` Cryptograph, it creates one whose key is `chthonios.passphrase` (environment
   `CHTHONIOS_PASSPHRASE`), then loads the core resources from `org/chthonios/iac/<kind>/*.yaml`: API
   groups, resource schemas, namespaces, aliases, resource log policies and resource index policies, in
@@ -43,7 +52,8 @@ deployment.
   instance needs nothing outside its JVM and leaves nothing behind. In `deployment-all` it also
   activates `standalone` (`spring.profiles.group.in-memory`) for the in-VM messaging.
 - Hazelcast and LDAP run embedded under `standalone` and `in-memory`: `HazelcastEmbeddedConf` in
-  `api-cache` (a single member with discovery switched off) replaces the remote client, and Spring
+  `api-cache` (a single member with discovery switched off, listening only on loopback on an ephemeral
+  port) replaces the remote client, and Spring
   Boot's embedded UnboundID directory listens on port 8389, with the adapters bound as
   `cn=admin,dc=dev,dc=chthonios,dc=org`. IAM finds a user's groups by group search
   (`uniqueMember`) instead of Active Directory's `memberOf`.
@@ -51,6 +61,27 @@ deployment.
 
 ### Changed
 
+- **Breaking:** Java 25 is required to build and run (`jdk.version` in the root pom; `api-iam` no longer
+  pins release 21). The Docker image is based on `azul-zulu:25-jdk-alpine3.23`.
+- Dependency upgrades: Spring Boot 4.2.0, Spring Framework 7.1.0, Spring Security 7.2.0, springdoc
+  3.2.1, Camel 4.24.0, Artemis 2.57.0 and Hazelcast 5.7.0. `compose.yml` uses ZooKeeper 3.9.7,
+  `apache/artemis:2.57.0-alpine` (renamed from `apache/activemq-artemis`), Hazelcast 5.7.0 and
+  Management Center 5.7.1. The Artemis profile in `.docker/configs/activemq` follows the image's new
+  `/opt/artemis` home and `HAWTIO_ROLES` setting.
+- **Breaking:** `camel.component.master.service` names its class with a `#type:` prefix, for example
+  `#type:org.apache.camel.component.zookeeper.cluster.ZooKeeperClusterService`. Overrides without the
+  prefix need it added.
+- **Breaking:** IAC no longer publishes resource events for reads (`get` and `list`, including resource
+  logs and the parent lookup), as in Kubernetes. Only changes raise events. Watchers that relied on read
+  events no longer receive them.
+- The Docker image splits the Spring Boot jar into layers, so a rebuild only resends the layers that
+  changed. `java` runs as PID 1 (`exec`), so `docker stop` shuts it down gracefully, and container
+  arguments are passed to the application. The image no longer sets `-Dspring.profiles.active` from
+  `SPRING_PROFILES_ACTIVE`; Spring Boot reads the variable itself, and without it the default
+  (`standalone`) profile runs.
+- Quieter logs in dev runs (`in-memory`, `standalone` and `compose`), as in the tests: per-message
+  correlation logging is off, and Camel, Quartz, Hazelcast and the ActiveMQ audit log show warnings and
+  errors only. `ResourceInitialiser`'s start-up log lines begin `Initialiser:` instead of `Primer:`.
 - **Breaking:** `deployment-all` runs `standalone` when no profile is set: its `Application` makes
   `standalone` Spring's default profile (`spring.profiles.default`) in place of `default`, so the embedded
   Hazelcast, LDAP and leader-election conditions match as well as the properties. Activate the new `compose`
@@ -88,6 +119,11 @@ deployment.
 
 ### Fixed
 
+- `DELETE /namespaces/<ns>` deleted the namespace's resources but then returned 404 and left the
+  `Namespace` resource behind. It looked the `Namespace` up in `<ns>` rather than in the default
+  namespace, where namespaces are stored. It now removes both and returns 200.
+- The guard that stops the default namespace from being deleted never fired: it compared the
+  normalised name with `default`, which normalises to the empty string.
 - A RoleBinding without a namespace authorised a Cryptograph subject by looking up the Cryptograph
   named after the bound Role instead of the subject. It worked only while both were named the same.
 - `MimeUtils.getMimeType` knows RDF and data formats, which previously fell back to
@@ -99,5 +135,12 @@ deployment.
 - The secure IAM queue URI reads `chthonios.service.iam.queue.secure.uri` instead of sharing
   `chthonios.service.iam.queue.trusted.uri` with the trusted queue, so overriding one no longer points
   both IAM routes at the same queue.
+
+### Security
+
+- The cache SDK's client-side Hazelcast member (`Cache.hazelcastInstance`) listened on every interface
+  from port 5900 with Hazelcast's default discovery, so it could be reached from, and join, other
+  members on the network. It is now private to the JVM: discovery is off and it listens only on
+  loopback on an ephemeral port (`LoopbackHazelcast`).
 
 [Unreleased]: https://github.com/craigparra/chthonios/commits/HEAD
