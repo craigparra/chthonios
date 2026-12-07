@@ -441,7 +441,6 @@ public class ResourceService {
         resourceRegistry.confirmVerbSupported(apiVersion, ckind, "get");
         var controller = resourceRegistry.getController(apiVersion, ckind);
         var result = controller.getResource(Namespace.sqlise(namespace), name);
-        publishEvent(result, "get");
         return transform(selectors, result,"get");
     }
 
@@ -469,7 +468,6 @@ public class ResourceService {
                 parentComponents.get("name")
         );
 
-        publishEvent(parentResource, "get");
         return transform(selectors, parentResource,"get");
     }
 
@@ -522,9 +520,8 @@ public class ResourceService {
 
     public Object listNamespaceChildren(String namespace, ResourceSelectors selectors, int offset, int limit) throws Exception {
         return transform(selectors,
-                publishResources(
                         listResources(
-                                resourceRepository.queryNamespaceSubResources(Namespace.sqlise(namespace), selectors, offset, limit), null,false), "list"),"list");
+                                resourceRepository.queryNamespaceSubResources(Namespace.sqlise(namespace), selectors, offset, limit), null,false),"list");
     }
 
     public Object listKindredResources(String kind, ResourceSelectors selectors, int offset, int limit) throws Exception {
@@ -541,9 +538,8 @@ public class ResourceService {
         String ckind = resourceRegistry.getCanonicalKind(kind);
         resourceRegistry.confirmVerbSupported(apiVersion, ckind, "list");
         return transform(selectors,
-                publishResources(
                         listResources(
-                                resourceRepository.queryKindredResources(apiVersion, ckind, selectors, offset, limit), ckind, false), "list"),"list", ckind);
+                                resourceRepository.queryKindredResources(apiVersion, ckind, selectors, offset, limit), ckind, false),"list", ckind);
     }
 
     public Object listNamespaceChildren(String apiVersion, String namespace, String kind, String name) throws Exception {
@@ -552,9 +548,8 @@ public class ResourceService {
 
     public Object listNamespaceResources(String namespace, ResourceSelectors selectors, int offset, int limit) throws Exception {
         return transform(selectors,
-                publishResources(
                         listResources(
-                                resourceRepository.queryNamespaceResources(Namespace.sqlise(namespace), offset, limit), null,false), "list"),"list");
+                                resourceRepository.queryNamespaceResources(Namespace.sqlise(namespace), offset, limit), null,false),"list");
     }
 
     public Object listKindredResourcesWithName(String kind, String name, ResourceSelectors selectors, int offset, int limit) throws Exception {
@@ -572,9 +567,8 @@ public class ResourceService {
         String ckind = resourceRegistry.getCanonicalKind(kind);
         resourceRegistry.confirmVerbSupported(apiVersion, ckind, "list");
         return transform(selectors,
-                publishResources(
                         listResources(
-                                resourceRepository.queryKindredResourcesWithName(apiVersion, ckind, name, selectors, offset, limit), ckind, false), "list"),"list", ckind);
+                                resourceRepository.queryKindredResourcesWithName(apiVersion, ckind, name, selectors, offset, limit), ckind, false),"list", ckind);
     }
 
     public Object listResourceChildren(String apiVersion, String namespace, String kind, String subkind, String name, ResourceSelectors selectors, int offset, int limit) throws Exception {
@@ -614,14 +608,13 @@ public class ResourceService {
 
         authorizeResource(apiv, namespace, kind, name, "get");
         return transform(selectors,
-                publishResources(
                         listResources(
                                 resourceRepository.queryResourceLog(apiv, ckind, Namespace.sqlise(namespace), name,
                                         StringUtils.isNotEmpty(start) ? Long.parseLong(start) : null,
                                         StringUtils.isNotEmpty(end) ? Long.parseLong(end) : null,
                                         StringUtils.isNotEmpty(from)  ? Long.parseLong(from) : null,
                                         StringUtils.isNotEmpty(to) ? Long.parseLong(to) : null,
-                                        selectors, offset, limit), ckind, true), "get"),"get", ckind);
+                                        selectors, offset, limit), ckind, true),"get", ckind);
     }
 
 
@@ -642,10 +635,9 @@ public class ResourceService {
         resourceRegistry.confirmVerbSupported(apiVersion, ckind, "list");
         resourceRegistry.getController(apiVersion, ckind); // will err if unsupported
         return transform(selectors.getOutputTransformers(),
-                publishResources(
                         listResources(
                                 resourceRepository.queryNamespaceResources(StringUtils.isNotEmpty(apiVersion) ? apiVersion : resourceRegistry.getApiVersion(kind), ckind,
-                                        Namespace.sqlise(namespace), selectors, offset, limit), ckind,true), "list"),"list", ckind);
+                                        Namespace.sqlise(namespace), selectors, offset, limit), ckind,true),"list", ckind);
     }
     private ResourceList listResources(ResourceList resources, String canonicalKind, boolean strict) throws Exception {
         List<Resource> listedResources = new ArrayList<>();
