@@ -61,6 +61,13 @@ publishes an `unstable` Docker image.
 
 ### Changed
 
+- The Spring HTTP controllers now call `ResourceService` directly for IAC resource reads, updates,
+  deletes and custom verbs handled by `AbstractResourceApi`. The controllers pass Java objects to
+  the service and receive results directly. This removes the extra JSON marshalling and unmarshalling
+  on both legs of the SDK's Camel request/reply route, which was a performance bottleneck for very
+  large request and response bodies. Requests with tokens still use the policy bus for authorisation,
+  and resource apply operations still use the SDK route.
+
 - The ready banner and log line show the Maven build's version with its git commit, for example
   `v0.0.0-RC+57e0b06` (`.dirty` for a build with uncommitted changes). Every `*-exec.jar` (through the `bus`
   parent pom) carries Spring Boot's `META-INF/build-info.properties` and a `git.properties` from
