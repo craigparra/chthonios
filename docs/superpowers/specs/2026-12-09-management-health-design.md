@@ -1,6 +1,6 @@
 # Management health probes
 
-Kubernetes startup and readiness use `/actuator/health/readiness` on the management listener. Both Spring availability and the local Chthonios ready flag must permit traffic. Liveness uses `/actuator/health/liveness`. A solo HTTP instance can pass both probes without an external broker or peer.
+On the management listener, Kubernetes startup uses `/actuator/health/startup` and readiness uses `/actuator/health/readiness`. Both endpoints check the same local indicators. Both Spring availability and the local Chthonios ready flag must permit traffic. Liveness uses `/actuator/health/liveness`. A solo HTTP instance can pass all three probes without an external broker or peer.
 
 ## Approaches
 

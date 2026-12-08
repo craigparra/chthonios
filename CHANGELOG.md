@@ -85,11 +85,17 @@ and every push to `main` publishes an `unstable` Docker image.
   `listKindredResources` becomes `listKindred` and `deleteResources` becomes `delete`.
   The CLI command remains `ctl apply`.
 
-- **Breaking change for Kubernetes probes.** On management port `9091` (override with
-  `management.server.port`), point both `startupProbe` and `readinessProbe` at
-  `/actuator/health/readiness`. Point `livenessProbe` at `/actuator/health/liveness`.
-  Readiness requires Spring to accept traffic and the local Chthonios startup checks to finish.
-  A solo HTTP instance can pass all three probes without a broker or another replica.
+- **Breaking change for Kubernetes probes.** Use the management port (default `9091`, configurable
+  with `management.server.port`) for each probe.
+
+  | Kubernetes probe | HTTP GET path |
+  | --- | --- |
+  | `startupProbe` | `/actuator/health/startup` |
+  | `readinessProbe` | `/actuator/health/readiness` |
+  | `livenessProbe` | `/actuator/health/liveness` |
+
+  Startup and readiness both require Spring to accept traffic and the local Chthonios startup
+  checks to finish. A solo HTTP instance can pass all three probes without a broker or another replica.
 - To migrate an existing deployment, enable the `health-api` Spring profile alongside its current
   profiles to retain `/startupz`, `/readyz` and `/livez` under the configured application API path.
   Remove `health-api` once callers use the management port. Keep that port off public ingress.

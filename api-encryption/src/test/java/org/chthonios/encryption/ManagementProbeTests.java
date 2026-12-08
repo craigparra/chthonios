@@ -38,19 +38,23 @@ class ManagementProbeTests {
             int main = env.getRequiredProperty("local.server.port", Integer.class);
             int management = env.getRequiredProperty("local.management.port", Integer.class);
             assertNotEquals(main, management);
+            String startup = "/actuator/health/startup";
             String readiness = "/actuator/health/readiness";
             String liveness = "/actuator/health/liveness";
-            for (String path : new String[]{readiness, liveness, "/startupz", "/livez", "/readyz"}) {
+            for (String path : new String[]{startup, readiness, liveness, "/startupz", "/livez", "/readyz"}) {
                 assertEquals(404, get(main, path).statusCode(), path);
             }
             assertEquals(404, get(management, "/actuator/health/transport").statusCode());
+            assertEquals(200, get(management, startup).statusCode());
             assertEquals(200, get(management, readiness).statusCode());
             var ready = app.getBean(Ready.class);
             ready.setReady(false);
+            assertEquals(503, get(management, startup).statusCode());
             assertEquals(503, get(management, readiness).statusCode());
             assertEquals(200, get(management, liveness).statusCode());
             ready.setReady(true);
             AvailabilityChangeEvent.publish(app, ReadinessState.REFUSING_TRAFFIC);
+            assertEquals(503, get(management, startup).statusCode());
             assertEquals(503, get(management, readiness).statusCode());
 
             var peerUri = URI.create("http://localhost:" + main + "/exchange/health");
@@ -68,6 +72,7 @@ class ManagementProbeTests {
         try (var app = start("http,health-transport", "http://127.0.0.1:0/exchange/health")) {
             int port = app.getEnvironment().getRequiredProperty("local.management.port", Integer.class);
             assertEquals(503, get(port, "/actuator/health/transport").statusCode());
+            assertEquals(200, get(port, "/actuator/health/startup").statusCode());
             assertEquals(200, get(port, "/actuator/health/readiness").statusCode());
             assertEquals(200, get(port, "/actuator/health/liveness").statusCode());
         }
