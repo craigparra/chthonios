@@ -41,6 +41,10 @@ public class VersionsApi extends AbstractApi {
     static final Logger logger = LoggerFactory.getLogger(VersionsApi.class);
     @Value(VERSIONS_AUDIENCE) private String audience;
 
+    @Override
+    protected String getAudience() {
+        return audience;
+    }
     private Versions versions;
 
     /**
@@ -77,7 +81,7 @@ public class VersionsApi extends AbstractApi {
     }
 
     private List<Version> versions (HttpServletRequest request, HttpServletResponse response) throws Exception {
-        return setHttpResponseHeaders(response, versions.versions(
+        return withRequestContext(response, versions.versions(
                 request.getHeader(VERSIONS_AUDIENCE) !=null ? request.getHeader(VERSIONS_AUDIENCE) :audience)
         ).getBody();
     }

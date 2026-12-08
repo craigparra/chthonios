@@ -53,6 +53,11 @@ public class PolicyRoutes extends AbstractProcessor {
     @Value(POLICY_QUEUE_URI)
     private String gatewayUri;
 
+    @Value(POLICY_QUEUE_ID_SERVICE)
+    private String serviceId;
+    @Value(POLICY_QUEUE_URI_SERVICE)
+    private String serviceUri;
+
     @Value(AUDIENCE_IAC)
     private String iacAudience;
     @Value(IAC_QUEUE_URI_PRIVILEGED_FWD)
@@ -271,6 +276,21 @@ public class PolicyRoutes extends AbstractProcessor {
                 .removeHeader(POLICY_ROUTING_SLIP)
                 .removeHeader(POLICY_FORWARD);
 
+        from(this.serviceUri)
+                .id(this.serviceId)
+                .description("Chthonios Policy Service")
+                .process(CORRELATION_PROCESSOR)
+                .to(format("log:%s%s", this.getClass(), groupLoggingParameters))
+                .process(this)
+                .routingSlip(header(POLICY_ROUTING_SLIP))
+                .removeHeader(POLICY_AUDIENCE)
+                .removeHeader(POLICY_OPERATION)
+                .choice()
+                .when().groovy(format("headers['%s'] != null", EXCEPTION))
+                .log(LoggingLevel.ERROR, format("${header.%s}:\n${header.%s}\nStack trace is:\n${header.%s}", EXCEPTION, EXCEPTION_MESSAGE, EXCEPTION_TRACE))
+                .end()
+                .removeHeader(POLICY_ROUTING_SLIP)
+                .removeHeader(POLICY_FORWARD);
 
         from(POLICY_SLIP_TOKEN)
                 .id("Policy - JWT - Check Token")

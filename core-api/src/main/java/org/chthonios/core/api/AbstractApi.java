@@ -1,5 +1,6 @@
 package org.chthonios.core.api;
 
+import org.chthonios.core.sdk.Policy;
 import tools.jackson.core.JsonParser;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
@@ -26,6 +27,8 @@ import tools.jackson.dataformat.yaml.YAMLWriteFeature;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.Callable;
 
 import static org.chthonios.core.bus.Headers.*;
 import static org.chthonios.core.conf.Properties.IAM_API_AUTH_REALM;
@@ -53,9 +56,29 @@ public abstract class AbstractApi {
 
     @Value(IAM_API_AUTH_REALM) protected String realm;
 
+    protected Policy policy;
     protected UseOnceToken useOnceToken;
     protected ObjectMapper objectMapper;
     protected YAMLFactory yamlFactory;
+
+    /**
+     * Returns the {@link Policy} used for validating token exchange.
+     *
+     * @return the injected {@code Policy} component
+     */
+    public Policy getPolicy() {
+        return policy;
+    }
+
+    /**
+     * Injects the {@link Policy} dependency.
+     *
+     * @param policy the policy exchange component provided by Spring
+     */
+    @Autowired
+    public void setPolicy(Policy policy) {
+        this.policy = policy;
+    }
 
     /**
      * Returns the {@link UseOnceToken} used for basic-auth token exchange.
@@ -114,6 +137,8 @@ public abstract class AbstractApi {
     public void setYamlFactory(YAMLFactory yamlFactory) {
         this.yamlFactory = yamlFactory;
     }
+
+    protected abstract String getAudience();
 
     /**
      * Builds a serialised error response for the given exception, sets the appropriate HTTP
@@ -176,6 +201,7 @@ public abstract class AbstractApi {
      * @throws Exception if JSON or YAML serialisation fails
      */
     protected <T> String formatResponseContent(HttpServletRequest request, HttpServletResponse response, T content) throws Exception {
+
         if (StringUtils.isNotEmpty(response.getHeader(HttpHeaders.CONTENT_TYPE))) {
             return content.toString();
         }
@@ -351,23 +377,7 @@ public abstract class AbstractApi {
      * @param e        the exception to classify
      */
     protected void setCodeForException(HttpServletRequest request, HttpServletResponse response, Exception e){
-        int code = switch (e.getClass().getCanonicalName()) {
-            case "org.springframework.web.bind.MissingServletRequestParameterException",
-                  "org.springframework.web.bind.MethodArgumentNotValidException",
-                  "org.springframework.web.method.annotation.MethodArgumentTypeMismatchException",
-                  "org.chthonios.adapter.slackbot.web.SlackVerificationException",
-                 "org.apache.camel.BadRequestException",
-                  "org.chthonios.core.lang.BadRequestException",
-                  "java.time.format.DateTimeParseException",
-                  "java.lang.NumberFormatException",
-                  "tools.jackson.databind.exc.InvalidFormatException" ->
-                    HttpStatus.BAD_REQUEST.value();
-            case "org.apache.camel.ExchangeTimedOutException" -> HttpStatus.GATEWAY_TIMEOUT.value();
-            case "org.chthonios.core.lang.ResourceNotFoundException" -> HttpStatus.NOT_FOUND.value();
-            case "org.chthonios.core.lang.ServiceUnavailableException" -> HttpStatus.SERVICE_UNAVAILABLE.value();
-            default -> HttpStatus.INTERNAL_SERVER_ERROR.value();
-        };
-        response.setStatus(code);
+        setCodeForExceptionName(response, e.getClass().getName());
     }
 
     /**
@@ -382,8 +392,12 @@ public abstract class AbstractApi {
      * @param re       the remote exception carrying the original exception class name and message
      */
     protected void setCodeForException(HttpServletRequest request, HttpServletResponse response, RemoteException re){
+        setCodeForExceptionName(response, re.getRemoteExceptionName());
+    }
+
+    private void setCodeForExceptionName(HttpServletResponse response, String name) {
         int code;
-        switch (re.getRemoteExceptionName()) {
+        switch (name) {
             case "org.chthonios.core.lang.InvalidCredentialException" :
             case "org.chthonios.core.lang.UnauthenticatedAccessException" :
             case "EncryptionOperationNotPossible":
@@ -409,6 +423,11 @@ public abstract class AbstractApi {
                 response.addHeader(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
                 response.addHeader(HttpHeaders.WWW_AUTHENTICATE, "Basic realm=\""+realm+"\"");
                 break;
+            case "org.springframework.web.bind.MissingServletRequestParameterException":
+            case "org.springframework.web.bind.MethodArgumentNotValidException":
+            case "org.springframework.web.method.annotation.MethodArgumentTypeMismatchException":
+            case "org.chthonios.adapter.slackbot.web.SlackVerificationException":
+            case "org.apache.camel.BadRequestException":
             case "org.chthonios.core.lang.BadRequestException" :
             case "EncryptionOperationSetIncorrectly":
             case "EncryptionOperationNotSet":
@@ -450,7 +469,7 @@ public abstract class AbstractApi {
      * @throws Exception if use-once token exchange fails
      */
     protected Map<String,String> getHeaders(HttpServletRequest request) throws Exception {
-        return getHeaders(request,false);
+        return getHeaders(request,false, false);
     }
 
     /**
@@ -466,12 +485,47 @@ public abstract class AbstractApi {
      * @throws Exception if use-once token exchange fails
      */
     protected Map<String,String> getHeaders(HttpServletRequest request, boolean allowBasicAuth) throws Exception {
+        return getHeaders(request,allowBasicAuth, false);
+    }
+
+    /**
+     * Extracts Chthonios bus headers from the HTTP request, optionally supporting Basic authentication.
+     *
+     * <p>When {@code allowBasicAuth} is {@code true}, Basic credentials are exchanged for a
+     * use-once JWT via {@link UseOnceToken} and the resulting token is stored under
+     * {@code IAM_TOKEN}.</p>
+     *
+     * @param request       the current HTTP servlet request
+     * @param allowBasicAuth {@code true} to accept and exchange Basic auth credentials
+     * @param authorize {@code true} to authorize token credentials
+     * @return an ordered map of header name → value for all recognised Chthonios headers
+     * @throws Exception if use-once token exchange fails
+     */
+    protected Map<String,String> getHeaders(HttpServletRequest request, boolean allowBasicAuth, boolean authorize) throws Exception {
+        return getHeaders(request,allowBasicAuth, authorize, false);
+    }
+
+    /**
+     * Extracts Chthonios bus headers from the HTTP request, optionally supporting Basic authentication.
+     *
+     * <p>When {@code allowBasicAuth} is {@code true}, Basic credentials are exchanged for a
+     * use-once JWT via {@link UseOnceToken} and the resulting token is stored under
+     * {@code IAM_TOKEN}.</p>
+     *
+     * @param request       the current HTTP servlet request
+     * @param allowBasicAuth {@code true} to accept and exchange Basic auth credentials
+     * @param authorize {@code true} to authorize token credentials
+     * @param mandatory {@code true} always authorize, set to false to allow no token presentation
+     * @return an ordered map of header name → value for all recognised Chthonios headers
+     * @throws Exception if use-once token exchange fails
+     */
+    protected Map<String,String> getHeaders(HttpServletRequest request, boolean allowBasicAuth, boolean authorize, boolean mandatory) throws Exception {
         clear();
 
         LinkedHashMap<String,String> headers = new LinkedHashMap<>();
 
         String auth = request.getHeader(HttpHeaders.AUTHORIZATION.toLowerCase());
-        if (auth == null) request.getHeader(HttpHeaders.AUTHORIZATION);
+        if (auth == null) auth = request.getHeader(HttpHeaders.AUTHORIZATION);
         if (auth != null){
             if (auth.startsWith("Bearer ")){
                 auth = auth.replace("Bearer ","");
@@ -479,7 +533,8 @@ public abstract class AbstractApi {
             }
             if (allowBasicAuth && auth.startsWith("Basic ")){
                 var remoteExchange = useOnceToken.getAuthenticatedToken(auth);
-                headers.put(IAM_TOKEN, remoteExchange.getBody());
+                auth = remoteExchange.getBody();
+                headers.put(IAM_TOKEN, auth);
                 headers.put(CORRELATION_ID, remoteExchange.getHeader(CORRELATION_ID));
             }
         }
@@ -489,6 +544,8 @@ public abstract class AbstractApi {
                     }
                 }
         );
+        // authorize if indicated, skip if no token and not mandatory (IAC)
+        if (authorize && (mandatory || headers.containsKey(IAM_TOKEN))) policy.authorise(getAudience(), headers.get(IAM_TOKEN));
         return headers;
     }
 
@@ -500,9 +557,29 @@ public abstract class AbstractApi {
      * @param remoteExchange the exchange whose headers should be propagated to the response
      * @return the same {@code remoteExchange} for fluent chaining
      */
-    protected <T> RemoteExchange<T> setHttpResponseHeaders(HttpServletResponse response, RemoteExchange<T> remoteExchange) {
+    protected <T> RemoteExchange<T> withRequestContext(HttpServletResponse response, RemoteExchange<T> remoteExchange) {
         remoteExchange.getHeaders().forEach(response::setHeader);
         return remoteExchange;
+    }
+
+    /**
+     * Copies response headers and runs the service call on the current thread.
+     * Clears request state when the call completes or throws.
+     */
+    protected <T> T withRequestContext(HttpServletResponse response, Map<String, String> headers,
+                                       Callable<T> operation) throws Exception {
+        try {
+
+            headers.keySet().removeIf(key -> key.contains("secret") || key.contains("password") || key.contains("passphrase")
+                    || IAM_TOKEN.equals(key) || IAM_AUTH_DETAILS.equals(key) || IAM_AUTH_SUBJECT.equals(key));
+
+            headers.computeIfAbsent(CORRELATION_ID, key -> UUID.randomUUID().toString());
+
+            headers.forEach(response::setHeader);
+            return operation.call();
+        } finally {
+            ThreadLocalState.clear();
+        }
     }
 
     /**

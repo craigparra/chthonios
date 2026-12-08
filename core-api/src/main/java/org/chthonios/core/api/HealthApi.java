@@ -36,9 +36,17 @@ import static java.lang.String.format;
 @RestController()
 @RequestMapping(HEALTH_API_PATH)
 @CrossOrigin
-public class    HealthApi extends AbstractApi {
+public class  HealthApi extends AbstractApi {
 
     @Value(HEALTH_MAX_STARTUP_ATTEMPTS) private int maxStartupAttempts;
+
+    @Value(VERSIONS_AUDIENCE)
+    private String audience;
+
+    @Override
+    protected String getAudience() {
+        return audience;
+    }
 
     private Health health;
     private Ready ready;
@@ -84,7 +92,7 @@ public class    HealthApi extends AbstractApi {
             return formatResponseContent(
                     request,
                     response,
-                    setHttpResponseHeaders(response, health.health(request.getHeader(Headers.HEALTH_CATEGORY))).getBody());
+                    withRequestContext(response, health.health(request.getHeader(Headers.HEALTH_CATEGORY))).getBody());
 
         } catch (ServiceUnavailableException e) {
             startupAttempts++;
@@ -95,7 +103,7 @@ public class    HealthApi extends AbstractApi {
             return formatResponseContent(
                     request,
                     response,
-                    setHttpResponseHeaders(response, new RemoteExchange<>(e.getMessage())));
+                    withRequestContext(response, new RemoteExchange<>(e.getMessage())));
         }
 
     }

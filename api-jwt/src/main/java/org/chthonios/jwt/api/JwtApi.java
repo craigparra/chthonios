@@ -19,6 +19,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.annotation.CrossOrigin;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -26,7 +27,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import static org.chthonios.core.bus.Headers.*;
-import static org.chthonios.core.conf.Properties.JWT_API_PATH;
+import static org.chthonios.core.conf.Properties.*;
 
 /**
  * REST controller that exposes JSON Web Token (JWT) operations over HTTP.
@@ -47,6 +48,14 @@ import static org.chthonios.core.conf.Properties.JWT_API_PATH;
 public class JwtApi extends AbstractApi {
 
     Logger logger = LoggerFactory.getLogger(JwtApi.class);
+
+    @Value(AUDIENCE_JWT)
+    private String audience;
+
+    @Override
+    protected String getAudience() {
+        return audience;
+    }
 
     @Autowired Jwt jwt;
 
@@ -271,7 +280,7 @@ public class JwtApi extends AbstractApi {
      * @throws Exception if signing fails or the issuer passphrase is invalid
      */
     public String issueSignedToken (HttpServletRequest request, HttpServletResponse response, String issuer, String passphrase, String algorithm, String content, String contentType, String subject, String audience, String id, String issuedAt, String expiration, String notBefore, String claims) throws Exception {
-        return setHttpResponseHeaders(response, jwt.issueSignedToken(
+        return withRequestContext(response, jwt.issueSignedToken(
                 request.getHeader(JWT_ISSUER) != null ? request.getHeader(JWT_ISSUER) : issuer,
                 request.getHeader(JWT_ISSUER_PASSPHRASE) != null ?  request.getHeader(JWT_ISSUER_PASSPHRASE) : passphrase,
                 request.getHeader(JWT_ALGORITHM) != null  ? request.getHeader(JWT_ALGORITHM) : algorithm,
@@ -302,7 +311,7 @@ public class JwtApi extends AbstractApi {
      * @throws Exception if verification fails, the token is expired, or parsing fails
      */
     public Object getSignedClaims (HttpServletRequest request, HttpServletResponse response, String issuer, String passphrase, String algorithm, String token) throws Exception {
-        return setHttpResponseHeaders(response, jwt.getSignedClaims(
+        return withRequestContext(response, jwt.getSignedClaims(
                 request.getHeader(JWT_ISSUER) != null ? request.getHeader(JWT_ISSUER) : issuer,
                 request.getHeader(JWT_ISSUER_PASSPHRASE) != null ? request.getHeader(JWT_ISSUER_PASSPHRASE) : passphrase,
                 request.getHeader(JWT_ALGORITHM) != null ? request.getHeader(JWT_ALGORITHM)  : algorithm,
@@ -325,7 +334,7 @@ public class JwtApi extends AbstractApi {
      * @throws Exception if the issuer passphrase is invalid or key export fails
      */
     public String getIssuerKeys (HttpServletRequest request, HttpServletResponse response, String issuer, String passphrase, String algorithm) throws Exception {
-        return setHttpResponseHeaders(response, jwt.getIssuerKeys(
+        return withRequestContext(response, jwt.getIssuerKeys(
                 request.getHeader(JWT_ISSUER) != null? request.getHeader(JWT_ISSUER):issuer,
                 request.getHeader(JWT_ISSUER_PASSPHRASE) != null? request.getHeader(JWT_ISSUER_PASSPHRASE):passphrase,
                 request.getHeader(JWT_ALGORITHM) != null? request.getHeader(JWT_ALGORITHM):algorithm

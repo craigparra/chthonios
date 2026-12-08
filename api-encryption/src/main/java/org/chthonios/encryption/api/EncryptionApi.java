@@ -12,12 +12,14 @@ import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 import java.util.Map;
 
 import static org.chthonios.core.bus.Headers.*;
+import static org.chthonios.core.conf.Properties.AUDIENCE_IAC;
 import static org.chthonios.core.conf.Properties.ENCRYPTION_API_PATH;
 
 /**
@@ -34,6 +36,13 @@ public class EncryptionApi extends AbstractApi {
 
     private final Encryption encryption;
 
+    @Value(AUDIENCE_IAC)
+    private String iacAudience;
+
+    @Override
+    protected String getAudience() {
+        return iacAudience;
+    }
     public EncryptionApi(Encryption encryption) {
         this.encryption = encryption;
     }
@@ -166,7 +175,7 @@ public class EncryptionApi extends AbstractApi {
      * @throws Exception if encryption fails
      */
     protected String encrypt (HttpServletRequest request, HttpServletResponse response, String content, String passphrase, String algorithm) throws Exception {
-        return setHttpResponseHeaders(
+        return withRequestContext(
                 response,
                 encryption.encrypt(
                         content,
@@ -187,7 +196,7 @@ public class EncryptionApi extends AbstractApi {
      * @throws Exception if decryption fails
      */
     protected String decrypt (HttpServletRequest request, HttpServletResponse response, String content, String passphrase, String algorithm) throws Exception {
-        return setHttpResponseHeaders(
+        return withRequestContext(
                 response,
                 encryption.decrypt(
                         content,
@@ -210,7 +219,7 @@ public class EncryptionApi extends AbstractApi {
      */
     protected String digest (HttpServletRequest request, HttpServletResponse response, String content, String salt, String iterations, String algorithm) throws Exception {
 
-        return setHttpResponseHeaders(
+        return withRequestContext(
                 response,
                 encryption.digest(
                         content,
@@ -230,7 +239,7 @@ public class EncryptionApi extends AbstractApi {
      */
     protected Map<String, List<String>> algorithms (HttpServletResponse response) throws Exception {
 
-        return setHttpResponseHeaders(
+        return withRequestContext(
                 response,
                 encryption.algorithms()
         ).getBody();

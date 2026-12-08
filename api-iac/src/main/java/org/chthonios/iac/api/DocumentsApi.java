@@ -2,6 +2,7 @@ package org.chthonios.iac.api;
 
 import org.chthonios.iac.model.core.CreateResourcesRequest;
 import org.chthonios.core.lang.MimeUtils;
+import org.chthonios.iac.model.core.Document;
 import org.chthonios.iac.service.document.DocumentStore;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -250,11 +251,11 @@ public class DocumentsApi extends AbstractResourceApi {
      * @throws Exception if document retrieval or header construction fails
      */
     protected ResponseEntity<InputStreamResource> formatResponseDocumentContent(HttpServletRequest request, HttpServletResponse response, Object content, String download) throws Exception {
-        var resource = (Map<String,Object>) content;
-        var metadata = (Map<String,Object>) resource.get("metadata");
-        var spec = (Map<String,Object>) resource.get("spec");
-        var contentType = (String) spec.get("contentType");
-        var size = Long.parseLong( spec.get("size").toString() );
+        var resource = (Document) content;
+        var metadata = resource.getMetadata();
+        var spec = resource.getSpec();
+        var contentType = spec.getContentType();
+        var size =  spec.getSize();
         var down = request.getHeader(IAC_DOCUMENT_DOWNLOAD) != null ? request.getHeader(IAC_DOCUMENT_DOWNLOAD) : download;
 
         HttpHeaders headers = new HttpHeaders();
@@ -263,7 +264,7 @@ public class DocumentsApi extends AbstractResourceApi {
 
         if (down != null) {
             ContentDisposition contentDisposition = ContentDisposition.builder("attachment")
-                    .filename(metadata.get("name").toString())
+                    .filename(metadata.getName().toString())
                     .build();
             headers.setContentDisposition(contentDisposition);
         }

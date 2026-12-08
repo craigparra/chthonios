@@ -15,6 +15,7 @@ import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.*;
@@ -25,6 +26,7 @@ import java.util.ArrayList;
 import java.util.Map;
 
 import static org.chthonios.core.bus.Headers.CLI_ARGS;
+import static org.chthonios.core.conf.Properties.AUDIENCE_CLI;
 import static org.chthonios.core.conf.Properties.CLI_API_PATH;
 
 @OpenAPIDefinition(info = @Info(title = "Chthonios"))
@@ -45,6 +47,14 @@ import static org.chthonios.core.conf.Properties.CLI_API_PATH;
 public class CliController extends AbstractApi {
 
     private static final Logger logger = (Logger) LoggerFactory.getLogger(CliController.class);
+
+    @Value(AUDIENCE_CLI)
+    private String audience;
+
+    @Override
+    protected String getAudience() {
+        return audience;
+    }
 
     @Autowired
     Cli cliServiceAdapter;
@@ -126,7 +136,7 @@ public class CliController extends AbstractApi {
     protected Object execute(HttpServletRequest request, HttpServletResponse response, String content) throws Exception {
         Map<String, String> headers = getHeaders(request, true);
         var args = getArgs(request, headers);
-        return setHttpResponseHeaders(
+        return withRequestContext(
                 response,
                 cliServiceAdapter.execute(args, unmarshallRequestContent(request, content), headers)).getBody();
     }

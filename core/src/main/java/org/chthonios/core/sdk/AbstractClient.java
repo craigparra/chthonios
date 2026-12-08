@@ -220,7 +220,7 @@ public abstract class AbstractClient {
         }
     }
 
-    private <Out> RemoteExchange<Out> getRemoteExchange(Exchange exchange, RemoteExchange<Out> remoteExchange, TypeReference<Out> typeReference) throws Exception {
+     <Out> RemoteExchange<Out> getRemoteExchange(Exchange exchange, RemoteExchange<Out> remoteExchange, TypeReference<Out> typeReference) throws Exception {
         throwOnException(exchange);
         remoteExchange.setHeaders(this.getHeaders(exchange));
 
@@ -252,11 +252,11 @@ public abstract class AbstractClient {
         return headers;
     }
 
-    private void setHeaders(Exchange exchange, Map<String, String> headers) {
+    void setHeaders(Exchange exchange, Map<String, String> headers) {
         headers.forEach((key, value) -> exchange.getMessage().setHeader(key, value));
     }
 
-    private void traceCorrelationId(String uri, Map<String, String> headers) {
+    void traceCorrelationId(String uri, Map<String, String> headers) {
         if (StringUtils.isEmpty(headers.get(CORRELATION_ID))){
             if (ThreadLocalState.hasCorrelationId()){
                 headers.put(CORRELATION_ID, (ThreadLocalState.getCorrelationId()));

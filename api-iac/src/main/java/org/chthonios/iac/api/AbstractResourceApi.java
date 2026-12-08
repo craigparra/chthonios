@@ -1,11 +1,11 @@
 package org.chthonios.iac.api;
 
-import tools.jackson.core.type.TypeReference;
-import tools.jackson.databind.ObjectMapper;
+import org.chthonios.core.lang.ThreadLocalState;
+import org.chthonios.iac.service.ResourceService;
+import org.springframework.beans.factory.annotation.Value;
 import org.chthonios.core.model.RemoteExchange;
 import org.chthonios.core.api.AbstractApi;
 import org.chthonios.iac.sdk.Resources;
-import org.chthonios.iac.model.core.CreateResourcesRequest;
 import org.chthonios.iac.model.core.ResourceSelectors;
 import org.chthonios.iac.service.ResourceRegistry;
 import jakarta.servlet.http.HttpServletRequest;
@@ -16,15 +16,20 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.Callable;
 
 import static org.chthonios.core.bus.Headers.*;
+import static org.chthonios.core.conf.Properties.AUDIENCE_IAC;
+import static org.chthonios.core.conf.Properties.DATABASE_QUERY_LIMIT_DEFAULT;
 
 /**
  * Abstract base class for IAC REST API controllers.
  *
  * <p>Extends the core {@link org.chthonios.core.api.AbstractApi} with IAC-specific
- * helpers for dispatching resource operations (get, list, apply, annotate, label, transform,
- * delete, execute) to the {@link Resources} SDK client.
+ * helpers for dispatching resource operations (get, list, annotate, label, transform,
+ * delete, execute) to the {@link ResourceService}.
  * Handles request header extraction, selector building, and HTTP response content-type
  * negotiation.</p>
  *
@@ -37,203 +42,198 @@ public class AbstractResourceApi extends AbstractApi {
     protected Resources resources;
 
     @Autowired
-    protected ResourceRegistry resourceRegistry;
+    protected ResourceService resourceService;
 
     @Autowired
-    protected ObjectMapper objectMapper;
+    protected ResourceRegistry resourceRegistry;
+
+    @Value(DATABASE_QUERY_LIMIT_DEFAULT)
+    private int defaultQueryLimit;
+
+    @Value(AUDIENCE_IAC)
+    private String audience;
+
+    protected String getAudience() {
+        return audience;
+    }
 
     protected Object getResource(HttpServletRequest request, HttpServletResponse response, String apiVersion, String namespace, String kind, String name) throws Exception {
-        return setHttpResponseHeaders(
+        return withRequestContext(
                 response,
-                resources.getResource(
-                        getHeaders(request,true),
-                        request.getHeader(IAC_API_VERSION) != null ? request.getHeader(IAC_API_VERSION) : apiVersion,
-                        request.getHeader(IAC_NAMESPACE) != null ? request.getHeader(IAC_NAMESPACE) : namespace,
-                        request.getHeader(IAC_KIND) != null ? request.getHeader(IAC_KIND) : kind,
-                        request.getHeader(IAC_NAME) != null ? request.getHeader(IAC_NAME) : name,
-                        this.getSelectors(request)
-                )).getBody();
+                getHeaders(request, true, true, false),
+                () -> resourceService.getResource(
+                        headerOrDefault(request, IAC_API_VERSION, apiVersion),
+                        headerOrDefault(request, IAC_NAMESPACE, namespace),
+                        headerOrDefault(request, IAC_KIND, kind),
+                        headerOrDefault(request, IAC_NAME, name),
+                        getSelectors(request)));
     }
 
     protected Object annotateResource(HttpServletRequest request, HttpServletResponse response, String apiVersion, String namespace, String kind, String name, String key, Object input, boolean dryRun) throws Exception {
-        return setHttpResponseHeaders(
+        return withRequestContext(
                 response,
-                resources.annotateResource(
-                        getHeaders(request,true),
-                        request.getHeader(IAC_API_VERSION) != null ? request.getHeader(IAC_API_VERSION) : apiVersion,
-                        request.getHeader(IAC_NAMESPACE) != null ? request.getHeader(IAC_NAMESPACE) : namespace,
-                        request.getHeader(IAC_KIND) != null ? request.getHeader(IAC_KIND) : kind,
-                        request.getHeader(IAC_NAME) != null ? request.getHeader(IAC_NAME) : name,
-                        request.getHeader(IAC_ANNOTATION_KEY) != null ? request.getHeader(IAC_ANNOTATION_KEY) : key,
-                        new CreateResourcesRequest(input, this.getSelectors(request)),
-                        dryRun
-                )).getBody();
+                getOperationHeaders(request, dryRun),
+                () -> resourceService.annotateResource(
+                        headerOrDefault(request, IAC_API_VERSION, apiVersion),
+                        headerOrDefault(request, IAC_NAMESPACE, namespace),
+                        headerOrDefault(request, IAC_KIND, kind),
+                        headerOrDefault(request, IAC_NAME, name),
+                        headerOrDefault(request, IAC_ANNOTATION_KEY, key),
+                        input, dryRun, getSelectors(request)
+                ));
     }
 
     protected Object labelResource(HttpServletRequest request, HttpServletResponse response, String apiVersion, String namespace, String kind, String name, String key, Object input, boolean dryRun) throws Exception {
-        return setHttpResponseHeaders(
+        return withRequestContext(
                 response,
-                resources.labelResource(
-                        getHeaders(request,true),
-                        request.getHeader(IAC_API_VERSION) != null ? request.getHeader(IAC_API_VERSION) : apiVersion,
-                        request.getHeader(IAC_NAMESPACE) != null ? request.getHeader(IAC_NAMESPACE) : namespace,
-                        request.getHeader(IAC_KIND) != null ? request.getHeader(IAC_KIND) : kind,
-                        request.getHeader(IAC_NAME) != null ? request.getHeader(IAC_NAME) : name,
-                        request.getHeader(IAC_LABEL_KEY) != null ? request.getHeader(IAC_LABEL_KEY) : key,
-                        new CreateResourcesRequest(input, this.getSelectors(request)),
-                        dryRun
-                )).getBody();
+                getOperationHeaders(request, dryRun),
+                () -> resourceService.labelResource(
+                        headerOrDefault(request, IAC_API_VERSION, apiVersion),
+                        headerOrDefault(request, IAC_NAMESPACE, namespace),
+                        headerOrDefault(request, IAC_KIND, kind),
+                        headerOrDefault(request, IAC_NAME, name),
+                        headerOrDefault(request, IAC_LABEL_KEY, key),
+                        input, dryRun, getSelectors(request)
+                ));
     }
 
     protected Object transformResource(HttpServletRequest request, HttpServletResponse response, String apiVersion, String namespace, String kind, String name, boolean dryRun) throws Exception {
-        return setHttpResponseHeaders(
+        return withRequestContext(
                 response,
-                resources.transformResource(
-                        getHeaders(request,true),
-                        request.getHeader(IAC_API_VERSION) != null ? request.getHeader(IAC_API_VERSION) : apiVersion,
-                        request.getHeader(IAC_NAMESPACE) != null ? request.getHeader(IAC_NAMESPACE) : namespace,
-                        request.getHeader(IAC_KIND) != null ? request.getHeader(IAC_KIND) : kind,
-                        request.getHeader(IAC_NAME) != null ? request.getHeader(IAC_NAME) : name,
-                         dryRun,
-                        this.getSelectors(request)
-                )).getBody();
+                getOperationHeaders(request, dryRun),
+                () -> resourceService.transformResource(
+                        headerOrDefault(request, IAC_API_VERSION, apiVersion),
+                        headerOrDefault(request, IAC_NAMESPACE, namespace),
+                        headerOrDefault(request, IAC_KIND, kind),
+                        headerOrDefault(request, IAC_NAME, name),
+                        dryRun,
+                        getSelectors(request)
+                ));
     }
 
     protected Object moveResource(HttpServletRequest request, HttpServletResponse response, String apiVersion, String namespace, String kind, String name, String toNamespace, String toName) throws Exception {
-        return setHttpResponseHeaders(
+        return withRequestContext(
                 response,
-                resources.moveResource(
-                        getHeaders(request,true),
-                        request.getHeader(IAC_API_VERSION) != null ? request.getHeader(IAC_API_VERSION) : apiVersion,
-                        request.getHeader(IAC_NAMESPACE) != null ? request.getHeader(IAC_NAMESPACE) : namespace,
-                        request.getHeader(IAC_KIND) != null ? request.getHeader(IAC_KIND) : kind,
-                        request.getHeader(IAC_NAME) != null ? request.getHeader(IAC_NAME) : name,
-                        request.getHeader(IAC_TO_NAMESPACE) != null ? request.getHeader(IAC_TO_NAMESPACE) : toNamespace,
-                        request.getHeader(IAC_TO_NAME) != null ? request.getHeader(IAC_TO_NAME) : toName
-                )).getBody();
+                getHeaders(request, true, true, false),
+                () -> resourceService.moveResource(
+                        headerOrDefault(request, IAC_API_VERSION, apiVersion),
+                        headerOrDefault(request, IAC_NAMESPACE, namespace),
+                        headerOrDefault(request, IAC_KIND, kind),
+                        headerOrDefault(request, IAC_NAME, name),
+                        headerOrDefault(request, IAC_TO_NAMESPACE, toNamespace),
+                        headerOrDefault(request, IAC_TO_NAME, toName)
+                ));
     }
 
     protected Object listResources(HttpServletRequest request, HttpServletResponse response, String apiVersion, String namespace, String kind, String offset, String limit) throws Exception {
-        return setHttpResponseHeaders(
+        return withRequestContext(
                 response,
-                resources.listResources(
-                        getHeaders(request,true),
-                        request.getHeader(IAC_API_VERSION) != null ? request.getHeader(IAC_API_VERSION) : apiVersion,
-                        request.getHeader(IAC_NAMESPACE) != null ? request.getHeader(IAC_NAMESPACE) : namespace,
-                        request.getHeader(IAC_KIND) != null ? request.getHeader(IAC_KIND) : kind,
-                        this.getSelectors(request),
-                        request.getHeader(CHTHONIOS_QUERY_OFFSET) != null ? request.getHeader(CHTHONIOS_QUERY_OFFSET) : offset,
-                        request.getHeader(CHTHONIOS_QUERY_LIMIT) != null ? request.getHeader(CHTHONIOS_QUERY_LIMIT) : limit
-                )).getBody();
+                getHeaders(request, true, true, false),
+                () -> resourceService.listResources(
+                        headerOrDefault(request, IAC_API_VERSION, apiVersion),
+                        headerOrDefault(request, IAC_NAMESPACE, namespace),
+                        headerOrDefault(request, IAC_KIND, kind),
+                        getSelectors(request),
+                        pageValue(request, CHTHONIOS_QUERY_OFFSET, offset, 0),
+                        pageValue(request, CHTHONIOS_QUERY_LIMIT, limit, defaultQueryLimit)
+                ));
     }
 
     protected Object listSubResources(HttpServletRequest request, HttpServletResponse response, String apiVersion, String namespace, String name, String kind, String subkind, String offset, String limit) throws Exception {
-        return setHttpResponseHeaders(
+        return withRequestContext(
                 response,
-                resources.listResourceChildren(
-                        getHeaders(request,true),
-                        request.getHeader(IAC_API_VERSION) != null ? request.getHeader(IAC_API_VERSION) : apiVersion,
-                        request.getHeader(IAC_NAMESPACE) != null ? request.getHeader(IAC_NAMESPACE) : namespace,
-                        request.getHeader(IAC_KIND) != null ? request.getHeader(IAC_KIND) : kind,
-                        request.getHeader(IAC_KIND) != null ? request.getHeader(IAC_SUB_KIND) : subkind,
-                        request.getHeader(IAC_NAME) != null ? request.getHeader(IAC_NAME) : name,
-                        this.getSelectors(request),
-                        request.getHeader(CHTHONIOS_QUERY_OFFSET) != null ? request.getHeader(CHTHONIOS_QUERY_OFFSET) : offset,
-                        request.getHeader(CHTHONIOS_QUERY_LIMIT) != null ? request.getHeader(CHTHONIOS_QUERY_LIMIT) : limit
-                )).getBody();
+                getHeaders(request, true, true, false),
+                () -> resourceService.listResourceChildren(
+                        headerOrDefault(request, IAC_API_VERSION, apiVersion),
+                        headerOrDefault(request, IAC_NAMESPACE, namespace),
+                        headerOrDefault(request, IAC_KIND, kind),
+                        headerOrDefault(request, IAC_SUB_KIND, subkind),
+                        headerOrDefault(request, IAC_NAME, name),
+                        getSelectors(request),
+                        pageValue(request, CHTHONIOS_QUERY_OFFSET, offset, 0),
+                        pageValue(request, CHTHONIOS_QUERY_LIMIT, limit, defaultQueryLimit)
+                ));
     }
 
     protected Object listParentResource(HttpServletRequest request, HttpServletResponse response, String apiVersion, String namespace, String name, String kind) throws Exception {
-        return setHttpResponseHeaders(
+        return withRequestContext(
                 response,
-                resources.getResourceParent(
-                        getHeaders(request,true),
-                        request.getHeader(IAC_API_VERSION) != null ? request.getHeader(IAC_API_VERSION) : apiVersion,
-                        request.getHeader(IAC_NAMESPACE) != null ? request.getHeader(IAC_NAMESPACE) : namespace,
-                        request.getHeader(IAC_KIND) != null ? request.getHeader(IAC_KIND) : kind,
-                        request.getHeader(IAC_NAME) != null ? request.getHeader(IAC_NAME) : name,
-                        this.getSelectors(request)
-                )).getBody();
+                getHeaders(request, true, true, false),
+                () -> resourceService.getResourceParent(
+                        headerOrDefault(request, IAC_API_VERSION, apiVersion),
+                        headerOrDefault(request, IAC_NAMESPACE, namespace),
+                        headerOrDefault(request, IAC_KIND, kind),
+                        headerOrDefault(request, IAC_NAME, name),
+                        getSelectors(request)
+                ));
     }
 
 
     protected Object deleteResource(HttpServletRequest request, HttpServletResponse response, String apiVersion, String namespace, String kind, String name) throws Exception {
-        return setHttpResponseHeaders(
+        return withRequestContext(
                 response,
-                resources.deleteResource(
-                        getHeaders(request,true),
-                        request.getHeader(IAC_API_VERSION) != null ? request.getHeader(IAC_API_VERSION) : apiVersion,
-                        request.getHeader(IAC_NAMESPACE) != null ? request.getHeader(IAC_NAMESPACE) : namespace,
-                        request.getHeader(IAC_KIND) != null ? request.getHeader(IAC_KIND) : kind,
-                        request.getHeader(IAC_NAME) != null ? request.getHeader(IAC_NAME) : name,
-                        this.getSelectors(request)
-                )).getBody();
+                getHeaders(request, true, true, false),
+                () -> resourceService.deleteResource(
+                        headerOrDefault(request, IAC_API_VERSION, apiVersion),
+                        headerOrDefault(request, IAC_NAMESPACE, namespace),
+                        headerOrDefault(request, IAC_KIND, kind),
+                        headerOrDefault(request, IAC_NAME, name),
+                        false, getSelectors(request)
+                ));
     }
 
     protected Object executeResource(HttpServletRequest request, HttpServletResponse response, String apiVersion, String namespace, String kind, String name, String verb, Object context, boolean dryRun) throws Exception {
-        Object result = resources.execute(
-                getHeaders(request,true),
-                request.getHeader(IAC_API_VERSION) != null ? request.getHeader(IAC_API_VERSION) : apiVersion,
-                request.getHeader(IAC_NAMESPACE) != null ? request.getHeader(IAC_NAMESPACE) : namespace,
-                request.getHeader(IAC_KIND) != null ? request.getHeader(IAC_KIND) : kind,
-                request.getHeader(IAC_NAME) != null ? request.getHeader(IAC_NAME) : name,
-                request.getHeader(IAC_VERB) != null ? request.getHeader(IAC_VERB) : verb,
-                context,
-                request.getHeader(IAC_DRY_RUN) != null ? Boolean.parseBoolean(request.getHeader(IAC_DRY_RUN)) : dryRun
-        );
-
-        if (result instanceof RemoteExchange<?> remoteExchange) {
-            String ct = remoteExchange.getHeader(CONTENT_TYPE);
-            if (StringUtils.isNotEmpty(ct))
-                remoteExchange.setHeader("Content-Type", ct);
-
-            result = setHttpResponseHeaders(
-                    response,
-                    remoteExchange
-            ).getBody();
-
-            // This accounts for producers that may return a RemoteExchange inside a RemoteExchange
-            try {
-                var converted = objectMapper.convertValue(result, new TypeReference<RemoteExchange<Object>>() {
-                });
-                if (converted.getHeaders() != null && converted.getBody() != null){
-                    result = setHttpResponseHeaders(
-                            response,
-                            converted
-                    ).getBody();
-                }
-            } catch (Exception e) {
-                //ignore
+        boolean effectiveDryRun = Boolean.parseBoolean(headerOrDefault(request, IAC_DRY_RUN, String.valueOf(dryRun)));
+        return withRequestContext(response, getOperationHeaders(request, effectiveDryRun), () -> {
+            Object result = resourceService.execute(
+                    headerOrDefault(request, IAC_API_VERSION, apiVersion),
+                    headerOrDefault(request, IAC_NAMESPACE, namespace),
+                    headerOrDefault(request, IAC_KIND, kind),
+                    headerOrDefault(request, IAC_NAME, name),
+                    headerOrDefault(request, IAC_VERB, verb),
+                    context, effectiveDryRun);
+            String contentType = ThreadLocalState.headers.get().get(CONTENT_TYPE);
+            if (StringUtils.isNotEmpty(contentType)) {
+                response.setHeader(CONTENT_TYPE, contentType);
+                response.setContentType(contentType);
             }
-        }
-        return result;
+            if (result instanceof RemoteExchange<?> exchange) {
+                return withRequestContext(response, exchange).getBody();
+            }
+            if (result instanceof Map<?, ?> envelope && envelope.get("headers") instanceof Map<?, ?> exchangeHeaders
+                    && envelope.get("body") != null) {
+                exchangeHeaders.forEach((key, value) -> response.setHeader(key.toString(), String.valueOf(value)));
+                return envelope.get("body");
+            }
+            return result;
+        });
     }
 
 
     protected Object deleteResources(HttpServletRequest request, HttpServletResponse response, String apiVersion, String namespace, String kind, String offset, String limit) throws Exception {
-        return setHttpResponseHeaders(
+        return withRequestContext(
                 response,
-                resources.deleteResources(
-                        getHeaders(request,true),
-                        request.getHeader(IAC_API_VERSION) != null ? request.getHeader(IAC_API_VERSION) : apiVersion,
-                        request.getHeader(IAC_NAMESPACE) != null ? request.getHeader(IAC_NAMESPACE) : namespace,
-                        request.getHeader(IAC_KIND) != null ? request.getHeader(IAC_KIND) : kind,
-                        this.getSelectors(request),
-                        request.getHeader(CHTHONIOS_QUERY_OFFSET) != null ? request.getHeader(CHTHONIOS_QUERY_OFFSET) : offset,
-                        request.getHeader(CHTHONIOS_QUERY_LIMIT) != null ? request.getHeader(CHTHONIOS_QUERY_LIMIT) : limit
-                )).getBody();
+                getHeaders(request, true, true, false),
+                () -> resourceService.deleteCollection(
+                        headerOrDefault(request, IAC_API_VERSION, apiVersion),
+                        headerOrDefault(request, IAC_NAMESPACE, namespace),
+                        headerOrDefault(request, IAC_KIND, kind),
+                        getSelectors(request), false,
+                        pageValue(request, CHTHONIOS_QUERY_OFFSET, offset, 0),
+                        pageValue(request, CHTHONIOS_QUERY_LIMIT, limit, defaultQueryLimit)
+                ));
     }
 
     protected Object listNamespaceResources(HttpServletRequest request, HttpServletResponse response, String namespace, String offset, String limit) throws Exception {
-        return setHttpResponseHeaders(
+        return withRequestContext(
                 response,
-                resources.listNamespaceResources(
-                        getHeaders(request,true),
-                        request.getHeader(IAC_NAMESPACE) != null ? request.getHeader(IAC_NAMESPACE) : namespace,
-                        this.getSelectors(request),
-                        request.getHeader(CHTHONIOS_QUERY_OFFSET) != null ? request.getHeader(CHTHONIOS_QUERY_OFFSET) : offset,
-                        request.getHeader(CHTHONIOS_QUERY_LIMIT) != null ? request.getHeader(CHTHONIOS_QUERY_LIMIT) : limit
-                )).getBody();
+                getHeaders(request, true, true, false),
+                () -> resourceService.listNamespaceResources(
+                        headerOrDefault(request, IAC_NAMESPACE, namespace),
+                        getSelectors(request),
+                        pageValue(request, CHTHONIOS_QUERY_OFFSET, offset, 0),
+                        pageValue(request, CHTHONIOS_QUERY_LIMIT, limit, defaultQueryLimit)
+                ));
     }
 
     protected Object listKindredResources(HttpServletRequest request, HttpServletResponse response, String kind, String offset, String limit) throws Exception {
@@ -241,16 +241,16 @@ public class AbstractResourceApi extends AbstractApi {
     }
 
     protected Object listKindredResources(HttpServletRequest request, HttpServletResponse response, String apiVersion, String kind, String offset, String limit) throws Exception {
-        return setHttpResponseHeaders(
+        return withRequestContext(
                 response,
-                resources.listKindredResources(
-                        getHeaders(request,true),
-                        request.getHeader(IAC_API_VERSION) != null ? request.getHeader(IAC_API_VERSION) : apiVersion,
-                        request.getHeader(IAC_KIND) != null ? request.getHeader(IAC_KIND) : kind,
-                        this.getSelectors(request),
-                        request.getHeader(CHTHONIOS_QUERY_OFFSET) != null ? request.getHeader(CHTHONIOS_QUERY_OFFSET) : offset,
-                        request.getHeader(CHTHONIOS_QUERY_LIMIT) != null ? request.getHeader(CHTHONIOS_QUERY_LIMIT) : limit
-                )).getBody();
+                getHeaders(request, true, true, false),
+                () -> resourceService.listKindredResources(
+                        headerOrDefault(request, IAC_API_VERSION, apiVersion),
+                        headerOrDefault(request, IAC_KIND, kind),
+                        getSelectors(request),
+                        pageValue(request, CHTHONIOS_QUERY_OFFSET, offset, 0),
+                        pageValue(request, CHTHONIOS_QUERY_LIMIT, limit, defaultQueryLimit)
+                ));
     }
 
     protected Object listKindredResourcesWithName(HttpServletRequest request, HttpServletResponse response, String kind, String name, String offset, String limit) throws Exception {
@@ -258,48 +258,64 @@ public class AbstractResourceApi extends AbstractApi {
     }
 
     protected Object listKindredResourcesWithName(HttpServletRequest request, HttpServletResponse response, String apiVersion, String kind, String name, String offset, String limit) throws Exception {
-        return setHttpResponseHeaders(
+        return withRequestContext(
                 response,
-                resources.listKindredResourcesWithName(
-                        getHeaders(request,true),
-                        request.getHeader(IAC_API_VERSION) != null ? request.getHeader(IAC_API_VERSION) : apiVersion,
-                        request.getHeader(IAC_KIND) != null ? request.getHeader(IAC_KIND) : kind,
-                        request.getHeader(IAC_NAME) != null ? request.getHeader(IAC_NAME) : name,
-                        this.getSelectors(request),
-                        request.getHeader(CHTHONIOS_QUERY_OFFSET) != null ? request.getHeader(CHTHONIOS_QUERY_OFFSET) : offset,
-                        request.getHeader(CHTHONIOS_QUERY_LIMIT) != null ? request.getHeader(CHTHONIOS_QUERY_LIMIT) : limit
-                )).getBody();
+                getHeaders(request, true, true, false),
+                () -> resourceService.listKindredResourcesWithName(
+                        headerOrDefault(request, IAC_API_VERSION, apiVersion),
+                        headerOrDefault(request, IAC_KIND, kind),
+                        headerOrDefault(request, IAC_NAME, name),
+                        getSelectors(request),
+                        pageValue(request, CHTHONIOS_QUERY_OFFSET, offset, 0),
+                        pageValue(request, CHTHONIOS_QUERY_LIMIT, limit, defaultQueryLimit)
+                ));
     }
 
     protected Object listResourceLogs(HttpServletRequest request, HttpServletResponse response, String apiVersion, String namespace, String kind, String name, String start, String end, String from, String to, String offset, String limit) throws Exception {
-        return setHttpResponseHeaders(
+        return withRequestContext(
                 response,
-                resources.listResourceLogs(
-                        getHeaders(request,true),
-                        request.getHeader(IAC_API_VERSION) != null ? request.getHeader(IAC_API_VERSION) : apiVersion,
-                        request.getHeader(IAC_NAMESPACE) != null ? request.getHeader(IAC_NAMESPACE) : namespace,
-                        request.getHeader(IAC_KIND) != null ? request.getHeader(IAC_KIND) : kind,
-                        request.getHeader(IAC_NAME) != null ? request.getHeader(IAC_NAME) : name,
-                        this.getSelectors(request),
-                        request.getHeader(IAC_REVISION_START) != null ? request.getHeader(IAC_REVISION_START) : start,
-                        request.getHeader(IAC_REVISION_END) != null ? request.getHeader(IAC_REVISION_END) : end,
-                        request.getHeader(IAC_TIMESTAMP_FROM) != null ? request.getHeader(IAC_TIMESTAMP_FROM) : from,
-                        request.getHeader(IAC_TIMESTAMP_TO) != null ? request.getHeader(IAC_TIMESTAMP_TO) : to,
-                        request.getHeader(CHTHONIOS_QUERY_OFFSET) != null ? request.getHeader(CHTHONIOS_QUERY_OFFSET) : offset,
-                        request.getHeader(CHTHONIOS_QUERY_LIMIT) != null ? request.getHeader(CHTHONIOS_QUERY_LIMIT) : limit
-                )).getBody();
+                getHeaders(request, true, true, false),
+                () -> resourceService.listResourceRevisions(
+                        headerOrDefault(request, IAC_API_VERSION, apiVersion),
+                        headerOrDefault(request, IAC_NAMESPACE, namespace),
+                        headerOrDefault(request, IAC_KIND, kind),
+                        headerOrDefault(request, IAC_NAME, name),
+                        getSelectors(request),
+                        headerOrDefault(request, IAC_REVISION_START, start),
+                        headerOrDefault(request, IAC_REVISION_END, end),
+                        headerOrDefault(request, IAC_TIMESTAMP_FROM, from),
+                        headerOrDefault(request, IAC_TIMESTAMP_TO, to),
+                        pageValue(request, CHTHONIOS_QUERY_OFFSET, offset, 0),
+                        pageValue(request, CHTHONIOS_QUERY_LIMIT, limit, defaultQueryLimit)
+                ));
     }
 
     protected Object deleteNamespaceResources(HttpServletRequest request, HttpServletResponse response, String namespace, String offset, String limit) throws Exception {
-        return setHttpResponseHeaders(
+        return withRequestContext(
                 response,
-                resources.deleteNamespaceResources(
-                        getHeaders(request,true),
-                        request.getHeader(IAC_NAMESPACE) != null ? request.getHeader(IAC_NAMESPACE) : namespace,
-                        this.getSelectors(request),
-                        request.getHeader(CHTHONIOS_QUERY_OFFSET) != null ? request.getHeader(CHTHONIOS_QUERY_OFFSET) : offset,
-                        request.getHeader(CHTHONIOS_QUERY_LIMIT) != null ? request.getHeader(CHTHONIOS_QUERY_LIMIT) : limit
-                )).getBody();
+                getHeaders(request, true, true, false),
+                () -> resourceService.deleteNamespace(
+                        headerOrDefault(request, IAC_NAMESPACE, namespace),
+                        false,
+                        pageValue(request, CHTHONIOS_QUERY_OFFSET, offset, 0),
+                        pageValue(request, CHTHONIOS_QUERY_LIMIT, limit, defaultQueryLimit)
+                ));
+    }
+
+    private String headerOrDefault(HttpServletRequest request, String key, String fallback) {
+        String value = request.getHeader(key);
+        return value == null ? fallback : value;
+    }
+
+    private int pageValue(HttpServletRequest request, String key, String parameter, int fallback) {
+        String value = headerOrDefault(request, key, parameter);
+        return StringUtils.isBlank(value) ? fallback : Integer.parseInt(value.trim());
+    }
+
+    private Map<String, String> getOperationHeaders(HttpServletRequest request, boolean dryRun) throws Exception {
+        var headers = getHeaders(request, true, true, false);
+        headers.put(IAC_DRY_RUN, String.valueOf(dryRun));
+        return headers;
     }
 
     protected ResourceSelectors getSelectors(HttpServletRequest request) {
@@ -347,4 +363,17 @@ public class AbstractResourceApi extends AbstractApi {
         }
         return new ResourceSelectors(labels, fields, output, filters, sorts);
     }
+
+    @Override
+    protected <T> T withRequestContext(HttpServletResponse response, Map<String, String> headers,
+                                       Callable<T> operation) throws Exception {
+
+        ThreadLocalState.headers.get().put(IAM_PASSPHRASE, headers.get(IAM_PASSPHRASE));
+        ThreadLocalState.headers.get().put(IAC_DRY_RUN, headers.get(IAC_DRY_RUN));
+
+        ThreadLocalState.putCorrelationId(headers.get(CORRELATION_ID));
+
+        return super.withRequestContext(response, headers, operation);
+    }
+
 }

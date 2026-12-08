@@ -21,13 +21,14 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 
 import static org.chthonios.core.bus.Headers.*;
-import static org.chthonios.core.conf.Properties.IAM_API_PATH;
+import static org.chthonios.core.conf.Properties.*;
 
 /**
  * API (HTTP protocol bridge) for the {@link IamRoutes}.
@@ -40,6 +41,14 @@ import static org.chthonios.core.conf.Properties.IAM_API_PATH;
 @RequestMapping(IAM_API_PATH)
 @CrossOrigin
 public class IamApi extends AbstractApi {
+
+    @Value(AUDIENCE_IAM)
+    private String audience;
+
+    @Override
+    protected String getAudience() {
+        return audience;
+    }
 
     @Autowired
     Iam iam;
@@ -276,7 +285,7 @@ public class IamApi extends AbstractApi {
      * @throws Exception if authentication or token issuance fails
      */
     protected String getAuthenticatedToken(HttpServletRequest request, HttpServletResponse response, String username, String password, String tokenType, String tokenTtl, String tokenIdle, String jwtAlgorithm) throws Exception {
-        return formatResponseContent(request, response, setHttpResponseHeaders(response, iam.getAuthenticatedToken(
+        return formatResponseContent(request, response, withRequestContext(response, iam.getAuthenticatedToken(
                 request.getHeader("authorization"),
                 request.getHeader(IAM_USERNAME) != null ? request.getHeader(IAM_USERNAME) : username,
                 request.getHeader(IAM_PASSWORD) != null ? request.getHeader(IAM_PASSWORD) : password,
@@ -298,7 +307,7 @@ public class IamApi extends AbstractApi {
      * @throws Exception if token verification fails or the token is expired/invalid
      */
     protected String verifyToken(HttpServletRequest request, HttpServletResponse response, String token, String algorithm) throws Exception {
-        return setHttpResponseHeaders(
+        return withRequestContext(
                 response,
                 iam.verifyToken(
                         request.getHeader(IAM_TOKEN) != null ? request.getHeader(IAM_TOKEN) : token,
@@ -317,7 +326,7 @@ public class IamApi extends AbstractApi {
      * @throws Exception if the token is unknown, expired, or detail retrieval fails
      */
     protected AuthenticationDetails getAuthenticationDetails(HttpServletRequest request, HttpServletResponse response, String token) throws Exception {
-        return setHttpResponseHeaders(
+        return withRequestContext(
                 response,
                 iam.getAuthenticationDetails(
                         request.getHeader(IAM_TOKEN) != null ? request.getHeader(IAM_TOKEN) : token,
@@ -337,7 +346,7 @@ public class IamApi extends AbstractApi {
      * @throws Exception if the current token is expired, invalid, or refresh fails
      */
     protected String refreshToken(HttpServletRequest request, HttpServletResponse response, String token, String tokenTtl, String tokenIdle) throws Exception {
-        return formatResponseContent(request, response, setHttpResponseHeaders(
+        return formatResponseContent(request, response, withRequestContext(
                 response,
                 iam.refreshAuthenticatedToken(
                         request.getHeader("authorization"),
@@ -357,7 +366,7 @@ public class IamApi extends AbstractApi {
      * @throws Exception if the authorising token is invalid, or the request exceeds its grants
      */
     protected PersonalAccessToken issuePersonalAccessToken(HttpServletRequest request, HttpServletResponse response, IssueTokenRequest tokenRequest) throws Exception {
-        return setHttpResponseHeaders(
+        return withRequestContext(
                 response,
                 iam.issuePersonalAccessToken(
                         tokenRequest,
@@ -374,7 +383,7 @@ public class IamApi extends AbstractApi {
      * @throws Exception if the authorising token is invalid or expired
      */
     protected List<PersonalAccessToken> getPersonalAccessTokens(HttpServletRequest request, HttpServletResponse response) throws Exception {
-        return setHttpResponseHeaders(
+        return withRequestContext(
                 response,
                 iam.getPersonalAccessTokens(getHeaders(request))
         ).getBody();
@@ -390,7 +399,7 @@ public class IamApi extends AbstractApi {
      * @throws Exception if the authorising token is invalid, or the token to revoke is not found
      */
     protected String revokePersonalAccessToken(HttpServletRequest request, HttpServletResponse response, String id) throws Exception {
-        return setHttpResponseHeaders(
+        return withRequestContext(
                 response,
                 iam.revokePersonalAccessToken(id, getHeaders(request))
         ).getBody();

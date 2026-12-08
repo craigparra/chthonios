@@ -15,6 +15,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -35,6 +36,14 @@ import static org.chthonios.core.conf.Properties.*;
 @RequestMapping(ATTACHMENTS_API_PATH)
 @CrossOrigin
 public class AttachmentsApi extends AbstractApi {
+
+	@Value(AUDIENCE_ATTACHMENTS)
+	private String audience;
+
+	@Override
+	protected String getAudience() {
+		return audience;
+	}
 
 	@Autowired	Attachments attachments;
 
@@ -143,7 +152,7 @@ public class AttachmentsApi extends AbstractApi {
      * @throws Exception if the cache put operation fails
      */
 	protected String add (HttpServletRequest request, HttpServletResponse response, String id, String filename, byte[] bytes, String ttl, String idle) throws Exception {
-		return setHttpResponseHeaders(response, attachments.add (
+		return withRequestContext(response, attachments.add (
 				request.getHeader(ATTACHMENTS_ID)!= null ? request.getHeader(ATTACHMENTS_ID) : id,
 				filename,
 				bytes,
@@ -162,7 +171,7 @@ public class AttachmentsApi extends AbstractApi {
      * @throws Exception if the cache remove operation fails
      */
 	protected String remove (HttpServletRequest request, HttpServletResponse response, String id, String filename) throws Exception {
-		return setHttpResponseHeaders(response, attachments.remove (
+		return withRequestContext(response, attachments.remove (
 				request.getHeader(ATTACHMENTS_ID)!= null ? request.getHeader(ATTACHMENTS_ID) : id,
 				request.getHeader(CACHE_KEY) != null ? request.getHeader(CACHE_KEY) : filename
 		)).getBody();
@@ -178,7 +187,7 @@ public class AttachmentsApi extends AbstractApi {
      * @throws Exception if the cache list operation fails
      */
 	protected List<String> list (HttpServletRequest request, HttpServletResponse response, String id) throws Exception {
-		return setHttpResponseHeaders(response, attachments.list(
+		return withRequestContext(response, attachments.list(
 				request.getHeader(ATTACHMENTS_ID)!= null ? request.getHeader(ATTACHMENTS_ID) : id
 		)).getBody();
 	}

@@ -20,6 +20,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -32,6 +33,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.chthonios.core.bus.Headers.*;
+import static org.chthonios.core.conf.Properties.AUDIENCE_CACHE;
 import static org.chthonios.core.conf.Properties.CACHE_API_PATH;
 
 /**
@@ -46,6 +48,14 @@ import static org.chthonios.core.conf.Properties.CACHE_API_PATH;
 public class CacheApi extends AbstractApi {
 
     Logger logger = LoggerFactory.getLogger(CacheApi.class);
+
+    @Value(AUDIENCE_CACHE)
+    private String audience;
+
+    @Override
+    protected String getAudience() {
+        return audience;
+    }
 
     @Autowired Cache cache;
 
@@ -756,7 +766,7 @@ public class CacheApi extends AbstractApi {
      * @throws Exception if the cache put fails
      */
     protected Object put (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations, String key, Object value, String ttl, String idle) throws Exception {
-        return setHttpResponseHeaders(response, cache.put (
+        return withRequestContext(response, cache.put (
                 request.getHeader(CACHE_NAMESPACE) != null ? request.getHeader(CACHE_NAMESPACE) : namespace,
                 request.getHeader(ENCRYPTION_PASSPHRASE) != null ? request.getHeader(ENCRYPTION_PASSPHRASE) : secret,
                 request.getHeader(ENCRYPTION_SALT) != null ? request.getHeader(ENCRYPTION_SALT) : salt,
@@ -785,7 +795,7 @@ public class CacheApi extends AbstractApi {
      * @throws Exception if the cache get fails
      */
     protected Object get (HttpServletRequest request, HttpServletResponse response,  String namespace, String secret, String salt, String iterations, String key) throws Exception {
-        return setHttpResponseHeaders(response, cache.get (
+        return withRequestContext(response, cache.get (
                 request.getHeader(CACHE_NAMESPACE) != null ? request.getHeader(CACHE_NAMESPACE) : namespace,
                 request.getHeader(ENCRYPTION_PASSPHRASE) != null ? request.getHeader(ENCRYPTION_PASSPHRASE) : secret,
                 request.getHeader(ENCRYPTION_SALT) != null ? request.getHeader(ENCRYPTION_SALT) : salt,
@@ -810,7 +820,7 @@ public class CacheApi extends AbstractApi {
      * @throws Exception if the cache remove fails
      */
     protected Object remove (HttpServletRequest request, HttpServletResponse response,  String namespace, String secret, String salt, String iterations, String key) throws Exception {
-        return setHttpResponseHeaders(response, cache.remove (
+        return withRequestContext(response, cache.remove (
                 request.getHeader(CACHE_NAMESPACE) != null ? request.getHeader(CACHE_NAMESPACE) : namespace,
                 request.getHeader(ENCRYPTION_PASSPHRASE) != null ? request.getHeader(ENCRYPTION_PASSPHRASE) : secret,
                 request.getHeader(ENCRYPTION_SALT) != null ? request.getHeader(ENCRYPTION_SALT) : salt,
@@ -835,7 +845,7 @@ public class CacheApi extends AbstractApi {
      * @throws Exception if the cache evict fails
      */
     protected Object evict (HttpServletRequest request, HttpServletResponse response,  String namespace, String secret, String salt, String iterations, String key) throws Exception {
-        return setHttpResponseHeaders(response, cache.evict(
+        return withRequestContext(response, cache.evict(
                 request.getHeader(CACHE_NAMESPACE) != null ? request.getHeader(CACHE_NAMESPACE) : namespace,
                 request.getHeader(ENCRYPTION_PASSPHRASE) != null ? request.getHeader(ENCRYPTION_PASSPHRASE) : secret,
                 request.getHeader(ENCRYPTION_SALT) != null ? request.getHeader(ENCRYPTION_SALT) : salt,
@@ -857,7 +867,7 @@ public class CacheApi extends AbstractApi {
      * @throws Exception if the cache clear fails
      */
     protected void clear (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations) throws Exception {
-        setHttpResponseHeaders(response, cache.clear(
+        withRequestContext(response, cache.clear(
                 request.getHeader(CACHE_NAMESPACE) != null ? request.getHeader(CACHE_NAMESPACE) : namespace,
                 request.getHeader(ENCRYPTION_PASSPHRASE) != null ? request.getHeader(ENCRYPTION_PASSPHRASE) : secret,
                 request.getHeader(ENCRYPTION_SALT) != null ? request.getHeader(ENCRYPTION_SALT) : salt,
@@ -882,7 +892,7 @@ public class CacheApi extends AbstractApi {
      * @throws Exception if the cache add fails
      */
     protected Object add (HttpServletRequest request, HttpServletResponse response,  String namespace, String secret, String salt, String iterations, Object value, int index) throws Exception {
-        return setHttpResponseHeaders(response, cache.add(
+        return withRequestContext(response, cache.add(
                 request.getHeader(CACHE_NAMESPACE) != null ? request.getHeader(CACHE_NAMESPACE) : namespace,
                 request.getHeader(ENCRYPTION_PASSPHRASE) != null ? request.getHeader(ENCRYPTION_PASSPHRASE) : secret,
                 request.getHeader(ENCRYPTION_SALT) != null ? request.getHeader(ENCRYPTION_SALT) : salt,
@@ -908,7 +918,7 @@ public class CacheApi extends AbstractApi {
      * @throws Exception if the cache get fails
      */
     protected Object get (HttpServletRequest request, HttpServletResponse response,  String namespace, String secret, String salt, String iterations, int index) throws Exception {
-        return setHttpResponseHeaders(response, cache.get(
+        return withRequestContext(response, cache.get(
                 request.getHeader(CACHE_NAMESPACE) != null ? request.getHeader(CACHE_NAMESPACE) : namespace,
                 request.getHeader(ENCRYPTION_PASSPHRASE) != null ? request.getHeader(ENCRYPTION_PASSPHRASE) : secret,
                 request.getHeader(ENCRYPTION_SALT) != null ? request.getHeader(ENCRYPTION_SALT) : salt,
@@ -933,7 +943,7 @@ public class CacheApi extends AbstractApi {
      * @throws Exception if the cache remove fails
      */
     protected Object remove (HttpServletRequest request, HttpServletResponse response,  String namespace, String secret, String salt, String iterations, int index) throws Exception  {
-        return setHttpResponseHeaders(response, cache.remove(
+        return withRequestContext(response, cache.remove(
                 request.getHeader(CACHE_NAMESPACE) != null ? request.getHeader(CACHE_NAMESPACE) : namespace,
                 request.getHeader(ENCRYPTION_PASSPHRASE) != null ? request.getHeader(ENCRYPTION_PASSPHRASE) : secret,
                 request.getHeader(ENCRYPTION_SALT) != null ? request.getHeader(ENCRYPTION_SALT) : salt,
@@ -957,7 +967,7 @@ public class CacheApi extends AbstractApi {
      * @throws Exception if the cache push fails
      */
     protected Object push (HttpServletRequest request, HttpServletResponse response,  String namespace, String secret, String salt, String iterations, Object value) throws Exception {
-        return setHttpResponseHeaders(response, cache.push(
+        return withRequestContext(response, cache.push(
                 request.getHeader(CACHE_NAMESPACE) != null ? request.getHeader(CACHE_NAMESPACE) : namespace,
                 request.getHeader(ENCRYPTION_PASSPHRASE) != null ? request.getHeader(ENCRYPTION_PASSPHRASE) : secret,
                 request.getHeader(ENCRYPTION_SALT) != null ? request.getHeader(ENCRYPTION_SALT) : salt,
@@ -980,7 +990,7 @@ public class CacheApi extends AbstractApi {
      * @throws Exception if the cache pop fails
      */
     protected Object pop (HttpServletRequest request, HttpServletResponse response,  String namespace, String secret, String salt, String iterations) throws Exception {
-        return setHttpResponseHeaders(response, cache.pop(
+        return withRequestContext(response, cache.pop(
                 request.getHeader(CACHE_NAMESPACE) != null ? request.getHeader(CACHE_NAMESPACE) : namespace,
                 request.getHeader(ENCRYPTION_PASSPHRASE) != null ? request.getHeader(ENCRYPTION_PASSPHRASE) : secret,
                 request.getHeader(ENCRYPTION_SALT) != null ? request.getHeader(ENCRYPTION_SALT) : salt,
@@ -1003,7 +1013,7 @@ public class CacheApi extends AbstractApi {
      * @throws Exception if the cache enqueue fails
      */
     protected Object enqueue (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations, Object value) throws Exception {
-        return setHttpResponseHeaders(response, cache.enqueue(
+        return withRequestContext(response, cache.enqueue(
                 request.getHeader(CACHE_NAMESPACE) != null ? request.getHeader(CACHE_NAMESPACE) : namespace,
                 request.getHeader(ENCRYPTION_PASSPHRASE) != null ? request.getHeader(ENCRYPTION_PASSPHRASE) : secret,
                 request.getHeader(ENCRYPTION_SALT) != null ? request.getHeader(ENCRYPTION_SALT) : salt,
@@ -1026,7 +1036,7 @@ public class CacheApi extends AbstractApi {
      * @throws Exception if the cache dequeue fails
      */
     protected Object dequeue (HttpServletRequest request, HttpServletResponse response,  String namespace, String secret, String salt, String iterations) throws Exception {
-        return setHttpResponseHeaders(response, cache.dequeue(
+        return withRequestContext(response, cache.dequeue(
                 request.getHeader(CACHE_NAMESPACE) != null ? request.getHeader(CACHE_NAMESPACE) : namespace,
                 request.getHeader(ENCRYPTION_PASSPHRASE) != null ? request.getHeader(ENCRYPTION_PASSPHRASE) : secret,
                 request.getHeader(ENCRYPTION_SALT) != null ? request.getHeader(ENCRYPTION_SALT) : salt,
@@ -1048,7 +1058,7 @@ public class CacheApi extends AbstractApi {
      * @throws Exception if the cache first call fails
      */
     protected Object first (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations) throws Exception {
-        return setHttpResponseHeaders(response, cache.first(
+        return withRequestContext(response, cache.first(
                 request.getHeader(CACHE_NAMESPACE) != null ? request.getHeader(CACHE_NAMESPACE) : namespace,
                 request.getHeader(ENCRYPTION_PASSPHRASE) != null ? request.getHeader(ENCRYPTION_PASSPHRASE) : secret,
                 request.getHeader(ENCRYPTION_SALT) != null ? request.getHeader(ENCRYPTION_SALT) : salt,
@@ -1070,7 +1080,7 @@ public class CacheApi extends AbstractApi {
      * @throws Exception if the cache last call fails
      */
     protected Object last (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations) throws Exception {
-        return setHttpResponseHeaders(response, cache.last(
+        return withRequestContext(response, cache.last(
                 request.getHeader(CACHE_NAMESPACE) != null? request.getHeader(CACHE_NAMESPACE):namespace,
                 request.getHeader(ENCRYPTION_PASSPHRASE) != null? request.getHeader(ENCRYPTION_PASSPHRASE):secret,
                 request.getHeader(ENCRYPTION_SALT) != null? request.getHeader(ENCRYPTION_SALT):salt,
@@ -1092,7 +1102,7 @@ public class CacheApi extends AbstractApi {
      * @throws Exception if the cache size call fails
      */
     protected int size (HttpServletRequest request, HttpServletResponse response,  String namespace, String secret, String salt, String iterations) throws Exception {
-        return setHttpResponseHeaders(response, cache.size(
+        return withRequestContext(response, cache.size(
                 request.getHeader(CACHE_NAMESPACE) != null? request.getHeader(CACHE_NAMESPACE):namespace,
                 request.getHeader(ENCRYPTION_PASSPHRASE) != null? request.getHeader(ENCRYPTION_PASSPHRASE):secret,
                 request.getHeader(ENCRYPTION_SALT) != null? request.getHeader(ENCRYPTION_SALT):salt,
@@ -1114,7 +1124,7 @@ public class CacheApi extends AbstractApi {
      * @throws Exception if the cache map call fails
      */
     protected Map<String,Object> map (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations) throws Exception {
-        return setHttpResponseHeaders(response, cache.map(
+        return withRequestContext(response, cache.map(
                 request.getHeader(CACHE_NAMESPACE) != null? request.getHeader(CACHE_NAMESPACE):namespace,
                 request.getHeader(ENCRYPTION_PASSPHRASE) != null? request.getHeader(ENCRYPTION_PASSPHRASE):secret,
                 request.getHeader(ENCRYPTION_SALT) != null? request.getHeader(ENCRYPTION_SALT):salt,
@@ -1136,7 +1146,7 @@ public class CacheApi extends AbstractApi {
      * @throws Exception if the cache list call fails
      */
     protected List<Object> list (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations) throws Exception {
-        return setHttpResponseHeaders(response, cache.list(
+        return withRequestContext(response, cache.list(
                 request.getHeader(CACHE_NAMESPACE) != null? request.getHeader(CACHE_NAMESPACE):namespace,
                 request.getHeader(ENCRYPTION_PASSPHRASE) != null? request.getHeader(ENCRYPTION_PASSPHRASE):secret,
                 request.getHeader(ENCRYPTION_SALT) != null? request.getHeader(ENCRYPTION_SALT):salt,

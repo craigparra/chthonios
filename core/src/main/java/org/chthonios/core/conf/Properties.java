@@ -27,8 +27,15 @@ public class Properties {
     public static final String ATTACHMENTS_API_OPERATION_PATH = "${chthonios.service.attachment.api.operation.path:/attachments}";
     public static final String ATTACHMENTS_API_PATH = "${chthonios.service.attachment.api.path:}";
 
+    public static final String AUDIENCE_ATTACHMENTS = "${chthonios.service.cache.audience:https://service-attachments-v1.dev.chthonios.org}";
+    public static final String AUDIENCE_BOM = "${chthonios.service.cache.audience:https://service-bom-v1.dev.chthonios.org}";
+    public static final String AUDIENCE_CACHE = "${chthonios.service.cache.audience:https://service-cache-v1.dev.chthonios.org}";
+    public static final String AUDIENCE_CLI = "${chthonios.service.cache.audience:https://service-cli-v1.dev.chthonios.org}";
+    public static final String AUDIENCE_DATASTORE = "${chthonios.service.cache.audience:https://service-datastore-v1.dev.chthonios.org}";
+    public static final String AUDIENCE_ENCRYPTION = "${chthonios.service.encryption.audience:https://service-encryption-v1.dev.chthonios.org}";
     public static final String AUDIENCE_IAC = "${chthonios.service.iac.audience:https://service-iac-v1.dev.chthonios.org}";
     public static final String AUDIENCE_IAM = "${chthonios.service.iam.audience:https://service-iam-v1.dev.chthonios.org}";
+    public static final String AUDIENCE_JWT = "${chthonios.service.jwt.audience:https://service-jwt-v1.dev.chthonios.org}";
 
     public static final String BOM_SERVICE_NAME = "${chthonios.service.name.bom:service-attestation}";
 
@@ -245,13 +252,15 @@ public class Properties {
     public static final String POLICY_ENTRA_ISSUER_URI = "${chthonios.gateway.policy.entra.issuer-uri}";
     public static final String POLICY_API_PATH = "${chthonios.gateway.policy.api.path:}";
     public static final String POLICY_QUEUE_ID = "${chthonios.gateway.policy.queue.id:Policy - Gateway}";
+    public static final String POLICY_QUEUE_ID_SERVICE = "${chthonios.gateway.policy.queue.id:Policy - Service}";
     public static final String POLICY_QUEUE_ID_NOOP = "${chthonios.gateway.policy.queue.id:Policy - No-Operation Forward}";
     public static final String POLICY_QUEUE_URI = "${chthonios.gateway.policy.queue.uri:jms:queue:INTERNAL.QUEUE.GATEWAY.POLICY.REQ.V1?concurrentConsumers=200&maxConcurrentConsumers=200}";
+    public static final String POLICY_QUEUE_URI_SERVICE = "${chthonios.gateway.policy.queue.uri:jms:queue:INTERNAL.QUEUE.SERVICE.POLICY.REQ.V1?concurrentConsumers=200&maxConcurrentConsumers=200}";
     public static final String POLICY_QUEUE_URI_NOOP = "${chthonios.gateway.policy.queue.noop.uri:direct:policy-forward-noop}";
     public static final String POLICY_QUEUE_URI_FWD = "${chthonios.gateway.policy.queue.uri.fwd:jms:queue:INTERNAL.QUEUE.GATEWAY.POLICY.REQ.V1?requestTimeout=60000}";
     public static final String POLICY_QUEUE_URI_FWD_IAC = "${chthonios.gateway.policy.queue.uri.fwd.iac:jms:queue:INTERNAL.QUEUE.GATEWAY.POLICY.REQ.V1?requestTimeout=60000}";
     public static final String POLICY_QUEUE_URI_FWD_IAM = "${chthonios.gateway.policy.queue.uri.fwd.iam:jms:queue:INTERNAL.QUEUE.GATEWAY.POLICY.REQ.V1}";
-    public static final String POLICY_QUEUE_URI_SDK = "${chthonios.gateway.policy.queue.uri.sdk:jms:queue:INTERNAL.QUEUE.GATEWAY.POLICY.REQ.V1?requestTimeout=60000}";
+    public static final String POLICY_QUEUE_URI_SDK_SERVICE = "${chthonios.gateway.policy.queue.uri.sdk:jms:queue:INTERNAL.QUEUE.SERVICE.POLICY.REQ.V1}";
     public static final String POLICY_RESERVED_ISSUER_ALGORITHM = "${chthonios.gateway.policy.reserved.issuer.algorithm:HS256}";
     public static final String POLICY_RESERVED_ISSUER_NAME = "${chthonios.gateway.policy.reserved.issuer.name:Chthonios}";
     public static final String POLICY_RESERVED_ISSUER_SECRET = "${chthonios.gateway.policy.reserved.issuer.secret:changeit}";

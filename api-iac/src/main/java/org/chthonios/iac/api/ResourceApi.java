@@ -1,6 +1,7 @@
 package org.chthonios.iac.api;
 
 import org.chthonios.core.lang.BadRequestException;
+import org.chthonios.iac.model.core.ResourceSchemaSpec;
 import org.chthonios.iac.sdk.Resources;
 import org.chthonios.iac.model.core.CreateResourcesRequest;
 import org.chthonios.iac.model.core.Resource;
@@ -454,11 +455,11 @@ public class ResourceApi extends AbstractResourceApi {
                                 @PathVariable(name = "name") String name,
                                 @RequestParam(required = false, name = "apiVersion") String apiVersion
     ) throws Exception {
-        var resource = (Map<String, Object>) this.getResource(request, response, apiVersion, "", "ResourceSchema", name);
-        var spec = (Map<String, Object>) resource.get("spec");
-        var schema = (Map<String, Object>) spec.get("schema");
+        var resource = (Resource) this.getResource(request, response, apiVersion, "", "ResourceSchema", name);
+        var spec = (ResourceSchemaSpec) resource.getSpec();
+        var schema = (Map<String, Object>) spec.getSchema();
         var server = request.getRequestURL().toString().replace(request.getRequestURI(), "");
-        if (!spec.get("type").toString().equalsIgnoreCase("https://json-schema.org/draft/2020-12/schema"))
+        if (!spec.getType().toString().equalsIgnoreCase("https://json-schema.org/draft/2020-12/schema"))
             throw new BadRequestException(String.format("Schema %s is not a https://json-schema.org/draft/2020-12/schema type schema", name));
         return formatResponseContent(request, response, schema).replace("https://iac.chthonios.org", server);
     }

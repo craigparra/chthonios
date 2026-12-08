@@ -15,11 +15,13 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.Map;
 
 import static org.chthonios.core.bus.Headers.*;
+import static org.chthonios.core.conf.Properties.AUDIENCE_DATASTORE;
 import static org.chthonios.core.conf.Properties.DATASTORE_API_PATH;
 
 /**
@@ -36,6 +38,14 @@ import static org.chthonios.core.conf.Properties.DATASTORE_API_PATH;
 public class DatastoreApi extends AbstractApi {
 
     Logger logger = LoggerFactory.getLogger(DatastoreApi.class);
+
+    @Value(AUDIENCE_DATASTORE)
+    private String audience;
+
+    @Override
+    protected String getAudience() {
+        return audience;
+    }
 
     @Autowired
     Datastore datastore;
@@ -333,7 +343,7 @@ public class DatastoreApi extends AbstractApi {
      * @throws Exception if the datastore service returns an error
      */
     public Object put (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations, String key, Object value) throws Exception {
-        return setHttpResponseHeaders(response, datastore.put (
+        return withRequestContext(response, datastore.put (
                 request.getHeader(DATASTORE_NAMESPACE) != null ? request.getHeader(DATASTORE_NAMESPACE) : namespace,
                 request.getHeader(ENCRYPTION_PASSPHRASE) != null ? request.getHeader(ENCRYPTION_PASSPHRASE) : secret,
                 request.getHeader(ENCRYPTION_SALT) != null ? request.getHeader(ENCRYPTION_SALT) : salt,
@@ -358,7 +368,7 @@ public class DatastoreApi extends AbstractApi {
      * @throws Exception if the datastore service returns an error
      */
     protected Object get (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations, String key)throws Exception {
-        return setHttpResponseHeaders(response, datastore.get (
+        return withRequestContext(response, datastore.get (
                 request.getHeader(DATASTORE_NAMESPACE) != null ? request.getHeader(DATASTORE_NAMESPACE) : namespace,
                 request.getHeader(ENCRYPTION_PASSPHRASE) != null ? request.getHeader(ENCRYPTION_PASSPHRASE) : secret,
                 request.getHeader(ENCRYPTION_SALT) != null ? request.getHeader(ENCRYPTION_SALT) : salt,
@@ -382,7 +392,7 @@ public class DatastoreApi extends AbstractApi {
      * @throws Exception if the datastore service returns an error
      */
     protected String remove (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations, String key) throws Exception {
-        return setHttpResponseHeaders(response, datastore.remove(
+        return withRequestContext(response, datastore.remove(
                 request.getHeader(DATASTORE_NAMESPACE) != null ? request.getHeader(DATASTORE_NAMESPACE) : namespace,
                 request.getHeader(ENCRYPTION_PASSPHRASE) != null ? request.getHeader(ENCRYPTION_PASSPHRASE) : secret,
                 request.getHeader(ENCRYPTION_SALT) != null ? request.getHeader(ENCRYPTION_SALT) : salt,
@@ -404,7 +414,7 @@ public class DatastoreApi extends AbstractApi {
      * @throws Exception if the datastore service returns an error
      */
     protected void clear (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations) throws Exception {
-        setHttpResponseHeaders(response, datastore.clear(
+        withRequestContext(response, datastore.clear(
                 request.getHeader(DATASTORE_NAMESPACE) != null ? request.getHeader(DATASTORE_NAMESPACE) : namespace,
                 request.getHeader(ENCRYPTION_PASSPHRASE) != null ? request.getHeader(ENCRYPTION_PASSPHRASE) : secret,
                 request.getHeader(ENCRYPTION_SALT) != null ? request.getHeader(ENCRYPTION_SALT) : salt,
@@ -426,7 +436,7 @@ public class DatastoreApi extends AbstractApi {
      * @throws Exception if the datastore service returns an error
      */
     protected Map<String,Object> map (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations) throws Exception {
-        return setHttpResponseHeaders(response, datastore.map(
+        return withRequestContext(response, datastore.map(
                 request.getHeader(DATASTORE_NAMESPACE) != null? request.getHeader(DATASTORE_NAMESPACE):namespace,
                 request.getHeader(ENCRYPTION_PASSPHRASE) != null? request.getHeader(ENCRYPTION_PASSPHRASE):secret,
                 request.getHeader(ENCRYPTION_SALT) != null? request.getHeader(ENCRYPTION_SALT):salt,
@@ -451,7 +461,7 @@ public class DatastoreApi extends AbstractApi {
      * @throws Exception if the datastore service returns an error
      */
     protected String sequence (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations, String type, String mnemonic, String randomise) throws Exception {
-        return setHttpResponseHeaders(response, datastore.sequence(
+        return withRequestContext(response, datastore.sequence(
                 request.getHeader(DATASTORE_NAMESPACE) != null? request.getHeader(DATASTORE_NAMESPACE):namespace,
                 request.getHeader(ENCRYPTION_PASSPHRASE) != null? request.getHeader(ENCRYPTION_PASSPHRASE):secret,
                 request.getHeader(ENCRYPTION_SALT) != null? request.getHeader(ENCRYPTION_SALT):salt,
@@ -474,7 +484,7 @@ public class DatastoreApi extends AbstractApi {
      * @throws Exception if the datastore service returns an error
      */
     protected String mnemonic (HttpServletRequest request, HttpServletResponse response, String salt) throws Exception {
-        return setHttpResponseHeaders(response, datastore.mnemonic(
+        return withRequestContext(response, datastore.mnemonic(
                 request.getHeader(DATASTORE_SEQUENCE_MNEMONIC_SALT) != null? request.getHeader(DATASTORE_SEQUENCE_MNEMONIC_SALT):salt
         )).getBody();
     }
