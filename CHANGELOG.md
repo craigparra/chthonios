@@ -7,13 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-JMS request/reply settings are moved into Spring profiles, so a deployment chooses how services reach
-each other: temporary reply queues, exclusive reply queues, or in-VM endpoints for the all-in-one
-deployment. Chthonios now builds and runs on Java 25 with Spring Boot 4.2, and every push to `main`
-publishes an `unstable` Docker image.
+Chthonios now supports HTTP, JMS and in-process request/reply transports. Kubernetes probes move
+to a dedicated management port. Builds and deployments require Java 25 and Spring Boot 4.2,
+and every push to `main` publishes an `unstable` Docker image.
 
 ### Added
 
+- The `http` Spring profile lets SDK clients send request/reply messages over HTTP. Cache,
+  datastore, encryption, IAC, IAM and JWT accept peer POSTs at their service base paths.
+  Set `chthonios.service.http.url` for a shared host (default `http://localhost:8080`) or
+  override the individual service URL. Topics, IAC event queues and cache recycling still use JMS
+  under this profile. Peer POSTs carry a JSON body and `x-chth-*` message headers, including the
+  correlation ID. A handled route error can return HTTP 200 with an `x-chth-exception` header.
+- The `health-transport` Spring profile enables `/actuator/health/transport` on the management
+  port. It checks a round trip over the configured transport. With `http`, the peer receives an
+  authenticated `POST /exchange/health` on the application port. Neither profile requires
+  `health-api`.
+- IAC supports the same resource kind in multiple API groups. Cross-namespace clients can select
+  the version on `GET /kinds/{kind}` and `GET /kinds/{kind}/{name}` with the `apiVersion` query
+  parameter or `x-chth-iac-api-version` header. Role rules validate the kind in the named API
+  groups, and `ResourceIndexPolicy.spec.apiVersion` scopes indexing and reindexing to one version.
+- Compose includes Neo4j and Apache Jena Fuseki with persistent data volumes.
 - `.github/workflows/publish-unstable.yml`: on every push to `main` (or a manual run), builds and tests
   the project, then pushes `deployment-all` to Docker Hub as `docker.io/craigparra/chthonios` for
   `linux/amd64` and `linux/arm64`, tagged `unstable`, `latest` and `sha-<commit>`. It needs the
@@ -61,12 +75,14 @@ publishes an `unstable` Docker image.
 
 ### Changed
 
-- Kubernetes startup and readiness probes now use `/actuator/health/readiness`. Liveness uses
-  `/actuator/health/liveness`. Point probes at management port `9091` (overridable with
-  `management.server.port`) and keep this port off public ingress. Enable Spring profile
-  `health-api` for the legacy application-port probe URLs during migration.
-- Enable `health-transport` to check the configured request/reply transport at
-  `/actuator/health/transport`. Startup, readiness and liveness use local state.
+- **Breaking change for Kubernetes probes.** On management port `9091` (override with
+  `management.server.port`), point both `startupProbe` and `readinessProbe` at
+  `/actuator/health/readiness`. Point `livenessProbe` at `/actuator/health/liveness`.
+  Readiness requires Spring to accept traffic and the local Chthonios startup checks to finish.
+  A solo HTTP instance can pass all three probes without a broker or another replica.
+- To migrate an existing deployment, enable the `health-api` Spring profile alongside its current
+  profiles to retain `/startupz`, `/readyz` and `/livez` under the configured application API path.
+  Remove `health-api` once callers use the management port. Keep that port off public ingress.
 
 - IAM HTTP endpoints now authenticate and refresh tokens through `IamService`. Token verification and
   personal access token issuance, listing and revocation check the policy for the requested IAM
@@ -78,7 +94,8 @@ publishes an `unstable` Docker image.
 
 - JWT HTTP endpoints call `TokenIssuerService` directly to issue signed tokens, verify claims and
   export issuer keys. This removes the JWT bus round trip and keeps issuer passphrase checks in the
-  service. Content tokens issued over HTTP now sign the supplied payload.
+  service. Content tokens issued over HTTP now sign the supplied payload. SDK and HTTP callers
+  use the same signing defaults when the issuer or algorithm is empty.
 
 - Cache HTTP endpoints call `CacheService` directly for map, list, stack and queue operations. This
   removes the SDK and Camel request/reply round trip for cache values and collection results.
@@ -135,10 +152,8 @@ publishes an `unstable` Docker image.
   settings are in `src/test/resources/config/application-in-memory.properties`, which Spring Boot ranks
   above `core`'s file. `core-test` no longer has the embedded Hazelcast configuration or the
   `test-common-ldap.properties` and `test-common-iam-db.properties` imports.
-- The default document store's maximum upload size is read from
-  `chthonios.service.iac.document.stores.default.max.size` (default 50000 bytes). It was fixed at 50000,
-  and the property was ignored. `application-default.properties` in `api-iac` sets it to 20000000
-  (20 MB).
+- The default document upload limit increased from 50,000 to 20,000,000 bytes. Override it with
+  `chthonios.service.iac.document.stores.default.max.size`.
 - `DocumentsApi` takes a document's content type from the multipart part's own `Content-Type` when the
   `x-chth-content-type` header and the `content-type` query parameter are both absent. It falls back to
   the file extension only when the part's type is missing or `application/octet-stream`. Previously
@@ -157,8 +172,18 @@ publishes an `unstable` Docker image.
   - `chthonios.gateway.policy.queue.uri.fwd.iam` is added for the IAM forward to the policy gateway,
     which used the gateway's consumer URI.
 
+### Removed
+
+- Custom resource advice rules can no longer reference the Drools `knative` global. Update rules
+  that used it before upgrading.
+
 ### Fixed
 
+- Deleting a Document removes its content from the backing store using the stored document's
+  store name and path.
+- Encryption reads the default iteration count from `chthonios.service.encryption.default.iterations`
+  (default `1`). Configuring the default passphrase independently now works.
+- Chthonios `BadRequestException` responses use HTTP 400.
 - Fresh standalone servers start both the forwarding policy gateway and the claim-check service on
   separate Camel endpoints. The policy SDK uses `chthonios.service.policy.queue.uri.sdk` to reach
   the service, whose listener is configured by `chthonios.service.policy.queue.uri`.
@@ -201,6 +226,11 @@ publishes an `unstable` Docker image.
 
 ### Security
 
+- HTTP peer-message bindings require the `x-chth-cluster-passphrase` header and return HTTP 401
+  for missing, invalid or duplicate credentials. Configure `chthonios.cluster.passphrase` on
+  peers. For rolling rotation, deploy `old,new` everywhere, then `new,old`, then `new`.
+  Clients send the first key and receivers accept any configured key. The binding consumes the
+  credential before forwarding the message to Camel. Use HTTPS between hosts.
 - The cache SDK's client-side Hazelcast member (`Cache.hazelcastInstance`) listened on every interface
   from port 5900 with Hazelcast's default discovery, so it could be reached from, and join, other
   members on the network. It is now private to the JVM: discovery is off and it listens only on
