@@ -196,6 +196,8 @@ and every push to `main` publishes an `unstable` Docker image.
 
 ### Fixed
 
+- The `compose` profile uses the full OpenLDAP administrator bind DN. This fixes LDAP error 34
+  from the IAM and LDAP adapter checks in Actuator health.
 - Deleting a Document removes its content from the backing store using the stored document's
   store name and path.
 - Encryption reads the default iteration count from `chthonios.service.encryption.default.iterations`
