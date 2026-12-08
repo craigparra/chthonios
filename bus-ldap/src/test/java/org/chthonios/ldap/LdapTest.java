@@ -8,18 +8,36 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.WebApplicationContext;
 
 import java.util.*;
 
+import static org.chthonios.core.bus.Headers.CLUSTER_PASSPHRASE;
+import static org.chthonios.core.bus.Headers.LDAP_OPERATION;
+import static org.chthonios.core.bus.Headers.LDAP_OPERATION_SEARCH;
 import static org.chthonios.core.conf.Properties.PROFILE_IN_MEMORY;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.assertj.core.api.Assertions.assertThat;
 
 @ActiveProfiles(PROFILE_IN_MEMORY)
-@SpringBootTest()
+@SpringBootTest(properties = {"chthonios.adapter.ldap.api.path=ldap", "chthonios.cluster.passphrase=test-peer"})
 public class LdapTest {
 
     @Autowired
     Ldap ldapServiceAdapter;
+
+    @Test
+    void exchangeSearchRequiresPeerCredentialAndReturnsDirectoryResults(@Autowired WebApplicationContext context) throws Exception {
+        var mvc = MockMvcBuilders.webAppContextSetup(context).build();
+        var search = post("/ldap/exchange/ldap").header(LDAP_OPERATION, LDAP_OPERATION_SEARCH)
+                .contentType("application/json").content("\"uid=bob\"");
+        mvc.perform(search).andExpect(status().isUnauthorized());
+        mvc.perform(search.header(CLUSTER_PASSPHRASE, "test-peer"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].uid[0]").value("bob"));
+    }
 
     // ─── getLdapResults ───────────────────────────────────────────────────────
 

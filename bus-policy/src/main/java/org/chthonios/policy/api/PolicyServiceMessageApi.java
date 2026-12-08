@@ -1,0 +1,37 @@
+package org.chthonios.policy.api;
+
+import org.chthonios.core.api.AbstractMessageApi;
+import org.chthonios.core.sdk.Policy;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import static org.chthonios.core.conf.Properties.POLICY_API_PATH;
+import static org.chthonios.core.conf.Properties.POLICY_QUEUE_URI_SERVICE;
+
+/** Relays authenticated cluster messages to the claim-check policy service. */
+@RestController
+@RequestMapping(POLICY_API_PATH + "/exchange/policy-service")
+public class PolicyServiceMessageApi extends AbstractMessageApi {
+
+    private final String consumerUri;
+
+    public PolicyServiceMessageApi(@Value(POLICY_QUEUE_URI_SERVICE) String consumerUri) {
+        this.consumerUri = consumerUri;
+    }
+
+    @Override
+    protected Policy getSdk() {
+        return getPolicy();
+    }
+
+    @Override
+    protected String getConsumerUri() {
+        return consumerUri;
+    }
+
+    @Override
+    protected String getAudience() {
+        return null;
+    }
+}
