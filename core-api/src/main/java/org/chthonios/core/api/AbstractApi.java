@@ -27,6 +27,7 @@ import tools.jackson.dataformat.yaml.YAMLFactory;
 import tools.jackson.dataformat.yaml.YAMLWriteFeature;
 
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Callable;
@@ -478,6 +479,11 @@ public abstract class AbstractApi {
         response.setStatus(code);
     }
 
+    protected String headerOrParameter(HttpServletRequest request, String header, String parameter) {
+        String value = request.getHeader(header);
+        return value == null ? parameter : value;
+    }
+
     /**
      * Extracts Chthonios bus headers from the HTTP request.
      *
@@ -542,30 +548,43 @@ public abstract class AbstractApi {
     protected Map<String,String> getHeaders(HttpServletRequest request, boolean allowBasicAuth, boolean authorize, boolean mandatory) throws Exception {
         clear();
 
-        LinkedHashMap<String,String> headers = new LinkedHashMap<>();
+        var headers = new LinkedHashMap<String, String>();
+        request.getHeaderNames().asIterator().forEachRemaining(name -> {
+            String key = name.toLowerCase(Locale.ROOT);
+            if (key.startsWith("x-chth-")) {
+                headers.put(key, request.getHeader(name));
+            }
+        });
 
-        String auth = request.getHeader(HttpHeaders.AUTHORIZATION.toLowerCase());
-        if (auth == null) auth = request.getHeader(HttpHeaders.AUTHORIZATION);
-        if (auth != null){
-            if (auth.startsWith("Bearer ")){
-                auth = auth.replace("Bearer ","");
-                headers.put(IAM_TOKEN, auth);
-            }
-            if (allowBasicAuth && auth.startsWith("Basic ")){
-                var remoteExchange = useOnceToken.getAuthenticatedToken(auth);
-                auth = remoteExchange.getBody();
-                headers.put(IAM_TOKEN, auth);
-                headers.put(CORRELATION_ID, remoteExchange.getHeader(CORRELATION_ID));
-            }
-        }
-        request.getHeaderNames().asIterator().forEachRemaining ( (name) -> {
-                    if (name.startsWith("x-chth")){
-                        headers.put(name,request.getHeader(name));
-                    }
+        String correlationId = headers.get(CORRELATION_ID);
+        String auth = request.getHeader(HttpHeaders.AUTHORIZATION);
+        try {
+            if (auth != null && auth.startsWith("Bearer ")) {
+                headers.putIfAbsent(IAM_TOKEN, auth.substring("Bearer ".length()));
+            } else if (allowBasicAuth && auth != null && auth.startsWith("Basic ")) {
+                if (StringUtils.isNotBlank(correlationId)) {
+                    ThreadLocalState.putCorrelationId(correlationId);
                 }
-        );
-        // authorize if indicated, skip if no token and not mandatory (IAC)
-        if (authorize && (mandatory || headers.containsKey(IAM_TOKEN))) policy.authorise(getAudience(), headers.get(IAM_TOKEN));
+                var exchange = useOnceToken.getAuthenticatedToken(auth);
+                headers.putIfAbsent(IAM_TOKEN, exchange.getBody());
+                if (StringUtils.isBlank(correlationId)) {
+                    correlationId = exchange.getHeader(CORRELATION_ID);
+                }
+            }
+            if (authorize && (mandatory || headers.containsKey(IAM_TOKEN))) {
+                if (StringUtils.isNotBlank(correlationId)) {
+                    ThreadLocalState.putCorrelationId(correlationId);
+                }
+                var exchange = policy.authorise(getAudience(), headers.get(IAM_TOKEN));
+                if (StringUtils.isBlank(correlationId)) {
+                    correlationId = exchange.getHeader(CORRELATION_ID);
+                }
+            }
+        } catch (Exception e) {
+            ThreadLocalState.clear();
+            throw e;
+        }
+        headers.put(CORRELATION_ID, StringUtils.isBlank(correlationId) ? UUID.randomUUID().toString() : correlationId);
         return headers;
     }
 

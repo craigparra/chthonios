@@ -41,10 +41,6 @@ public class CacheRoutes extends AbstractProcessor {
     @Value(CACHE_QUEUE_URI_RECYCLE) private String recycleUri;
     @Value(CACHE_TOPIC_ID_LOCAL_INVALIDATE) private String invalidateId;
     @Value(CACHE_TOPIC_URI_LOCAL_INVALIDATE) private String invalidateUri;
-    @Value(CACHE_DEFAULT_NAMESPACE) private String defaultNamespace;
-    @Value(CACHE_DEFAULT_ITERATIONS) private String defaultIterations;
-    @Value(CACHE_DEFAULT_TTL) private int defaultTTL;
-    @Value(CACHE_DEFAULT_IDLE) private int defaultIdle;
     @Value(CACHE_RECYCLE_QUARTZ_ID) private String recycleQuartzId;
     @Value(CACHE_RECYCLE_QUARTZ_URI) private String recycleQuartzUri;
     @Value(CACHE_RECYCLE_QUARTZ_CRONTAB) private String recycleCrontab;
@@ -68,8 +64,7 @@ public class CacheRoutes extends AbstractProcessor {
      * <p>Defines the following routes:</p>
      * <ul>
      *   <li><b>Cache Service route</b> ({@code PUBLIC.QUEUE.SERVICE.CACHE.V1}) — main
-     *       request/reply route that applies default headers for namespace, TTL, idle, and
-     *       encryption parameters before dispatching to {@link #process(Exchange)}.</li>
+     *       request/reply route that dispatches cache operations to {@link #process(Exchange)}.</li>
      *   <li><b>Recycle Schedule route</b> — a Quartz-triggered route that fires on the
      *       configured cron expression and forwards an InOnly message to the Recycle
      *       Queue.</li>
@@ -92,12 +87,6 @@ public class CacheRoutes extends AbstractProcessor {
                 .description("Chthonios Cache Service")
                 .process(CORRELATION_PROCESSOR)
                 .to(format("log:%s%s",this.getClass(), groupLoggingParameters))
-                .setHeader(Headers.CACHE_NAMESPACE).groovy("headers['"+Headers.CACHE_NAMESPACE+"']?:'"+this.defaultNamespace+"'")
-                .setHeader(CACHE_TTL).groovy("headers['"+CACHE_TTL+"']?:'"+this.defaultTTL+"'")
-                .setHeader(CACHE_IDLE).groovy("headers['"+CACHE_IDLE+"']?:'"+this.defaultIdle+"'")
-                .setHeader(ENCRYPTION_PASSPHRASE).groovy("headers['"+ENCRYPTION_PASSPHRASE+"']?:headers['"+Headers.CACHE_NAMESPACE+"']")
-                .setHeader(ENCRYPTION_SALT).groovy("headers['"+ENCRYPTION_SALT+"']?:headers['"+Headers.CACHE_NAMESPACE+"']")
-                .setHeader(ENCRYPTION_ITERATIONS).groovy("headers['"+ENCRYPTION_ITERATIONS+"']?:'"+this.defaultIterations+"'")
                 .process(this)
                 .removeHeader(ENCRYPTION_PASSPHRASE)
                 .removeHeader(ENCRYPTION_SALT)

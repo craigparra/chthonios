@@ -2,7 +2,6 @@ package org.chthonios.cache.api;
 
 import org.chthonios.core.api.AbstractApi;
 import org.chthonios.cache.service.CacheService;
-import org.apache.commons.lang3.StringUtils;
 import io.swagger.v3.oas.annotations.ExternalDocumentation;
 import io.swagger.v3.oas.annotations.OpenAPIDefinition;
 import io.swagger.v3.oas.annotations.Operation;
@@ -18,7 +17,6 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -27,15 +25,10 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
 import static org.chthonios.core.bus.Headers.*;
-import static org.chthonios.core.conf.Properties.CACHE_DEFAULT_NAMESPACE;
-import static org.chthonios.core.conf.Properties.CACHE_DEFAULT_TTL;
-import static org.chthonios.core.conf.Properties.CACHE_DEFAULT_IDLE;
-import static org.chthonios.core.conf.Properties.CACHE_DEFAULT_ITERATIONS;
 import static org.chthonios.core.conf.Properties.CACHE_API_PATH;
 
 /**
@@ -50,11 +43,6 @@ import static org.chthonios.core.conf.Properties.CACHE_API_PATH;
 public class CacheApi extends AbstractApi {
 
     private final CacheService cacheService;
-
-    @Value(CACHE_DEFAULT_NAMESPACE) private String defaultNamespace;
-    @Value(CACHE_DEFAULT_ITERATIONS) private String defaultIterations;
-    @Value(CACHE_DEFAULT_TTL) private String defaultTtl;
-    @Value(CACHE_DEFAULT_IDLE) private String defaultIdle;
 
     public CacheApi(CacheService cacheService) {
         this.cacheService = cacheService;
@@ -747,40 +735,21 @@ public class CacheApi extends AbstractApi {
         return list (request, response, namespace, passphrase, salt, iterations);
     }
 
-    private record CacheRequest(String namespace, String passphrase, String salt, String iterations,
-                                Map<String, String> headers) {}
+    private record CacheRequest(String namespace, String passphrase, String salt, String iterations) {}
 
-    private CacheRequest cacheRequest(HttpServletRequest request, String operation, String namespace,
-                                      String secret, String salt, String iterations) throws Exception {
-        clear();
-        String name = StringUtils.defaultIfEmpty(headerOrParameter(request, CACHE_NAMESPACE, namespace), defaultNamespace);
-        var headers = new HashMap<String, String>();
-        headers.put(CORRELATION_ID, request.getHeader(CORRELATION_ID));
-        headers.put(CACHE_OPERATION, operation);
-        headers.put(CACHE_NAMESPACE, name);
-        headers.put(CACHE_TTL, defaultTtl);
-        headers.put(CACHE_IDLE, defaultIdle);
-        return new CacheRequest(name,
-                StringUtils.defaultIfEmpty(headerOrParameter(request, ENCRYPTION_PASSPHRASE, secret), name),
-                StringUtils.defaultIfEmpty(headerOrParameter(request, ENCRYPTION_SALT, salt), name),
-                StringUtils.defaultIfEmpty(headerOrParameter(request, ENCRYPTION_ITERATIONS, iterations), defaultIterations),
-                headers);
-    }
-
-    private String headerOrParameter(HttpServletRequest request, String name, String parameter) {
-        String header = request.getHeader(name);
-        return header == null ? parameter : header;
+    private CacheRequest cacheRequest(HttpServletRequest request, String namespace, String secret, String salt, String iterations) {
+        return new CacheRequest(headerOrParameter(request, CACHE_NAMESPACE, namespace),
+                headerOrParameter(request, ENCRYPTION_PASSPHRASE, secret),
+                headerOrParameter(request, ENCRYPTION_SALT, salt),
+                headerOrParameter(request, ENCRYPTION_ITERATIONS, iterations));
     }
 
     protected Object put (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations, String key, Object value, String ttl, String idle) throws Exception {
-        var cache = cacheRequest(request, CACHE_OPERATION_PUT, namespace, secret, salt, iterations);
+        var cache = cacheRequest(request, namespace, secret, salt, iterations);
         String selectedKey = headerOrParameter(request, CACHE_KEY, key);
-        cache.headers().put(CACHE_KEY, selectedKey);
-        String selectedTtl = StringUtils.defaultIfEmpty(headerOrParameter(request, CACHE_TTL, ttl), defaultTtl);
-        String selectedIdle = StringUtils.defaultIfEmpty(headerOrParameter(request, CACHE_IDLE, idle), defaultIdle);
-        cache.headers().put(CACHE_TTL, selectedTtl);
-        cache.headers().put(CACHE_IDLE, selectedIdle);
-        return withRequestContext(response, cache.headers(), () -> {
+        String selectedTtl = headerOrParameter(request, CACHE_TTL, ttl);
+        String selectedIdle = headerOrParameter(request, CACHE_IDLE, idle);
+        return withRequestContext(response, getHeaders(request), () -> {
             cacheService.put(cache.namespace(), cache.passphrase(), cache.salt(), cache.iterations(),
                     selectedKey, storedValue(value), selectedTtl, selectedIdle);
             return value;
@@ -788,112 +757,106 @@ public class CacheApi extends AbstractApi {
     }
 
     protected Object get (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations, String key) throws Exception {
-        var cache = cacheRequest(request, CACHE_OPERATION_GET, namespace, secret, salt, iterations);
+        var cache = cacheRequest(request, namespace, secret, salt, iterations);
         String selectedKey = headerOrParameter(request, CACHE_KEY, key);
-        cache.headers().put(CACHE_KEY, selectedKey);
-        return withRequestContext(response, cache.headers(),
+        return withRequestContext(response, getHeaders(request),
                 () -> responseValue(cacheService.get(cache.namespace(), cache.passphrase(), cache.salt(), cache.iterations(), selectedKey)));
     }
 
     protected Object remove (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations, String key) throws Exception {
-        var cache = cacheRequest(request, CACHE_OPERATION_REMOVE, namespace, secret, salt, iterations);
+        var cache = cacheRequest(request, namespace, secret, salt, iterations);
         String selectedKey = headerOrParameter(request, CACHE_KEY, key);
-        cache.headers().put(CACHE_KEY, selectedKey);
-        return withRequestContext(response, cache.headers(),
+        return withRequestContext(response, getHeaders(request),
                 () -> responseValue(cacheService.remove(cache.namespace(), cache.passphrase(), cache.salt(), cache.iterations(), selectedKey)));
     }
 
     protected Object evict (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations, String key) throws Exception {
-        var cache = cacheRequest(request, CACHE_OPERATION_EVICT, namespace, secret, salt, iterations);
+        var cache = cacheRequest(request, namespace, secret, salt, iterations);
         String selectedKey = headerOrParameter(request, CACHE_KEY, key);
-        cache.headers().put(CACHE_KEY, selectedKey);
-        return withRequestContext(response, cache.headers(),
+        return withRequestContext(response, getHeaders(request),
                 () -> responseValue(cacheService.evict(cache.namespace(), cache.passphrase(), cache.salt(), cache.iterations(), selectedKey)));
     }
 
     protected void clear (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations) throws Exception {
-        var cache = cacheRequest(request, CACHE_OPERATION_CLEAR, namespace, secret, salt, iterations);
-        withRequestContext(response, cache.headers(), () -> {
+        var cache = cacheRequest(request, namespace, secret, salt, iterations);
+        withRequestContext(response, getHeaders(request), () -> {
             cacheService.clear(cache.namespace(), cache.passphrase(), cache.salt(), cache.iterations());
             return null;
         });
     }
 
     protected Object add (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations, Object value, int index) throws Exception {
-        var cache = cacheRequest(request, CACHE_OPERATION_ADD, namespace, secret, salt, iterations);
+        var cache = cacheRequest(request, namespace, secret, salt, iterations);
         int selectedIndex = Integer.parseInt(headerOrParameter(request, CACHE_INDEX, String.valueOf(index)));
-        cache.headers().put(CACHE_INDEX, String.valueOf(selectedIndex));
-        return withRequestContext(response, cache.headers(),
+        return withRequestContext(response, getHeaders(request),
                 () -> responseValue(cacheService.add(cache.namespace(), cache.passphrase(), cache.salt(), cache.iterations(), storedValue(value), selectedIndex)));
     }
 
     protected Object get (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations, int index) throws Exception {
-        var cache = cacheRequest(request, CACHE_OPERATION_GET, namespace, secret, salt, iterations);
+        var cache = cacheRequest(request, namespace, secret, salt, iterations);
         int selectedIndex = Integer.parseInt(headerOrParameter(request, CACHE_INDEX, String.valueOf(index)));
-        cache.headers().put(CACHE_INDEX, String.valueOf(selectedIndex));
-        return withRequestContext(response, cache.headers(),
+        return withRequestContext(response, getHeaders(request),
                 () -> responseValue(cacheService.get(cache.namespace(), cache.passphrase(), cache.salt(), cache.iterations(), selectedIndex)));
     }
 
     protected Object remove (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations, int index) throws Exception  {
-        var cache = cacheRequest(request, CACHE_OPERATION_REMOVE, namespace, secret, salt, iterations);
+        var cache = cacheRequest(request, namespace, secret, salt, iterations);
         int selectedIndex = Integer.parseInt(headerOrParameter(request, CACHE_INDEX, String.valueOf(index)));
-        cache.headers().put(CACHE_INDEX, String.valueOf(selectedIndex));
-        return withRequestContext(response, cache.headers(),
+        return withRequestContext(response, getHeaders(request),
                 () -> responseValue(cacheService.remove(cache.namespace(), cache.passphrase(), cache.salt(), cache.iterations(), selectedIndex)));
     }
 
     protected Object push (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations, Object value) throws Exception {
-        var cache = cacheRequest(request, CACHE_OPERATION_PUSH, namespace, secret, salt, iterations);
-        return withRequestContext(response, cache.headers(),
+        var cache = cacheRequest(request, namespace, secret, salt, iterations);
+        return withRequestContext(response, getHeaders(request),
                 () -> responseValue(cacheService.push(cache.namespace(), cache.passphrase(), cache.salt(), cache.iterations(), storedValue(value))));
     }
 
     protected Object pop (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations) throws Exception {
-        var cache = cacheRequest(request, CACHE_OPERATION_POP, namespace, secret, salt, iterations);
-        return withRequestContext(response, cache.headers(),
+        var cache = cacheRequest(request, namespace, secret, salt, iterations);
+        return withRequestContext(response, getHeaders(request),
                 () -> responseValue(cacheService.pop(cache.namespace(), cache.passphrase(), cache.salt(), cache.iterations())));
     }
 
     protected Object enqueue (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations, Object value) throws Exception {
-        var cache = cacheRequest(request, CACHE_OPERATION_ENQUEUE, namespace, secret, salt, iterations);
-        return withRequestContext(response, cache.headers(),
+        var cache = cacheRequest(request, namespace, secret, salt, iterations);
+        return withRequestContext(response, getHeaders(request),
                 () -> responseValue(cacheService.enqueue(cache.namespace(), cache.passphrase(), cache.salt(), cache.iterations(), storedValue(value))));
     }
 
     protected Object dequeue (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations) throws Exception {
-        var cache = cacheRequest(request, CACHE_OPERATION_DEQUEUE, namespace, secret, salt, iterations);
-        return withRequestContext(response, cache.headers(),
+        var cache = cacheRequest(request, namespace, secret, salt, iterations);
+        return withRequestContext(response, getHeaders(request),
                 () -> responseValue(cacheService.dequeue(cache.namespace(), cache.passphrase(), cache.salt(), cache.iterations())));
     }
 
     protected Object first (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations) throws Exception {
-        var cache = cacheRequest(request, CACHE_OPERATION_FIRST, namespace, secret, salt, iterations);
-        return withRequestContext(response, cache.headers(),
+        var cache = cacheRequest(request, namespace, secret, salt, iterations);
+        return withRequestContext(response, getHeaders(request),
                 () -> responseValue(cacheService.first(cache.namespace(), cache.passphrase(), cache.salt(), cache.iterations())));
     }
 
     protected Object last (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations) throws Exception {
-        var cache = cacheRequest(request, CACHE_OPERATION_LAST, namespace, secret, salt, iterations);
-        return withRequestContext(response, cache.headers(),
+        var cache = cacheRequest(request, namespace, secret, salt, iterations);
+        return withRequestContext(response, getHeaders(request),
                 () -> responseValue(cacheService.last(cache.namespace(), cache.passphrase(), cache.salt(), cache.iterations())));
     }
 
     protected int size (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations) throws Exception {
-        var cache = cacheRequest(request, CACHE_OPERATION_SIZE, namespace, secret, salt, iterations);
-        return withRequestContext(response, cache.headers(),
+        var cache = cacheRequest(request, namespace, secret, salt, iterations);
+        return withRequestContext(response, getHeaders(request),
                 () -> cacheService.size(cache.namespace(), cache.passphrase(), cache.salt(), cache.iterations()));
     }
 
     protected Map<String,String> map (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations) throws Exception {
-        var cache = cacheRequest(request, CACHE_OPERATION_MAP, namespace, secret, salt, iterations);
-        return withRequestContext(response, cache.headers(),
+        var cache = cacheRequest(request, namespace, secret, salt, iterations);
+        return withRequestContext(response, getHeaders(request),
                 () -> cacheService.map(cache.namespace(), cache.passphrase(), cache.salt(), cache.iterations()));
     }
 
     protected List<String> list (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations) throws Exception {
-        var cache = cacheRequest(request, CACHE_OPERATION_LIST, namespace, secret, salt, iterations);
-        return withRequestContext(response, cache.headers(),
+        var cache = cacheRequest(request, namespace, secret, salt, iterations);
+        return withRequestContext(response, getHeaders(request),
                 () -> cacheService.list(cache.namespace(), cache.passphrase(), cache.salt(), cache.iterations()));
     }
 }

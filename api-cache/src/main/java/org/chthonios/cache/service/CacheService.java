@@ -39,6 +39,11 @@ public class CacheService {
     @Autowired
     EncryptionService encryptionService;
 
+    @Value(CACHE_DEFAULT_NAMESPACE) private String defaultNamespace;
+    @Value(CACHE_DEFAULT_ITERATIONS) private String defaultIterations;
+    @Value(CACHE_DEFAULT_TTL) private String defaultTtl;
+    @Value(CACHE_DEFAULT_IDLE) private String defaultIdle;
+
     @Value(CACHE_NAMESPACE_TTL)
     private String defaultTTLSeconds;
     @Value(CACHE_NAMESPACE_IDLE)
@@ -65,11 +70,22 @@ public class CacheService {
         return hazelcastInstance.getMap(cacheNameDigest);
     }
 
-    private String leaseNamespace(String namespace, String secret, String salt, String iterations) throws Exception {
+    private LeasedNamespace leaseNamespace(String namespace, String secret, String salt, String iterations) throws Exception {
         return this.leaseNamespace(namespace, secret, salt, iterations, this.defaultTTLSeconds, this.defaultIdleSeconds);
     }
 
-    private String leaseNamespace(String namespace, String secret, String salt, String iterations, String ttl, String idle) throws Exception {
+    private record LeasedNamespace(String digest, String passphrase, String salt, int iterations) {}
+
+    private LeasedNamespace leaseNamespace(String namespace, String secret, String salt, String iterations, String ttl, String idle) throws Exception {
+        String name = StringUtils.defaultIfEmpty(namespace, defaultNamespace);
+        String passphrase = StringUtils.defaultIfEmpty(secret, name);
+        String effectiveSalt = StringUtils.defaultIfEmpty(salt, name);
+        int count = Integer.parseInt(StringUtils.defaultIfEmpty(iterations, defaultIterations));
+        String digest = leaseNamespaceDigest(name, passphrase, effectiveSalt, count, ttl, idle);
+        return new LeasedNamespace(digest, passphrase, effectiveSalt, count);
+    }
+
+    private String leaseNamespaceDigest(String namespace, String secret, String salt, int iterations, String ttl, String idle) throws Exception {
 
         if (reservedNamespaces == null || reservedNamespaces.isEmpty()) {
             throw new IllegalStateException("Cache reserved namespaces is empty or null.");
@@ -82,7 +98,7 @@ public class CacheService {
         }
 
         // return if reserved
-        if (reservedNamespaces.get(namespace) != null) return this.encryptionService.digest(salt, Integer.parseInt(iterations), namespace);
+        if (reservedNamespaces.get(namespace) != null) return this.encryptionService.digest(salt, iterations, namespace);
 
         IMap<String, String> map = getNamespaceCache();
         String namespaceKey = this.encryptionService.digest(cacheNamespacePassphrase, Integer.parseInt(cacheNamespaceIterations), namespace);
@@ -115,8 +131,8 @@ public class CacheService {
         return storeNamespaceDigest(namespace, namespaceKey, salt, iterations);
     }
 
-    private String storeNamespaceDigest(String namespace, String namespaceKey, String salt, String iterations) throws Exception {
-        String namespaceDigest = this.encryptionService.digest(salt, Integer.parseInt(iterations), namespace);
+    private String storeNamespaceDigest(String namespace, String namespaceKey, String salt, int iterations) throws Exception {
+        String namespaceDigest = this.encryptionService.digest(salt, iterations, namespace);
         IMap<String, String> map = getNamespaceStore();
         String result = map.get(namespaceKey);
         // If the namespace digest doesn't in the namespace cache (avoids trying to take a lock)
@@ -183,11 +199,11 @@ public class CacheService {
      * @throws Exception if namespace leasing, decryption, or Hazelcast access fails
      */
     public Map<String, String> map(String namespace, String passphrase, String salt, String iterations) throws Exception {
-        String namespaceDigest = this.leaseNamespace(namespace, passphrase, salt, iterations);
-        IMap<String, String> map = hazelcastInstance.getMap(namespaceDigest);
+        var lease = leaseNamespace(namespace, passphrase, salt, iterations);
+        IMap<String, String> map = hazelcastInstance.getMap(lease.digest());
         Map<String, String> result = new LinkedHashMap<>();
         for (String it : map.values()) {
-            String decryptedResult = this.encryptionService.decrypt(passphrase, it);
+            String decryptedResult = this.encryptionService.decrypt(lease.passphrase(), it);
             String key = new String(Base64.getDecoder().decode(decryptedResult != null ? decryptedResult.substring(0, decryptedResult.indexOf(' ')) : ""));
             String value = decryptedResult != null ? decryptedResult.substring((decryptedResult.contains(" ") ? decryptedResult.indexOf(" ") + 2 : 0)) : "";
             result.put(key, value);
@@ -217,12 +233,14 @@ public class CacheService {
         if (StringUtils.isEmpty(value)) {
             throw new IllegalStateException("Cache value is empty or null.");
         }
-        String namespaceDigest = this.leaseNamespace(namespace, passphrase, salt, iterations, ttl, idle);
-        String keyDigest = this.encryptionService.digest(salt, Integer.parseInt(iterations), key);
+        ttl = StringUtils.defaultIfEmpty(ttl, defaultTtl);
+        idle = StringUtils.defaultIfEmpty(idle, defaultIdle);
+        var lease = leaseNamespace(namespace, passphrase, salt, iterations, ttl, idle);
+        String keyDigest = this.encryptionService.digest(lease.salt(), lease.iterations(), key);
         String keyEncoded = Base64.getEncoder().encodeToString(key.getBytes());
-        String encryptedValue = this.encryptionService.encrypt(passphrase, keyEncoded + "  " + value);
+        String encryptedValue = this.encryptionService.encrypt(lease.passphrase(), keyEncoded + "  " + value);
 
-        IMap<String, String> map = hazelcastInstance.getMap(namespaceDigest);
+        IMap<String, String> map = hazelcastInstance.getMap(lease.digest());
 
         boolean fetched = false;
         while (!fetched && map.tryLock(keyDigest)) {
@@ -251,10 +269,10 @@ public class CacheService {
         if (StringUtils.isEmpty(key)) {
             throw new IllegalStateException("Cache key is empty or null.");
         }
-        String namespaceDigest = this.leaseNamespace(namespace, passphrase, salt, iterations);
-        String keyDigest = this.encryptionService.digest(salt, Integer.parseInt(iterations), key);
-        IMap<String, String> map = hazelcastInstance.getMap(namespaceDigest);
-        String decryptedResult = this.encryptionService.decrypt(passphrase, map.get(keyDigest));
+        var lease = leaseNamespace(namespace, passphrase, salt, iterations);
+        String keyDigest = this.encryptionService.digest(lease.salt(), lease.iterations(), key);
+        IMap<String, String> map = hazelcastInstance.getMap(lease.digest());
+        String decryptedResult = this.encryptionService.decrypt(lease.passphrase(), map.get(keyDigest));
         return decryptedResult != null ? decryptedResult.substring((decryptedResult.contains(" ") ? decryptedResult.indexOf(" ") + 2 : 0)) : "";
     }
 
@@ -278,9 +296,9 @@ public class CacheService {
         if (StringUtils.isEmpty(key)) {
             throw new IllegalStateException("Cache key is empty or null.");
         }
-        String namespaceDigest = this.leaseNamespace(namespace, passphrase, salt, iterations);
-        String keyDigest = this.encryptionService.digest(salt, Integer.parseInt(iterations), key);
-        IMap<String, String> map = hazelcastInstance.getMap(namespaceDigest);
+        var lease = leaseNamespace(namespace, passphrase, salt, iterations);
+        String keyDigest = this.encryptionService.digest(lease.salt(), lease.iterations(), key);
+        IMap<String, String> map = hazelcastInstance.getMap(lease.digest());
         String result = map.get(keyDigest);
         map.evict(keyDigest);
         return result;
@@ -298,10 +316,10 @@ public class CacheService {
      * @throws Exception if namespace leasing, decryption, or Hazelcast access fails
      */
     public String remove(String namespace, String passphrase, String salt, String iterations, String key) throws Exception {
-        String namespaceDigest = this.leaseNamespace(namespace, passphrase, salt, iterations);
-        String keyDigest = this.encryptionService.digest(salt, Integer.parseInt(iterations), key);
-        IMap<String, String> map = hazelcastInstance.getMap(namespaceDigest);
-        return this.encryptionService.decrypt(passphrase, map.remove(keyDigest));
+        var lease = leaseNamespace(namespace, passphrase, salt, iterations);
+        String keyDigest = this.encryptionService.digest(lease.salt(), lease.iterations(), key);
+        IMap<String, String> map = hazelcastInstance.getMap(lease.digest());
+        return this.encryptionService.decrypt(lease.passphrase(), map.remove(keyDigest));
     }
 
     /**
@@ -314,10 +332,10 @@ public class CacheService {
      * @throws Exception if namespace leasing or Hazelcast access fails
      */
     public void clear(String namespace, String passphrase, String salt, String iterations) throws Exception {
-        String namespaceDigest = this.leaseNamespace(namespace, passphrase, salt, iterations);
-        IMap<String, String> map = hazelcastInstance.getMap(namespaceDigest);
+        var lease = leaseNamespace(namespace, passphrase, salt, iterations);
+        IMap<String, String> map = hazelcastInstance.getMap(lease.digest());
         map.clear();
-        IList<String> list = hazelcastInstance.getList(namespaceDigest);
+        IList<String> list = hazelcastInstance.getList(lease.digest());
         list.clear();
     }
 
@@ -338,11 +356,11 @@ public class CacheService {
      * @throws Exception if namespace leasing, decryption, or Hazelcast access fails
      */
     public List<String> list(String namespace, String passphrase, String salt, String iterations) throws Exception {
-        String namespaceDigest = this.leaseNamespace(namespace, passphrase, salt, iterations);
-        List<String> list = hazelcastInstance.getList(namespaceDigest);
+        var lease = leaseNamespace(namespace, passphrase, salt, iterations);
+        List<String> list = hazelcastInstance.getList(lease.digest());
         List<String> result = new ArrayList<>();
         for (String it : list) {
-            result.add(this.encryptionService.decrypt(passphrase, it));
+            result.add(this.encryptionService.decrypt(lease.passphrase(), it));
         }
         return result;
     }
@@ -364,10 +382,10 @@ public class CacheService {
         if (StringUtils.isEmpty(value)) {
             throw new IllegalStateException("List value is empty or null.");
         }
-        String namespaceDigest = this.leaseNamespace(namespace, passphrase, salt, iterations);
-        String encryptedValue = this.encryptionService.encrypt(passphrase, value);
+        var lease = leaseNamespace(namespace, passphrase, salt, iterations);
+        String encryptedValue = this.encryptionService.encrypt(lease.passphrase(), value);
 
-        List<String> list = hazelcastInstance.getList(namespaceDigest);
+        List<String> list = hazelcastInstance.getList(lease.digest());
         list.add(index, encryptedValue);
         return value;
     }
@@ -384,9 +402,9 @@ public class CacheService {
      * @throws Exception if namespace leasing, decryption, or Hazelcast access fails
      */
     public String remove(String namespace, String passphrase, String salt, String iterations, int index) throws Exception {
-        String namespaceDigest = this.leaseNamespace(namespace, passphrase, salt, iterations);
-        List<String> list = hazelcastInstance.getList(namespaceDigest);
-        return this.encryptionService.decrypt(passphrase, list.remove(index));
+        var lease = leaseNamespace(namespace, passphrase, salt, iterations);
+        List<String> list = hazelcastInstance.getList(lease.digest());
+        return this.encryptionService.decrypt(lease.passphrase(), list.remove(index));
     }
 
     /**
@@ -401,9 +419,9 @@ public class CacheService {
      * @throws Exception if namespace leasing, decryption, or Hazelcast access fails
      */
     public String get(String namespace, String passphrase, String salt, String iterations, int index) throws Exception {
-        String namespaceDigest = this.leaseNamespace(namespace, passphrase, salt, iterations);
-        List<String> list = hazelcastInstance.getList(namespaceDigest);
-        return this.encryptionService.decrypt(passphrase, list.get(index));
+        var lease = leaseNamespace(namespace, passphrase, salt, iterations);
+        List<String> list = hazelcastInstance.getList(lease.digest());
+        return this.encryptionService.decrypt(lease.passphrase(), list.get(index));
     }
 
     /**
@@ -417,8 +435,8 @@ public class CacheService {
      * @throws Exception if namespace leasing or Hazelcast access fails
      */
     public int size(String namespace, String passphrase, String salt, String iterations) throws Exception {
-        String namespaceDigest = this.leaseNamespace(namespace, passphrase, salt, iterations);
-        List<String> list = hazelcastInstance.getList(namespaceDigest);
+        var lease = leaseNamespace(namespace, passphrase, salt, iterations);
+        List<String> list = hazelcastInstance.getList(lease.digest());
         return list.size();
     }
 

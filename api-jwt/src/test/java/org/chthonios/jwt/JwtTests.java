@@ -40,6 +40,19 @@ public class JwtTests {
     private static String ALGORITHM = "HS256";
 
     @Test
+    public void routeAndHttpUseTheSameSigningDefaults() throws Exception {
+        var issued = jwt.issueSignedToken("", "", "", null, null, null, null, null, null, null, null, null);
+        Assertions.assertEquals("", issued.getHeader(JWT_ISSUER));
+        Assertions.assertEquals("", issued.getHeader(JWT_ALGORITHM));
+        mvc.perform(MockMvcRequestBuilders.get("/signed/claims")
+                        .param("token", issued.getBody())
+                        .param("passphrase", "default"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.payload.iss").value("default"))
+                .andExpect(jsonPath("$.header.alg").value("HS256"));
+    }
+
+    @Test
     public void simpleIssueToken () throws Exception {
         mvc.perform(MockMvcRequestBuilders.get("/signed/token?issuer="+ISSUER)
                         .accept("text/plain"))
@@ -206,10 +219,12 @@ public class JwtTests {
         var response = mvc.perform(MockMvcRequestBuilders.get("/signed/token")
                         .param("content", "overridden")
                         .header(JWT_CONTENT, payload)
+                        .header("x-chth-test-trace", "jwt-issue")
                         .param("contentType", "text/plain")
                         .accept("text/plain"))
                 .andExpect(status().isOk())
-                .andExpect(header().string(JWT_ALGORITHM, "HS256"))
+                .andExpect(header().string("x-chth-test-trace", "jwt-issue"))
+                .andExpect(header().doesNotExist(JWT_ALGORITHM))
                 .andExpect(header().exists(JWT_HEADER))
                 .andReturn().getResponse();
         String encodedPayload = response.getContentAsString().split("\\.")[1];

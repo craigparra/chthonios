@@ -1,7 +1,6 @@
 package org.chthonios.encryption.api;
 
 import org.chthonios.core.api.AbstractApi;
-import org.apache.commons.lang3.StringUtils;
 import org.chthonios.core.lang.InvalidCredentialException;
 import org.chthonios.encryption.service.EncryptionService;
 import org.jasypt.exceptions.EncryptionOperationNotPossibleException;
@@ -15,16 +14,13 @@ import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import static org.chthonios.core.bus.Headers.*;
-import static org.chthonios.core.conf.Properties.ENCRYPTION_DEFAULT_ITERATIONS;
-import static org.chthonios.core.conf.Properties.ENCRYPTION_DEFAULT_PASSPHRASE;
-import static org.chthonios.core.conf.Properties.ENCRYPTION_DEFAULT_SALT;
 import static org.chthonios.core.conf.Properties.ENCRYPTION_API_PATH;
 
 /**
@@ -40,13 +36,6 @@ import static org.chthonios.core.conf.Properties.ENCRYPTION_API_PATH;
 public class EncryptionApi extends AbstractApi {
 
     private final EncryptionService encryptionService;
-
-    @Value(ENCRYPTION_DEFAULT_PASSPHRASE)
-    private String defaultPassphrase;
-    @Value(ENCRYPTION_DEFAULT_SALT)
-    private String defaultSalt;
-    @Value(ENCRYPTION_DEFAULT_ITERATIONS)
-    private String defaultIterations;
 
     public EncryptionApi(EncryptionService encryptionService) {
         this.encryptionService = encryptionService;
@@ -83,12 +72,7 @@ public class EncryptionApi extends AbstractApi {
      * @throws Exception if encryption fails or an unsupported algorithm is requested
      */
     public String postEncrypt(HttpServletRequest request, HttpServletResponse response, @RequestBody String content, @RequestParam(required = false, name = "passphrase") String passphrase, @RequestParam(required = false, name = "algorithm") String algorithm) throws Exception {
-        String selectedAlgorithm = headerOrParameter(request, ENCRYPTION_ALGORITHM, algorithm);
-        String password = StringUtils.defaultIfEmpty(headerOrParameter(request, ENCRYPTION_PASSPHRASE, passphrase), defaultPassphrase);
-        String input = formatRequestContent(request, content);
-        String result = withRequestContext(response, responseHeaders(request, ENCRYPTION_OPERATION_ENCRYPT, selectedAlgorithm),
-                () -> encryptionService.encrypt(password, selectedAlgorithm, input));
-        return formatResponseContent(request, response, result);
+        return formatResponseContent(request, response, this.encrypt(request, response, formatRequestContent(request, content), passphrase, algorithm));
     }
 
 
@@ -118,12 +102,7 @@ public class EncryptionApi extends AbstractApi {
      * @throws Exception if decryption fails (e.g. incorrect passphrase) or an unsupported algorithm is requested
      */
     public String  postDecrypt(HttpServletRequest request, HttpServletResponse response, @RequestBody String content, @RequestParam(required = false, name = "passphrase") String passphrase, @RequestParam(required = false, name = "algorithm") String algorithm) throws Exception{
-        String selectedAlgorithm = headerOrParameter(request, ENCRYPTION_ALGORITHM, algorithm);
-        String password = StringUtils.defaultIfEmpty(headerOrParameter(request, ENCRYPTION_PASSPHRASE, passphrase), defaultPassphrase);
-        String input = formatRequestContent(request, content);
-        String result = withRequestContext(response, responseHeaders(request, ENCRYPTION_OPERATION_DECRYPT, selectedAlgorithm),
-                () -> encryptionService.decrypt(password, selectedAlgorithm, input));
-        return formatResponseContent(request, response, result);
+        return formatResponseContent(request, response, this.decrypt(request, response, formatRequestContent(request, content), passphrase, algorithm));
     }
 
     @PostMapping(value = "/digest", consumes = {"text/plain","application/json"}, produces = {"application/json","text/plain"})
@@ -157,13 +136,7 @@ public class EncryptionApi extends AbstractApi {
     public String postDigest(HttpServletRequest request, HttpServletResponse response, @RequestBody String content,
                              @RequestParam(required = false, name = "iterations") String iterations,
                              @RequestParam(required = false, name = "salt") String salt, @RequestParam(required = false, name = "algorithm") String algorithm) throws Exception {
-        String selectedAlgorithm = headerOrParameter(request, ENCRYPTION_ALGORITHM, algorithm);
-        String selectedSalt = StringUtils.defaultIfEmpty(headerOrParameter(request, ENCRYPTION_SALT, salt), defaultSalt);
-        String count = StringUtils.defaultIfEmpty(headerOrParameter(request, ENCRYPTION_ITERATIONS, iterations), defaultIterations);
-        String input = formatRequestContent(request, content);
-        String result = withRequestContext(response, responseHeaders(request, ENCRYPTION_OPERATION_DIGEST, selectedAlgorithm),
-                () -> encryptionService.digest(selectedSalt, Integer.parseInt(count), selectedAlgorithm, input));
-        return formatResponseContent(request, response, result);
+        return formatResponseContent(request, response, this.digest(request, response, formatRequestContent(request, content), salt, iterations, algorithm));
     }
 
 
@@ -185,14 +158,37 @@ public class EncryptionApi extends AbstractApi {
      * @throws Exception if response formatting fails
      */
     public String getVersions(HttpServletRequest request, HttpServletResponse response) throws Exception {
-        var algorithms = withRequestContext(response, responseHeaders(request, ENCRYPTION_OPERATION_ALGORITHMS, null),
-                encryptionService::listAlgorithms);
-        return formatResponseContent(request, response, algorithms);
+        return formatResponseContent(request, response, this.algorithms(request, response));
     }
 
-    private String headerOrParameter(HttpServletRequest request, String header, String parameter) {
-        String value = request.getHeader(header);
-        return value == null ? parameter : value;
+    protected String encrypt(HttpServletRequest request, HttpServletResponse response,
+                             String content, String passphrase, String algorithm) throws Exception {
+        String selectedAlgorithm = headerOrParameter(request, ENCRYPTION_ALGORITHM, algorithm);
+        String password = headerOrParameter(request, ENCRYPTION_PASSPHRASE, passphrase);
+        return withRequestContext(response, responseHeaders(request, ENCRYPTION_OPERATION_ENCRYPT, selectedAlgorithm),
+                () -> encryptionService.encrypt(password, selectedAlgorithm, content));
+    }
+
+    protected String decrypt(HttpServletRequest request, HttpServletResponse response,
+                             String content, String passphrase, String algorithm) throws Exception {
+        String selectedAlgorithm = headerOrParameter(request, ENCRYPTION_ALGORITHM, algorithm);
+        String password = headerOrParameter(request, ENCRYPTION_PASSPHRASE, passphrase);
+        return withRequestContext(response, responseHeaders(request, ENCRYPTION_OPERATION_DECRYPT, selectedAlgorithm),
+                () -> encryptionService.decrypt(password, selectedAlgorithm, content));
+    }
+
+    protected String digest(HttpServletRequest request, HttpServletResponse response,
+                            String content, String salt, String iterations, String algorithm) throws Exception {
+        String selectedAlgorithm = headerOrParameter(request, ENCRYPTION_ALGORITHM, algorithm);
+        String selectedSalt = headerOrParameter(request, ENCRYPTION_SALT, salt);
+        String count = headerOrParameter(request, ENCRYPTION_ITERATIONS, iterations);
+        return withRequestContext(response, responseHeaders(request, ENCRYPTION_OPERATION_DIGEST, selectedAlgorithm),
+                () -> encryptionService.digest(selectedSalt, count, selectedAlgorithm, content));
+    }
+
+    protected Map<String, List<String>> algorithms(HttpServletRequest request, HttpServletResponse response) throws Exception {
+        return withRequestContext(response, responseHeaders(request, ENCRYPTION_OPERATION_ALGORITHMS, null),
+                encryptionService::listAlgorithms);
     }
 
     private Map<String, String> responseHeaders(HttpServletRequest request, String operation, String algorithm) throws Exception {

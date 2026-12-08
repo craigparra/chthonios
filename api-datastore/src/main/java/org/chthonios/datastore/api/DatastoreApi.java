@@ -1,7 +1,6 @@
 package org.chthonios.datastore.api;
 
 import org.chthonios.core.api.AbstractApi;
-import org.apache.commons.lang3.StringUtils;
 import org.chthonios.datastore.service.DatastoreService;
 import io.swagger.v3.oas.annotations.*;
 import io.swagger.v3.oas.annotations.enums.ParameterIn;
@@ -16,15 +15,11 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.HashMap;
 import java.util.Map;
 
 import static org.chthonios.core.bus.Headers.*;
 import static org.chthonios.core.conf.Properties.AUDIENCE_DATASTORE;
 import static org.chthonios.core.conf.Properties.DATASTORE_API_PATH;
-import static org.chthonios.core.conf.Properties.DATASTORE_ITERATIONS_DEFAULT;
-import static org.chthonios.core.conf.Properties.DATASTORE_NAMESPACE_DEFAULT;
-import static org.chthonios.core.conf.Properties.DATASTORE_SEQUENCE_TYPE_DEFAULT;
 
 /**
  * HTTP endpoints for the {@link DatastoreService}.
@@ -40,10 +35,6 @@ import static org.chthonios.core.conf.Properties.DATASTORE_SEQUENCE_TYPE_DEFAULT
 public class DatastoreApi extends AbstractApi {
 
     private final DatastoreService datastore;
-
-    @Value(DATASTORE_ITERATIONS_DEFAULT) private String defaultIterations;
-    @Value(DATASTORE_NAMESPACE_DEFAULT) private String defaultNamespace;
-    @Value(DATASTORE_SEQUENCE_TYPE_DEFAULT) private String defaultSequenceType;
 
     @Value(AUDIENCE_DATASTORE)
     private String audience;
@@ -337,26 +328,10 @@ public class DatastoreApi extends AbstractApi {
     private record Namespace(String name, String passphrase, String salt, String iterations) {}
 
     private Namespace resolveNamespace(HttpServletRequest request, String namespace, String secret, String salt, String iterations) {
-        String name = StringUtils.defaultIfEmpty(headerOrParameter(request, DATASTORE_NAMESPACE, namespace), defaultNamespace);
-        return new Namespace(name,
-                StringUtils.defaultIfEmpty(headerOrParameter(request, ENCRYPTION_PASSPHRASE, secret), name),
-                StringUtils.defaultIfEmpty(headerOrParameter(request, ENCRYPTION_SALT, salt), name),
-                StringUtils.defaultIfEmpty(headerOrParameter(request, ENCRYPTION_ITERATIONS, iterations), defaultIterations));
-    }
-
-    private String headerOrParameter(HttpServletRequest request, String name, String parameter) {
-        String header = request.getHeader(name);
-        return header == null ? parameter : header;
-    }
-
-    private Map<String, String> responseHeaders(HttpServletRequest request, String operation, String namespace) throws Exception {
-        clear();
-        var headers = new HashMap<String, String>();
-        headers.put(CORRELATION_ID, request.getHeader(CORRELATION_ID));
-        headers.put(DATASTORE_OPERATION, operation);
-        headers.put(DATASTORE_NAMESPACE, namespace);
-        headers.put(DATASTORE_SEQUENCE_TYPE, defaultSequenceType);
-        return headers;
+        return new Namespace(headerOrParameter(request, DATASTORE_NAMESPACE, namespace),
+                headerOrParameter(request, ENCRYPTION_PASSPHRASE, secret),
+                headerOrParameter(request, ENCRYPTION_SALT, salt),
+                headerOrParameter(request, ENCRYPTION_ITERATIONS, iterations));
     }
 
     /**
@@ -376,10 +351,8 @@ public class DatastoreApi extends AbstractApi {
      */
     public Object put (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations, String key, Object value) throws Exception {
         var ns = resolveNamespace(request, namespace, secret, salt, iterations);
-        var headers = responseHeaders(request, DATASTORE_OPERATION_PUT, ns.name());
         String selectedKey = headerOrParameter(request, DATASTORE_KEY, key);
-        headers.put(DATASTORE_KEY, selectedKey);
-        return withRequestContext(response, headers, () -> {
+        return withRequestContext(response, getHeaders(request), () -> {
             datastore.put(ns.name(), ns.passphrase(), ns.salt(), ns.iterations(), selectedKey, storedValue(value));
             return value;
         });
@@ -401,10 +374,8 @@ public class DatastoreApi extends AbstractApi {
      */
     protected Object get (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations, String key)throws Exception {
         var ns = resolveNamespace(request, namespace, secret, salt, iterations);
-        var headers = responseHeaders(request, DATASTORE_OPERATION_GET, ns.name());
         String selectedKey = headerOrParameter(request, DATASTORE_KEY, key);
-        headers.put(DATASTORE_KEY, selectedKey);
-        return withRequestContext(response, headers,
+        return withRequestContext(response, getHeaders(request),
                 () -> responseValue(datastore.get(ns.name(), ns.passphrase(), ns.salt(), ns.iterations(), selectedKey)));
     }
 
@@ -424,10 +395,8 @@ public class DatastoreApi extends AbstractApi {
      */
     protected String remove (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations, String key) throws Exception {
         var ns = resolveNamespace(request, namespace, secret, salt, iterations);
-        var headers = responseHeaders(request, DATASTORE_OPERATION_REMOVE, ns.name());
         String selectedKey = headerOrParameter(request, DATASTORE_KEY, key);
-        headers.put(DATASTORE_KEY, selectedKey);
-        return withRequestContext(response, headers,
+        return withRequestContext(response, getHeaders(request),
                 () -> datastore.remove(ns.name(), ns.passphrase(), ns.salt(), ns.iterations(), selectedKey));
     }
 
@@ -445,8 +414,7 @@ public class DatastoreApi extends AbstractApi {
      */
     protected void clear (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations) throws Exception {
         var ns = resolveNamespace(request, namespace, secret, salt, iterations);
-        var headers = responseHeaders(request, DATASTORE_OPERATION_CLEAR, ns.name());
-        withRequestContext(response, headers, () -> {
+        withRequestContext(response, getHeaders(request), () -> {
             datastore.clear(ns.name(), ns.passphrase(), ns.salt(), ns.iterations());
             return null;
         });
@@ -467,8 +435,7 @@ public class DatastoreApi extends AbstractApi {
      */
     protected Map<String,Object> map (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations) throws Exception {
         var ns = resolveNamespace(request, namespace, secret, salt, iterations);
-        var headers = responseHeaders(request, DATASTORE_OPERATION_MAP, ns.name());
-        return withRequestContext(response, headers,
+        return withRequestContext(response, getHeaders(request),
                 () -> datastore.map(ns.name(), ns.passphrase(), ns.salt(), ns.iterations()));
     }
 
@@ -490,14 +457,10 @@ public class DatastoreApi extends AbstractApi {
      */
     protected String sequence (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations, String type, String mnemonic, String randomise) throws Exception {
         var ns = resolveNamespace(request, namespace, secret, salt, iterations);
-        var headers = responseHeaders(request, DATASTORE_OPERATION_SEQUENCE, ns.name());
-        String sequenceType = StringUtils.defaultIfEmpty(headerOrParameter(request, DATASTORE_SEQUENCE_TYPE, type), defaultSequenceType);
+        String sequenceType = headerOrParameter(request, DATASTORE_SEQUENCE_TYPE, type);
         String mnemonicFlag = headerOrParameter(request, DATASTORE_SEQUENCE_MNEMONIC, mnemonic);
         String randomFlag = headerOrParameter(request, DATASTORE_SEQUENCE_MNEMONIC_RANDOM, randomise);
-        headers.put(DATASTORE_SEQUENCE_TYPE, sequenceType);
-        if (mnemonicFlag != null) headers.put(DATASTORE_SEQUENCE_MNEMONIC, mnemonicFlag);
-        if (randomFlag != null) headers.put(DATASTORE_SEQUENCE_MNEMONIC_RANDOM, randomFlag);
-        return withRequestContext(response, headers,
+        return withRequestContext(response, getHeaders(request),
                 () -> datastore.increment(ns.name(), ns.passphrase(), ns.salt(), ns.iterations(),
                         sequenceType, mnemonicFlag, Boolean.parseBoolean(randomFlag)));
     }
@@ -514,10 +477,8 @@ public class DatastoreApi extends AbstractApi {
      * @throws Exception if the datastore service returns an error
      */
     protected String mnemonic (HttpServletRequest request, HttpServletResponse response, String salt) throws Exception {
-        var headers = responseHeaders(request, DATASTORE_OPERATION_MNEMONIC, defaultNamespace);
         String mnemonicSalt = headerOrParameter(request, DATASTORE_SEQUENCE_MNEMONIC_SALT, salt);
-        if (mnemonicSalt != null) headers.put(DATASTORE_SEQUENCE_MNEMONIC_SALT, mnemonicSalt);
-        return withRequestContext(response, headers,
+        return withRequestContext(response, getHeaders(request),
                 () -> datastore.mnemonic(mnemonicSalt));
     }
 

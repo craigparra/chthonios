@@ -27,8 +27,7 @@ import static java.lang.String.format;
  * <p>Defines a single JMS route that listens on the configured JWT queue URI. The route:
  * <ol>
  *   <li>Applies correlation ID tracking via {@code CORRELATION_PROCESSOR}.</li>
- *   <li>Normalises JWT-specific headers (issuer, passphrase, algorithm, operation) using
- *       Groovy expressions with safe defaults.</li>
+ *   <li>Defaults the operation to token issuance.</li>
  *   <li>Dispatches to {@link #process(Exchange)} which switches on the
  *       {@code JWT_OPERATION} header to invoke one of three operations:
  *       {@code issue-token}, {@code get-signed-claims}, or {@code get-issuer-keys}.</li>
@@ -69,9 +68,6 @@ public class JwtRoutes extends AbstractProcessor {
                 .description("Chthonios JSON Web Token Service")
                 .process(CORRELATION_PROCESSOR)
                 .to(format("log:%s%s",this.getClass(), groupLoggingParameters))
-                .setHeader(JWT_ISSUER).groovy("headers['"+JWT_ISSUER+"']?:'default'")
-                .setHeader(JWT_ISSUER_PASSPHRASE).groovy("headers['"+JWT_ISSUER_PASSPHRASE+"']?:headers['"+JWT_ISSUER+"']")
-                .setHeader(JWT_ALGORITHM).groovy("headers['"+JWT_ALGORITHM+"']?:'HS256'")
                 .setHeader(JWT_OPERATION).groovy("headers['"+JWT_OPERATION+"']?:'issue-token'")
                 .process(this)
                 .removeHeader(JWT_ISSUER_PASSPHRASE);
@@ -101,16 +97,19 @@ public class JwtRoutes extends AbstractProcessor {
             Object result = null;
             logger.info("Processing "+CORRELATION_ID+" "+exchange.getMessage().getHeader(CORRELATION_ID)+" operation \""+exchange.getMessage().getHeader(JWT_OPERATION)+"\".");
 
+            var message = exchange.getMessage();
+            String issuer = message.getHeader(JWT_ISSUER, String.class);
+            String passphrase = message.getHeader(JWT_ISSUER_PASSPHRASE, String.class);
+            String algorithm = message.getHeader(JWT_ALGORITHM, String.class);
+
             switch ((String)exchange.getMessage().getHeader(JWT_OPERATION)) {
                 case JWT_OPERATION_ISSUE_SIGNED_TOKEN:
                     Map<String,Object> out = new LinkedHashMap<>();
                     if (StringUtils.isNotEmpty((String)exchange.getMessage().getHeader(JWT_CONTENT_TYPE))){
                         out = this.tokenIssuerService.issueToken(
-                                (String)exchange.getMessage().getHeader(JWT_ISSUER),
-                                (String)exchange.getMessage().getHeader(JWT_ISSUER_PASSPHRASE),
-                                StringUtils.isNotEmpty((String)exchange.getMessage().getHeader(JWT_ALGORITHM))? (String)exchange.getMessage().getHeader(JWT_ALGORITHM):"HS256",
-                                exchange.getMessage().getBody() != null ? (String)exchange.getMessage().getBody():(StringUtils.isNotEmpty((String)exchange.getMessage().getHeader(JWT_CONTENT))?(String)exchange.getMessage().getHeader(JWT_CONTENT):""),
-                                StringUtils.isNotEmpty((String)exchange.getMessage().getHeader(JWT_CONTENT_TYPE))?(String)exchange.getMessage().getHeader(JWT_CONTENT_TYPE):"text/plain"
+                                issuer, passphrase, algorithm,
+                                message.getBody() != null ? (String) message.getBody() : message.getHeader(JWT_CONTENT, String.class),
+                                message.getHeader(JWT_CONTENT_TYPE, String.class)
                         );
 
                     } else {
@@ -123,9 +122,7 @@ public class JwtRoutes extends AbstractProcessor {
                             claims =  fromJSON((String)exchange.getMessage().getHeader(JWT_CLAIMS), new TypeReference<Map<String,Object>>(){});
                         }
                         out = this.tokenIssuerService.issueToken(
-                                (String)exchange.getMessage().getHeader(JWT_ISSUER),
-                                (String)exchange.getMessage().getHeader(JWT_ISSUER_PASSPHRASE),
-                                (String)exchange.getMessage().getHeader(JWT_ALGORITHM),
+                                issuer, passphrase, algorithm,
                                 (String) exchange.getMessage().getHeader(JWT_SUBJECT),
                                 audience,
                                 (String)exchange.getMessage().getHeader(JWT_ID),
@@ -142,20 +139,14 @@ public class JwtRoutes extends AbstractProcessor {
                     break ;
                 case JWT_OPERATION_GET_SIGNED_CLAIMS:
                     result = this.tokenIssuerService.getIssuedClaims(
-                            (String)exchange.getMessage().getHeader(JWT_ISSUER),
-                            (String)exchange.getMessage().getHeader(JWT_ISSUER_PASSPHRASE),
-                            (String) exchange.getMessage().getHeader(JWT_ALGORITHM),
+                            issuer, passphrase, algorithm,
                             (String)exchange.getMessage().getHeader(JWT_TOKEN)
                     );
                     exchange.getMessage().setHeader(JWT_CLAIMS, toJSON(result));
                     setBody(exchange, result);
                     break;
                 case JWT_OPERATION_GET_ISSUER_KEYS:
-                    result = this.tokenIssuerService.getIssuerKeys(
-                            (String)exchange.getMessage().getHeader(JWT_ISSUER),
-                            (String)exchange.getMessage().getHeader(JWT_ISSUER_PASSPHRASE),
-                            (String)exchange.getMessage().getHeader(JWT_ALGORITHM)
-                    );
+                    result = this.tokenIssuerService.getIssuerKeys(issuer, passphrase, algorithm);
                     setBody(exchange, result);
                     break;
                 default:

@@ -19,6 +19,11 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.util.Map;
 
+import static org.chthonios.core.bus.Headers.CACHE_IDLE;
+import static org.chthonios.core.bus.Headers.CACHE_NAMESPACE;
+import static org.chthonios.core.bus.Headers.CACHE_TTL;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.chthonios.core.conf.Properties.PROFILE_IN_MEMORY;
 import static org.springframework.boot.test.context.SpringBootTest.WebEnvironment.MOCK;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -57,12 +62,17 @@ public class CacheTests {
 
     @Test
     public void simpleGet ()  throws Exception {
-        Cache.put("ns","ns","ns","1","key","value","60");
+        var reply = Cache.put("ns", "", null, null, "key", "value", "");
+        assertEquals("", reply.getHeader(CACHE_TTL));
+        assertEquals("0", reply.getHeader(CACHE_IDLE));
         mvc.perform(MockMvcRequestBuilders.get("/get/ns/key")
-                        .content("value")
+                        .header("x-chth-test-trace", "cache-read")
                         .contentType("text/plain")
                         .accept("text/plain"))
                 .andExpect(status().isOk())
+                .andExpect(header().string("x-chth-test-trace", "cache-read"))
+                .andExpect(header().doesNotExist(CACHE_NAMESPACE))
+                .andExpect(header().doesNotExist(CACHE_TTL))
                 .andExpect(content().string("value"));
     }
 

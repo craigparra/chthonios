@@ -29,6 +29,22 @@ import static org.chthonios.core.conf.Properties.*;
 @Component ()
 public class TokenIssuerService {
 
+    public static final String DEFAULT_ALGORITHM = "HS256";
+
+    private record SigningParameters(String issuer, String passphrase, String algorithm) {
+
+        private SigningParameters {
+            issuer = StringUtils.defaultIfEmpty(issuer, "default");
+            passphrase = StringUtils.defaultIfEmpty(passphrase, issuer);
+            algorithm = StringUtils.defaultIfEmpty(algorithm, DEFAULT_ALGORITHM);
+        }
+
+        @Override
+        public String toString() {
+            return "SigningParameters[issuer=" + issuer + ", algorithm=" + algorithm + "]";
+        }
+    }
+
     @Autowired KeyService keyService;
     @Autowired TokenService tokenService;
     @Autowired
@@ -104,6 +120,12 @@ public class TokenIssuerService {
         }
     }
 
+    private SigningParameters authenticateIssuer(String issuer, String secret, String algorithm) throws Exception {
+        var signing = new SigningParameters(issuer, secret, algorithm);
+        checkIssuer(signing.issuer(), signing.passphrase());
+        return signing;
+    }
+
     /**
      * Issues a signed JWT for the given issuer using standard JWT claims.
      *
@@ -125,9 +147,9 @@ public class TokenIssuerService {
      * @throws Exception if issuer authentication fails or token signing fails
      */
     public Map<String,Object> issueToken (String issuer, String secret, String algorithm, String subject, List<String> audience, String id, Long issuedAt, Long expiration, Long notBefore, Map<String,Object> claims) throws Exception {
-        this.checkIssuer(issuer,secret);
-        JwtBuilder jwtBuilder = this.tokenService.buildToken(issuer,subject,audience,id,issuedAt,expiration,notBefore,claims);
-        String token = this.tokenService.getSignedToken(jwtBuilder, secret, algorithm);
+        var signing = authenticateIssuer(issuer, secret, algorithm);
+        JwtBuilder jwtBuilder = this.tokenService.buildToken(signing.issuer(),subject,audience,id,issuedAt,expiration,notBefore,claims);
+        String token = this.tokenService.getSignedToken(jwtBuilder, signing.passphrase(), signing.algorithm());
         Map <String,Object> result = new LinkedHashMap<>();
         result.put("token",token);
         result.put("jwtBuilder",jwtBuilder);
@@ -150,9 +172,9 @@ public class TokenIssuerService {
      * @throws Exception if issuer authentication fails or token signing fails
      */
     public Map<String,Object> issueToken (String issuer, String secret, String algorithm, String content, String contentType) throws Exception {
-        this.checkIssuer(issuer,secret);
-        JwtBuilder jwtBuilder = this.tokenService.buildToken(content,contentType);
-        String token = this.tokenService.getSignedToken(jwtBuilder, secret, algorithm);
+        var signing = authenticateIssuer(issuer, secret, algorithm);
+        JwtBuilder jwtBuilder = this.tokenService.buildToken(StringUtils.defaultString(content),contentType);
+        String token = this.tokenService.getSignedToken(jwtBuilder, signing.passphrase(), signing.algorithm());
         Map <String,Object> result = new LinkedHashMap<>();
         result.put("token",token);
         result.put("jwtBuilder",jwtBuilder);
@@ -172,8 +194,8 @@ public class TokenIssuerService {
      * @throws Exception if issuer authentication fails or token verification fails
      */
     public Object getIssuedContent(String issuer, String secret, String algorithm, String token) throws Exception {
-        this.checkIssuer(issuer,secret);
-        return this.tokenService.verifySignedTokenContent(token,secret,algorithm);
+        var signing = authenticateIssuer(issuer, secret, algorithm);
+        return this.tokenService.verifySignedTokenContent(token,signing.passphrase(),signing.algorithm());
     }
 
     /**
@@ -189,8 +211,8 @@ public class TokenIssuerService {
      * @throws Exception if issuer authentication fails or token verification fails
      */
     public Object getIssuedClaims(String issuer, String secret, String algorithm, String token) throws Exception {
-        this.checkIssuer(issuer,secret);
-        return this.tokenService.verifySignedTokenClaims(token,secret,algorithm);
+        var signing = authenticateIssuer(issuer, secret, algorithm);
+        return this.tokenService.verifySignedTokenClaims(token,signing.passphrase(),signing.algorithm());
     }
 
     /**
@@ -205,7 +227,7 @@ public class TokenIssuerService {
      * @throws Exception if issuer authentication fails or key export fails
      */
     public String getIssuerKeys(String issuer, String secret, String algorithm) throws Exception {
-        this.checkIssuer(issuer,secret);
-        return this.keyService.getVerifyingKeyAsPem(secret,algorithm);
+        var signing = authenticateIssuer(issuer, secret, algorithm);
+        return this.keyService.getVerifyingKeyAsPem(signing.passphrase(),signing.algorithm());
     }
 }

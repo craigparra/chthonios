@@ -9,9 +9,14 @@ import org.jasypt.encryption.StringEncryptor;
 import org.jasypt.encryption.pbe.StandardPBEStringEncryptor;
 import org.jasypt.registry.AlgorithmRegistry;
 import org.jasypt.salt.StringFixedSaltGenerator;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import java.util.*;
+
+import static org.chthonios.core.conf.Properties.ENCRYPTION_DEFAULT_ITERATIONS;
+import static org.chthonios.core.conf.Properties.ENCRYPTION_DEFAULT_PASSPHRASE;
+import static org.chthonios.core.conf.Properties.ENCRYPTION_DEFAULT_SALT;
 
 /**
  * <p>The Encryption service provides bus access to simplified cryptography
@@ -22,6 +27,13 @@ import java.util.*;
  */
 @Component
 public class EncryptionService {
+
+    @Value(ENCRYPTION_DEFAULT_PASSPHRASE)
+    private String defaultPassphrase;
+    @Value(ENCRYPTION_DEFAULT_SALT)
+    private String defaultSalt;
+    @Value(ENCRYPTION_DEFAULT_ITERATIONS)
+    private String defaultIterations;
 
     /**
      * Encrypts the given value using the supplied password and the default algorithm.
@@ -100,6 +112,12 @@ public class EncryptionService {
         return getDigester(salt, iterations, algorithm).digest(value);
     }
 
+    /** Applies the configured iteration count when the caller omits it. */
+    public String digest(String salt, String iterations, String algorithm, String value) throws Exception {
+        int count = Integer.parseInt(StringUtils.defaultIfEmpty(iterations, defaultIterations));
+        return digest(salt, count, algorithm, value);
+    }
+
     /**
      * Returns all supported encryption (PBE) and digest algorithms available via Jasypt's {@link AlgorithmRegistry}.
      *
@@ -123,7 +141,7 @@ public class EncryptionService {
 
     private StringEncryptor getEncryptor(String password, String algorithm) throws Exception {
         StandardPBEStringEncryptor encryptor = new StandardPBEStringEncryptor();
-        encryptor.setPassword(password);
+        encryptor.setPassword(StringUtils.defaultIfEmpty(password, defaultPassphrase));
         if (StringUtils.isNotEmpty(algorithm)) {
             if (AlgorithmRegistry.getAllPBEAlgorithms().contains(algorithm)) {
                 encryptor.setAlgorithm(algorithm);
@@ -146,8 +164,9 @@ public class EncryptionService {
     protected StringDigester getDigester(String salt, Integer iterations, String algorithm) throws Exception {
         StandardStringDigester digester = new StandardStringDigester();
         digester.setIterations(iterations);
-        StringFixedSaltGenerator saltGenerator = new StringFixedSaltGenerator(salt);
-        digester.setSaltSizeBytes(salt.length());
+        String effectiveSalt = StringUtils.defaultIfEmpty(salt, defaultSalt);
+        StringFixedSaltGenerator saltGenerator = new StringFixedSaltGenerator(effectiveSalt);
+        digester.setSaltSizeBytes(effectiveSalt.length());
         digester.setSaltGenerator(saltGenerator);
 
         if (StringUtils.isNotEmpty(algorithm)) {

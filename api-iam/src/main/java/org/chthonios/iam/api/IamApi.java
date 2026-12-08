@@ -434,11 +434,6 @@ public class IamApi extends AbstractApi {
         return getHeaders(request).getOrDefault(IAM_TOKEN, fallback);
     }
 
-    private String headerOrParameter(HttpServletRequest request, String header, String parameter) {
-        String value = request.getHeader(header);
-        return value == null ? parameter : value;
-    }
-
     private Long optionalLong(String value) {
         return StringUtils.isEmpty(value) ? null : Long.valueOf(value);
     }

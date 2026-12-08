@@ -109,7 +109,7 @@ public class Properties {
     public static final String DATASTORE_USER_SECRET = "${chthonios.service.datastore.namespace.secret.user:changeit}";
 
     public static final String ENCRYPTION_API_PATH = "${chthonios.service.encryption.api.path:}";
-    public static final String ENCRYPTION_DEFAULT_ITERATIONS = "${chthonios.service.encryption.default.passphrase:1}";
+    public static final String ENCRYPTION_DEFAULT_ITERATIONS = "${chthonios.service.encryption.default.iterations:1}";
     public static final String ENCRYPTION_DEFAULT_PASSPHRASE = "${chthonios.service.encryption.default.passphrase:changeit}";
     public static final String ENCRYPTION_DEFAULT_SALT = "${chthonios.service.encryption.default.salt:changeit}";
     public static final String ENCRYPTION_QUEUE_ID = "${chthonios.service.encryption.queue.id:Encryption - Service - Public (API)}";

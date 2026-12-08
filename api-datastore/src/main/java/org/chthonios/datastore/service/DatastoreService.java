@@ -2,7 +2,7 @@ package org.chthonios.datastore.service;
 
 
 import org.chthonios.encryption.service.EncryptionService;
-import io.micrometer.common.util.StringUtils;
+import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.ObjectUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -19,6 +19,10 @@ import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+
+import static org.chthonios.core.conf.Properties.DATASTORE_ITERATIONS_DEFAULT;
+import static org.chthonios.core.conf.Properties.DATASTORE_NAMESPACE_DEFAULT;
+import static org.chthonios.core.conf.Properties.DATASTORE_SEQUENCE_TYPE_DEFAULT;
 
 /**
  * <p>The Datastore service provides bus access to basic key-value (map) persistance
@@ -45,10 +49,9 @@ public class DatastoreService {
 
     @Autowired RandomMnemonicGenerator randomMnemonicGenerator;
 
-    @Value("${chthonios.service.datastore.namespace:chthonios:datastore}") private String datastoreNamespace;
-    @Value("${chthonios.service.datastore.namespace.store:chthonios:datastore:admin}") private String datastoreNamespaceStore;
-    @Value("${chthonios.service.datastore.namespace.secret:changeit}") private String datastoreNamespaceSecret;
-    @Value("${chthonios.service.datastore.namespace.iterations:1}") private int datastoreNamespaceIterations;
+    @Value(DATASTORE_ITERATIONS_DEFAULT) private String defaultIterations;
+    @Value(DATASTORE_NAMESPACE_DEFAULT) private String defaultNamespace;
+    @Value(DATASTORE_SEQUENCE_TYPE_DEFAULT) private String defaultSequenceType;
 
     /*
     ==============
@@ -76,26 +79,23 @@ public class DatastoreService {
     =================
     */
 
-    private void reserveNamespace(String namespace, String secret, String salt, String iterations) throws Exception {
-        if (StringUtils.isNotEmpty(reservedNamespaces.get(namespace)) && !reservedNamespaces.get(namespace).equals(secret)) {
+    private String reserveNamespace(String namespace, String passphrase, String salt, String iterations) throws Exception {
+        String name = StringUtils.defaultIfEmpty(namespace, defaultNamespace);
+        String secret = StringUtils.defaultIfEmpty(passphrase, name);
+        String reserved = reservedNamespaces.get(name);
+        if (StringUtils.isNotEmpty(reserved) && !reserved.equals(secret)) {
             throw new IllegalAccessException("Datastore namespace secret is invalid.");
         }
-//digest(String salt, int iterations, String algorithm, String value)
-        //    public RemoteExchange<String> digest(String content, String salt, String iterations, String algorithm) throws Exception {
-        String secretDigest = this.encryptionService.digest(datastoreNamespaceSecret, StringUtils.isNotEmpty(iterations)? Integer.parseInt(iterations) :datastoreNamespaceIterations,null, secret);
-        List<Map<String,Object>> result = jdbcTemplate.queryForList("select digest from namespace_digest where namespace = ?",namespace);
 
-        // If the namespace name exists in the namespace cache
-        if (result != null && result.size() > 0) {
-            // Check the validity of the provided secret
-            if (!secretDigest.equals(result.get(0).get("digest"))) {
-                throw new IllegalAccessException ("Datastore namespace secret is invalid.");
-            }
+        int count = Integer.parseInt(StringUtils.defaultIfEmpty(iterations, defaultIterations));
+        String digest = encryptionService.digest(StringUtils.defaultIfEmpty(salt, name), count, secret);
+        List<String> digests = jdbcTemplate.queryForList("select digest from namespace_digest where namespace = ?", String.class, name);
+        if (digests.isEmpty()) {
+            jdbcTemplate.update("insert into namespace_digest (Namespace, Digest) values (?,?)", name, digest);
+        } else if (!digest.equals(digests.get(0))) {
+            throw new IllegalAccessException("Datastore namespace secret is invalid.");
         }
-        // If the namespace name does not exist, add it to the cache with its secret
-        else {
-            jdbcTemplate.update("insert into namespace_digest (Namespace, Digest) values (?,?)",namespace,secretDigest);
-        }
+        return name;
     }
 
     /*
@@ -115,7 +115,7 @@ public class DatastoreService {
      * @throws Exception if namespace access is denied or a database error occurs
      */
     public Map <String,Object>  map (String namespace, String passphrase, String salt, String iterations) throws Exception {
-        reserveNamespace(namespace, passphrase, salt, iterations);
+        namespace = reserveNamespace(namespace, passphrase, salt, iterations);
 
         List<Map<String,Object>> rows = jdbcTemplate.queryForList("select id, data from namespace_datastore where Namespace = ?",namespace);
         Map <String,Object> result = new HashMap<String,Object>();
@@ -144,7 +144,7 @@ public class DatastoreService {
         if (ObjectUtils.isEmpty(value)) {
             throw new IllegalStateException("Datastore value is empty or null.");
         }
-        reserveNamespace(namespace, passphrase, salt, iterations);
+        namespace = reserveNamespace(namespace, passphrase, salt, iterations);
 
         // Data is BLOB (H2) / BYTEA (Postgres): always bind byte[]; Postgres will not coerce varchar to bytea.
         byte[] data = toBytes(value);
@@ -171,7 +171,7 @@ public class DatastoreService {
         if (StringUtils.isEmpty(key)) {
             throw new IllegalStateException("Datastore key is empty or null.");
         }
-        reserveNamespace(namespace, passphrase, salt, iterations);
+        namespace = reserveNamespace(namespace, passphrase, salt, iterations);
         List<Map<String,Object>> rows = jdbcTemplate.queryForList("select data from namespace_datastore where Namespace = ? and Id = ?",namespace,key);
 
         if (rows.size() == 0) {
@@ -192,7 +192,7 @@ public class DatastoreService {
      * @throws Exception if namespace access is denied or a database error occurs
      */
     public String remove(String namespace, String passphrase, String salt, String iterations, String key) throws Exception {
-        reserveNamespace(namespace, passphrase, salt, iterations);
+        namespace = reserveNamespace(namespace, passphrase, salt, iterations);
 
         String result = get(namespace,passphrase,salt,iterations,key);
         jdbcTemplate.update("delete from namespace_datastore where Namespace = ? and Id = ?",namespace,key);
@@ -210,7 +210,7 @@ public class DatastoreService {
      */
     @Transactional
     public void clear(String namespace, String passphrase, String salt, String iterations) throws Exception {
-        reserveNamespace(namespace, passphrase, salt, iterations);
+        namespace = reserveNamespace(namespace, passphrase, salt, iterations);
 
         jdbcTemplate.update("delete from namespace_datastore where Namespace = ?",namespace);
         jdbcTemplate.update("delete from namespace_sequence where Namespace = ?",namespace);
@@ -232,8 +232,9 @@ public class DatastoreService {
      */
     @Transactional
     public String increment (String namespace, String passphrase, String salt, String iterations, String type, String mnemonic, boolean random) throws Exception {
-        reserveNamespace(namespace, passphrase, salt, iterations);
+        namespace = reserveNamespace(namespace, passphrase, salt, iterations);
 
+        type = StringUtils.defaultIfEmpty(type, defaultSequenceType);
         List<Map<String,Object>> rows = jdbcTemplate.queryForList("select data from namespace_sequence where Namespace = ? and Type = ?",namespace,type);
         String seq = "";
         if (rows.size() > 0) {

@@ -33,13 +33,6 @@ public class EncryptionRoutes extends AbstractProcessor {
     @Value(ENCRYPTION_QUEUE_URI)
     private String uri;
 
-    @Value(ENCRYPTION_DEFAULT_PASSPHRASE)
-    private String defaultPassphrase;
-    @Value(ENCRYPTION_DEFAULT_SALT)
-    private String defaultSalt;
-    @Value(ENCRYPTION_DEFAULT_ITERATIONS)
-    private String defaultIterations;
-
     private final EncryptionService encryptionService;
 
     public EncryptionRoutes(EncryptionService encryptionService) {
@@ -54,7 +47,7 @@ public class EncryptionRoutes extends AbstractProcessor {
      * <ol>
      *   <li>Applies global exception handling via {@code EXCEPTION_PROCESSOR}.</li>
      *   <li>Attaches a correlation ID via {@code CORRELATION_PROCESSOR}.</li>
-     *   <li>Resolves defaults for passphrase, salt, iterations, and operation using Groovy header expressions.</li>
+     *   <li>Defaults the operation to encrypt.</li>
      *   <li>Delegates the exchange to {@link #process(Exchange)} for operation dispatch.</li>
      *   <li>Removes sensitive encryption headers from the reply.</li>
      * </ol>
@@ -71,9 +64,6 @@ public class EncryptionRoutes extends AbstractProcessor {
                 .description("Chthonios Encryption Service")
                 .process(CORRELATION_PROCESSOR)
                 .to(format("log:%s%s",this.getClass(), groupLoggingParameters))
-                .setHeader(ENCRYPTION_PASSPHRASE).groovy(format("headers['%s']?:'%s'",ENCRYPTION_PASSPHRASE,this.defaultPassphrase))
-                .setHeader(ENCRYPTION_SALT).groovy(format("headers['%s']?:'%s'",ENCRYPTION_SALT, this.defaultSalt))
-                .setHeader(ENCRYPTION_ITERATIONS).groovy(format("headers['%s']?:'%s'",ENCRYPTION_ITERATIONS,this.defaultIterations))
                 .setHeader(ENCRYPTION_OPERATION).groovy(format("headers['%s']?:'%s'",ENCRYPTION_OPERATION,ENCRYPTION_OPERATION_ENCRYPT))
                 .process(this)
                 .removeHeader(ENCRYPTION_PASSPHRASE)
@@ -122,7 +112,7 @@ public class EncryptionRoutes extends AbstractProcessor {
                         setBody(exchange,
                                 this.encryptionService.digest(
                                         (String) exchange.getMessage().getHeader(ENCRYPTION_SALT),
-                                        Integer.parseInt((String) exchange.getMessage().getHeader(ENCRYPTION_ITERATIONS)),
+                                        exchange.getMessage().getHeader(ENCRYPTION_ITERATIONS, String.class),
                                         (String) exchange.getMessage().getHeader(ENCRYPTION_ALGORITHM),
                                         getBody(exchange, new TypeReference<>(){})));
                         break;

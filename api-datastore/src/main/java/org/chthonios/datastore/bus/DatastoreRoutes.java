@@ -31,10 +31,7 @@ import static java.lang.String.format;
 public class DatastoreRoutes extends AbstractProcessor {
 
     @Value(DATASTORE_QUEUE_ID) private String id;
-    @Value(DATASTORE_ITERATIONS_DEFAULT) private String defaultIterations;
-    @Value(DATASTORE_NAMESPACE_DEFAULT) private String defaultNamespace;
     @Value(DATASTORE_QUEUE_URI) private String uri;
-    @Value(DATASTORE_SEQUENCE_TYPE_DEFAULT) private String defaultSequenceType;
 
     Logger logger = LoggerFactory.getLogger(DatastoreRoutes.class);
 
@@ -49,8 +46,6 @@ public class DatastoreRoutes extends AbstractProcessor {
      * <ol>
      *   <li>Applies global exception handling via {@code EXCEPTION_PROCESSOR}.</li>
      *   <li>Attaches a correlation ID via {@code CORRELATION_PROCESSOR}.</li>
-     *   <li>Resolves default values for namespace, sequence type, encryption passphrase, salt,
-     *       and iterations using Groovy header expressions.</li>
      *   <li>Delegates the exchange to {@link #process(Exchange)} for operation dispatch.</li>
      *   <li>Removes sensitive encryption headers from the reply.</li>
      * </ol>
@@ -67,11 +62,6 @@ public class DatastoreRoutes extends AbstractProcessor {
                 .description("Chthonios Datastore Service")
                 .process(CORRELATION_PROCESSOR)
                 .to(format("log:%s%s",this.getClass(), groupLoggingParameters))
-                .setHeader(DATASTORE_NAMESPACE).groovy("headers['"+DATASTORE_NAMESPACE+"']?:'"+this.defaultNamespace+"'")
-                .setHeader(DATASTORE_SEQUENCE_TYPE).groovy("headers['"+DATASTORE_SEQUENCE_TYPE+"']?:'"+this.defaultSequenceType+"'")
-                .setHeader(ENCRYPTION_PASSPHRASE).groovy("headers['"+ENCRYPTION_PASSPHRASE+"']?:headers['"+DATASTORE_NAMESPACE+"']")
-                .setHeader(ENCRYPTION_SALT).groovy("headers['"+ENCRYPTION_SALT+"']?:headers['"+DATASTORE_NAMESPACE+"']")
-                .setHeader(ENCRYPTION_ITERATIONS).groovy("headers['"+ENCRYPTION_ITERATIONS+"']?:'"+this.defaultIterations+"'")
                 .process(this)
                 .removeHeader(ENCRYPTION_PASSPHRASE)
                 .removeHeader(ENCRYPTION_SALT)

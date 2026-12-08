@@ -26,7 +26,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -73,7 +72,7 @@ public class JwtApi extends AbstractApi {
     @Parameters({
             @Parameter(name = "issuer", description = "The issuer name to use (in iss claim)", in = ParameterIn.PATH, schema = @Schema(type = "string", example ="Some Issuer Pty Ltd")),
             @Parameter(name = "passphrase", description = "The issuer passphrase to reserve the issuer (unsecure)", in = ParameterIn.PATH, schema = @Schema(type = "string", example ="passphrase")),
-            @Parameter(name = "algorithm", description = "The JWT signing algorithm to use", in = ParameterIn.PATH, schema =@Schema(type = "string" ,allowableValues = {"password","HS256","HS384","HS512","RS256","RS384","RS512"}, defaultValue = "RS256")),
+            @Parameter(name = "algorithm", description = "The JWT signing algorithm to use", in = ParameterIn.PATH, schema =@Schema(type = "string" ,allowableValues = {"password","HS256","HS384","HS512","RS256","RS384","RS512"}, defaultValue = TokenIssuerService.DEFAULT_ALGORITHM)),
             @Parameter(name = "content", description = "Optional custom token payload content", in = ParameterIn.PATH, schema = @Schema(type = "string", example ="some content")),
             @Parameter(name = "contentType", description = "Optional custom token payload content type", in = ParameterIn.PATH, schema = @Schema(type = "string", example ="text/plain")),
             @Parameter(name = "subject", description = "The standard sub claim", in = ParameterIn.PATH, schema = @Schema(type = "string", example ="username")),
@@ -85,7 +84,7 @@ public class JwtApi extends AbstractApi {
             @Parameter(name = "claims", description = "Other custom claims (a JSON map of key value pairs)", in = ParameterIn.PATH, schema = @Schema(type = "string", example ="{\"scope\":\"read_things\"}")),
             @Parameter(name = JWT_ISSUER, description = "The issuer name to use (in iss claim)", in = ParameterIn.HEADER, schema = @Schema(type = "string", example ="Some Issuer Pty Ltd")),
             @Parameter(name = JWT_ISSUER_PASSPHRASE, description = "The issuer passphrase to reserve the issuer (secure)", in = ParameterIn.HEADER, schema = @Schema(type = "string", example ="passphrase")),
-            @Parameter(name = JWT_ALGORITHM, description = "The JWT signing algorithm to use", in = ParameterIn.HEADER, schema = @Schema(type = "string" ,allowableValues = {"password","HS256","HS384","HS512","RS256","RS384","RS512"}, defaultValue = "RS256")),
+            @Parameter(name = JWT_ALGORITHM, description = "The JWT signing algorithm to use", in = ParameterIn.HEADER, schema = @Schema(type = "string" ,allowableValues = {"password","HS256","HS384","HS512","RS256","RS384","RS512"}, defaultValue = TokenIssuerService.DEFAULT_ALGORITHM)),
             @Parameter(name = JWT_CONTENT, description = "Optional custom token payload content", in = ParameterIn.HEADER, schema = @Schema(type = "string", example ="some content")),
             @Parameter(name = JWT_CONTENT_TYPE, description = "Optional custom token payload content-type", in = ParameterIn.HEADER, schema = @Schema(type = "string", example ="text/plain")),
             @Parameter(name = JWT_SUBJECT, description = "The standard sub claim", in = ParameterIn.HEADER, schema = @Schema(type = "string", example ="username")),
@@ -149,11 +148,11 @@ public class JwtApi extends AbstractApi {
     @Parameters({
             @Parameter(name = "issuer", description = "The issuer name to use (in iss claim)", in = ParameterIn.PATH, schema = @Schema(type = "string", example ="Some Issuer Pty Ltd")),
             @Parameter(name = "passphrase", description = "The issuer passphrase to reserve the issuer (unsecure)", in = ParameterIn.PATH, schema = @Schema(type = "string", example ="passphrase")),
-            @Parameter(name = "algorithm", description = "The JWT signing algorithm to use", in = ParameterIn.PATH, schema =@Schema(type = "string" ,allowableValues = {"password","HS256","HS384","HS512","RS256","RS384","RS512"}, defaultValue = "RS256")),
+            @Parameter(name = "algorithm", description = "The JWT signing algorithm to use", in = ParameterIn.PATH, schema =@Schema(type = "string" ,allowableValues = {"password","HS256","HS384","HS512","RS256","RS384","RS512"}, defaultValue = TokenIssuerService.DEFAULT_ALGORITHM)),
             @Parameter(name = "token", description = "The token to verify and parse (unsecure)", in = ParameterIn.PATH, schema = @Schema(type = "string", example ="eyJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJ0ZXN0In0.iTXC25stFbVLdTV8RLgV2-lq6pX54f4rjrhDjRnefnY")),
             @Parameter(name = JWT_ISSUER, description = "The issuer name to use (in iss claim)", in = ParameterIn.HEADER, schema = @Schema(type = "string", example ="Some Issuer Pty Ltd")),
             @Parameter(name = JWT_ISSUER_PASSPHRASE, description = "The issuer passphrase to reserve the issuer (secure)", in = ParameterIn.HEADER, schema = @Schema(type = "string", example ="passphrase")),
-            @Parameter(name = JWT_ALGORITHM, description = "The JWT signing algorithm to use", in = ParameterIn.HEADER, schema = @Schema(type = "string" ,allowableValues = {"password","HS256","HS384","HS512","RS256","RS384","RS512"}, defaultValue = "RS256")),
+            @Parameter(name = JWT_ALGORITHM, description = "The JWT signing algorithm to use", in = ParameterIn.HEADER, schema = @Schema(type = "string" ,allowableValues = {"password","HS256","HS384","HS512","RS256","RS384","RS512"}, defaultValue = TokenIssuerService.DEFAULT_ALGORITHM)),
             @Parameter(name = JWT_TOKEN, description = "Optional custom token payload content", in = ParameterIn.HEADER, schema = @Schema(type = "string", example ="eyJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJ0ZXN0In0.iTXC25stFbVLdTV8RLgV2-lq6pX54f4rjrhDjRnefnY")),
             })
     @GetMapping(value = "/signed/claims", produces = {"application/json","text/plain"})
@@ -191,10 +190,10 @@ public class JwtApi extends AbstractApi {
     @Parameters({
             @Parameter(name = "issuer", description = "The issuer name to use (in iss claim)", in = ParameterIn.PATH, schema = @Schema(type = "string", example ="Some Issuer Pty Ltd")),
             @Parameter(name = "passphrase", description = "The issuer passphrase to reserve the issuer (unsecure)", in = ParameterIn.PATH, schema = @Schema(type = "string", example ="passphrase")),
-            @Parameter(name = "algorithm", description = "The JWT signing algorithm to use", in = ParameterIn.PATH, schema =@Schema(type = "string" ,allowableValues = {"password","HS256","HS384","HS512","RS256","RS384","RS512"}, defaultValue = "RS256")),
+            @Parameter(name = "algorithm", description = "The JWT signing algorithm to use", in = ParameterIn.PATH, schema =@Schema(type = "string" ,allowableValues = {"password","HS256","HS384","HS512","RS256","RS384","RS512"}, defaultValue = TokenIssuerService.DEFAULT_ALGORITHM)),
             @Parameter(name = JWT_ISSUER, description = "The issuer name to use (in iss claim)", in = ParameterIn.HEADER, schema = @Schema(type = "string", example ="Some Issuer Pty Ltd")),
             @Parameter(name = JWT_ISSUER_PASSPHRASE, description = "The issuer passphrase to reserve the issuer (secure)", in = ParameterIn.HEADER, schema = @Schema(type = "string", example ="passphrase")),
-            @Parameter(name = JWT_ALGORITHM, description = "The JWT signing algorithm to use", in = ParameterIn.HEADER, schema = @Schema(type = "string" ,allowableValues = {"password","HS256","HS384","HS512","RS256","RS384","RS512"}, defaultValue = "RS256")),
+            @Parameter(name = JWT_ALGORITHM, description = "The JWT signing algorithm to use", in = ParameterIn.HEADER, schema = @Schema(type = "string" ,allowableValues = {"password","HS256","HS384","HS512","RS256","RS384","RS512"}, defaultValue = TokenIssuerService.DEFAULT_ALGORITHM)),
             })
     @GetMapping(value = "/issuer/keys", produces = {"application/json","text/plain"})
     /**
@@ -229,10 +228,10 @@ public class JwtApi extends AbstractApi {
     @Parameters({
             @Parameter(name = "issuer", description = "The issuer name to use (in iss claim)", in = ParameterIn.PATH, schema = @Schema(type = "string", example ="Some Issuer Pty Ltd")),
             @Parameter(name = "passphrase", description = "The issuer passphrase to reserve the issuer (unsecure)", in = ParameterIn.PATH, schema = @Schema(type = "string", example ="passphrase")),
-            @Parameter(name = "algorithm", description = "The JWT signing algorithm to use", in = ParameterIn.PATH, schema =@Schema(type = "string" ,allowableValues = {"password","HS256","HS384","HS512","RS256","RS384","RS512"}, defaultValue = "RS256")),
+            @Parameter(name = "algorithm", description = "The JWT signing algorithm to use", in = ParameterIn.PATH, schema =@Schema(type = "string" ,allowableValues = {"password","HS256","HS384","HS512","RS256","RS384","RS512"}, defaultValue = TokenIssuerService.DEFAULT_ALGORITHM)),
             @Parameter(name = JWT_ISSUER, description = "The issuer name to use (in iss claim)", in = ParameterIn.HEADER, schema = @Schema(type = "string", example ="Some Issuer Pty Ltd")),
             @Parameter(name = JWT_ISSUER_PASSPHRASE, description = "The issuer passphrase to reserve the issuer (secure)", in = ParameterIn.HEADER, schema = @Schema(type = "string", example ="passphrase")),
-            @Parameter(name = JWT_ALGORITHM, description = "The JWT signing algorithm to use", in = ParameterIn.HEADER, schema = @Schema(type = "string" ,allowableValues = {"password","HS256","HS384","HS512","RS256","RS384","RS512"}, defaultValue = "RS256")),
+            @Parameter(name = JWT_ALGORITHM, description = "The JWT signing algorithm to use", in = ParameterIn.HEADER, schema = @Schema(type = "string" ,allowableValues = {"password","HS256","HS384","HS512","RS256","RS384","RS512"}, defaultValue = TokenIssuerService.DEFAULT_ALGORITHM)),
             })
 
     @GetMapping(value = "/issuer/keys.pem", produces = {"application/x-pem-file"})
@@ -281,33 +280,26 @@ public class JwtApi extends AbstractApi {
      * @throws Exception if signing fails or the issuer passphrase is invalid
      */
     public String issueSignedToken (HttpServletRequest request, HttpServletResponse response, String issuer, String passphrase, String algorithm, String content, String contentType, String subject, String audience, String id, String issuedAt, String expiration, String notBefore, String claims) throws Exception {
-        var signing = signingParameters(request, issuer, passphrase, algorithm);
-        var input = new HashMap<String, String>();
-        putParameter(input, request, JWT_CONTENT, content);
-        putParameter(input, request, JWT_CONTENT_TYPE, contentType);
-        putParameter(input, request, JWT_SUBJECT, subject);
-        putParameter(input, request, JWT_AUDIENCE, audience);
-        putParameter(input, request, JWT_ID, id);
-        putParameter(input, request, JWT_ISSUED_AT, issuedAt);
-        putParameter(input, request, JWT_EXPIRATION, expiration);
-        putParameter(input, request, JWT_NOT_BEFORE, notBefore);
-        putParameter(input, request, JWT_CLAIMS, claims);
-
-        return withRequestContext(response, responseHeaders(request, signing, JWT_OPERATION_ISSUE_SIGNED_TOKEN), () -> {
+        String issuerName = headerOrParameter(request, JWT_ISSUER, issuer);
+        String issuerPassphrase = headerOrParameter(request, JWT_ISSUER_PASSPHRASE, passphrase);
+        String signingAlgorithm = headerOrParameter(request, JWT_ALGORITHM, algorithm);
+        return withRequestContext(response, getHeaders(request), () -> {
             Map<String, Object> issued;
-            if (StringUtils.isNotEmpty(input.get(JWT_CONTENT_TYPE))) {
-                issued = tokenIssuerService.issueToken(signing.issuer(), signing.passphrase(), signing.algorithm(),
-                        input.getOrDefault(JWT_CONTENT, ""), input.get(JWT_CONTENT_TYPE));
+            String selectedContentType = headerOrParameter(request, JWT_CONTENT_TYPE, contentType);
+            if (StringUtils.isNotEmpty(selectedContentType)) {
+                issued = tokenIssuerService.issueToken(issuerName, issuerPassphrase, signingAlgorithm,
+                        headerOrParameter(request, JWT_CONTENT, content), selectedContentType);
             } else {
-                List<String> audiences = optionalJson(input.get(JWT_AUDIENCE), new TypeReference<>() {});
-                Map<String, Object> customClaims = optionalJson(input.get(JWT_CLAIMS), new TypeReference<>() {});
-                issued = tokenIssuerService.issueToken(signing.issuer(), signing.passphrase(), signing.algorithm(),
-                        input.get(JWT_SUBJECT), audiences, input.get(JWT_ID), timestamp(input.get(JWT_ISSUED_AT)),
-                        timestamp(input.get(JWT_EXPIRATION)), timestamp(input.get(JWT_NOT_BEFORE)), customClaims);
-                input.put(JWT_CLAIMS, toJson(((JwtBuilder) issued.get("jwtBuilder")).claims()));
+                List<String> audiences = optionalJson(headerOrParameter(request, JWT_AUDIENCE, audience), new TypeReference<>() {});
+                Map<String, Object> customClaims = optionalJson(headerOrParameter(request, JWT_CLAIMS, claims), new TypeReference<>() {});
+                issued = tokenIssuerService.issueToken(issuerName, issuerPassphrase, signingAlgorithm,
+                        headerOrParameter(request, JWT_SUBJECT, subject), audiences, headerOrParameter(request, JWT_ID, id),
+                        timestamp(headerOrParameter(request, JWT_ISSUED_AT, issuedAt)),
+                        timestamp(headerOrParameter(request, JWT_EXPIRATION, expiration)),
+                        timestamp(headerOrParameter(request, JWT_NOT_BEFORE, notBefore)), customClaims);
+                response.setHeader(JWT_CLAIMS, toJson(((JwtBuilder) issued.get("jwtBuilder")).claims()));
             }
-            input.put(JWT_HEADER, toJson(((JwtBuilder) issued.get("jwtBuilder")).header()));
-            input.forEach(response::setHeader);
+            response.setHeader(JWT_HEADER, toJson(((JwtBuilder) issued.get("jwtBuilder")).header()));
             return (String) issued.get("token");
         });
     }
@@ -325,12 +317,13 @@ public class JwtApi extends AbstractApi {
      * @throws Exception if verification fails, the token is expired, or parsing fails
      */
     public Object getSignedClaims (HttpServletRequest request, HttpServletResponse response, String issuer, String passphrase, String algorithm, String token) throws Exception {
-        var signing = signingParameters(request, issuer, passphrase, algorithm);
+        String issuerName = headerOrParameter(request, JWT_ISSUER, issuer);
+        String issuerPassphrase = headerOrParameter(request, JWT_ISSUER_PASSPHRASE, passphrase);
+        String signingAlgorithm = headerOrParameter(request, JWT_ALGORITHM, algorithm);
         String compactToken = headerOrParameter(request, JWT_TOKEN, token);
-        return withRequestContext(response, responseHeaders(request, signing, JWT_OPERATION_GET_SIGNED_CLAIMS), () -> {
-            Object verified = tokenIssuerService.getIssuedClaims(signing.issuer(), signing.passphrase(), signing.algorithm(), compactToken);
+        return withRequestContext(response, getHeaders(request), () -> {
+            Object verified = tokenIssuerService.getIssuedClaims(issuerName, issuerPassphrase, signingAlgorithm, compactToken);
             response.setHeader(JWT_CLAIMS, toJson(verified));
-            response.setHeader(JWT_TOKEN, compactToken);
             return verified;
         });
     }
@@ -347,40 +340,11 @@ public class JwtApi extends AbstractApi {
      * @throws Exception if the issuer passphrase is invalid or key export fails
      */
     public String getIssuerKeys (HttpServletRequest request, HttpServletResponse response, String issuer, String passphrase, String algorithm) throws Exception {
-        var signing = signingParameters(request, issuer, passphrase, algorithm);
-        return withRequestContext(response, responseHeaders(request, signing, JWT_OPERATION_GET_ISSUER_KEYS),
-                () -> tokenIssuerService.getIssuerKeys(signing.issuer(), signing.passphrase(), signing.algorithm()));
-    }
-
-    private record SigningParameters(String issuer, String passphrase, String algorithm) {}
-
-    private SigningParameters signingParameters(HttpServletRequest request, String issuer, String passphrase, String algorithm) {
-        String name = StringUtils.defaultIfEmpty(headerOrParameter(request, JWT_ISSUER, issuer), "default");
-        return new SigningParameters(name,
-                StringUtils.defaultIfEmpty(headerOrParameter(request, JWT_ISSUER_PASSPHRASE, passphrase), name),
-                StringUtils.defaultIfEmpty(headerOrParameter(request, JWT_ALGORITHM, algorithm), "HS256"));
-    }
-
-    private Map<String, String> responseHeaders(HttpServletRequest request, SigningParameters signing, String operation) throws Exception {
-        clear();
-        var headers = new HashMap<String, String>();
-        headers.put(CORRELATION_ID, request.getHeader(CORRELATION_ID));
-        headers.put(JWT_OPERATION, operation);
-        headers.put(JWT_ISSUER, signing.issuer());
-        headers.put(JWT_ALGORITHM, signing.algorithm());
-        return headers;
-    }
-
-    private String headerOrParameter(HttpServletRequest request, String header, String parameter) {
-        String value = request.getHeader(header);
-        return value == null ? parameter : value;
-    }
-
-    private void putParameter(Map<String, String> input, HttpServletRequest request, String header, String parameter) {
-        String value = headerOrParameter(request, header, parameter);
-        if (value != null) {
-            input.put(header, value);
-        }
+        String issuerName = headerOrParameter(request, JWT_ISSUER, issuer);
+        String issuerPassphrase = headerOrParameter(request, JWT_ISSUER_PASSPHRASE, passphrase);
+        String signingAlgorithm = headerOrParameter(request, JWT_ALGORITHM, algorithm);
+        return withRequestContext(response, getHeaders(request),
+                () -> tokenIssuerService.getIssuerKeys(issuerName, issuerPassphrase, signingAlgorithm));
     }
 
     private <T> T optionalJson(String json, TypeReference<T> type) {
