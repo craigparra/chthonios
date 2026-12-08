@@ -19,6 +19,22 @@ and every push to `main` publishes an `unstable` Docker image.
   override the individual service URL. Topics, IAC event queues and cache recycling still use JMS
   under this profile. Peer POSTs carry a JSON body and `x-chth-*` message headers, including the
   correlation ID. A handled route error can return HTTP 200 with an `x-chth-exception` header.
+- Added dedicated Spring Boot Actuator endpoints for Kubernetes startup, readiness and liveness
+  probes on the management port (default `9091`, configurable with `management.server.port`).
+
+  | Kubernetes probe | Legacy application path | Management path (HTTP GET) |
+  | --- | --- | --- |
+  | `startupProbe` | `/startupz` | `/actuator/health/startup` |
+  | `readinessProbe` | `/readyz` | `/actuator/health/readiness` |
+  | `livenessProbe` | `/livez` | `/actuator/health/liveness` |
+
+  If both probes already point to `/actuator/health/readiness`, change only `startupProbe` to
+  `/actuator/health/startup`. Both return HTTP 503 until Spring accepts traffic and Chthonios
+  completes its local startup checks. A solo HTTP instance can pass all three probes without a broker or peer.
+- To migrate an existing deployment, enable the `health-api` Spring profile alongside its current
+  profiles to retain `/startupz`, `/readyz` and `/livez` under the configured application API path.
+  Remove `health-api` once callers use the management port. Keep that port off public ingress.
+
 - The `health-transport` Spring profile enables `/actuator/health/transport` on the management
   port. It checks a round trip over the configured transport. With `http`, the peer receives an
   authenticated `POST /exchange/health` on the application port. Neither profile requires
@@ -84,22 +100,6 @@ and every push to `main` publishes an `unstable` Docker image.
   or `Resources` drop that suffix, for example `getResource` becomes `get`,
   `listKindredResources` becomes `listKindred` and `deleteResources` becomes `delete`.
   The CLI command remains `ctl apply`.
-
-- **Breaking change for Kubernetes probes.** Use the management port (default `9091`, configurable
-  with `management.server.port`) for each probe.
-
-  | Kubernetes probe | Legacy application path | Management path (HTTP GET) |
-  | --- | --- | --- |
-  | `startupProbe` | `/startupz` | `/actuator/health/startup` |
-  | `readinessProbe` | `/readyz` | `/actuator/health/readiness` |
-  | `livenessProbe` | `/livez` | `/actuator/health/liveness` |
-
-  If both probes already point to `/actuator/health/readiness`, change only `startupProbe` to
-  `/actuator/health/startup`. Both return HTTP 503 until Spring accepts traffic and Chthonios
-  completes its local startup checks. A solo HTTP instance can pass all three probes without a broker or peer.
-- To migrate an existing deployment, enable the `health-api` Spring profile alongside its current
-  profiles to retain `/startupz`, `/readyz` and `/livez` under the configured application API path.
-  Remove `health-api` once callers use the management port. Keep that port off public ingress.
 
 - IAM HTTP endpoints now authenticate and refresh tokens through `IamService`. Token verification and
   personal access token issuance, listing and revocation check the policy for the requested IAM
