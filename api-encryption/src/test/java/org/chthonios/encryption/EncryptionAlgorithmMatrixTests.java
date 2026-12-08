@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.boot.test.context.SpringBootTest.WebEnvironment.MOCK;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
@@ -33,7 +34,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  *
  * @since 1.0.0
  */
-@SpringBootTest(webEnvironment = MOCK, classes = {})
+// All four HTTP endpoints must work without an encryption bus consumer.
+@SpringBootTest(webEnvironment = MOCK, properties =
+        "chthonios.service.encryption.queue.uri.sdk=direct:unused-encryption-sdk?block=false")
 @AutoConfigureMockMvc
 public class EncryptionAlgorithmMatrixTests {
 
@@ -163,8 +166,10 @@ public class EncryptionAlgorithmMatrixTests {
         MvcResult encryptResult = mvc.perform(MockMvcRequestBuilders.post("/encrypt")
                         .content(rawPlaintext)
                         .contentType("text/plain")
+                        .queryParam("passphrase", "ignored-query-value")
                         .header(ENCRYPTION_PASSPHRASE, customPassphrase))
                 .andExpect(status().isOk())
+                .andExpect(header().doesNotExist(ENCRYPTION_PASSPHRASE))
                 .andReturn();
 
         String ciphertextJson = encryptResult.getResponse().getContentAsString();

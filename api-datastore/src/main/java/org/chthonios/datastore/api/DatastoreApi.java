@@ -1,7 +1,8 @@
 package org.chthonios.datastore.api;
 
 import org.chthonios.core.api.AbstractApi;
-import org.chthonios.datastore.sdk.Datastore;
+import org.apache.commons.lang3.StringUtils;
+import org.chthonios.datastore.service.DatastoreService;
 import io.swagger.v3.oas.annotations.*;
 import io.swagger.v3.oas.annotations.enums.ParameterIn;
 import io.swagger.v3.oas.annotations.info.Info;
@@ -12,20 +13,21 @@ import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.HashMap;
 import java.util.Map;
 
 import static org.chthonios.core.bus.Headers.*;
 import static org.chthonios.core.conf.Properties.AUDIENCE_DATASTORE;
 import static org.chthonios.core.conf.Properties.DATASTORE_API_PATH;
+import static org.chthonios.core.conf.Properties.DATASTORE_ITERATIONS_DEFAULT;
+import static org.chthonios.core.conf.Properties.DATASTORE_NAMESPACE_DEFAULT;
+import static org.chthonios.core.conf.Properties.DATASTORE_SEQUENCE_TYPE_DEFAULT;
 
 /**
- * API (http protocol-bridge) for the {@link org.chthonios.datastore.bus.DatastoreRoutes}.
+ * HTTP endpoints for the {@link DatastoreService}.
  *
  * @since 1.0.0
  */
@@ -37,7 +39,11 @@ import static org.chthonios.core.conf.Properties.DATASTORE_API_PATH;
 
 public class DatastoreApi extends AbstractApi {
 
-    Logger logger = LoggerFactory.getLogger(DatastoreApi.class);
+    private final DatastoreService datastore;
+
+    @Value(DATASTORE_ITERATIONS_DEFAULT) private String defaultIterations;
+    @Value(DATASTORE_NAMESPACE_DEFAULT) private String defaultNamespace;
+    @Value(DATASTORE_SEQUENCE_TYPE_DEFAULT) private String defaultSequenceType;
 
     @Value(AUDIENCE_DATASTORE)
     private String audience;
@@ -47,8 +53,9 @@ public class DatastoreApi extends AbstractApi {
         return audience;
     }
 
-    @Autowired
-    Datastore datastore;
+    public DatastoreApi(DatastoreService datastore) {
+        this.datastore = datastore;
+    }
 
     @PostMapping(value = "/put/{namespace}/{key}", consumes = {"text/plain", "text/plain;charset=UTF-8", "application/json"}, produces = {"application/json","text/plain"})
     @Operation(summary = "Puts a key value pair in a namespace",
@@ -84,7 +91,7 @@ public class DatastoreApi extends AbstractApi {
      * @param iterations the optional iteration count for the namespace passphrase (query parameter; header takes precedence)
      * @param content    the plain-text value to store
      * @return the stored value, formatted according to the request {@code Accept} header
-     * @throws Exception if namespace access is denied, the key is blank, or a bus error occurs
+     * @throws Exception if namespace access is denied, the key is blank, or the datastore operation fails
      */
     public Object postPut(HttpServletRequest request, HttpServletResponse response,
                 @PathVariable(name = "namespace") String namespace,
@@ -127,7 +134,7 @@ public class DatastoreApi extends AbstractApi {
      * @param salt       the optional salt for the namespace passphrase (query parameter; header takes precedence)
      * @param iterations the optional iteration count for the namespace passphrase (query parameter; header takes precedence)
      * @return the stored value, or an empty string if the key does not exist
-     * @throws Exception if namespace access is denied or a bus error occurs
+     * @throws Exception if namespace access is denied or the datastore operation fails
      */
     public Object getGetMap(HttpServletRequest request, HttpServletResponse response,
                   @PathVariable(name = "namespace") String namespace,
@@ -170,7 +177,7 @@ public class DatastoreApi extends AbstractApi {
      * @param salt       the optional salt for the namespace passphrase (query parameter; header takes precedence)
      * @param iterations the optional iteration count for the namespace passphrase (query parameter; header takes precedence)
      * @return the value that was removed, or an empty string if the key did not exist
-     * @throws Exception if namespace access is denied or a bus error occurs
+     * @throws Exception if namespace access is denied or the datastore operation fails
      */
     public String getRemove(HttpServletRequest request, HttpServletResponse response,
                   @PathVariable(name = "namespace") String namespace,
@@ -208,7 +215,7 @@ public class DatastoreApi extends AbstractApi {
      * @param passphrase the optional passphrase to access the namespace (query parameter; header takes precedence)
      * @param salt       the optional salt for the namespace passphrase (query parameter; header takes precedence)
      * @param iterations the optional iteration count for the namespace passphrase (query parameter; header takes precedence)
-     * @throws Exception if namespace access is denied or a bus error occurs
+     * @throws Exception if namespace access is denied or the datastore operation fails
      */
     public void getClear(HttpServletRequest request, HttpServletResponse response,
                  @PathVariable(name = "namespace") String namespace,
@@ -245,7 +252,7 @@ public class DatastoreApi extends AbstractApi {
      * @param salt       the optional salt for the namespace passphrase (query parameter; header takes precedence)
      * @param iterations the optional iteration count for the namespace passphrase (query parameter; header takes precedence)
      * @return all key-value pairs in the namespace serialised as a JSON object, or plain text
-     * @throws Exception if namespace access is denied or a bus error occurs
+     * @throws Exception if namespace access is denied or the datastore operation fails
      */
     public String getMap(HttpServletRequest request, HttpServletResponse response,
                @PathVariable(name = "namespace") String namespace,
@@ -288,7 +295,7 @@ public class DatastoreApi extends AbstractApi {
      * @param randomise  {@code "true"} to randomise the mnemonic word-pair rather than deriving it from the sequence
      * @param type       the sequence type: {@code numeric}, {@code base64}, or {@code base48}
      * @return the next sequence value, optionally prefixed with a mnemonic
-     * @throws Exception if namespace access is denied, the sequence type is invalid, or a bus error occurs
+     * @throws Exception if namespace access is denied, the sequence type is invalid, or the datastore operation fails
      */
     public String getSequence(HttpServletRequest request, HttpServletResponse response,
                     @PathVariable(name = "namespace") String namespace,
@@ -321,44 +328,69 @@ public class DatastoreApi extends AbstractApi {
      * @param salt     an optional salt value to produce a deterministic mnemonic; when {@code null} the mnemonic
      *                 is generated randomly
      * @return a two-word hyphen-separated mnemonic string (e.g. {@code happy-tiger})
-     * @throws Exception if a bus error occurs
+     * @throws Exception if the datastore operation fails
      */
     public String getMnemonic(HttpServletRequest request, HttpServletResponse response, @RequestParam(required = false, name = "salt") String salt) throws Exception {
         return formatResponseContent(request, response, mnemonic (request, response,salt));
     }
 
+    private record Namespace(String name, String passphrase, String salt, String iterations) {}
+
+    private Namespace resolveNamespace(HttpServletRequest request, String namespace, String secret, String salt, String iterations) {
+        String name = StringUtils.defaultIfEmpty(headerOrParameter(request, DATASTORE_NAMESPACE, namespace), defaultNamespace);
+        return new Namespace(name,
+                StringUtils.defaultIfEmpty(headerOrParameter(request, ENCRYPTION_PASSPHRASE, secret), name),
+                StringUtils.defaultIfEmpty(headerOrParameter(request, ENCRYPTION_SALT, salt), name),
+                StringUtils.defaultIfEmpty(headerOrParameter(request, ENCRYPTION_ITERATIONS, iterations), defaultIterations));
+    }
+
+    private String headerOrParameter(HttpServletRequest request, String name, String parameter) {
+        String header = request.getHeader(name);
+        return header == null ? parameter : header;
+    }
+
+    private Map<String, String> responseHeaders(HttpServletRequest request, String operation, String namespace) throws Exception {
+        clear();
+        var headers = new HashMap<String, String>();
+        headers.put(CORRELATION_ID, request.getHeader(CORRELATION_ID));
+        headers.put(DATASTORE_OPERATION, operation);
+        headers.put(DATASTORE_NAMESPACE, namespace);
+        headers.put(DATASTORE_SEQUENCE_TYPE, defaultSequenceType);
+        return headers;
+    }
+
     /**
-     * Delegates a put operation to the {@link org.chthonios.datastore.sdk.Datastore} SDK, preferring
+     * Delegates a put operation to the {@link DatastoreService}, preferring
      * request headers over the supplied method arguments for namespace, key, and encryption credentials.
      *
      * @param request    the HTTP request whose headers are inspected for overrides
-     * @param response   the HTTP response to which bus reply headers are applied
+     * @param response   the HTTP response to which operation headers are applied
      * @param namespace  the datastore namespace (overridden by {@code x-chth-datastore-namespace} header)
      * @param secret     the passphrase for the namespace (overridden by {@code x-chth-encryption-passphrase} header)
      * @param salt       the encryption salt (overridden by {@code x-chth-encryption-salt} header)
      * @param iterations the iteration count (overridden by {@code x-chth-encryption-iterations} header)
      * @param key        the datastore key (overridden by {@code x-chth-datastore-key} header)
      * @param value      the value to store
-     * @return the stored value as returned by the bus
+     * @return the stored value
      * @throws Exception if the datastore service returns an error
      */
     public Object put (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations, String key, Object value) throws Exception {
-        return withRequestContext(response, datastore.put (
-                request.getHeader(DATASTORE_NAMESPACE) != null ? request.getHeader(DATASTORE_NAMESPACE) : namespace,
-                request.getHeader(ENCRYPTION_PASSPHRASE) != null ? request.getHeader(ENCRYPTION_PASSPHRASE) : secret,
-                request.getHeader(ENCRYPTION_SALT) != null ? request.getHeader(ENCRYPTION_SALT) : salt,
-                request.getHeader(ENCRYPTION_ITERATIONS) != null ? request.getHeader(ENCRYPTION_ITERATIONS) : iterations,
-                request.getHeader(DATASTORE_KEY) != null ? request.getHeader(DATASTORE_KEY) : key,
-                value
-        )).getBody();
+        var ns = resolveNamespace(request, namespace, secret, salt, iterations);
+        var headers = responseHeaders(request, DATASTORE_OPERATION_PUT, ns.name());
+        String selectedKey = headerOrParameter(request, DATASTORE_KEY, key);
+        headers.put(DATASTORE_KEY, selectedKey);
+        return withRequestContext(response, headers, () -> {
+            datastore.put(ns.name(), ns.passphrase(), ns.salt(), ns.iterations(), selectedKey, storedValue(value));
+            return value;
+        });
     }
 
     /**
-     * Delegates a get operation to the {@link org.chthonios.datastore.sdk.Datastore} SDK, preferring
+     * Delegates a get operation to the {@link DatastoreService}, preferring
      * request headers over the supplied method arguments for namespace, key, and encryption credentials.
      *
      * @param request    the HTTP request whose headers are inspected for overrides
-     * @param response   the HTTP response to which bus reply headers are applied
+     * @param response   the HTTP response to which operation headers are applied
      * @param namespace  the datastore namespace (overridden by {@code x-chth-datastore-namespace} header)
      * @param secret     the passphrase for the namespace (overridden by {@code x-chth-encryption-passphrase} header)
      * @param salt       the encryption salt (overridden by {@code x-chth-encryption-salt} header)
@@ -368,21 +400,20 @@ public class DatastoreApi extends AbstractApi {
      * @throws Exception if the datastore service returns an error
      */
     protected Object get (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations, String key)throws Exception {
-        return withRequestContext(response, datastore.get (
-                request.getHeader(DATASTORE_NAMESPACE) != null ? request.getHeader(DATASTORE_NAMESPACE) : namespace,
-                request.getHeader(ENCRYPTION_PASSPHRASE) != null ? request.getHeader(ENCRYPTION_PASSPHRASE) : secret,
-                request.getHeader(ENCRYPTION_SALT) != null ? request.getHeader(ENCRYPTION_SALT) : salt,
-                request.getHeader(ENCRYPTION_ITERATIONS) != null ? request.getHeader(ENCRYPTION_ITERATIONS) : iterations,
-                request.getHeader(DATASTORE_KEY) != null ? request.getHeader(DATASTORE_KEY) : key
-        )).getBody();
+        var ns = resolveNamespace(request, namespace, secret, salt, iterations);
+        var headers = responseHeaders(request, DATASTORE_OPERATION_GET, ns.name());
+        String selectedKey = headerOrParameter(request, DATASTORE_KEY, key);
+        headers.put(DATASTORE_KEY, selectedKey);
+        return withRequestContext(response, headers,
+                () -> responseValue(datastore.get(ns.name(), ns.passphrase(), ns.salt(), ns.iterations(), selectedKey)));
     }
 
     /**
-     * Delegates a remove operation to the {@link org.chthonios.datastore.sdk.Datastore} SDK, preferring
+     * Delegates a remove operation to the {@link DatastoreService}, preferring
      * request headers over the supplied method arguments for namespace, key, and encryption credentials.
      *
      * @param request    the HTTP request whose headers are inspected for overrides
-     * @param response   the HTTP response to which bus reply headers are applied
+     * @param response   the HTTP response to which operation headers are applied
      * @param namespace  the datastore namespace (overridden by {@code x-chth-datastore-namespace} header)
      * @param secret     the passphrase for the namespace (overridden by {@code x-chth-encryption-passphrase} header)
      * @param salt       the encryption salt (overridden by {@code x-chth-encryption-salt} header)
@@ -392,21 +423,20 @@ public class DatastoreApi extends AbstractApi {
      * @throws Exception if the datastore service returns an error
      */
     protected String remove (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations, String key) throws Exception {
-        return withRequestContext(response, datastore.remove(
-                request.getHeader(DATASTORE_NAMESPACE) != null ? request.getHeader(DATASTORE_NAMESPACE) : namespace,
-                request.getHeader(ENCRYPTION_PASSPHRASE) != null ? request.getHeader(ENCRYPTION_PASSPHRASE) : secret,
-                request.getHeader(ENCRYPTION_SALT) != null ? request.getHeader(ENCRYPTION_SALT) : salt,
-                request.getHeader(ENCRYPTION_ITERATIONS) != null ? request.getHeader(ENCRYPTION_ITERATIONS) : iterations,
-                request.getHeader(DATASTORE_KEY) != null ? request.getHeader(DATASTORE_KEY) : key
-        )).getBody();
+        var ns = resolveNamespace(request, namespace, secret, salt, iterations);
+        var headers = responseHeaders(request, DATASTORE_OPERATION_REMOVE, ns.name());
+        String selectedKey = headerOrParameter(request, DATASTORE_KEY, key);
+        headers.put(DATASTORE_KEY, selectedKey);
+        return withRequestContext(response, headers,
+                () -> datastore.remove(ns.name(), ns.passphrase(), ns.salt(), ns.iterations(), selectedKey));
     }
 
     /**
-     * Delegates a clear operation to the {@link org.chthonios.datastore.sdk.Datastore} SDK, preferring
+     * Delegates a clear operation to the {@link DatastoreService}, preferring
      * request headers over the supplied method arguments for namespace and encryption credentials.
      *
      * @param request    the HTTP request whose headers are inspected for overrides
-     * @param response   the HTTP response to which bus reply headers are applied
+     * @param response   the HTTP response to which operation headers are applied
      * @param namespace  the datastore namespace to clear (overridden by {@code x-chth-datastore-namespace} header)
      * @param secret     the passphrase for the namespace (overridden by {@code x-chth-encryption-passphrase} header)
      * @param salt       the encryption salt (overridden by {@code x-chth-encryption-salt} header)
@@ -414,20 +444,20 @@ public class DatastoreApi extends AbstractApi {
      * @throws Exception if the datastore service returns an error
      */
     protected void clear (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations) throws Exception {
-        withRequestContext(response, datastore.clear(
-                request.getHeader(DATASTORE_NAMESPACE) != null ? request.getHeader(DATASTORE_NAMESPACE) : namespace,
-                request.getHeader(ENCRYPTION_PASSPHRASE) != null ? request.getHeader(ENCRYPTION_PASSPHRASE) : secret,
-                request.getHeader(ENCRYPTION_SALT) != null ? request.getHeader(ENCRYPTION_SALT) : salt,
-                request.getHeader(ENCRYPTION_ITERATIONS) != null ? request.getHeader(ENCRYPTION_ITERATIONS) : iterations
-        )).getBody();
+        var ns = resolveNamespace(request, namespace, secret, salt, iterations);
+        var headers = responseHeaders(request, DATASTORE_OPERATION_CLEAR, ns.name());
+        withRequestContext(response, headers, () -> {
+            datastore.clear(ns.name(), ns.passphrase(), ns.salt(), ns.iterations());
+            return null;
+        });
     }
 
     /**
-     * Delegates a map operation to the {@link org.chthonios.datastore.sdk.Datastore} SDK, preferring
+     * Delegates a map operation to the {@link DatastoreService}, preferring
      * request headers over the supplied method arguments for namespace and encryption credentials.
      *
      * @param request    the HTTP request whose headers are inspected for overrides
-     * @param response   the HTTP response to which bus reply headers are applied
+     * @param response   the HTTP response to which operation headers are applied
      * @param namespace  the datastore namespace to read (overridden by {@code x-chth-datastore-namespace} header)
      * @param secret     the passphrase for the namespace (overridden by {@code x-chth-encryption-passphrase} header)
      * @param salt       the encryption salt (overridden by {@code x-chth-encryption-salt} header)
@@ -436,20 +466,18 @@ public class DatastoreApi extends AbstractApi {
      * @throws Exception if the datastore service returns an error
      */
     protected Map<String,Object> map (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations) throws Exception {
-        return withRequestContext(response, datastore.map(
-                request.getHeader(DATASTORE_NAMESPACE) != null? request.getHeader(DATASTORE_NAMESPACE):namespace,
-                request.getHeader(ENCRYPTION_PASSPHRASE) != null? request.getHeader(ENCRYPTION_PASSPHRASE):secret,
-                request.getHeader(ENCRYPTION_SALT) != null? request.getHeader(ENCRYPTION_SALT):salt,
-                request.getHeader(ENCRYPTION_ITERATIONS) != null? request.getHeader(ENCRYPTION_ITERATIONS) :iterations
-        )).getBody();
+        var ns = resolveNamespace(request, namespace, secret, salt, iterations);
+        var headers = responseHeaders(request, DATASTORE_OPERATION_MAP, ns.name());
+        return withRequestContext(response, headers,
+                () -> datastore.map(ns.name(), ns.passphrase(), ns.salt(), ns.iterations()));
     }
 
     /**
-     * Delegates a sequence increment operation to the {@link org.chthonios.datastore.sdk.Datastore} SDK,
+     * Delegates a sequence increment operation to the {@link DatastoreService},
      * preferring request headers over the supplied method arguments for all parameters.
      *
      * @param request    the HTTP request whose headers are inspected for overrides
-     * @param response   the HTTP response to which bus reply headers are applied
+     * @param response   the HTTP response to which operation headers are applied
      * @param namespace  the namespace that owns the sequence (overridden by header)
      * @param secret     the passphrase for the namespace (overridden by header)
      * @param salt       the encryption salt (overridden by header)
@@ -461,32 +489,36 @@ public class DatastoreApi extends AbstractApi {
      * @throws Exception if the datastore service returns an error
      */
     protected String sequence (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations, String type, String mnemonic, String randomise) throws Exception {
-        return withRequestContext(response, datastore.sequence(
-                request.getHeader(DATASTORE_NAMESPACE) != null? request.getHeader(DATASTORE_NAMESPACE):namespace,
-                request.getHeader(ENCRYPTION_PASSPHRASE) != null? request.getHeader(ENCRYPTION_PASSPHRASE):secret,
-                request.getHeader(ENCRYPTION_SALT) != null? request.getHeader(ENCRYPTION_SALT):salt,
-                request.getHeader(ENCRYPTION_ITERATIONS) != null? request.getHeader(ENCRYPTION_ITERATIONS) :iterations,
-                request.getHeader(DATASTORE_SEQUENCE_TYPE) != null? request.getHeader(DATASTORE_SEQUENCE_TYPE) :type,
-                request.getHeader(DATASTORE_SEQUENCE_MNEMONIC) != null? request.getHeader(DATASTORE_SEQUENCE_MNEMONIC) :mnemonic,
-                request.getHeader(DATASTORE_SEQUENCE_MNEMONIC_RANDOM) != null? request.getHeader(DATASTORE_SEQUENCE_MNEMONIC_RANDOM) :randomise
-        )).getBody();
+        var ns = resolveNamespace(request, namespace, secret, salt, iterations);
+        var headers = responseHeaders(request, DATASTORE_OPERATION_SEQUENCE, ns.name());
+        String sequenceType = StringUtils.defaultIfEmpty(headerOrParameter(request, DATASTORE_SEQUENCE_TYPE, type), defaultSequenceType);
+        String mnemonicFlag = headerOrParameter(request, DATASTORE_SEQUENCE_MNEMONIC, mnemonic);
+        String randomFlag = headerOrParameter(request, DATASTORE_SEQUENCE_MNEMONIC_RANDOM, randomise);
+        headers.put(DATASTORE_SEQUENCE_TYPE, sequenceType);
+        if (mnemonicFlag != null) headers.put(DATASTORE_SEQUENCE_MNEMONIC, mnemonicFlag);
+        if (randomFlag != null) headers.put(DATASTORE_SEQUENCE_MNEMONIC_RANDOM, randomFlag);
+        return withRequestContext(response, headers,
+                () -> datastore.increment(ns.name(), ns.passphrase(), ns.salt(), ns.iterations(),
+                        sequenceType, mnemonicFlag, Boolean.parseBoolean(randomFlag)));
     }
 
     /**
-     * Delegates a mnemonic generation request to the {@link org.chthonios.datastore.sdk.Datastore} SDK,
+     * Delegates a mnemonic generation request to the {@link DatastoreService},
      * preferring the {@code x-chth-datastore-sequence-mnemonic-salt} header over the supplied salt argument.
      *
      * @param request  the HTTP request whose headers are inspected for overrides
-     * @param response the HTTP response to which bus reply headers are applied
+     * @param response the HTTP response to which operation headers are applied
      * @param salt     an optional salt for deterministic mnemonic generation (overridden by header); when
      *                 {@code null} the mnemonic is generated randomly
      * @return a two-word hyphen-separated mnemonic string
      * @throws Exception if the datastore service returns an error
      */
     protected String mnemonic (HttpServletRequest request, HttpServletResponse response, String salt) throws Exception {
-        return withRequestContext(response, datastore.mnemonic(
-                request.getHeader(DATASTORE_SEQUENCE_MNEMONIC_SALT) != null? request.getHeader(DATASTORE_SEQUENCE_MNEMONIC_SALT):salt
-        )).getBody();
+        var headers = responseHeaders(request, DATASTORE_OPERATION_MNEMONIC, defaultNamespace);
+        String mnemonicSalt = headerOrParameter(request, DATASTORE_SEQUENCE_MNEMONIC_SALT, salt);
+        if (mnemonicSalt != null) headers.put(DATASTORE_SEQUENCE_MNEMONIC_SALT, mnemonicSalt);
+        return withRequestContext(response, headers,
+                () -> datastore.mnemonic(mnemonicSalt));
     }
 
 }

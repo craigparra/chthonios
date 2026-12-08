@@ -1,6 +1,7 @@
 package org.chthonios.core.api;
 
 import org.chthonios.core.sdk.Policy;
+import tools.jackson.core.JacksonException;
 import tools.jackson.core.JsonParser;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
@@ -299,6 +300,25 @@ public abstract class AbstractApi {
         return result;
     }
 
+    protected String storedValue(Object value) throws Exception {
+        return value instanceof String text ? text : toJson(value);
+    }
+
+    // Single-value reads from string-backed stores expose JSON objects and preserve plain text.
+    protected Object responseValue(String value) {
+        if (value == null || "null".equals(value.strip())) {
+            return null;
+        }
+        if (value.stripLeading().startsWith("{")) {
+            try {
+                return objectMapper.readValue(value, Map.class);
+            } catch (JacksonException ignored) {
+                // Plain text may also begin with a brace.
+            }
+        }
+        return value;
+    }
+
     /**
      * Deserialises a JSON string into a {@link String} value.
      *
@@ -573,7 +593,7 @@ public abstract class AbstractApi {
             headers.keySet().removeIf(key -> key.contains("secret") || key.contains("password") || key.contains("passphrase")
                     || IAM_TOKEN.equals(key) || IAM_AUTH_DETAILS.equals(key) || IAM_AUTH_SUBJECT.equals(key));
 
-            headers.computeIfAbsent(CORRELATION_ID, key -> UUID.randomUUID().toString());
+            ThreadLocalState.putCorrelationId(headers.computeIfAbsent(CORRELATION_ID, key -> UUID.randomUUID().toString()));
 
             headers.forEach(response::setHeader);
             return operation.call();

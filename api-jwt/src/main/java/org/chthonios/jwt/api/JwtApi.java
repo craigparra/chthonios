@@ -1,7 +1,10 @@
 package org.chthonios.jwt.api;
 
 import org.chthonios.core.api.AbstractApi;
-import org.chthonios.jwt.sdk.Jwt;
+import org.chthonios.jwt.service.TokenIssuerService;
+import io.jsonwebtoken.JwtBuilder;
+import org.apache.commons.lang3.StringUtils;
+import tools.jackson.core.type.TypeReference;
 import io.swagger.v3.oas.annotations.ExternalDocumentation;
 import io.swagger.v3.oas.annotations.OpenAPIDefinition;
 import io.swagger.v3.oas.annotations.Operation;
@@ -16,15 +19,16 @@ import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.annotation.CrossOrigin;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 
 import static org.chthonios.core.bus.Headers.*;
 import static org.chthonios.core.conf.Properties.*;
@@ -35,8 +39,7 @@ import static org.chthonios.core.conf.Properties.*;
  * <p>Provides three endpoints: issuing a signed JWT, verifying and parsing a signed JWT's
  * claims, and exporting the issuer's public/private signing keys. Each endpoint accepts
  * parameters either as query-string values or as HTTP headers; headers take precedence
- * when both are supplied. Delegates all cryptographic work to the {@link Jwt} SDK client,
- * which routes requests through the Apache Camel JWT bus route.</p>
+ * when both are supplied. Delegates signing, verification and key export to {@link TokenIssuerService}.</p>
  *
  * @since 1.0.0
  */
@@ -47,7 +50,7 @@ import static org.chthonios.core.conf.Properties.*;
 @CrossOrigin()
 public class JwtApi extends AbstractApi {
 
-    Logger logger = LoggerFactory.getLogger(JwtApi.class);
+    private final TokenIssuerService tokenIssuerService;
 
     @Value(AUDIENCE_JWT)
     private String audience;
@@ -57,7 +60,9 @@ public class JwtApi extends AbstractApi {
         return audience;
     }
 
-    @Autowired Jwt jwt;
+    public JwtApi(TokenIssuerService tokenIssuerService) {
+        this.tokenIssuerService = tokenIssuerService;
+    }
 
     @Operation(summary = "Get signed JSON Web Token",
             description= "Gets a signed JSON Web Token for a nominated issuer, with the provided claims.")
@@ -256,11 +261,7 @@ public class JwtApi extends AbstractApi {
     }
 
     /**
-     * Protected delegation method that issues a signed JWT via the {@link Jwt} SDK client.
-     *
-     * <p>Header values take precedence over query-string parameters for each JWT claim.
-     * The response headers returned by the bus route are propagated to the HTTP response
-     * via {@code setHttpResponseHeaders}.</p>
+     * Issues a signed JWT. Request headers take precedence over query parameters.
      *
      * @param request     the incoming HTTP request, used to read JWT headers
      * @param response    the HTTP response, used to set JWT output headers
@@ -280,26 +281,39 @@ public class JwtApi extends AbstractApi {
      * @throws Exception if signing fails or the issuer passphrase is invalid
      */
     public String issueSignedToken (HttpServletRequest request, HttpServletResponse response, String issuer, String passphrase, String algorithm, String content, String contentType, String subject, String audience, String id, String issuedAt, String expiration, String notBefore, String claims) throws Exception {
-        return withRequestContext(response, jwt.issueSignedToken(
-                request.getHeader(JWT_ISSUER) != null ? request.getHeader(JWT_ISSUER) : issuer,
-                request.getHeader(JWT_ISSUER_PASSPHRASE) != null ?  request.getHeader(JWT_ISSUER_PASSPHRASE) : passphrase,
-                request.getHeader(JWT_ALGORITHM) != null  ? request.getHeader(JWT_ALGORITHM) : algorithm,
-                request.getHeader(JWT_CONTENT) != null ?  request.getHeader(JWT_CONTENT) : content,
-                request.getHeader(JWT_CONTENT_TYPE) != null ? request.getHeader(JWT_CONTENT_TYPE) : contentType,
-                request.getHeader(JWT_SUBJECT) != null ? request.getHeader(JWT_SUBJECT) : subject,
-                request.getHeader(JWT_AUDIENCE) != null ? request.getHeader(JWT_AUDIENCE) : audience,
-                request.getHeader(JWT_ID) != null ? request.getHeader(JWT_ID) : id,
-                request.getHeader(JWT_ISSUED_AT) != null ? request.getHeader(JWT_ISSUED_AT) : issuedAt,
-                request.getHeader(JWT_EXPIRATION) != null ? request.getHeader(JWT_EXPIRATION) : expiration,
-                request.getHeader(JWT_NOT_BEFORE) != null ? request.getHeader(JWT_NOT_BEFORE) : notBefore,
-                request.getHeader(JWT_CLAIMS) != null ? request.getHeader(JWT_CLAIMS) : claims)).getBody();
+        var signing = signingParameters(request, issuer, passphrase, algorithm);
+        var input = new HashMap<String, String>();
+        putParameter(input, request, JWT_CONTENT, content);
+        putParameter(input, request, JWT_CONTENT_TYPE, contentType);
+        putParameter(input, request, JWT_SUBJECT, subject);
+        putParameter(input, request, JWT_AUDIENCE, audience);
+        putParameter(input, request, JWT_ID, id);
+        putParameter(input, request, JWT_ISSUED_AT, issuedAt);
+        putParameter(input, request, JWT_EXPIRATION, expiration);
+        putParameter(input, request, JWT_NOT_BEFORE, notBefore);
+        putParameter(input, request, JWT_CLAIMS, claims);
+
+        return withRequestContext(response, responseHeaders(request, signing, JWT_OPERATION_ISSUE_SIGNED_TOKEN), () -> {
+            Map<String, Object> issued;
+            if (StringUtils.isNotEmpty(input.get(JWT_CONTENT_TYPE))) {
+                issued = tokenIssuerService.issueToken(signing.issuer(), signing.passphrase(), signing.algorithm(),
+                        input.getOrDefault(JWT_CONTENT, ""), input.get(JWT_CONTENT_TYPE));
+            } else {
+                List<String> audiences = optionalJson(input.get(JWT_AUDIENCE), new TypeReference<>() {});
+                Map<String, Object> customClaims = optionalJson(input.get(JWT_CLAIMS), new TypeReference<>() {});
+                issued = tokenIssuerService.issueToken(signing.issuer(), signing.passphrase(), signing.algorithm(),
+                        input.get(JWT_SUBJECT), audiences, input.get(JWT_ID), timestamp(input.get(JWT_ISSUED_AT)),
+                        timestamp(input.get(JWT_EXPIRATION)), timestamp(input.get(JWT_NOT_BEFORE)), customClaims);
+                input.put(JWT_CLAIMS, toJson(((JwtBuilder) issued.get("jwtBuilder")).claims()));
+            }
+            input.put(JWT_HEADER, toJson(((JwtBuilder) issued.get("jwtBuilder")).header()));
+            input.forEach(response::setHeader);
+            return (String) issued.get("token");
+        });
     }
 
     /**
-     * Protected delegation method that verifies and parses a signed JWT's claims via the {@link Jwt} SDK client.
-     *
-     * <p>Header values take precedence over query-string parameters. The bus response headers
-     * are propagated to the HTTP response via {@code setHttpResponseHeaders}.</p>
+     * Verifies and parses a signed JWT's claims. Request headers take precedence over query parameters.
      *
      * @param request    the incoming HTTP request, used to read JWT headers
      * @param response   the HTTP response, used to set JWT output headers
@@ -311,19 +325,18 @@ public class JwtApi extends AbstractApi {
      * @throws Exception if verification fails, the token is expired, or parsing fails
      */
     public Object getSignedClaims (HttpServletRequest request, HttpServletResponse response, String issuer, String passphrase, String algorithm, String token) throws Exception {
-        return withRequestContext(response, jwt.getSignedClaims(
-                request.getHeader(JWT_ISSUER) != null ? request.getHeader(JWT_ISSUER) : issuer,
-                request.getHeader(JWT_ISSUER_PASSPHRASE) != null ? request.getHeader(JWT_ISSUER_PASSPHRASE) : passphrase,
-                request.getHeader(JWT_ALGORITHM) != null ? request.getHeader(JWT_ALGORITHM)  : algorithm,
-                request.getHeader(JWT_TOKEN)!= null  ? request.getHeader(JWT_TOKEN) :token
-        )).getBody();
+        var signing = signingParameters(request, issuer, passphrase, algorithm);
+        String compactToken = headerOrParameter(request, JWT_TOKEN, token);
+        return withRequestContext(response, responseHeaders(request, signing, JWT_OPERATION_GET_SIGNED_CLAIMS), () -> {
+            Object verified = tokenIssuerService.getIssuedClaims(signing.issuer(), signing.passphrase(), signing.algorithm(), compactToken);
+            response.setHeader(JWT_CLAIMS, toJson(verified));
+            response.setHeader(JWT_TOKEN, compactToken);
+            return verified;
+        });
     }
 
     /**
-     * Protected delegation method that retrieves the issuer's signing keys via the {@link Jwt} SDK client.
-     *
-     * <p>Header values take precedence over query-string parameters. The bus response headers
-     * are propagated to the HTTP response via {@code setHttpResponseHeaders}.</p>
+     * Retrieves the issuer's signing keys. Request headers take precedence over query parameters.
      *
      * @param request    the incoming HTTP request, used to read JWT headers
      * @param response   the HTTP response, used to set JWT output headers
@@ -334,11 +347,47 @@ public class JwtApi extends AbstractApi {
      * @throws Exception if the issuer passphrase is invalid or key export fails
      */
     public String getIssuerKeys (HttpServletRequest request, HttpServletResponse response, String issuer, String passphrase, String algorithm) throws Exception {
-        return withRequestContext(response, jwt.getIssuerKeys(
-                request.getHeader(JWT_ISSUER) != null? request.getHeader(JWT_ISSUER):issuer,
-                request.getHeader(JWT_ISSUER_PASSPHRASE) != null? request.getHeader(JWT_ISSUER_PASSPHRASE):passphrase,
-                request.getHeader(JWT_ALGORITHM) != null? request.getHeader(JWT_ALGORITHM):algorithm
-        )).getBody();
+        var signing = signingParameters(request, issuer, passphrase, algorithm);
+        return withRequestContext(response, responseHeaders(request, signing, JWT_OPERATION_GET_ISSUER_KEYS),
+                () -> tokenIssuerService.getIssuerKeys(signing.issuer(), signing.passphrase(), signing.algorithm()));
     }
 
+    private record SigningParameters(String issuer, String passphrase, String algorithm) {}
+
+    private SigningParameters signingParameters(HttpServletRequest request, String issuer, String passphrase, String algorithm) {
+        String name = StringUtils.defaultIfEmpty(headerOrParameter(request, JWT_ISSUER, issuer), "default");
+        return new SigningParameters(name,
+                StringUtils.defaultIfEmpty(headerOrParameter(request, JWT_ISSUER_PASSPHRASE, passphrase), name),
+                StringUtils.defaultIfEmpty(headerOrParameter(request, JWT_ALGORITHM, algorithm), "HS256"));
+    }
+
+    private Map<String, String> responseHeaders(HttpServletRequest request, SigningParameters signing, String operation) throws Exception {
+        clear();
+        var headers = new HashMap<String, String>();
+        headers.put(CORRELATION_ID, request.getHeader(CORRELATION_ID));
+        headers.put(JWT_OPERATION, operation);
+        headers.put(JWT_ISSUER, signing.issuer());
+        headers.put(JWT_ALGORITHM, signing.algorithm());
+        return headers;
+    }
+
+    private String headerOrParameter(HttpServletRequest request, String header, String parameter) {
+        String value = request.getHeader(header);
+        return value == null ? parameter : value;
+    }
+
+    private void putParameter(Map<String, String> input, HttpServletRequest request, String header, String parameter) {
+        String value = headerOrParameter(request, header, parameter);
+        if (value != null) {
+            input.put(header, value);
+        }
+    }
+
+    private <T> T optionalJson(String json, TypeReference<T> type) {
+        return StringUtils.isEmpty(json) ? null : objectMapper.readValue(json, type);
+    }
+
+    private Long timestamp(String value) {
+        return value == null ? null : Long.valueOf(value);
+    }
 }

@@ -21,12 +21,17 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 
+import static org.chthonios.core.bus.Headers.CORRELATION_ID;
+import static org.chthonios.core.bus.Headers.DATASTORE_KEY;
+import static org.chthonios.core.bus.Headers.ENCRYPTION_PASSPHRASE;
 import static org.chthonios.core.bus.Headers.POLICY_AUDIENCE;
 import static org.chthonios.core.conf.Components.PACKAGE_CORE_CONF_JACKSON;
 import static org.chthonios.core.conf.Components.PACKAGE_ENCRYPTION_SERVICE;
 import static org.chthonios.core.conf.Properties.PROFILE_IN_MEMORY;
 import static org.springframework.boot.test.context.SpringBootTest.WebEnvironment.MOCK;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest(webEnvironment = MOCK,classes = {})
@@ -48,7 +53,34 @@ public class DatastoreTests {
 
     @AfterEach
     public void cleanup() throws Exception {
-        datastore.clear("ns","ns","ns","1");
+        mvc.perform(MockMvcRequestBuilders.get("/clear/ns")).andExpect(status().isOk());
+    }
+
+    @Test
+    public void storedJsonKeepsItsHttpRepresentation() throws Exception {
+        String payload = "{\"items\":[1,2]}";
+        mvc.perform(MockMvcRequestBuilders.post("/put/ns/ignored")
+                        .header(DATASTORE_KEY, "document")
+                        .queryParam("passphrase", "ignored")
+                        .header(ENCRYPTION_PASSPHRASE, "ns")
+                        .header(CORRELATION_ID, "datastore-test")
+                        .contentType("application/json").content(payload))
+                .andExpect(status().isOk())
+                .andExpect(content().json(payload))
+                .andExpect(header().string(DATASTORE_KEY, "document"))
+                .andExpect(header().string(CORRELATION_ID, "datastore-test"))
+                .andExpect(header().doesNotExist(ENCRYPTION_PASSPHRASE));
+
+        mvc.perform(MockMvcRequestBuilders.get("/get/ns/document").queryParam("passphrase", "wrong"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(MockMvcRequestBuilders.get("/get/ns/document"))
+                .andExpect(status().isOk()).andExpect(content().json(payload));
+        mvc.perform(MockMvcRequestBuilders.get("/map/ns"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.document").value(payload));
+        mvc.perform(MockMvcRequestBuilders.get("/remove/ns/document").accept("text/plain"))
+                .andExpect(status().isOk()).andExpect(content().string(payload));
+        mvc.perform(MockMvcRequestBuilders.get("/get/ns/document").accept("text/plain"))
+                .andExpect(status().isOk()).andExpect(content().string(""));
     }
 
     @Test

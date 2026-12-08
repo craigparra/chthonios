@@ -2,8 +2,8 @@ package org.chthonios.iam.api;
 
 import org.chthonios.core.model.auth.AuthenticationDetails;
 import org.chthonios.core.api.AbstractApi;
-import org.chthonios.iam.bus.IamRoutes;
-import org.chthonios.iam.sdk.Iam;
+import org.apache.commons.lang3.StringUtils;
+import org.chthonios.iam.service.IamService;
 import org.chthonios.iam.model.IssueTokenRequest;
 import org.chthonios.iam.model.PersonalAccessToken;
 import io.swagger.v3.oas.annotations.ExternalDocumentation;
@@ -20,18 +20,20 @@ import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.Callable;
 
 import static org.chthonios.core.bus.Headers.*;
 import static org.chthonios.core.conf.Properties.*;
 
 /**
- * API (HTTP protocol bridge) for the {@link IamRoutes}.
+ * HTTP endpoints for {@link IamService} and operation-specific IAM policy checks.
  *
  * @since 1.0.0
  */
@@ -50,8 +52,11 @@ public class IamApi extends AbstractApi {
         return audience;
     }
 
-    @Autowired
-    Iam iam;
+    private final IamService iam;
+
+    public IamApi(IamService iam) {
+        this.iam = iam;
+    }
 
     @GetMapping(value = "/auth/token", produces = {"application/json", "text/plain"})
     @Operation(summary = "Authenticated Token",
@@ -121,7 +126,7 @@ public class IamApi extends AbstractApi {
      * @param response  the outgoing HTTP servlet response
      * @param token     optional token query parameter (overridden by {@code x-chth-iam-token} header)
      * @param algorithm JWT signing algorithm used when the token was issued
-     * @return the verified token string
+     * @return an empty body on successful verification
      * @throws Exception if token verification fails or the token is expired/invalid
      */
     public String getVerifyToken(HttpServletRequest request, HttpServletResponse response,
@@ -263,7 +268,7 @@ public class IamApi extends AbstractApi {
      * @param request  the incoming HTTP servlet request (carries authorising token header)
      * @param response the outgoing HTTP servlet response
      * @param id       the unique identifier of the personal access token to revoke
-     * @return an empty response body on success
+     * @return the requested token ID on success
      * @throws Exception if the authorising token is invalid, or the token to revoke is not found
      */
     public String postRevokePersonalAccessToken(HttpServletRequest request, HttpServletResponse response, @PathVariable(name = "id") String id) throws Exception {
@@ -271,7 +276,7 @@ public class IamApi extends AbstractApi {
     }
 
     /**
-     * Delegates token issuance to the IAM SDK, preferring header values over query parameters.
+     * Delegates token issuance to the IAM service, preferring header values over query parameters.
      *
      * @param request       the incoming HTTP servlet request
      * @param response      the outgoing HTTP servlet response
@@ -285,39 +290,46 @@ public class IamApi extends AbstractApi {
      * @throws Exception if authentication or token issuance fails
      */
     protected String getAuthenticatedToken(HttpServletRequest request, HttpServletResponse response, String username, String password, String tokenType, String tokenTtl, String tokenIdle, String jwtAlgorithm) throws Exception {
-        return formatResponseContent(request, response, withRequestContext(response, iam.getAuthenticatedToken(
-                request.getHeader("authorization"),
-                request.getHeader(IAM_USERNAME) != null ? request.getHeader(IAM_USERNAME) : username,
-                request.getHeader(IAM_PASSWORD) != null ? request.getHeader(IAM_PASSWORD) : password,
-                request.getHeader(IAM_TOKEN_TYPE) != null ? request.getHeader(IAM_TOKEN_TYPE) : tokenType,
-                request.getHeader(IAM_TOKEN_TTL) != null ? request.getHeader(IAM_TOKEN_TTL) : tokenTtl,
-                request.getHeader(IAM_TOKEN_IDLE) != null ? request.getHeader(IAM_TOKEN_IDLE) : tokenIdle,
-                request.getHeader(JWT_ALGORITHM) != null ? request.getHeader(JWT_ALGORITHM) : jwtAlgorithm
-        )).getBody());
+        var headers = operationHeaders(request, IAM_OPERATION_AUTH);
+        String principal = headerOrParameter(request, IAM_USERNAME, username);
+        String type = headerOrParameter(request, IAM_TOKEN_TYPE, tokenType);
+        String ttl = headerOrParameter(request, IAM_TOKEN_TTL, tokenTtl);
+        String idle = headerOrParameter(request, IAM_TOKEN_IDLE, tokenIdle);
+        String algorithm = headerOrParameter(request, JWT_ALGORITHM, jwtAlgorithm);
+        putIfPresent(headers, IAM_USERNAME, principal);
+        putIfPresent(headers, IAM_TOKEN_TYPE, type);
+        putIfPresent(headers, IAM_TOKEN_TTL, ttl);
+        putIfPresent(headers, IAM_TOKEN_IDLE, idle);
+        putIfPresent(headers, JWT_ALGORITHM, algorithm);
+        String issued = withRequestContext(response, headers, () -> iam.auth(
+                request.getHeader("Authorization"), principal, headerOrParameter(request, IAM_PASSWORD, password),
+                StringUtils.defaultIfEmpty(type, IAM_TOKEN_TYPE_JWT), optionalLong(ttl), optionalLong(idle), algorithm));
+        response.setHeader(IAM_TOKEN, issued);
+        return formatResponseContent(request, response, issued);
     }
 
     /**
-     * Delegates token verification to the IAM SDK via the policy gateway, preferring header values.
+     * Checks the token against the IAM verification policy.
      *
      * @param request   the incoming HTTP servlet request
      * @param response  the outgoing HTTP servlet response
      * @param token     token from query parameter (overridden by {@code x-chth-iam-token} header when present)
      * @param algorithm JWT signing algorithm from query parameter (overridden by header when present)
-     * @return the verified token string
+     * @return an empty body on successful verification
      * @throws Exception if token verification fails or the token is expired/invalid
      */
     protected String verifyToken(HttpServletRequest request, HttpServletResponse response, String token, String algorithm) throws Exception {
-        return withRequestContext(
-                response,
-                iam.verifyToken(
-                        request.getHeader(IAM_TOKEN) != null ? request.getHeader(IAM_TOKEN) : token,
-                        request.getHeader(JWT_ALGORITHM) != null ? request.getHeader(JWT_ALGORITHM) : algorithm,
-                        getHeaders(request))
-        ).getBody();
+        String credential = requestToken(request, token);
+        var headers = operationHeaders(request, IAM_OPERATION_VERIFY);
+        putIfPresent(headers, JWT_ALGORITHM, headerOrParameter(request, JWT_ALGORITHM, algorithm));
+        return withRequestContext(response, headers, () -> {
+            policy.authorise(getAudience(), credential, IAM_OPERATION_VERIFY);
+            return null;
+        });
     }
 
     /**
-     * Delegates authentication-details retrieval to the IAM SDK, preferring the header token value.
+     * Returns the authentication details resolved by the IAM verification policy.
      *
      * @param request  the incoming HTTP servlet request
      * @param response the outgoing HTTP servlet response
@@ -326,16 +338,15 @@ public class IamApi extends AbstractApi {
      * @throws Exception if the token is unknown, expired, or detail retrieval fails
      */
     protected AuthenticationDetails getAuthenticationDetails(HttpServletRequest request, HttpServletResponse response, String token) throws Exception {
-        return withRequestContext(
-                response,
-                iam.getAuthenticationDetails(
-                        request.getHeader(IAM_TOKEN) != null ? request.getHeader(IAM_TOKEN) : token,
-                        getHeaders(request)
-                )).getBody();
+        String credential = requestToken(request, token);
+        return withRequestContext(response, operationHeaders(request, IAM_OPERATION_DETAILS), () -> {
+            var verified = policy.authorise(getAudience(), credential, IAM_OPERATION_VERIFY);
+            return objectMapper.readValue(verified.getHeader(IAM_AUTH_DETAILS), AuthenticationDetails.class);
+        });
     }
 
     /**
-     * Delegates token refresh to the IAM SDK, preferring header values over query parameters.
+     * Delegates token refresh to the IAM service, preferring header values over query parameters.
      *
      * @param request   the incoming HTTP servlet request
      * @param response  the outgoing HTTP servlet response
@@ -346,18 +357,20 @@ public class IamApi extends AbstractApi {
      * @throws Exception if the current token is expired, invalid, or refresh fails
      */
     protected String refreshToken(HttpServletRequest request, HttpServletResponse response, String token, String tokenTtl, String tokenIdle) throws Exception {
-        return formatResponseContent(request, response, withRequestContext(
-                response,
-                iam.refreshAuthenticatedToken(
-                        request.getHeader("authorization"),
-                        request.getHeader(IAM_TOKEN) != null ? request.getHeader(IAM_TOKEN) : token,
-                        request.getHeader(IAM_TOKEN_TTL) != null ? request.getHeader(IAM_TOKEN_TTL) : tokenTtl,
-                        request.getHeader(IAM_TOKEN_IDLE) != null ? request.getHeader(IAM_TOKEN_IDLE) : tokenIdle
-                )).getBody());
+        var headers = operationHeaders(request, IAM_OPERATION_REFRESH);
+        String ttl = headerOrParameter(request, IAM_TOKEN_TTL, tokenTtl);
+        String idle = headerOrParameter(request, IAM_TOKEN_IDLE, tokenIdle);
+        putIfPresent(headers, IAM_TOKEN_TTL, ttl);
+        putIfPresent(headers, JWT_TOKEN_TTL, ttl);
+        putIfPresent(headers, IAM_TOKEN_IDLE, idle);
+        String refreshed = withRequestContext(response, headers, () -> iam.refresh(request.getHeader("Authorization"),
+                headerOrParameter(request, IAM_TOKEN, token), optionalLong(ttl), optionalLong(idle)));
+        response.setHeader(IAM_TOKEN, refreshed);
+        return formatResponseContent(request, response, refreshed);
     }
 
     /**
-     * Delegates PAT issuance to the IAM SDK, forwarding all request headers for policy checks.
+     * Delegates PAT issuance to the IAM service, after checking the issue policy.
      *
      * @param request      the incoming HTTP servlet request (carries authorising token header)
      * @param response     the outgoing HTTP servlet response
@@ -366,16 +379,13 @@ public class IamApi extends AbstractApi {
      * @throws Exception if the authorising token is invalid, or the request exceeds its grants
      */
     protected PersonalAccessToken issuePersonalAccessToken(HttpServletRequest request, HttpServletResponse response, IssueTokenRequest tokenRequest) throws Exception {
-        return withRequestContext(
-                response,
-                iam.issuePersonalAccessToken(
-                        tokenRequest,
-                        getHeaders(request))
-        ).getBody();
+        String token = requestToken(request, null);
+        return withAuthorisedToken(request, response, IAM_OPERATION_ISSUE, token,
+                () -> iam.issuePersonalAccessToken(token, tokenRequest, optionalLong(request.getHeader(IAM_TOKEN_TTL))));
     }
 
     /**
-     * Delegates PAT listing to the IAM SDK, forwarding all request headers for subject resolution.
+     * Delegates PAT listing to the IAM service, after checking the tokens policy.
      *
      * @param request  the incoming HTTP servlet request (carries authorising token header)
      * @param response the outgoing HTTP servlet response
@@ -383,25 +393,57 @@ public class IamApi extends AbstractApi {
      * @throws Exception if the authorising token is invalid or expired
      */
     protected List<PersonalAccessToken> getPersonalAccessTokens(HttpServletRequest request, HttpServletResponse response) throws Exception {
-        return withRequestContext(
-                response,
-                iam.getPersonalAccessTokens(getHeaders(request))
-        ).getBody();
+        String token = requestToken(request, null);
+        return withAuthorisedToken(request, response, IAM_OPERATION_TOKENS, token, () -> iam.getPersonalAccessTokens(token));
     }
 
     /**
-     * Delegates PAT revocation to the IAM SDK, forwarding all request headers for subject validation.
+     * Delegates PAT revocation to the IAM service, after checking the revoke policy.
      *
      * @param request  the incoming HTTP servlet request (carries authorising token header)
      * @param response the outgoing HTTP servlet response
      * @param id       the unique identifier of the personal access token to revoke
-     * @return an empty response body on success
+     * @return the requested token ID on success
      * @throws Exception if the authorising token is invalid, or the token to revoke is not found
      */
     protected String revokePersonalAccessToken(HttpServletRequest request, HttpServletResponse response, String id) throws Exception {
-        return withRequestContext(
-                response,
-                iam.revokePersonalAccessToken(id, getHeaders(request))
-        ).getBody();
+        String token = requestToken(request, null);
+        return withAuthorisedToken(request, response, IAM_OPERATION_REVOKE, token, () -> {
+            iam.revokePersonalAccessToken(token, id);
+            return id;
+        });
+    }
+
+    private <T> T withAuthorisedToken(HttpServletRequest request, HttpServletResponse response, String operation,
+                                      String token, Callable<T> action) throws Exception {
+        return withRequestContext(response, operationHeaders(request, operation), () -> {
+            policy.authorise(getAudience(), token, operation);
+            return action.call();
+        });
+    }
+
+    private Map<String, String> operationHeaders(HttpServletRequest request, String operation) throws Exception {
+        clear();
+        var headers = new HashMap<String, String>();
+        headers.put(CORRELATION_ID, request.getHeader(CORRELATION_ID));
+        headers.put(IAM_OPERATION, operation);
+        return headers;
+    }
+
+    private String requestToken(HttpServletRequest request, String fallback) throws Exception {
+        return getHeaders(request).getOrDefault(IAM_TOKEN, fallback);
+    }
+
+    private String headerOrParameter(HttpServletRequest request, String header, String parameter) {
+        String value = request.getHeader(header);
+        return value == null ? parameter : value;
+    }
+
+    private Long optionalLong(String value) {
+        return StringUtils.isEmpty(value) ? null : Long.valueOf(value);
+    }
+
+    private void putIfPresent(Map<String, String> headers, String name, String value) {
+        if (value != null) headers.put(name, value);
     }
 }

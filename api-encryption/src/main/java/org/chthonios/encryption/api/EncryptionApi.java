@@ -1,7 +1,10 @@
 package org.chthonios.encryption.api;
 
 import org.chthonios.core.api.AbstractApi;
-import org.chthonios.encryption.sdk.Encryption;
+import org.apache.commons.lang3.StringUtils;
+import org.chthonios.core.lang.InvalidCredentialException;
+import org.chthonios.encryption.service.EncryptionService;
+import org.jasypt.exceptions.EncryptionOperationNotPossibleException;
 import io.swagger.v3.oas.annotations.*;
 import io.swagger.v3.oas.annotations.enums.ParameterIn;
 import io.swagger.v3.oas.annotations.info.Info;
@@ -15,15 +18,17 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.List;
+import java.util.HashMap;
 import java.util.Map;
 
 import static org.chthonios.core.bus.Headers.*;
-import static org.chthonios.core.conf.Properties.AUDIENCE_IAC;
+import static org.chthonios.core.conf.Properties.ENCRYPTION_DEFAULT_ITERATIONS;
+import static org.chthonios.core.conf.Properties.ENCRYPTION_DEFAULT_PASSPHRASE;
+import static org.chthonios.core.conf.Properties.ENCRYPTION_DEFAULT_SALT;
 import static org.chthonios.core.conf.Properties.ENCRYPTION_API_PATH;
 
 /**
- * API (HTTP protocol bridge) for the {@link org.chthonios.encryption.bus.EncryptionRoutes}.
+ * HTTP endpoints for the {@link EncryptionService}.
  *
  * @since 1.0.0
  */
@@ -34,17 +39,22 @@ import static org.chthonios.core.conf.Properties.ENCRYPTION_API_PATH;
 @CrossOrigin
 public class EncryptionApi extends AbstractApi {
 
-    private final Encryption encryption;
+    private final EncryptionService encryptionService;
 
-    @Value(AUDIENCE_IAC)
-    private String iacAudience;
+    @Value(ENCRYPTION_DEFAULT_PASSPHRASE)
+    private String defaultPassphrase;
+    @Value(ENCRYPTION_DEFAULT_SALT)
+    private String defaultSalt;
+    @Value(ENCRYPTION_DEFAULT_ITERATIONS)
+    private String defaultIterations;
+
+    public EncryptionApi(EncryptionService encryptionService) {
+        this.encryptionService = encryptionService;
+    }
 
     @Override
     protected String getAudience() {
-        return iacAudience;
-    }
-    public EncryptionApi(Encryption encryption) {
-        this.encryption = encryption;
+        return null;
     }
 
     @PostMapping(value = "/encrypt", consumes = {"text/plain","application/json"}, produces = {"application/json","text/plain"})
@@ -73,7 +83,12 @@ public class EncryptionApi extends AbstractApi {
      * @throws Exception if encryption fails or an unsupported algorithm is requested
      */
     public String postEncrypt(HttpServletRequest request, HttpServletResponse response, @RequestBody String content, @RequestParam(required = false, name = "passphrase") String passphrase, @RequestParam(required = false, name = "algorithm") String algorithm) throws Exception {
-        return formatResponseContent(request, response,this.encrypt(request,response,formatRequestContent(request,content),passphrase,algorithm));
+        String selectedAlgorithm = headerOrParameter(request, ENCRYPTION_ALGORITHM, algorithm);
+        String password = StringUtils.defaultIfEmpty(headerOrParameter(request, ENCRYPTION_PASSPHRASE, passphrase), defaultPassphrase);
+        String input = formatRequestContent(request, content);
+        String result = withRequestContext(response, responseHeaders(request, ENCRYPTION_OPERATION_ENCRYPT, selectedAlgorithm),
+                () -> encryptionService.encrypt(password, selectedAlgorithm, input));
+        return formatResponseContent(request, response, result);
     }
 
 
@@ -103,7 +118,12 @@ public class EncryptionApi extends AbstractApi {
      * @throws Exception if decryption fails (e.g. incorrect passphrase) or an unsupported algorithm is requested
      */
     public String  postDecrypt(HttpServletRequest request, HttpServletResponse response, @RequestBody String content, @RequestParam(required = false, name = "passphrase") String passphrase, @RequestParam(required = false, name = "algorithm") String algorithm) throws Exception{
-        return formatResponseContent(request, response,this.decrypt(request,response,formatRequestContent(request,content),passphrase,algorithm));
+        String selectedAlgorithm = headerOrParameter(request, ENCRYPTION_ALGORITHM, algorithm);
+        String password = StringUtils.defaultIfEmpty(headerOrParameter(request, ENCRYPTION_PASSPHRASE, passphrase), defaultPassphrase);
+        String input = formatRequestContent(request, content);
+        String result = withRequestContext(response, responseHeaders(request, ENCRYPTION_OPERATION_DECRYPT, selectedAlgorithm),
+                () -> encryptionService.decrypt(password, selectedAlgorithm, input));
+        return formatResponseContent(request, response, result);
     }
 
     @PostMapping(value = "/digest", consumes = {"text/plain","application/json"}, produces = {"application/json","text/plain"})
@@ -137,7 +157,13 @@ public class EncryptionApi extends AbstractApi {
     public String postDigest(HttpServletRequest request, HttpServletResponse response, @RequestBody String content,
                              @RequestParam(required = false, name = "iterations") String iterations,
                              @RequestParam(required = false, name = "salt") String salt, @RequestParam(required = false, name = "algorithm") String algorithm) throws Exception {
-        return formatResponseContent(request, response,this.digest(request,response, formatRequestContent(request,content),salt,iterations,algorithm));
+        String selectedAlgorithm = headerOrParameter(request, ENCRYPTION_ALGORITHM, algorithm);
+        String selectedSalt = StringUtils.defaultIfEmpty(headerOrParameter(request, ENCRYPTION_SALT, salt), defaultSalt);
+        String count = StringUtils.defaultIfEmpty(headerOrParameter(request, ENCRYPTION_ITERATIONS, iterations), defaultIterations);
+        String input = formatRequestContent(request, content);
+        String result = withRequestContext(response, responseHeaders(request, ENCRYPTION_OPERATION_DIGEST, selectedAlgorithm),
+                () -> encryptionService.digest(selectedSalt, Integer.parseInt(count), selectedAlgorithm, input));
+        return formatResponseContent(request, response, result);
     }
 
 
@@ -152,97 +178,39 @@ public class EncryptionApi extends AbstractApi {
     /**
      * HTTP endpoint that returns all supported encryption and digest algorithms.
      *
-     * @param request  the HTTP request (unused beyond content-negotiation)
+     * @param request  the HTTP request used for correlation and content negotiation
      * @param response the HTTP response to which status headers are written
      * @return a JSON object with {@code "encrypt"} and {@code "digest"} keys, each containing a list of
      *         supported algorithm names
-     * @throws Exception if the bus call fails
+     * @throws Exception if response formatting fails
      */
     public String getVersions(HttpServletRequest request, HttpServletResponse response) throws Exception {
-        return formatResponseContent(request,response,this.algorithms(response));
+        var algorithms = withRequestContext(response, responseHeaders(request, ENCRYPTION_OPERATION_ALGORITHMS, null),
+                encryptionService::listAlgorithms);
+        return formatResponseContent(request, response, algorithms);
     }
 
-    /**
-     * Delegates an encrypt operation to the {@link org.chthonios.encryption.sdk.Encryption} SDK,
-     * preferring request headers over the supplied method arguments for passphrase and algorithm.
-     *
-     * @param request    the HTTP request whose headers are inspected for overrides
-     * @param response   the HTTP response to which bus reply headers are applied
-     * @param content    the plain-text content to encrypt
-     * @param passphrase the encryption passphrase (overridden by {@code x-chth-encryption-passphrase} header)
-     * @param algorithm  the optional PBE algorithm (overridden by {@code x-chth-encryption-algorithm} header)
-     * @return the Base64-encoded encrypted value
-     * @throws Exception if encryption fails
-     */
-    protected String encrypt (HttpServletRequest request, HttpServletResponse response, String content, String passphrase, String algorithm) throws Exception {
-        return withRequestContext(
-                response,
-                encryption.encrypt(
-                        content,
-                        request.getHeader(ENCRYPTION_PASSPHRASE) != null ? request.getHeader(ENCRYPTION_PASSPHRASE) : passphrase,
-                        request.getHeader(ENCRYPTION_ALGORITHM) != null ? request.getHeader(ENCRYPTION_ALGORITHM) : algorithm)
-                ).getBody();
+    private String headerOrParameter(HttpServletRequest request, String header, String parameter) {
+        String value = request.getHeader(header);
+        return value == null ? parameter : value;
     }
-    /**
-     * Delegates a decrypt operation to the {@link org.chthonios.encryption.sdk.Encryption} SDK,
-     * preferring request headers over the supplied method arguments for passphrase and algorithm.
-     *
-     * @param request    the HTTP request whose headers are inspected for overrides
-     * @param response   the HTTP response to which bus reply headers are applied
-     * @param content    the Base64-encoded encrypted content to decrypt
-     * @param passphrase the decryption passphrase (overridden by {@code x-chth-encryption-passphrase} header)
-     * @param algorithm  the optional PBE algorithm (overridden by {@code x-chth-encryption-algorithm} header)
-     * @return the decrypted plain-text value
-     * @throws Exception if decryption fails
-     */
-    protected String decrypt (HttpServletRequest request, HttpServletResponse response, String content, String passphrase, String algorithm) throws Exception {
-        return withRequestContext(
-                response,
-                encryption.decrypt(
-                        content,
-                        request.getHeader(ENCRYPTION_PASSPHRASE) != null ? request.getHeader(ENCRYPTION_PASSPHRASE) : passphrase,
-                        request.getHeader(ENCRYPTION_ALGORITHM) != null ? request.getHeader(ENCRYPTION_ALGORITHM) : algorithm)
-        ).getBody();
+
+    private Map<String, String> responseHeaders(HttpServletRequest request, String operation, String algorithm) throws Exception {
+        clear();
+        var headers = new HashMap<String, String>();
+        headers.put(CORRELATION_ID, request.getHeader(CORRELATION_ID));
+        headers.put(ENCRYPTION_OPERATION, operation);
+        if (algorithm != null) {
+            headers.put(ENCRYPTION_ALGORITHM, algorithm);
+        }
+        return headers;
     }
-    /**
-     * Delegates a digest operation to the {@link org.chthonios.encryption.sdk.Encryption} SDK,
-     * preferring request headers over the supplied method arguments for salt, iterations, and algorithm.
-     *
-     * @param request    the HTTP request whose headers are inspected for overrides
-     * @param response   the HTTP response to which bus reply headers are applied
-     * @param content    the content to digest
-     * @param salt       the salt for the digest (overridden by {@code x-chth-encryption-salt} header)
-     * @param iterations the number of digest iterations as a string (overridden by {@code x-chth-encryption-iterations} header)
-     * @param algorithm  the optional digest algorithm (overridden by {@code x-chth-encryption-algorithm} header)
-     * @return the Base64-encoded digest value
-     * @throws Exception if the digest fails
-     */
-    protected String digest (HttpServletRequest request, HttpServletResponse response, String content, String salt, String iterations, String algorithm) throws Exception {
 
-        return withRequestContext(
-                response,
-                encryption.digest(
-                        content,
-                        request.getHeader(ENCRYPTION_SALT) != null ? request.getHeader(ENCRYPTION_SALT) : salt,
-                        request.getHeader(ENCRYPTION_ITERATIONS) != null ? request.getHeader(ENCRYPTION_ITERATIONS) : iterations,
-                        request.getHeader(ENCRYPTION_ALGORITHM) != null ? request.getHeader(ENCRYPTION_ALGORITHM) : algorithm
-                )
-        ).getBody();
-
-    }
-    /**
-     * Delegates an algorithms listing request to the {@link org.chthonios.encryption.sdk.Encryption} SDK.
-     *
-     * @param response the HTTP response to which bus reply headers are applied
-     * @return a map with {@code "encrypt"} and {@code "digest"} keys, each containing a list of supported algorithms
-     * @throws Exception if the bus call fails
-     */
-    protected Map<String, List<String>> algorithms (HttpServletResponse response) throws Exception {
-
-        return withRequestContext(
-                response,
-                encryption.algorithms()
-        ).getBody();
-
+    @ExceptionHandler(EncryptionOperationNotPossibleException.class)
+    protected String handleEncryptionFailure(HttpServletRequest request, HttpServletResponse response,
+                                             EncryptionOperationNotPossibleException failure) throws Exception {
+        var error = new InvalidCredentialException("The encryption operation was not possible, most likely an incorrect decrypt passphrase.");
+        error.initCause(failure);
+        return handleException(request, response, error);
     }
 }

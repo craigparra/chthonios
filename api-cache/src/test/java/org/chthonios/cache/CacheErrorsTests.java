@@ -1,6 +1,5 @@
 package org.chthonios.cache;
 
-import org.chthonios.cache.sdk.Cache;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -10,12 +9,16 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 
+import static org.chthonios.core.bus.Headers.CORRELATION_ID;
+import static org.chthonios.core.bus.Headers.ENCRYPTION_PASSPHRASE;
 import static org.chthonios.core.conf.Properties.PROFILE_IN_MEMORY;
 import static org.springframework.boot.test.context.SpringBootTest.WebEnvironment.MOCK;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest(webEnvironment = MOCK,classes = {})
+@SpringBootTest(webEnvironment = MOCK, properties =
+        "chthonios.service.cache.queue.uri.sdk=direct:unused-cache-sdk?block=false")
 @AutoConfigureMockMvc
 @ActiveProfiles(PROFILE_IN_MEMORY)
 public class CacheErrorsTests {
@@ -24,12 +27,32 @@ public class CacheErrorsTests {
     @Autowired
     private MockMvc mvc;
 
-    @Autowired Cache Cache;
     @AfterEach
     public void cleanup() throws Exception {
-        Cache.clear("ns","ns","ns","1");
+        mvc.perform(MockMvcRequestBuilders.get("/clear/ns")).andExpect(status().isOk());
     }
 
+
+    @Test
+    public void namespaceAccessWorksWithoutTheCacheSdk() throws Exception {
+        String payload = "{\"items\":[1,2]}";
+        mvc.perform(MockMvcRequestBuilders.post("/put/ns/key")
+                        .queryParam("passphrase", "ignored")
+                        .header(ENCRYPTION_PASSPHRASE, "ns")
+                        .header(CORRELATION_ID, "cache-test")
+                        .contentType("application/json").content(payload))
+                .andExpect(status().isOk())
+                .andExpect(header().string(CORRELATION_ID, "cache-test"))
+                .andExpect(header().doesNotExist(ENCRYPTION_PASSPHRASE))
+                .andExpect(content().json(payload));
+
+        mvc.perform(MockMvcRequestBuilders.get("/get/ns/key").queryParam("passphrase", "wrong"))
+                .andExpect(status().isUnauthorized());
+
+        mvc.perform(MockMvcRequestBuilders.get("/get/ns/key"))
+                .andExpect(status().isOk())
+                .andExpect(content().json(payload));
+    }
 
     @Test
     public void badIndexGetFromList () throws Exception {

@@ -2,6 +2,8 @@ package org.chthonios.core.sdk;
 
 import org.apache.camel.Exchange;
 import org.apache.camel.Processor;
+import org.apache.commons.lang3.StringUtils;
+import org.chthonios.core.lang.ServiceUnavailableException;
 import org.chthonios.core.bus.AuthenticationDetailsProcessor;
 import org.chthonios.core.model.RemoteExchange;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -42,13 +44,19 @@ public class Policy extends AbstractClient {
     /**
      * Authorises a service audience claim check to the Policy Gateway with a JWT.
      *
-     * @param audience the {@code Audience} header value (e.g. {@code Basic base64...})
-     * @param token the {@code JWT} header value (e.g. {@code Basic base64...})
-     * @return a {@link RemoteExchange} whose heders contains the subject and authentication details.
+     * @param audience the service audience
+     * @param token the credential to verify
+     * @return a {@link RemoteExchange} whose headers contain the subject and authentication details.
      * @throws Exception if the Policy bus request fails or a remote exception is raised
      */
     public RemoteExchange<String> authorise(String audience, String token) throws Exception {
-        RemoteExchange<String> remoteExchange = new RemoteExchange<String>();
+        return authorise(audience, token, null);
+    }
+
+    /** Checks the policy roles for the specified service operation. */
+    public RemoteExchange<String> authorise(String audience, String token, String operation) throws Exception {
+        RemoteExchange<String> remoteExchange = new RemoteExchange<>();
+        remoteExchange.setHeader(POLICY_OPERATION, operation);
         remoteExchange.setHeader(POLICY_AUDIENCE, audience);
         remoteExchange.setHeader(IAM_TOKEN, token);
 
@@ -79,8 +87,12 @@ public class Policy extends AbstractClient {
             }
         });
 
+        var result = getRemoteExchange(exchange, response, typeReference);
+        if (StringUtils.isAnyEmpty(result.getHeader(IAM_AUTH_SUBJECT), result.getHeader(IAM_AUTH_DETAILS))) {
+            throw new ServiceUnavailableException("Policy response is missing the authenticated identity.");
+        }
         authenticationDetailsProcessor.process(exchange);
-        return getRemoteExchange(exchange, response, typeReference);
+        return result;
     }
 
 }

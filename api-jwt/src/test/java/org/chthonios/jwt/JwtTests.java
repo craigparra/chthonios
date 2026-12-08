@@ -14,8 +14,14 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
+
+import static org.chthonios.core.bus.Headers.*;
 import static org.chthonios.core.conf.Properties.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.springframework.boot.test.context.SpringBootTest.WebEnvironment.MOCK;
 
@@ -166,6 +172,10 @@ public class JwtTests {
         // Issue a token via the HTTP endpoint
         MvcResult issueResult = mvc.perform(MockMvcRequestBuilders.get("/signed/token")
                         .param("issuer", ISSUER)
+                        .param("audience", "[\"example\"]")
+                        .param("claims", "{\"scope\":\"read\"}")
+                        .param("subject", "ignored")
+                        .header(JWT_SUBJECT, "reader")
                         .accept("text/plain"))
                 .andExpect(status().isOk())
                 .andReturn();
@@ -179,12 +189,41 @@ public class JwtTests {
                         .param("token", token)
                         .accept("application/json"))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.payload.sub").value("reader"))
+                .andExpect(jsonPath("$.payload.scope").value("read"))
+                .andExpect(jsonPath("$.payload.aud[0]").value("example"))
                 .andReturn();
 
         String claimsJson = claimsResult.getResponse().getContentAsString();
         Assertions.assertTrue(StringUtils.isNotEmpty(claimsJson), "Claims response must be non-empty");
         Assertions.assertTrue(claimsJson.contains("\"iss\""), "Claims must contain iss field");
         Assertions.assertTrue(claimsJson.contains(ISSUER), "Claims iss value must match issuer");
+    }
+
+    @Test
+    public void issueRawContentViaHttp() throws Exception {
+        String payload = "raw content for the signed token";
+        var response = mvc.perform(MockMvcRequestBuilders.get("/signed/token")
+                        .param("content", "overridden")
+                        .header(JWT_CONTENT, payload)
+                        .param("contentType", "text/plain")
+                        .accept("text/plain"))
+                .andExpect(status().isOk())
+                .andExpect(header().string(JWT_ALGORITHM, "HS256"))
+                .andExpect(header().exists(JWT_HEADER))
+                .andReturn().getResponse();
+        String encodedPayload = response.getContentAsString().split("\\.")[1];
+        Assertions.assertEquals(payload, new String(Base64.getUrlDecoder().decode(encodedPayload), StandardCharsets.UTF_8));
+    }
+
+    @Test
+    public void issuerPassphraseRequiredForKeyExport() throws Exception {
+        mvc.perform(MockMvcRequestBuilders.get("/issuer/keys.pem")
+                        .param("issuer", reservedIssuerName1)
+                        .param("passphrase", reservedIssuerSecret1)
+                        .header(JWT_ISSUER_PASSPHRASE, "incorrect"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().doesNotExist(JWT_ISSUER_PASSPHRASE));
     }
 
     @Test

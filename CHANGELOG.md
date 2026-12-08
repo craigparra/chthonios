@@ -61,6 +61,25 @@ publishes an `unstable` Docker image.
 
 ### Changed
 
+- IAM HTTP endpoints now authenticate and refresh tokens through `IamService`. Token verification and
+  personal access token issuance, listing and revocation check the policy for the requested IAM
+  operation. PAT management sends only the authorising credential, audience and operation to policy
+  before calling the service locally. HTTP authentication details now come from a verified identity.
+
+- Datastore HTTP endpoints call `DatastoreService` directly for key-value operations, namespace maps,
+  sequences and mnemonics. Large values and map results avoid the SDK and Camel request/reply round trip.
+
+- JWT HTTP endpoints call `TokenIssuerService` directly to issue signed tokens, verify claims and
+  export issuer keys. This removes the JWT bus round trip and keeps issuer passphrase checks in the
+  service. Content tokens issued over HTTP now sign the supplied payload.
+
+- Cache HTTP endpoints call `CacheService` directly for map, list, stack and queue operations. This
+  removes the SDK and Camel request/reply round trip for cache values and collection results.
+
+- The Spring HTTP endpoints for encrypt, decrypt, digest and algorithm listing call `EncryptionService`
+  directly. Large plaintext and ciphertext bodies avoid the extra JSON encoding and decoding on the
+  Camel request/reply route. SDK clients can still use the route.
+
 - The Spring HTTP controllers now call `ResourceService` directly for IAC resource reads, updates,
   deletes and custom verbs handled by `AbstractResourceApi`. The controllers pass Java objects to
   the service and receive results directly. This removes the extra JSON marshalling and unmarshalling

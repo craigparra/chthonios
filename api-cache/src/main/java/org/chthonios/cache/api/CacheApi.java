@@ -1,7 +1,8 @@
 package org.chthonios.cache.api;
 
 import org.chthonios.core.api.AbstractApi;
-import org.chthonios.cache.sdk.Cache;
+import org.chthonios.cache.service.CacheService;
+import org.apache.commons.lang3.StringUtils;
 import io.swagger.v3.oas.annotations.ExternalDocumentation;
 import io.swagger.v3.oas.annotations.OpenAPIDefinition;
 import io.swagger.v3.oas.annotations.Operation;
@@ -17,9 +18,6 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -29,15 +27,19 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
 import static org.chthonios.core.bus.Headers.*;
-import static org.chthonios.core.conf.Properties.AUDIENCE_CACHE;
+import static org.chthonios.core.conf.Properties.CACHE_DEFAULT_NAMESPACE;
+import static org.chthonios.core.conf.Properties.CACHE_DEFAULT_TTL;
+import static org.chthonios.core.conf.Properties.CACHE_DEFAULT_IDLE;
+import static org.chthonios.core.conf.Properties.CACHE_DEFAULT_ITERATIONS;
 import static org.chthonios.core.conf.Properties.CACHE_API_PATH;
 
 /**
- * API (http protocol-bridge) for the {@link org.chthonios.cache.bus.CacheRoutes}.
+ * HTTP endpoints for the {@link CacheService}.
  *
  * @since 1.0.0
  */
@@ -47,17 +49,21 @@ import static org.chthonios.core.conf.Properties.CACHE_API_PATH;
 @RequestMapping(CACHE_API_PATH)
 public class CacheApi extends AbstractApi {
 
-    Logger logger = LoggerFactory.getLogger(CacheApi.class);
+    private final CacheService cacheService;
 
-    @Value(AUDIENCE_CACHE)
-    private String audience;
+    @Value(CACHE_DEFAULT_NAMESPACE) private String defaultNamespace;
+    @Value(CACHE_DEFAULT_ITERATIONS) private String defaultIterations;
+    @Value(CACHE_DEFAULT_TTL) private String defaultTtl;
+    @Value(CACHE_DEFAULT_IDLE) private String defaultIdle;
+
+    public CacheApi(CacheService cacheService) {
+        this.cacheService = cacheService;
+    }
 
     @Override
     protected String getAudience() {
-        return audience;
+        return null;
     }
-
-    @Autowired Cache cache;
 
     /**
      * HTTP endpoint that stores a key-value pair in the specified namespace.
@@ -697,7 +703,7 @@ public class CacheApi extends AbstractApi {
             @Parameter(name = ENCRYPTION_SALT, description = "The salt to secure reserved namespace (secure)", in = ParameterIn.HEADER, schema = @Schema(type = "string", example ="secret")),
             @Parameter(name = ENCRYPTION_ITERATIONS, description = "The iterations to secure reserved namespace (secure)", in = ParameterIn.HEADER, schema = @Schema(type = "string", example ="5")),
             })
-    public Map<String,Object> getMap(HttpServletRequest request, HttpServletResponse response,
+    public Map<String,String> getMap(HttpServletRequest request, HttpServletResponse response,
                @PathVariable(name = "namespace") String namespace,
                @RequestParam(required = false, name = "passphrase") String passphrase,
                @RequestParam(required = false, name = "salt") String salt,
@@ -733,7 +739,7 @@ public class CacheApi extends AbstractApi {
             @Parameter(name = ENCRYPTION_SALT, description = "The salt to secure reserved namespace (secure)", in = ParameterIn.HEADER, schema = @Schema(type = "string", example ="secret")),
             @Parameter(name = ENCRYPTION_ITERATIONS, description = "The iterations to secure reserved namespace (secure)", in = ParameterIn.HEADER, schema = @Schema(type = "string", example ="5")),
             })
-    public List<Object> getList(HttpServletRequest request, HttpServletResponse response,
+    public List<String> getList(HttpServletRequest request, HttpServletResponse response,
                 @PathVariable(name = "namespace") String namespace,
                 @RequestParam(required = false, name = "passphrase") String passphrase,
                 @RequestParam(required = false, name = "salt") String salt,
@@ -741,417 +747,153 @@ public class CacheApi extends AbstractApi {
         return list (request, response, namespace, passphrase, salt, iterations);
     }
 
-    /**
-     * Delegates a put operation to the {@link Cache} SDK, honouring secure request headers
-     * over query-parameter values.
-     *
-     * @param request    the HTTP servlet request (used to read secure headers)
-     * @param response   the HTTP servlet response (used to set cache response headers)
-     * @param namespace  the cache namespace; overridden by the {@code CACHE_NAMESPACE}
-     *                   request header if present
-     * @param secret     the passphrase; overridden by the {@code ENCRYPTION_PASSPHRASE}
-     *                   header if present
-     * @param salt       the salt; overridden by the {@code ENCRYPTION_SALT} header if
-     *                   present
-     * @param iterations the iterations count; overridden by the
-     *                   {@code ENCRYPTION_ITERATIONS} header if present
-     * @param key        the cache key; overridden by the {@code CACHE_KEY} header if
-     *                   present
-     * @param value      the value to store
-     * @param ttl        time-to-live in seconds; overridden by the {@code CACHE_TTL}
-     *                   header if present
-     * @param idle       max idle time in seconds; overridden by the {@code CACHE_IDLE}
-     *                   header if present
-     * @return the stored body returned by the SDK
-     * @throws Exception if the cache put fails
-     */
+    private record CacheRequest(String namespace, String passphrase, String salt, String iterations,
+                                Map<String, String> headers) {}
+
+    private CacheRequest cacheRequest(HttpServletRequest request, String operation, String namespace,
+                                      String secret, String salt, String iterations) throws Exception {
+        clear();
+        String name = StringUtils.defaultIfEmpty(headerOrParameter(request, CACHE_NAMESPACE, namespace), defaultNamespace);
+        var headers = new HashMap<String, String>();
+        headers.put(CORRELATION_ID, request.getHeader(CORRELATION_ID));
+        headers.put(CACHE_OPERATION, operation);
+        headers.put(CACHE_NAMESPACE, name);
+        headers.put(CACHE_TTL, defaultTtl);
+        headers.put(CACHE_IDLE, defaultIdle);
+        return new CacheRequest(name,
+                StringUtils.defaultIfEmpty(headerOrParameter(request, ENCRYPTION_PASSPHRASE, secret), name),
+                StringUtils.defaultIfEmpty(headerOrParameter(request, ENCRYPTION_SALT, salt), name),
+                StringUtils.defaultIfEmpty(headerOrParameter(request, ENCRYPTION_ITERATIONS, iterations), defaultIterations),
+                headers);
+    }
+
+    private String headerOrParameter(HttpServletRequest request, String name, String parameter) {
+        String header = request.getHeader(name);
+        return header == null ? parameter : header;
+    }
+
     protected Object put (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations, String key, Object value, String ttl, String idle) throws Exception {
-        return withRequestContext(response, cache.put (
-                request.getHeader(CACHE_NAMESPACE) != null ? request.getHeader(CACHE_NAMESPACE) : namespace,
-                request.getHeader(ENCRYPTION_PASSPHRASE) != null ? request.getHeader(ENCRYPTION_PASSPHRASE) : secret,
-                request.getHeader(ENCRYPTION_SALT) != null ? request.getHeader(ENCRYPTION_SALT) : salt,
-                request.getHeader(ENCRYPTION_ITERATIONS) != null ? request.getHeader(ENCRYPTION_ITERATIONS) : iterations,
-                request.getHeader(CACHE_KEY) != null ? request.getHeader(CACHE_KEY) : key,
-                value,
-                request.getHeader(CACHE_TTL) != null ? request.getHeader(CACHE_TTL) : ttl,
-                request.getHeader(CACHE_IDLE) != null ? request.getHeader(CACHE_IDLE) : idle,
-                false
-        )).getBody();
+        var cache = cacheRequest(request, CACHE_OPERATION_PUT, namespace, secret, salt, iterations);
+        String selectedKey = headerOrParameter(request, CACHE_KEY, key);
+        cache.headers().put(CACHE_KEY, selectedKey);
+        String selectedTtl = StringUtils.defaultIfEmpty(headerOrParameter(request, CACHE_TTL, ttl), defaultTtl);
+        String selectedIdle = StringUtils.defaultIfEmpty(headerOrParameter(request, CACHE_IDLE, idle), defaultIdle);
+        cache.headers().put(CACHE_TTL, selectedTtl);
+        cache.headers().put(CACHE_IDLE, selectedIdle);
+        return withRequestContext(response, cache.headers(), () -> {
+            cacheService.put(cache.namespace(), cache.passphrase(), cache.salt(), cache.iterations(),
+                    selectedKey, storedValue(value), selectedTtl, selectedIdle);
+            return value;
+        });
     }
 
-    /**
-     * Delegates a get-by-key operation to the {@link Cache} SDK, honouring secure request
-     * headers over query-parameter values.
-     *
-     * @param request    the HTTP servlet request (used to read secure headers)
-     * @param response   the HTTP servlet response (used to set cache response headers)
-     * @param namespace  the cache namespace; overridden by header if present
-     * @param secret     the passphrase; overridden by header if present
-     * @param salt       the salt; overridden by header if present
-     * @param iterations the iterations count; overridden by header if present
-     * @param key        the cache key; overridden by the {@code CACHE_KEY} header if
-     *                   present
-     * @return the retrieved body returned by the SDK
-     * @throws Exception if the cache get fails
-     */
-    protected Object get (HttpServletRequest request, HttpServletResponse response,  String namespace, String secret, String salt, String iterations, String key) throws Exception {
-        return withRequestContext(response, cache.get (
-                request.getHeader(CACHE_NAMESPACE) != null ? request.getHeader(CACHE_NAMESPACE) : namespace,
-                request.getHeader(ENCRYPTION_PASSPHRASE) != null ? request.getHeader(ENCRYPTION_PASSPHRASE) : secret,
-                request.getHeader(ENCRYPTION_SALT) != null ? request.getHeader(ENCRYPTION_SALT) : salt,
-                request.getHeader(ENCRYPTION_ITERATIONS) != null ? request.getHeader(ENCRYPTION_ITERATIONS) : iterations,
-                request.getHeader(CACHE_KEY) != null ? request.getHeader(CACHE_KEY) : key
-        )).getBody();
+    protected Object get (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations, String key) throws Exception {
+        var cache = cacheRequest(request, CACHE_OPERATION_GET, namespace, secret, salt, iterations);
+        String selectedKey = headerOrParameter(request, CACHE_KEY, key);
+        cache.headers().put(CACHE_KEY, selectedKey);
+        return withRequestContext(response, cache.headers(),
+                () -> responseValue(cacheService.get(cache.namespace(), cache.passphrase(), cache.salt(), cache.iterations(), selectedKey)));
     }
 
-    /**
-     * Delegates a remove-by-key operation to the {@link Cache} SDK, honouring secure
-     * request headers over query-parameter values.
-     *
-     * @param request    the HTTP servlet request (used to read secure headers)
-     * @param response   the HTTP servlet response (used to set cache response headers)
-     * @param namespace  the cache namespace; overridden by header if present
-     * @param secret     the passphrase; overridden by header if present
-     * @param salt       the salt; overridden by header if present
-     * @param iterations the iterations count; overridden by header if present
-     * @param key        the cache key; overridden by the {@code CACHE_KEY} header if
-     *                   present
-     * @return the removed body returned by the SDK
-     * @throws Exception if the cache remove fails
-     */
-    protected Object remove (HttpServletRequest request, HttpServletResponse response,  String namespace, String secret, String salt, String iterations, String key) throws Exception {
-        return withRequestContext(response, cache.remove (
-                request.getHeader(CACHE_NAMESPACE) != null ? request.getHeader(CACHE_NAMESPACE) : namespace,
-                request.getHeader(ENCRYPTION_PASSPHRASE) != null ? request.getHeader(ENCRYPTION_PASSPHRASE) : secret,
-                request.getHeader(ENCRYPTION_SALT) != null ? request.getHeader(ENCRYPTION_SALT) : salt,
-                request.getHeader(ENCRYPTION_ITERATIONS) != null ? request.getHeader(ENCRYPTION_ITERATIONS) : iterations,
-                request.getHeader(CACHE_KEY) != null ? request.getHeader(CACHE_KEY) : key
-        )).getBody();
+    protected Object remove (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations, String key) throws Exception {
+        var cache = cacheRequest(request, CACHE_OPERATION_REMOVE, namespace, secret, salt, iterations);
+        String selectedKey = headerOrParameter(request, CACHE_KEY, key);
+        cache.headers().put(CACHE_KEY, selectedKey);
+        return withRequestContext(response, cache.headers(),
+                () -> responseValue(cacheService.remove(cache.namespace(), cache.passphrase(), cache.salt(), cache.iterations(), selectedKey)));
     }
 
-    /**
-     * Delegates an evict-by-key operation to the {@link Cache} SDK, honouring secure
-     * request headers over query-parameter values.
-     *
-     * @param request    the HTTP servlet request (used to read secure headers)
-     * @param response   the HTTP servlet response (used to set cache response headers)
-     * @param namespace  the cache namespace; overridden by header if present
-     * @param secret     the passphrase; overridden by header if present
-     * @param salt       the salt; overridden by header if present
-     * @param iterations the iterations count; overridden by header if present
-     * @param key        the cache key; overridden by the {@code CACHE_KEY} header if
-     *                   present
-     * @return the evicted body returned by the SDK
-     * @throws Exception if the cache evict fails
-     */
-    protected Object evict (HttpServletRequest request, HttpServletResponse response,  String namespace, String secret, String salt, String iterations, String key) throws Exception {
-        return withRequestContext(response, cache.evict(
-                request.getHeader(CACHE_NAMESPACE) != null ? request.getHeader(CACHE_NAMESPACE) : namespace,
-                request.getHeader(ENCRYPTION_PASSPHRASE) != null ? request.getHeader(ENCRYPTION_PASSPHRASE) : secret,
-                request.getHeader(ENCRYPTION_SALT) != null ? request.getHeader(ENCRYPTION_SALT) : salt,
-                request.getHeader(ENCRYPTION_ITERATIONS) != null ? request.getHeader(ENCRYPTION_ITERATIONS) : iterations,
-                request.getHeader(CACHE_KEY) != null ? request.getHeader(CACHE_KEY) : key
-        )).getBody();
+    protected Object evict (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations, String key) throws Exception {
+        var cache = cacheRequest(request, CACHE_OPERATION_EVICT, namespace, secret, salt, iterations);
+        String selectedKey = headerOrParameter(request, CACHE_KEY, key);
+        cache.headers().put(CACHE_KEY, selectedKey);
+        return withRequestContext(response, cache.headers(),
+                () -> responseValue(cacheService.evict(cache.namespace(), cache.passphrase(), cache.salt(), cache.iterations(), selectedKey)));
     }
 
-    /**
-     * Delegates a clear operation to the {@link Cache} SDK, honouring secure request
-     * headers over query-parameter values.
-     *
-     * @param request    the HTTP servlet request (used to read secure headers)
-     * @param response   the HTTP servlet response (used to set cache response headers)
-     * @param namespace  the cache namespace; overridden by header if present
-     * @param secret     the passphrase; overridden by header if present
-     * @param salt       the salt; overridden by header if present
-     * @param iterations the iterations count; overridden by header if present
-     * @throws Exception if the cache clear fails
-     */
     protected void clear (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations) throws Exception {
-        withRequestContext(response, cache.clear(
-                request.getHeader(CACHE_NAMESPACE) != null ? request.getHeader(CACHE_NAMESPACE) : namespace,
-                request.getHeader(ENCRYPTION_PASSPHRASE) != null ? request.getHeader(ENCRYPTION_PASSPHRASE) : secret,
-                request.getHeader(ENCRYPTION_SALT) != null ? request.getHeader(ENCRYPTION_SALT) : salt,
-                request.getHeader(ENCRYPTION_ITERATIONS) != null ? request.getHeader(ENCRYPTION_ITERATIONS) : iterations
-        )).getBody();
+        var cache = cacheRequest(request, CACHE_OPERATION_CLEAR, namespace, secret, salt, iterations);
+        withRequestContext(response, cache.headers(), () -> {
+            cacheService.clear(cache.namespace(), cache.passphrase(), cache.salt(), cache.iterations());
+            return null;
+        });
     }
 
-    /**
-     * Delegates an add-by-index operation to the {@link Cache} SDK, honouring secure
-     * request headers over query-parameter values.
-     *
-     * @param request    the HTTP servlet request (used to read secure headers)
-     * @param response   the HTTP servlet response (used to set cache response headers)
-     * @param namespace  the cache namespace; overridden by header if present
-     * @param secret     the passphrase; overridden by header if present
-     * @param salt       the salt; overridden by header if present
-     * @param iterations the iterations count; overridden by header if present
-     * @param value      the value to insert
-     * @param index      the list index; overridden by the {@code CACHE_INDEX} header if
-     *                   present
-     * @return the added body returned by the SDK
-     * @throws Exception if the cache add fails
-     */
-    protected Object add (HttpServletRequest request, HttpServletResponse response,  String namespace, String secret, String salt, String iterations, Object value, int index) throws Exception {
-        return withRequestContext(response, cache.add(
-                request.getHeader(CACHE_NAMESPACE) != null ? request.getHeader(CACHE_NAMESPACE) : namespace,
-                request.getHeader(ENCRYPTION_PASSPHRASE) != null ? request.getHeader(ENCRYPTION_PASSPHRASE) : secret,
-                request.getHeader(ENCRYPTION_SALT) != null ? request.getHeader(ENCRYPTION_SALT) : salt,
-                request.getHeader(ENCRYPTION_ITERATIONS) != null ? request.getHeader(ENCRYPTION_ITERATIONS) : iterations,
-                value,
-                request.getHeader(CACHE_INDEX) != null ? Integer.parseInt(request.getHeader(CACHE_INDEX)) : index
-        )).getBody();
+    protected Object add (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations, Object value, int index) throws Exception {
+        var cache = cacheRequest(request, CACHE_OPERATION_ADD, namespace, secret, salt, iterations);
+        int selectedIndex = Integer.parseInt(headerOrParameter(request, CACHE_INDEX, String.valueOf(index)));
+        cache.headers().put(CACHE_INDEX, String.valueOf(selectedIndex));
+        return withRequestContext(response, cache.headers(),
+                () -> responseValue(cacheService.add(cache.namespace(), cache.passphrase(), cache.salt(), cache.iterations(), storedValue(value), selectedIndex)));
     }
 
-    /**
-     * Delegates a get-by-index operation to the {@link Cache} SDK, honouring secure
-     * request headers over query-parameter values.
-     *
-     * @param request    the HTTP servlet request (used to read secure headers)
-     * @param response   the HTTP servlet response (used to set cache response headers)
-     * @param namespace  the cache namespace; overridden by header if present
-     * @param secret     the passphrase; overridden by header if present
-     * @param salt       the salt; overridden by header if present
-     * @param iterations the iterations count; overridden by header if present
-     * @param index      the list index; overridden by the {@code CACHE_INDEX} header if
-     *                   present
-     * @return the body at the given index returned by the SDK
-     * @throws Exception if the cache get fails
-     */
-    protected Object get (HttpServletRequest request, HttpServletResponse response,  String namespace, String secret, String salt, String iterations, int index) throws Exception {
-        return withRequestContext(response, cache.get(
-                request.getHeader(CACHE_NAMESPACE) != null ? request.getHeader(CACHE_NAMESPACE) : namespace,
-                request.getHeader(ENCRYPTION_PASSPHRASE) != null ? request.getHeader(ENCRYPTION_PASSPHRASE) : secret,
-                request.getHeader(ENCRYPTION_SALT) != null ? request.getHeader(ENCRYPTION_SALT) : salt,
-                request.getHeader(ENCRYPTION_ITERATIONS) != null ? request.getHeader(ENCRYPTION_ITERATIONS) : iterations,
-                request.getHeader(CACHE_INDEX) != null ? Integer.parseInt(request.getHeader(CACHE_INDEX)) : index
-        )).getBody();
+    protected Object get (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations, int index) throws Exception {
+        var cache = cacheRequest(request, CACHE_OPERATION_GET, namespace, secret, salt, iterations);
+        int selectedIndex = Integer.parseInt(headerOrParameter(request, CACHE_INDEX, String.valueOf(index)));
+        cache.headers().put(CACHE_INDEX, String.valueOf(selectedIndex));
+        return withRequestContext(response, cache.headers(),
+                () -> responseValue(cacheService.get(cache.namespace(), cache.passphrase(), cache.salt(), cache.iterations(), selectedIndex)));
     }
 
-    /**
-     * Delegates a remove-by-index operation to the {@link Cache} SDK, honouring secure
-     * request headers over query-parameter values.
-     *
-     * @param request    the HTTP servlet request (used to read secure headers)
-     * @param response   the HTTP servlet response (used to set cache response headers)
-     * @param namespace  the cache namespace; overridden by header if present
-     * @param secret     the passphrase; overridden by header if present
-     * @param salt       the salt; overridden by header if present
-     * @param iterations the iterations count; overridden by header if present
-     * @param index      the list index; overridden by the {@code CACHE_INDEX} header if
-     *                   present
-     * @return the removed body returned by the SDK
-     * @throws Exception if the cache remove fails
-     */
-    protected Object remove (HttpServletRequest request, HttpServletResponse response,  String namespace, String secret, String salt, String iterations, int index) throws Exception  {
-        return withRequestContext(response, cache.remove(
-                request.getHeader(CACHE_NAMESPACE) != null ? request.getHeader(CACHE_NAMESPACE) : namespace,
-                request.getHeader(ENCRYPTION_PASSPHRASE) != null ? request.getHeader(ENCRYPTION_PASSPHRASE) : secret,
-                request.getHeader(ENCRYPTION_SALT) != null ? request.getHeader(ENCRYPTION_SALT) : salt,
-                request.getHeader(ENCRYPTION_ITERATIONS) != null ? request.getHeader(ENCRYPTION_ITERATIONS) : iterations,
-                request.getHeader(CACHE_INDEX) != null ? Integer.parseInt(request.getHeader(CACHE_INDEX)) : index
-        )).getBody();
+    protected Object remove (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations, int index) throws Exception  {
+        var cache = cacheRequest(request, CACHE_OPERATION_REMOVE, namespace, secret, salt, iterations);
+        int selectedIndex = Integer.parseInt(headerOrParameter(request, CACHE_INDEX, String.valueOf(index)));
+        cache.headers().put(CACHE_INDEX, String.valueOf(selectedIndex));
+        return withRequestContext(response, cache.headers(),
+                () -> responseValue(cacheService.remove(cache.namespace(), cache.passphrase(), cache.salt(), cache.iterations(), selectedIndex)));
     }
 
-    /**
-     * Delegates a push operation to the {@link Cache} SDK, honouring secure request
-     * headers over query-parameter values.
-     *
-     * @param request    the HTTP servlet request (used to read secure headers)
-     * @param response   the HTTP servlet response (used to set cache response headers)
-     * @param namespace  the cache namespace; overridden by header if present
-     * @param secret     the passphrase; overridden by header if present
-     * @param salt       the salt; overridden by header if present
-     * @param iterations the iterations count; overridden by header if present
-     * @param value      the value to push
-     * @return the pushed body returned by the SDK
-     * @throws Exception if the cache push fails
-     */
-    protected Object push (HttpServletRequest request, HttpServletResponse response,  String namespace, String secret, String salt, String iterations, Object value) throws Exception {
-        return withRequestContext(response, cache.push(
-                request.getHeader(CACHE_NAMESPACE) != null ? request.getHeader(CACHE_NAMESPACE) : namespace,
-                request.getHeader(ENCRYPTION_PASSPHRASE) != null ? request.getHeader(ENCRYPTION_PASSPHRASE) : secret,
-                request.getHeader(ENCRYPTION_SALT) != null ? request.getHeader(ENCRYPTION_SALT) : salt,
-                request.getHeader(ENCRYPTION_ITERATIONS) != null ? request.getHeader(ENCRYPTION_ITERATIONS) : iterations,
-                value
-        )).getBody();
+    protected Object push (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations, Object value) throws Exception {
+        var cache = cacheRequest(request, CACHE_OPERATION_PUSH, namespace, secret, salt, iterations);
+        return withRequestContext(response, cache.headers(),
+                () -> responseValue(cacheService.push(cache.namespace(), cache.passphrase(), cache.salt(), cache.iterations(), storedValue(value))));
     }
 
-    /**
-     * Delegates a pop operation to the {@link Cache} SDK, honouring secure request headers
-     * over query-parameter values.
-     *
-     * @param request    the HTTP servlet request (used to read secure headers)
-     * @param response   the HTTP servlet response (used to set cache response headers)
-     * @param namespace  the cache namespace; overridden by header if present
-     * @param secret     the passphrase; overridden by header if present
-     * @param salt       the salt; overridden by header if present
-     * @param iterations the iterations count; overridden by header if present
-     * @return the popped body returned by the SDK
-     * @throws Exception if the cache pop fails
-     */
-    protected Object pop (HttpServletRequest request, HttpServletResponse response,  String namespace, String secret, String salt, String iterations) throws Exception {
-        return withRequestContext(response, cache.pop(
-                request.getHeader(CACHE_NAMESPACE) != null ? request.getHeader(CACHE_NAMESPACE) : namespace,
-                request.getHeader(ENCRYPTION_PASSPHRASE) != null ? request.getHeader(ENCRYPTION_PASSPHRASE) : secret,
-                request.getHeader(ENCRYPTION_SALT) != null ? request.getHeader(ENCRYPTION_SALT) : salt,
-                request.getHeader(ENCRYPTION_ITERATIONS) != null ? request.getHeader(ENCRYPTION_ITERATIONS) : iterations
-        )).getBody();
+    protected Object pop (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations) throws Exception {
+        var cache = cacheRequest(request, CACHE_OPERATION_POP, namespace, secret, salt, iterations);
+        return withRequestContext(response, cache.headers(),
+                () -> responseValue(cacheService.pop(cache.namespace(), cache.passphrase(), cache.salt(), cache.iterations())));
     }
 
-    /**
-     * Delegates an enqueue operation to the {@link Cache} SDK, honouring secure request
-     * headers over query-parameter values.
-     *
-     * @param request    the HTTP servlet request (used to read secure headers)
-     * @param response   the HTTP servlet response (used to set cache response headers)
-     * @param namespace  the cache namespace; overridden by header if present
-     * @param secret     the passphrase; overridden by header if present
-     * @param salt       the salt; overridden by header if present
-     * @param iterations the iterations count; overridden by header if present
-     * @param value      the value to enqueue
-     * @return the enqueued body returned by the SDK
-     * @throws Exception if the cache enqueue fails
-     */
     protected Object enqueue (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations, Object value) throws Exception {
-        return withRequestContext(response, cache.enqueue(
-                request.getHeader(CACHE_NAMESPACE) != null ? request.getHeader(CACHE_NAMESPACE) : namespace,
-                request.getHeader(ENCRYPTION_PASSPHRASE) != null ? request.getHeader(ENCRYPTION_PASSPHRASE) : secret,
-                request.getHeader(ENCRYPTION_SALT) != null ? request.getHeader(ENCRYPTION_SALT) : salt,
-                request.getHeader(ENCRYPTION_ITERATIONS) != null ? request.getHeader(ENCRYPTION_ITERATIONS) : iterations,
-                value
-        )).getBody();
+        var cache = cacheRequest(request, CACHE_OPERATION_ENQUEUE, namespace, secret, salt, iterations);
+        return withRequestContext(response, cache.headers(),
+                () -> responseValue(cacheService.enqueue(cache.namespace(), cache.passphrase(), cache.salt(), cache.iterations(), storedValue(value))));
     }
 
-    /**
-     * Delegates a dequeue operation to the {@link Cache} SDK, honouring secure request
-     * headers over query-parameter values.
-     *
-     * @param request    the HTTP servlet request (used to read secure headers)
-     * @param response   the HTTP servlet response (used to set cache response headers)
-     * @param namespace  the cache namespace; overridden by header if present
-     * @param secret     the passphrase; overridden by header if present
-     * @param salt       the salt; overridden by header if present
-     * @param iterations the iterations count; overridden by header if present
-     * @return the dequeued body returned by the SDK
-     * @throws Exception if the cache dequeue fails
-     */
-    protected Object dequeue (HttpServletRequest request, HttpServletResponse response,  String namespace, String secret, String salt, String iterations) throws Exception {
-        return withRequestContext(response, cache.dequeue(
-                request.getHeader(CACHE_NAMESPACE) != null ? request.getHeader(CACHE_NAMESPACE) : namespace,
-                request.getHeader(ENCRYPTION_PASSPHRASE) != null ? request.getHeader(ENCRYPTION_PASSPHRASE) : secret,
-                request.getHeader(ENCRYPTION_SALT) != null ? request.getHeader(ENCRYPTION_SALT) : salt,
-                request.getHeader(ENCRYPTION_ITERATIONS) != null ? request.getHeader(ENCRYPTION_ITERATIONS) : iterations
-        )).getBody();
+    protected Object dequeue (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations) throws Exception {
+        var cache = cacheRequest(request, CACHE_OPERATION_DEQUEUE, namespace, secret, salt, iterations);
+        return withRequestContext(response, cache.headers(),
+                () -> responseValue(cacheService.dequeue(cache.namespace(), cache.passphrase(), cache.salt(), cache.iterations())));
     }
 
-    /**
-     * Delegates a first operation to the {@link Cache} SDK, honouring secure request
-     * headers over query-parameter values.
-     *
-     * @param request    the HTTP servlet request (used to read secure headers)
-     * @param response   the HTTP servlet response (used to set cache response headers)
-     * @param namespace  the cache namespace; overridden by header if present
-     * @param secret     the passphrase; overridden by header if present
-     * @param salt       the salt; overridden by header if present
-     * @param iterations the iterations count; overridden by header if present
-     * @return the first body returned by the SDK
-     * @throws Exception if the cache first call fails
-     */
     protected Object first (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations) throws Exception {
-        return withRequestContext(response, cache.first(
-                request.getHeader(CACHE_NAMESPACE) != null ? request.getHeader(CACHE_NAMESPACE) : namespace,
-                request.getHeader(ENCRYPTION_PASSPHRASE) != null ? request.getHeader(ENCRYPTION_PASSPHRASE) : secret,
-                request.getHeader(ENCRYPTION_SALT) != null ? request.getHeader(ENCRYPTION_SALT) : salt,
-                request.getHeader(ENCRYPTION_ITERATIONS) != null ? request.getHeader(ENCRYPTION_ITERATIONS) : iterations
-        )).getBody();
+        var cache = cacheRequest(request, CACHE_OPERATION_FIRST, namespace, secret, salt, iterations);
+        return withRequestContext(response, cache.headers(),
+                () -> responseValue(cacheService.first(cache.namespace(), cache.passphrase(), cache.salt(), cache.iterations())));
     }
 
-    /**
-     * Delegates a last operation to the {@link Cache} SDK, honouring secure request
-     * headers over query-parameter values.
-     *
-     * @param request    the HTTP servlet request (used to read secure headers)
-     * @param response   the HTTP servlet response (used to set cache response headers)
-     * @param namespace  the cache namespace; overridden by header if present
-     * @param secret     the passphrase; overridden by header if present
-     * @param salt       the salt; overridden by header if present
-     * @param iterations the iterations count; overridden by header if present
-     * @return the last body returned by the SDK
-     * @throws Exception if the cache last call fails
-     */
     protected Object last (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations) throws Exception {
-        return withRequestContext(response, cache.last(
-                request.getHeader(CACHE_NAMESPACE) != null? request.getHeader(CACHE_NAMESPACE):namespace,
-                request.getHeader(ENCRYPTION_PASSPHRASE) != null? request.getHeader(ENCRYPTION_PASSPHRASE):secret,
-                request.getHeader(ENCRYPTION_SALT) != null? request.getHeader(ENCRYPTION_SALT):salt,
-                request.getHeader(ENCRYPTION_ITERATIONS) != null? request.getHeader(ENCRYPTION_ITERATIONS) :iterations
-        )).getBody();
+        var cache = cacheRequest(request, CACHE_OPERATION_LAST, namespace, secret, salt, iterations);
+        return withRequestContext(response, cache.headers(),
+                () -> responseValue(cacheService.last(cache.namespace(), cache.passphrase(), cache.salt(), cache.iterations())));
     }
 
-    /**
-     * Delegates a size operation to the {@link Cache} SDK, honouring secure request
-     * headers over query-parameter values.
-     *
-     * @param request    the HTTP servlet request (used to read secure headers)
-     * @param response   the HTTP servlet response (used to set cache response headers)
-     * @param namespace  the cache namespace; overridden by header if present
-     * @param secret     the passphrase; overridden by header if present
-     * @param salt       the salt; overridden by header if present
-     * @param iterations the iterations count; overridden by header if present
-     * @return the list size as an int
-     * @throws Exception if the cache size call fails
-     */
-    protected int size (HttpServletRequest request, HttpServletResponse response,  String namespace, String secret, String salt, String iterations) throws Exception {
-        return withRequestContext(response, cache.size(
-                request.getHeader(CACHE_NAMESPACE) != null? request.getHeader(CACHE_NAMESPACE):namespace,
-                request.getHeader(ENCRYPTION_PASSPHRASE) != null? request.getHeader(ENCRYPTION_PASSPHRASE):secret,
-                request.getHeader(ENCRYPTION_SALT) != null? request.getHeader(ENCRYPTION_SALT):salt,
-                request.getHeader(ENCRYPTION_ITERATIONS) != null? request.getHeader(ENCRYPTION_ITERATIONS) :iterations
-        )).getBody();
+    protected int size (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations) throws Exception {
+        var cache = cacheRequest(request, CACHE_OPERATION_SIZE, namespace, secret, salt, iterations);
+        return withRequestContext(response, cache.headers(),
+                () -> cacheService.size(cache.namespace(), cache.passphrase(), cache.salt(), cache.iterations()));
     }
 
-    /**
-     * Delegates a map operation to the {@link Cache} SDK, honouring secure request headers
-     * over query-parameter values.
-     *
-     * @param request    the HTTP servlet request (used to read secure headers)
-     * @param response   the HTTP servlet response (used to set cache response headers)
-     * @param namespace  the cache namespace; overridden by header if present
-     * @param secret     the passphrase; overridden by header if present
-     * @param salt       the salt; overridden by header if present
-     * @param iterations the iterations count; overridden by header if present
-     * @return the full namespace map returned by the SDK
-     * @throws Exception if the cache map call fails
-     */
-    protected Map<String,Object> map (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations) throws Exception {
-        return withRequestContext(response, cache.map(
-                request.getHeader(CACHE_NAMESPACE) != null? request.getHeader(CACHE_NAMESPACE):namespace,
-                request.getHeader(ENCRYPTION_PASSPHRASE) != null? request.getHeader(ENCRYPTION_PASSPHRASE):secret,
-                request.getHeader(ENCRYPTION_SALT) != null? request.getHeader(ENCRYPTION_SALT):salt,
-                request.getHeader(ENCRYPTION_ITERATIONS) != null? request.getHeader(ENCRYPTION_ITERATIONS) :iterations
-        )).getBody();
+    protected Map<String,String> map (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations) throws Exception {
+        var cache = cacheRequest(request, CACHE_OPERATION_MAP, namespace, secret, salt, iterations);
+        return withRequestContext(response, cache.headers(),
+                () -> cacheService.map(cache.namespace(), cache.passphrase(), cache.salt(), cache.iterations()));
     }
 
-    /**
-     * Delegates a list operation to the {@link Cache} SDK, honouring secure request
-     * headers over query-parameter values.
-     *
-     * @param request    the HTTP servlet request (used to read secure headers)
-     * @param response   the HTTP servlet response (used to set cache response headers)
-     * @param namespace  the cache namespace; overridden by header if present
-     * @param secret     the passphrase; overridden by header if present
-     * @param salt       the salt; overridden by header if present
-     * @param iterations the iterations count; overridden by header if present
-     * @return the full namespace list returned by the SDK
-     * @throws Exception if the cache list call fails
-     */
-    protected List<Object> list (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations) throws Exception {
-        return withRequestContext(response, cache.list(
-                request.getHeader(CACHE_NAMESPACE) != null? request.getHeader(CACHE_NAMESPACE):namespace,
-                request.getHeader(ENCRYPTION_PASSPHRASE) != null? request.getHeader(ENCRYPTION_PASSPHRASE):secret,
-                request.getHeader(ENCRYPTION_SALT) != null? request.getHeader(ENCRYPTION_SALT):salt,
-                request.getHeader(ENCRYPTION_ITERATIONS) != null? request.getHeader(ENCRYPTION_ITERATIONS) :iterations
-        )).getBody();
+    protected List<String> list (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations) throws Exception {
+        var cache = cacheRequest(request, CACHE_OPERATION_LIST, namespace, secret, salt, iterations);
+        return withRequestContext(response, cache.headers(),
+                () -> cacheService.list(cache.namespace(), cache.passphrase(), cache.salt(), cache.iterations()));
     }
-
 }
