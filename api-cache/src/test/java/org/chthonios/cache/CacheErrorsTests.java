@@ -37,7 +37,7 @@ public class CacheErrorsTests {
      * Exercises cache access over REST with a passphrase header and checks that invalid credentials
      * are rejected.
      *
-     * @throws Exception if the test operation fails
+     * @throws Exception if the cache request cannot be processed
      */
     @Test
     public void namespaceAccessWorksWithoutTheCacheSdk() throws Exception {

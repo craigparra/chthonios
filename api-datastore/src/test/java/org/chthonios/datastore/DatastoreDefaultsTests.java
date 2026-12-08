@@ -39,7 +39,7 @@ class DatastoreDefaultsTests {
      * Checks that values stored with the configured defaults can be read through the service, HTTP and
      * bus.
      *
-     * @throws Exception if the test operation fails
+     * @throws Exception if a datastore read, write or sequence request fails
      */
     @Test
     void serviceHttpAndRouteShareConfiguredDefaults() throws Exception {
@@ -62,7 +62,7 @@ class DatastoreDefaultsTests {
     /**
      * Checks that later access to a newly registered namespace uses its original salt.
      *
-     * @throws Exception if the test operation fails
+     * @throws Exception if namespace registration or the read with the registered salt fails
      */
     @Test
     void newNamespaceRequiresItsRegisteredSalt() throws Exception {

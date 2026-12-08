@@ -520,14 +520,12 @@ public abstract class AbstractApi {
     }
 
     /**
-     * Extracts Chthonios bus headers from the HTTP request.
+     * Reads message headers and uses a bearer token when the request has no explicit IAM token.
+     * Preserves the caller's correlation ID or generates one for this request.
      *
-     * <p>Reads the {@code Authorization} header for Bearer tokens and all
-     * {@code x-chth-*} headers. Basic auth is not allowed.</p>
-     *
-     * @param request the current HTTP servlet request
-     * @return an ordered map of header name → value for all recognised Chthonios headers
-     * @throws Exception if use-once token exchange fails
+     * @param request incoming HTTP request
+     * @return message headers for the service operation
+     * @throws Exception if the request context cannot be cleared
      */
     protected Map<String,String> getHeaders(HttpServletRequest request) throws Exception {
         return getHeaders(request,false, false);

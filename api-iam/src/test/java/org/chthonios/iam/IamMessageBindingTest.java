@@ -29,7 +29,7 @@ class IamMessageBindingTest {
      * Verifies that authenticated POSTs select the correct IAM consumer and rejected peers never reach
      * the SDK.
      *
-     * @throws Exception if the test operation fails
+     * @throws Exception if dispatch to an IAM endpoint fails
      */
     @Test
     void eachPathHandsTheRawMessageToItsOwnConsumer() throws Exception {

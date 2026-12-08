@@ -42,7 +42,7 @@ public class JwtTests {
     /**
      * Verifies over HTTP a token issued by the SDK with blank signing parameters.
      *
-     * @throws Exception if the test operation fails
+     * @throws Exception if token issuance or HTTP verification fails
      */
     @Test
     public void routeAndHttpUseTheSameSigningDefaults() throws Exception {
@@ -222,7 +222,7 @@ public class JwtTests {
      * Checks that the content header supplies the signed payload and the HTTP reply carries the
      * requested trace header.
      *
-     * @throws Exception if the test operation fails
+     * @throws Exception if the signed-token request cannot be processed
      */
     @Test
     public void issueRawContentViaHttp() throws Exception {
@@ -246,7 +246,7 @@ public class JwtTests {
      * Checks that an incorrect passphrase header takes precedence over the query parameter and
      * prevents key export.
      *
-     * @throws Exception if the test operation fails
+     * @throws Exception if the key-export request cannot be processed
      */
     @Test
     public void issuerPassphraseRequiredForKeyExport() throws Exception {

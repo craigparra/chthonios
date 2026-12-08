@@ -35,7 +35,7 @@ class AbstractApiHeadersTest {
     /**
      * Checks that a request without an incoming correlation ID receives a new UUID.
      *
-     * @throws Exception if the test operation fails
+     * @throws Exception if request header extraction fails
      */
     @Test
     void generatesAnIdWhenNoSourceSuppliesOne() throws Exception {
@@ -46,7 +46,7 @@ class AbstractApiHeadersTest {
     /**
      * Checks that the request correlation ID takes precedence over the ID returned by policy.
      *
-     * @throws Exception if the test operation fails
+     * @throws Exception if the API cannot resolve the headers for the bearer token
      */
     @Test
     void usesPolicyIdUnlessTheRequestSuppliesOne() throws Exception {
@@ -69,7 +69,7 @@ class AbstractApiHeadersTest {
     /**
      * Checks that credential exchange, policy and the returned headers share the correlation ID.
      *
-     * @throws Exception if the test operation fails
+     * @throws Exception if the API cannot exchange the credentials or resolve the policy headers
      */
     @Test
     void carriesBasicAuthExchangeIdIntoPolicyAndKeepsItOnReply() throws Exception {

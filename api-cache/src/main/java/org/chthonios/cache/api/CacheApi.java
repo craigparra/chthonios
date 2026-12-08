@@ -791,6 +791,22 @@ public class CacheApi extends AbstractMessageApi {
                 headerOrParameter(request, ENCRYPTION_ITERATIONS, iterations));
     }
 
+    /**
+     * Stores a map entry with the selected expiry and maximum idle time.
+     *
+     * @param request request carrying optional cache header overrides
+     * @param response response that receives the operation headers
+     * @param namespace cache namespace
+     * @param secret namespace passphrase
+     * @param salt salt for namespace and key digests
+     * @param iterations digest iteration count
+     * @param key map entry key
+     * @param value value to store
+     * @param ttl entry lifetime in seconds
+     * @param idle maximum idle time in seconds
+     * @return the value supplied by the caller
+     * @throws Exception if namespace access or the cache operation fails
+     */
     protected Object put (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations, String key, Object value, String ttl, String idle) throws Exception {
         var cache = cacheRequest(request, namespace, secret, salt, iterations);
         String selectedKey = headerOrParameter(request, CACHE_KEY, key);
@@ -803,6 +819,19 @@ public class CacheApi extends AbstractMessageApi {
         });
     }
 
+    /**
+     * Reads a map entry by key.
+     *
+     * @param request request carrying optional cache header overrides
+     * @param response response that receives the operation headers
+     * @param namespace cache namespace
+     * @param secret namespace passphrase
+     * @param salt salt for namespace and key digests
+     * @param iterations digest iteration count
+     * @param key map entry key
+     * @return the cached value
+     * @throws Exception if namespace access or the cache operation fails
+     */
     protected Object get (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations, String key) throws Exception {
         var cache = cacheRequest(request, namespace, secret, salt, iterations);
         String selectedKey = headerOrParameter(request, CACHE_KEY, key);
@@ -810,6 +839,19 @@ public class CacheApi extends AbstractMessageApi {
                 () -> responseValue(cacheService.get(cache.namespace(), cache.passphrase(), cache.salt(), cache.iterations(), selectedKey)));
     }
 
+    /**
+     * Removes a map entry by key.
+     *
+     * @param request request carrying optional cache header overrides
+     * @param response response that receives the operation headers
+     * @param namespace cache namespace
+     * @param secret namespace passphrase
+     * @param salt salt for namespace and key digests
+     * @param iterations digest iteration count
+     * @param key map entry key
+     * @return the previous value
+     * @throws Exception if namespace access or the cache operation fails
+     */
     protected Object remove (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations, String key) throws Exception {
         var cache = cacheRequest(request, namespace, secret, salt, iterations);
         String selectedKey = headerOrParameter(request, CACHE_KEY, key);
@@ -817,6 +859,19 @@ public class CacheApi extends AbstractMessageApi {
                 () -> responseValue(cacheService.remove(cache.namespace(), cache.passphrase(), cache.salt(), cache.iterations(), selectedKey)));
     }
 
+    /**
+     * Evicts a map entry from the namespace cache.
+     *
+     * @param request request carrying optional cache header overrides
+     * @param response response that receives the operation headers
+     * @param namespace cache namespace
+     * @param secret namespace passphrase
+     * @param salt salt for namespace and key digests
+     * @param iterations digest iteration count
+     * @param key map entry key
+     * @return the value read before eviction
+     * @throws Exception if namespace access or the cache operation fails
+     */
     protected Object evict (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations, String key) throws Exception {
         var cache = cacheRequest(request, namespace, secret, salt, iterations);
         String selectedKey = headerOrParameter(request, CACHE_KEY, key);
@@ -824,6 +879,17 @@ public class CacheApi extends AbstractMessageApi {
                 () -> responseValue(cacheService.evict(cache.namespace(), cache.passphrase(), cache.salt(), cache.iterations(), selectedKey)));
     }
 
+    /**
+     * Clears both the map and the list in the selected namespace.
+     *
+     * @param request request carrying optional cache header overrides
+     * @param response response that receives the operation headers
+     * @param namespace cache namespace
+     * @param secret namespace passphrase
+     * @param salt salt for namespace and key digests
+     * @param iterations digest iteration count
+     * @throws Exception if namespace access or the cache operation fails
+     */
     protected void clear (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations) throws Exception {
         var cache = cacheRequest(request, namespace, secret, salt, iterations);
         withRequestContext(response, getHeaders(request), () -> {
@@ -832,6 +898,20 @@ public class CacheApi extends AbstractMessageApi {
         });
     }
 
+    /**
+     * Inserts a value at the selected list index.
+     *
+     * @param request request carrying optional cache header overrides
+     * @param response response that receives the operation headers
+     * @param namespace cache namespace
+     * @param secret namespace passphrase
+     * @param salt salt for namespace and key digests
+     * @param iterations digest iteration count
+     * @param value value to store
+     * @param index zero-based list index
+     * @return the inserted value
+     * @throws Exception if namespace access or the cache operation fails
+     */
     protected Object add (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations, Object value, int index) throws Exception {
         var cache = cacheRequest(request, namespace, secret, salt, iterations);
         int selectedIndex = Integer.parseInt(headerOrParameter(request, CACHE_INDEX, String.valueOf(index)));
@@ -839,6 +919,19 @@ public class CacheApi extends AbstractMessageApi {
                 () -> responseValue(cacheService.add(cache.namespace(), cache.passphrase(), cache.salt(), cache.iterations(), storedValue(value), selectedIndex)));
     }
 
+    /**
+     * Reads the list entry at the selected index.
+     *
+     * @param request request carrying optional cache header overrides
+     * @param response response that receives the operation headers
+     * @param namespace cache namespace
+     * @param secret namespace passphrase
+     * @param salt salt for namespace and key digests
+     * @param iterations digest iteration count
+     * @param index zero-based list index
+     * @return the indexed value
+     * @throws Exception if namespace access or the cache operation fails
+     */
     protected Object get (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations, int index) throws Exception {
         var cache = cacheRequest(request, namespace, secret, salt, iterations);
         int selectedIndex = Integer.parseInt(headerOrParameter(request, CACHE_INDEX, String.valueOf(index)));
@@ -846,6 +939,19 @@ public class CacheApi extends AbstractMessageApi {
                 () -> responseValue(cacheService.get(cache.namespace(), cache.passphrase(), cache.salt(), cache.iterations(), selectedIndex)));
     }
 
+    /**
+     * Removes the list entry at the selected index.
+     *
+     * @param request request carrying optional cache header overrides
+     * @param response response that receives the operation headers
+     * @param namespace cache namespace
+     * @param secret namespace passphrase
+     * @param salt salt for namespace and key digests
+     * @param iterations digest iteration count
+     * @param index zero-based list index
+     * @return the removed value
+     * @throws Exception if namespace access or the cache operation fails
+     */
     protected Object remove (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations, int index) throws Exception  {
         var cache = cacheRequest(request, namespace, secret, salt, iterations);
         int selectedIndex = Integer.parseInt(headerOrParameter(request, CACHE_INDEX, String.valueOf(index)));
@@ -853,42 +959,128 @@ public class CacheApi extends AbstractMessageApi {
                 () -> responseValue(cacheService.remove(cache.namespace(), cache.passphrase(), cache.salt(), cache.iterations(), selectedIndex)));
     }
 
+    /**
+     * Pushes a value onto the tail of the namespace list.
+     *
+     * @param request request carrying optional cache header overrides
+     * @param response response that receives the operation headers
+     * @param namespace cache namespace
+     * @param secret namespace passphrase
+     * @param salt salt for namespace and key digests
+     * @param iterations digest iteration count
+     * @param value value to store
+     * @return the pushed value
+     * @throws Exception if namespace access or the cache operation fails
+     */
     protected Object push (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations, Object value) throws Exception {
         var cache = cacheRequest(request, namespace, secret, salt, iterations);
         return withRequestContext(response, getHeaders(request),
                 () -> responseValue(cacheService.push(cache.namespace(), cache.passphrase(), cache.salt(), cache.iterations(), storedValue(value))));
     }
 
+    /**
+     * Pops the last value from the namespace list.
+     *
+     * @param request request carrying optional cache header overrides
+     * @param response response that receives the operation headers
+     * @param namespace cache namespace
+     * @param secret namespace passphrase
+     * @param salt salt for namespace and key digests
+     * @param iterations digest iteration count
+     * @return the removed tail value
+     * @throws Exception if namespace access or the cache operation fails
+     */
     protected Object pop (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations) throws Exception {
         var cache = cacheRequest(request, namespace, secret, salt, iterations);
         return withRequestContext(response, getHeaders(request),
                 () -> responseValue(cacheService.pop(cache.namespace(), cache.passphrase(), cache.salt(), cache.iterations())));
     }
 
+    /**
+     * Appends a value to the namespace queue.
+     *
+     * @param request request carrying optional cache header overrides
+     * @param response response that receives the operation headers
+     * @param namespace cache namespace
+     * @param secret namespace passphrase
+     * @param salt salt for namespace and key digests
+     * @param iterations digest iteration count
+     * @param value value to store
+     * @return the enqueued value
+     * @throws Exception if namespace access or the cache operation fails
+     */
     protected Object enqueue (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations, Object value) throws Exception {
         var cache = cacheRequest(request, namespace, secret, salt, iterations);
         return withRequestContext(response, getHeaders(request),
                 () -> responseValue(cacheService.enqueue(cache.namespace(), cache.passphrase(), cache.salt(), cache.iterations(), storedValue(value))));
     }
 
+    /**
+     * Removes the head of the namespace queue.
+     *
+     * @param request request carrying optional cache header overrides
+     * @param response response that receives the operation headers
+     * @param namespace cache namespace
+     * @param secret namespace passphrase
+     * @param salt salt for namespace and key digests
+     * @param iterations digest iteration count
+     * @return the dequeued value
+     * @throws Exception if namespace access or the cache operation fails
+     */
     protected Object dequeue (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations) throws Exception {
         var cache = cacheRequest(request, namespace, secret, salt, iterations);
         return withRequestContext(response, getHeaders(request),
                 () -> responseValue(cacheService.dequeue(cache.namespace(), cache.passphrase(), cache.salt(), cache.iterations())));
     }
 
+    /**
+     * Reads the first entry in the namespace list.
+     *
+     * @param request request carrying optional cache header overrides
+     * @param response response that receives the operation headers
+     * @param namespace cache namespace
+     * @param secret namespace passphrase
+     * @param salt salt for namespace and key digests
+     * @param iterations digest iteration count
+     * @return the head value
+     * @throws Exception if namespace access or the cache operation fails
+     */
     protected Object first (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations) throws Exception {
         var cache = cacheRequest(request, namespace, secret, salt, iterations);
         return withRequestContext(response, getHeaders(request),
                 () -> responseValue(cacheService.first(cache.namespace(), cache.passphrase(), cache.salt(), cache.iterations())));
     }
 
+    /**
+     * Reads the last entry in the namespace list.
+     *
+     * @param request request carrying optional cache header overrides
+     * @param response response that receives the operation headers
+     * @param namespace cache namespace
+     * @param secret namespace passphrase
+     * @param salt salt for namespace and key digests
+     * @param iterations digest iteration count
+     * @return the tail value
+     * @throws Exception if namespace access or the cache operation fails
+     */
     protected Object last (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations) throws Exception {
         var cache = cacheRequest(request, namespace, secret, salt, iterations);
         return withRequestContext(response, getHeaders(request),
                 () -> responseValue(cacheService.last(cache.namespace(), cache.passphrase(), cache.salt(), cache.iterations())));
     }
 
+    /**
+     * Counts the entries in the namespace list.
+     *
+     * @param request request carrying optional cache header overrides
+     * @param response response that receives the operation headers
+     * @param namespace cache namespace
+     * @param secret namespace passphrase
+     * @param salt salt for namespace and key digests
+     * @param iterations digest iteration count
+     * @return the list length
+     * @throws Exception if namespace access or the cache operation fails
+     */
     protected int size (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations) throws Exception {
         var cache = cacheRequest(request, namespace, secret, salt, iterations);
         return withRequestContext(response, getHeaders(request),

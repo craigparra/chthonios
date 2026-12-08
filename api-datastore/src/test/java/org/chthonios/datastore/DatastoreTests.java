@@ -60,7 +60,7 @@ public class DatastoreTests {
      * Round-trips a JSON document through the datastore API and checks header precedence and
      * credential filtering.
      *
-     * @throws Exception if the test operation fails
+     * @throws Exception if the datastore write or read request fails
      */
     @Test
     public void storedJsonKeepsItsHttpRepresentation() throws Exception {

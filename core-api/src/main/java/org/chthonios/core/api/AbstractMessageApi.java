@@ -11,8 +11,9 @@ import org.springframework.web.bind.annotation.RequestBody;
 import static org.chthonios.core.bus.Headers.CLUSTER_PASSPHRASE;
 
 /**
- * Base-path HTTP binding for a single SDK consumer. Cluster peers send canonical JSON as text and
- * carry service identity in message headers. Subclasses supply the SDK and its inbound route URI.
+ * Accepts a cluster peer's POST at the path mapped by the concrete controller.
+ * The binding sends the request body and its {@code x-chth-*} headers to one Camel consumer.
+ * The cluster passphrase authenticates this HTTP request and is excluded from the exchange.
  *
  * @since 1.0.0
  */
@@ -22,7 +23,7 @@ public abstract class AbstractMessageApi extends AbstractApi {
     private ClusterPassphrases clusterPassphrases;
 
     /**
-     * Selects the SDK that performs the raw request/reply handoff.
+     * Supplies the client used to send the request body and collect the reply headers.
      *
      * @return the SDK for this service binding
      */
@@ -44,7 +45,7 @@ public abstract class AbstractMessageApi extends AbstractApi {
      * @param response response to receive the status and message headers
      * @param body canonical wire text, or null for an empty request
      * @return the raw reply body, or null for an empty reply or rejected request
-     * @throws Exception if the SDK handoff or reply processing fails
+     * @throws Exception if the Camel exchange fails or the reply body cannot be read
      */
     @PostMapping(value = {"", "/"}, produces = "application/json")
     public String post(HttpServletRequest request, HttpServletResponse response,

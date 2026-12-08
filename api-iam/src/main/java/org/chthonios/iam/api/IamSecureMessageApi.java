@@ -31,7 +31,7 @@ public class IamSecureMessageApi extends AbstractMessageApi {
     /**
      * Creates the HTTP binding for the secure IAM consumer.
      *
-     * @param sdk SDK used for the raw request/reply handoff
+     * @param sdk client used to dispatch messages to the secure IAM consumer
      */
     public IamSecureMessageApi(Iam sdk) {
         this.sdk = sdk;

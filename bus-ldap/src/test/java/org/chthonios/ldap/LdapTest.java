@@ -29,6 +29,13 @@ public class LdapTest {
     @Autowired
     Ldap ldapServiceAdapter;
 
+    /**
+     * Sends the same search twice. The anonymous POST receives HTTP 401 and the authenticated
+     * POST returns the matching entry from the embedded directory.
+     *
+     * @param context LDAP application context serving the exchange endpoint
+     * @throws Exception if the search request cannot be processed
+     */
     @Test
     void exchangeSearchRequiresPeerCredentialAndReturnsDirectoryResults(@Autowired WebApplicationContext context) throws Exception {
         var mvc = MockMvcBuilders.webAppContextSetup(context).build();

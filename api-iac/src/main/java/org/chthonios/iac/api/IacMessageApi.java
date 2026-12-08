@@ -33,7 +33,7 @@ public class IacMessageApi extends AbstractMessageApi {
     /**
      * Creates the HTTP binding for the internal IAC consumer.
      *
-     * @param sdk SDK used for the raw request/reply handoff
+     * @param sdk client used to dispatch messages to the internal IAC consumer
      */
     public IacMessageApi(Resources sdk) {
         this.sdk = sdk;

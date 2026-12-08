@@ -187,6 +187,17 @@ public class EncryptionApi extends AbstractMessageApi {
         return formatResponseContent(request, response, this.algorithms(request, response));
     }
 
+    /**
+     * Encrypts the request content using the settings selected from headers and parameters.
+     *
+     * @param request request carrying optional encryption header overrides
+     * @param response response that receives the operation headers
+     * @param content plaintext to encrypt
+     * @param passphrase password for the cipher
+     * @param algorithm requested cipher algorithm
+     * @return Base64-encoded ciphertext
+     * @throws Exception if encryption fails
+     */
     protected String encrypt(HttpServletRequest request, HttpServletResponse response,
                              String content, String passphrase, String algorithm) throws Exception {
         String selectedAlgorithm = headerOrParameter(request, ENCRYPTION_ALGORITHM, algorithm);
@@ -195,6 +206,17 @@ public class EncryptionApi extends AbstractMessageApi {
                 () -> encryptionService.encrypt(password, selectedAlgorithm, content));
     }
 
+    /**
+     * Decrypts the request content using the settings selected from headers and parameters.
+     *
+     * @param request request carrying optional encryption header overrides
+     * @param response response that receives the operation headers
+     * @param content Base64-encoded ciphertext
+     * @param passphrase password for the cipher
+     * @param algorithm requested cipher algorithm
+     * @return decrypted plaintext
+     * @throws Exception if the ciphertext cannot be decrypted
+     */
     protected String decrypt(HttpServletRequest request, HttpServletResponse response,
                              String content, String passphrase, String algorithm) throws Exception {
         String selectedAlgorithm = headerOrParameter(request, ENCRYPTION_ALGORITHM, algorithm);
@@ -203,6 +225,18 @@ public class EncryptionApi extends AbstractMessageApi {
                 () -> encryptionService.decrypt(password, selectedAlgorithm, content));
     }
 
+    /**
+     * Computes a salted digest using the settings selected from headers and parameters.
+     *
+     * @param request request carrying optional encryption header overrides
+     * @param response response that receives the operation headers
+     * @param content text to hash
+     * @param salt salt for the digest
+     * @param iterations decimal iteration count
+     * @param algorithm requested digest algorithm
+     * @return encoded digest
+     * @throws Exception if the iteration count or algorithm is invalid or hashing fails
+     */
     protected String digest(HttpServletRequest request, HttpServletResponse response,
                             String content, String salt, String iterations, String algorithm) throws Exception {
         String selectedAlgorithm = headerOrParameter(request, ENCRYPTION_ALGORITHM, algorithm);

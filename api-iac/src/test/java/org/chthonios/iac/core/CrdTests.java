@@ -145,7 +145,7 @@ public class CrdTests extends AbstractIacServiceTest {
      * Applies a YAML fixture through the resource API and verifies HTTP success.
      *
      * @param content YAML document to apply
-     * @throws Exception if the test request fails
+     * @throws Exception if the resource API cannot process the YAML document
      */
     private void applyYaml(String content) throws Exception {
         mvc.perform(MockMvcRequestBuilders.post("/apply")
@@ -162,7 +162,7 @@ public class CrdTests extends AbstractIacServiceTest {
      * @param path resource request path
      * @param expected expected HTTP status
      * @return the response body as text
-     * @throws Exception if the test request fails
+     * @throws Exception if the resource cannot be queried or the response body cannot be read
      */
     private String getStatus(String path, int expected) throws Exception {
         return mvc.perform(MockMvcRequestBuilders.get(path)
@@ -174,7 +174,7 @@ public class CrdTests extends AbstractIacServiceTest {
     /**
      * Checks that removing the final definition deletes its generated schema, API group and aliases.
      *
-     * @throws Exception if the test operation fails
+     * @throws Exception if the definition cannot be applied, deleted or queried
      */
     @Test
     public void deleteCrdWithSchemaRemovesSchemaApiGroupAndAliases() throws Exception {
@@ -196,7 +196,7 @@ public class CrdTests extends AbstractIacServiceTest {
     /**
      * Checks that deleting one definition preserves the API group used by the remaining definitions.
      *
-     * @throws Exception if the test operation fails
+     * @throws Exception if the definitions or their shared API group cannot be accessed
      */
     @Test
     public void deleteOneCrdKeepsApiGroupForTheOthers() throws Exception {
@@ -216,7 +216,7 @@ public class CrdTests extends AbstractIacServiceTest {
     /**
      * Checks that editing the definition updates its generated aliases and removes obsolete aliases.
      *
-     * @throws Exception if the test operation fails
+     * @throws Exception if the definition cannot be updated or its aliases queried
      */
     @Test
     public void updateCrdAliasesUpdatesAndRemovesAliases() throws Exception {

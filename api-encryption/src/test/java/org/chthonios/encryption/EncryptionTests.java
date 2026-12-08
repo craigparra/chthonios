@@ -50,7 +50,7 @@ public class EncryptionTests {
      * Round-trips Unicode through the Encryption SDK over HTTP and checks the correlation and
      * exception headers on a route error.
      *
-     * @throws Exception if the test operation fails
+     * @throws Exception if the SDK cannot complete the HTTP exchange
      */
     @Test
     public void sdkCanUseHttpForRequestReply() throws Exception {
@@ -75,7 +75,7 @@ public class EncryptionTests {
      * Verifies that a handled route error arrives as a message reply with the original error body and
      * headers.
      *
-     * @throws Exception if the test operation fails
+     * @throws Exception if the encryption endpoint cannot relay the route reply
      */
     @Test
     public void basePathReturnsTheRouteErrorAsAMessage() throws Exception {
@@ -100,7 +100,7 @@ public class EncryptionTests {
      * Encrypts and decrypts a JSON string on the base path and checks that its JSON quoting survives
      * both calls.
      *
-     * @throws Exception if the test operation fails
+     * @throws Exception if either encryption request cannot be processed
      */
     @Test
     public void basePathRoundTripsCanonicalJson() throws Exception {

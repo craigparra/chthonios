@@ -18,8 +18,15 @@ import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+/** Checks peer authentication and consumer selection for the two policy POST endpoints. */
 class PolicyMessageApiTest {
 
+    /**
+     * Verifies that each endpoint rejects an anonymous request and dispatches an authenticated
+     * request with the caller's audience header to its own consumer.
+     *
+     * @throws Exception if the policy POST cannot be dispatched
+     */
     @Test
     void gatewayAndClaimChecksDispatchToSeparateConsumers() throws Exception {
         var sdk = mock(Policy.class);

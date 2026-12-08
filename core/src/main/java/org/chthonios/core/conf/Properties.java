@@ -109,6 +109,7 @@ public class Properties {
     public static final String DATASTORE_USER_SECRET = "${chthonios.service.datastore.namespace.secret.user:changeit}";
 
     public static final String ENCRYPTION_API_PATH = "${chthonios.service.encryption.api.path:}";
+    /** Default number of digest iterations when the caller omits the count. */
     public static final String ENCRYPTION_DEFAULT_ITERATIONS = "${chthonios.service.encryption.default.iterations:1}";
     public static final String ENCRYPTION_DEFAULT_PASSPHRASE = "${chthonios.service.encryption.default.passphrase:changeit}";
     public static final String ENCRYPTION_DEFAULT_SALT = "${chthonios.service.encryption.default.salt:changeit}";
@@ -252,14 +253,18 @@ public class Properties {
     public static final String POLICY_ENTRA_ISSUER_URI = "${chthonios.gateway.policy.entra.issuer-uri}";
     public static final String POLICY_API_PATH = "${chthonios.gateway.policy.api.path:}";
     public static final String POLICY_QUEUE_ID = "${chthonios.gateway.policy.queue.id:Policy - Gateway}";
+    /** Camel route ID for claim checks that return the authenticated identity. */
     public static final String POLICY_QUEUE_ID_SERVICE = "${chthonios.service.policy.queue.id:Policy - Service}";
+    /** Camel route ID for the no-op forwarding destination. */
     public static final String POLICY_QUEUE_ID_NOOP = "${chthonios.gateway.policy.queue.noop.id:Policy - No-Operation Forward}";
     public static final String POLICY_QUEUE_URI = "${chthonios.gateway.policy.queue.uri:jms:queue:INTERNAL.QUEUE.GATEWAY.POLICY.REQ.V1?concurrentConsumers=200&maxConcurrentConsumers=200}";
+    /** Inbound endpoint for the policy claim-check consumer. */
     public static final String POLICY_QUEUE_URI_SERVICE = "${chthonios.service.policy.queue.uri:jms:queue:INTERNAL.QUEUE.SERVICE.POLICY.REQ.V1?concurrentConsumers=200&maxConcurrentConsumers=200}";
     public static final String POLICY_QUEUE_URI_NOOP = "${chthonios.gateway.policy.queue.noop.uri:direct:policy-forward-noop}";
     public static final String POLICY_QUEUE_URI_FWD = "${chthonios.gateway.policy.queue.uri.fwd:jms:queue:INTERNAL.QUEUE.GATEWAY.POLICY.REQ.V1?requestTimeout=60000}";
     public static final String POLICY_QUEUE_URI_FWD_IAC = "${chthonios.gateway.policy.queue.uri.fwd.iac:jms:queue:INTERNAL.QUEUE.GATEWAY.POLICY.REQ.V1?requestTimeout=60000}";
     public static final String POLICY_QUEUE_URI_FWD_IAM = "${chthonios.gateway.policy.queue.uri.fwd.iam:jms:queue:INTERNAL.QUEUE.GATEWAY.POLICY.REQ.V1}";
+    /** Destination used by SDK clients to check an audience and operation. */
     public static final String POLICY_QUEUE_URI_SDK_SERVICE = "${chthonios.service.policy.queue.uri.sdk:jms:queue:INTERNAL.QUEUE.SERVICE.POLICY.REQ.V1}";
     public static final String POLICY_RESERVED_ISSUER_ALGORITHM = "${chthonios.gateway.policy.reserved.issuer.algorithm:HS256}";
     public static final String POLICY_RESERVED_ISSUER_NAME = "${chthonios.gateway.policy.reserved.issuer.name:Chthonios}";

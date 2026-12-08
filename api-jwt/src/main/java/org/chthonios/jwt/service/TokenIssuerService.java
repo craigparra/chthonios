@@ -29,6 +29,7 @@ import static org.chthonios.core.conf.Properties.*;
 @Component ()
 public class TokenIssuerService {
 
+    /** Signing algorithm used when the caller omits the algorithm or supplies an empty value. */
     public static final String DEFAULT_ALGORITHM = "HS256";
 
     /**

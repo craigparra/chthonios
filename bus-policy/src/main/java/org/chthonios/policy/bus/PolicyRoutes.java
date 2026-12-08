@@ -27,12 +27,9 @@ import static java.lang.String.format;
 import static java.lang.String.join;
 
 /**
- * Apache Camel route builder and processor implementing JWT-based policy enforcement
- * for the Chthonios Policy Gateway.
- * <p>
- * Routes inbound requests through JWT token verification and audience-scoped
- * operation-role authorisation before forwarding to the appropriate downstream service.
- * Supports audiences for IAM & IAC services.
+ * Enforces IAM and IAC operation policies on two Camel consumers. The gateway forwards an
+ * authorised request to its destination. The claim-check service returns the authenticated
+ * subject and details to the caller so it can perform the operation itself.
  *
  * @since 1.0.0
  */
@@ -80,6 +77,14 @@ public class PolicyRoutes extends AbstractProcessor {
     @Value(POLICY_QUEUE_ID_NOOP)
     private String noopForwardId;
 
+    /**
+     * Configures token validation and the roles required for each audience and operation.
+     *
+     * @param operationRoles required roles keyed by audience, then by operation
+     * @param jwt verifies tokens signed by the reserved issuer
+     * @param authentication resolves tokens to subjects and role memberships
+     * @param jwtValidationService validates Microsoft-issued tokens
+     */
     public PolicyRoutes(@Qualifier(POLICY_OPERATION_ROLES) Map<String, Map<String, List<String>>> operationRoles,
                         Jwt jwt, Authentication authentication, JwtValidationService jwtValidationService) {
         this.operationRoles = operationRoles;
@@ -241,12 +246,8 @@ public class PolicyRoutes extends AbstractProcessor {
 
 
     /**
-     * Configures the Policy Gateway Camel routes.
-     * <p>
-     * Defines three routes: the main gateway route that calculates the routing slip and
-     * forwards requests to the appropriate downstream service; a JWT token-check route
-     * that validates bearer tokens via the {@link Jwt} adapter; and a no-op route that
-     * acts as a sink for operations that require no forwarding.
+     * Registers the gateway and claim-check consumers, their shared token check, and the
+     * no-op destination used for IAM operations handled by the caller.
      *
      * @throws Exception if route configuration fails
      */

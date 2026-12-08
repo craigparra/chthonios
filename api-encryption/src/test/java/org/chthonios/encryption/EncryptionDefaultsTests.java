@@ -32,7 +32,7 @@ class EncryptionDefaultsTests {
     /**
      * Compares the HTTP and SDK digests with a digest using explicit salt and iteration settings.
      *
-     * @throws Exception if the test operation fails
+     * @throws Exception if digest generation or the HTTP request fails
      */
     @Test
     void httpAndRouteUseConfiguredDigestDefaults() throws Exception {
@@ -46,7 +46,7 @@ class EncryptionDefaultsTests {
     /**
      * Decrypts SDK ciphertext through both entry points using the configured passphrase.
      *
-     * @throws Exception if the test operation fails
+     * @throws Exception if the SDK or HTTP endpoint cannot process the ciphertext
      */
     @Test
     void httpAndRouteUseConfiguredPassphrase() throws Exception {

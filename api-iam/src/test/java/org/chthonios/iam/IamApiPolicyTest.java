@@ -24,7 +24,7 @@ class IamApiPolicyTest {
     /**
      * Checks that policy rejection prevents IAM service calls and clears the request identity.
      *
-     * @throws Exception if the test operation fails
+     * @throws Exception if the policy mock cannot be configured or verified
      */
     @Test
     void deniedOperationsStopBeforeTheIamServiceAndClearRequestState() throws Exception {

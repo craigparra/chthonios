@@ -15,8 +15,8 @@ import static org.chthonios.core.bus.Headers.*;
 import static org.chthonios.core.conf.Properties.POLICY_QUEUE_URI_SDK_SERVICE;
 
 /**
- * <p>Client side SDK class for validating JWT token claims via the Policy Gateway,
- * as a request-reply claim check, without message-oriented policy forwarding (advice, middleware)</p>
+ * Checks an IAM token against the policy for a service audience and optional operation.
+ * A successful claim check installs the subject and authentication details returned by the policy service.
  *
  * @since 1.0.0
  */
@@ -47,7 +47,7 @@ public class Policy extends AbstractClient {
     }
 
     /**
-     * Authorises a service audience claim check to the Policy Gateway with a JWT.
+     * Checks whether the token grants access to the audience using its default operation policy.
      *
      * @param audience the service audience
      * @param token the credential to verify
@@ -78,8 +78,7 @@ public class Policy extends AbstractClient {
     }
 
     /**
-     * Sends a request-reply message to the specified URI and returns the typed response
-     * and post processes the authentication details.
+     * Sends a claim check and installs the authenticated identity from the reply before returning it.
      *
      * @param <In> The type of the outbound message body
      * @param <Out> The type of the expected response body
@@ -88,7 +87,8 @@ public class Policy extends AbstractClient {
      * @param response An empty {@link RemoteExchange} to populate with the response
      * @param typeReference The Jackson {@link TypeReference} for deserialising the response body
      * @return The populated response {@link RemoteExchange}
-     * @throws Exception If the request fails or a remote exception is returned
+     * @throws ServiceUnavailableException if the reply omits the authenticated subject or details
+     * @throws Exception if the exchange fails or the policy service rejects the request
      */
     @Override
     public <In, Out> RemoteExchange<Out> request(String uri, RemoteExchange<In> remoteExchange, RemoteExchange<Out> response, TypeReference<Out> typeReference) throws Exception {
