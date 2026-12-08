@@ -152,6 +152,10 @@ publishes an `unstable` Docker image.
 
 ### Fixed
 
+- Fresh standalone servers start both the forwarding policy gateway and the claim-check service on
+  separate Camel endpoints. The policy SDK uses `chthonios.service.policy.queue.uri.sdk` to reach
+  the service, whose listener is configured by `chthonios.service.policy.queue.uri`.
+
 - A module built on its own against installed artifacts (`mvn -pl deployment-all spring-boot:run`)
   failed to resolve its dependencies, for two reasons:
   - Installed poms kept `${revision}${changelist}${sha1}` as their parent version. `flatten-maven-plugin`
