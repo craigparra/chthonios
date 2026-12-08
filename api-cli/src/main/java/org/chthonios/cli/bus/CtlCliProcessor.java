@@ -51,7 +51,7 @@ public class CtlCliProcessor extends AbstractCliProcessor {
             if (StringUtils.isNotBlank(apply.passphrase)) {
                 headers.put(IAM_PASSPHRASE, apply.passphrase);
             }
-            result = resourceServiceAdapter.applyResources(headers, new CreateResourcesRequest(content), false).getBody();
+            result = resourceServiceAdapter.insertOrUpdate(headers, new CreateResourcesRequest(content), false).getBody();
         } else {
             result = sub.commandSpec().commandLine().getUsageMessage();
             return formatChannelResponse(channel, result.toString(), true);
@@ -127,13 +127,13 @@ public class CtlCliProcessor extends AbstractCliProcessor {
                             if (StringUtils.isNotEmpty(name)) {
                                 result = resourceServiceAdapter.listKindredResourcesWithName(headers, k, name, resourceSelectors).getBody();
                             } else {
-                                result = resourceServiceAdapter.listKindredResources(headers, k, resourceSelectors).getBody();
+                                result = resourceServiceAdapter.listKindred(headers, k, resourceSelectors).getBody();
                             }
                         } else {
                             if (StringUtils.isNotEmpty(name)) {
-                                result = resourceServiceAdapter.getResource(headers, apiVersion, get.namespace, k, name, resourceSelectors).getBody();
+                                result = resourceServiceAdapter.get(headers, apiVersion, get.namespace, k, name, resourceSelectors).getBody();
                             } else {
-                                result = resourceServiceAdapter.listResources(headers, apiVersion, get.namespace, k, resourceSelectors).getBody();
+                                result = resourceServiceAdapter.list(headers, apiVersion, get.namespace, k, resourceSelectors).getBody();
                             }
                         }
                         results.add(result);

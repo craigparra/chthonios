@@ -137,35 +137,35 @@ public class ResourceService {
         return Math.min(2000L, 50L * (1L << Math.min(attempt, 10)));
     }
 
-    public Object annotateResource(Resource resource, Map<String, Object> source) throws Exception {
-        return this.annotateResource(resource.getApiVersion(), resource.getMetadata().getNamespace(),resource.getKind(),resource.getMetadata().getName(),source,false, new ResourceSelectors());
+    public Object annotate(Resource resource, Map<String, Object> source) throws Exception {
+        return this.annotate(resource.getApiVersion(), resource.getMetadata().getNamespace(),resource.getKind(),resource.getMetadata().getName(),source,false, new ResourceSelectors());
     }
 
-    public Object annotateResource(Resource resource, String annotation, Object value) throws Exception {
-        return this.annotateResource(resource.getApiVersion(), resource.getMetadata().getNamespace(),resource.getKind(),resource.getMetadata().getName(),Map.of(annotation,value),false, new ResourceSelectors());
+    public Object annotate(Resource resource, String annotation, Object value) throws Exception {
+        return this.annotate(resource.getApiVersion(), resource.getMetadata().getNamespace(),resource.getKind(),resource.getMetadata().getName(),Map.of(annotation,value),false, new ResourceSelectors());
     }
 
-    public Object annotateResource(String namespace, String kind, String name, String annotation, Object value) throws Exception {
-        return this.annotateResource("", namespace,kind,name,Map.of(annotation,value),false, new ResourceSelectors());
+    public Object annotate(String namespace, String kind, String name, String annotation, Object value) throws Exception {
+        return this.annotate("", namespace,kind,name,Map.of(annotation,value),false, new ResourceSelectors());
     }
 
-    public Object annotateResource(String apiVersion, String namespace, String kind, String name, String annotation, Object value) throws Exception {
-        return this.annotateResource(apiVersion, namespace,kind,name,Map.of(annotation,value),false, new ResourceSelectors());
+    public Object annotate(String apiVersion, String namespace, String kind, String name, String annotation, Object value) throws Exception {
+        return this.annotate(apiVersion, namespace,kind,name,Map.of(annotation,value),false, new ResourceSelectors());
     }
 
-    public Object annotateResource(String apiVersion, String namespace, String kind, String name, String annotation, Object value, boolean dryRun, ResourceSelectors selectors) throws Exception {
+    public Object annotate(String apiVersion, String namespace, String kind, String name, String annotation, Object value, boolean dryRun, ResourceSelectors selectors) throws Exception {
         if (StringUtils.isEmpty(annotation)) {
             try {
-                return this.annotateResource(apiVersion, namespace,kind,name, (Map<String,Object>)value,false, new ResourceSelectors());
+                return this.annotate(apiVersion, namespace,kind,name, (Map<String,Object>)value,false, new ResourceSelectors());
             } catch (Exception e) {
                 throw new BadRequestException(String.format("Invalid annotation map: %s",e.getMessage()));
             }
         }
-        return this.annotateResource(apiVersion, namespace,kind,name,Map.of(annotation,value),false, new ResourceSelectors());
+        return this.annotate(apiVersion, namespace,kind,name,Map.of(annotation,value),false, new ResourceSelectors());
     }
 
-    public Object annotateResource(String apiVersion, String namespace, String kind, String name, Map<String, Object> source, boolean dryRun, ResourceSelectors selectors) throws Exception {
-        return retryOnContention("annotating resource", () -> this.resourceServiceTransactions.annotateResource(apiVersion, namespace, kind, name, source, dryRun, selectors));
+    public Object annotate(String apiVersion, String namespace, String kind, String name, Map<String, Object> source, boolean dryRun, ResourceSelectors selectors) throws Exception {
+        return retryOnContention("annotating resource", () -> this.resourceServiceTransactions.annotate(apiVersion, namespace, kind, name, source, dryRun, selectors));
     }
 
     protected Resource annnotateResourceRelationship(String apiVersion, String namespace, String kind, String name, String relationship, Resource resource) throws Exception {
@@ -194,46 +194,46 @@ public class ResourceService {
     }
 
     /**
-     * Applies (creates or updates) a resource without a parent context.
+     * Inserts or updates a resource without a parent context.
      *
-     * @param resource the resource to apply
-     * @return the applied resource
+     * @param resource the resource to insert or update
+     * @return the resulting resource
      * @throws Exception if the operation fails
      */
-    public Resource applyResource(Resource resource) throws Exception {
-        return this.applyResource(null, null, null, null, null, resource, false);
+    public Resource insertOrUpdate(Resource resource) throws Exception {
+        return this.insertOrUpdate(null, null, null, null, null, resource, false);
     }
 
     /**
-     * Applies (creates or updates) a resource with optional dry-run mode.
+     * Inserts or updates a resource with optional dry-run mode.
      *
-     * @param resource the resource to apply
+     * @param resource the resource to insert or update
      * @param dryRun   if {@code true}, validate and return the resource without persisting
-     * @return the applied resource
+     * @return the resulting resource
      * @throws Exception if the operation fails
      */
-    public Resource applyResource(Resource resource, boolean dryRun) throws Exception {
-        return this.applyResource(null, null, null, null, null, resource, dryRun);
+    public Resource insertOrUpdate(Resource resource, boolean dryRun) throws Exception {
+        return this.insertOrUpdate(null, null, null, null, null, resource, dryRun);
     }
 
     /**
-     * Applies (creates or updates) a resource with full context including parent relationship and dry-run.
+     * Inserts or updates a resource with full context including parent relationship and dry-run.
      *
      * @param apiVersion   the API version of the owning resource (for relationship annotation)
      * @param namespace    the namespace of the owning resource
      * @param kind         the kind of the owning resource
      * @param name         the name of the owning resource
      * @param relationship the relationship type to annotate (e.g. {@code parent})
-     * @param resource     the resource to apply
+     * @param resource     the resource to insert or update
      * @param dryRun       if {@code true}, validate and return the resource without persisting
-     * @return the applied resource
+     * @return the resulting resource
      * @throws Exception if the operation fails
      */
-    public Resource applyResource(String apiVersion, String namespace, String kind, String name, String relationship, Resource resource, boolean dryRun) throws Exception {
-        return retryOnContention("applying resource", () -> doApplyResource(apiVersion, namespace, kind, name, relationship, resource, dryRun));
+    public Resource insertOrUpdate(String apiVersion, String namespace, String kind, String name, String relationship, Resource resource, boolean dryRun) throws Exception {
+        return retryOnContention("inserting or updating resource", () -> doInsertOrUpdate(apiVersion, namespace, kind, name, relationship, resource, dryRun));
     }
 
-    private Resource doApplyResource(String apiVersion, String namespace, String kind, String name, String relationship, Resource resource, boolean dryRun) throws Exception {
+    private Resource doInsertOrUpdate(String apiVersion, String namespace, String kind, String name, String relationship, Resource resource, boolean dryRun) throws Exception {
         var controller = resourceRegistry.getController(resource.getApiVersion(), resource.getKind());
         try {
             if (resource.getMetadata() == null) resource.setMetadata(new ResourceMetadata());
@@ -253,11 +253,11 @@ public class ResourceService {
         }
     }
 
-    public Object applyResources(Object object, boolean dryRun, ResourceSelectors selectors) throws Exception {
-        return applyResources(null, null, null, null, null, object,dryRun,selectors);
+    public Object insertOrUpdate(Object object, boolean dryRun, ResourceSelectors selectors) throws Exception {
+        return insertOrUpdate(null, null, null, null, null, object,dryRun,selectors);
     }
 
-    public Object applyResources(String apiVersion, String namespace, String kind, String name, String relationship, Object object, boolean dryRun, ResourceSelectors selectors) throws Exception {
+    public Object insertOrUpdate(String apiVersion, String namespace, String kind, String name, String relationship, Object object, boolean dryRun, ResourceSelectors selectors) throws Exception {
         List<Resource> resources = new ArrayList<>();
         var input = this.resourceRegistry.convertResourceTypes(object);
         var nonNamespaceInputs = input.stream().filter(resource -> !resource.getKind().equalsIgnoreCase("namespace")).toList();
@@ -265,15 +265,15 @@ public class ResourceService {
             createResourceNamespace(input.getFirst(), dryRun);
         }
         for (Resource resource : input) {
-            resources.add(this.applyResource(apiVersion, namespace, kind, name, relationship, resource, dryRun));
+            resources.add(this.insertOrUpdate(apiVersion, namespace, kind, name, relationship, resource, dryRun));
         }
         return transform(selectors, resourceRepository.toResourceList(resources, resources.size(), 0, resources.size()),"create");
     }
 
-    private void authorizeResources(ResourceList resources, String verb, boolean strict) throws Exception {
+    private void authorize(ResourceList resources, String verb, boolean strict) throws Exception {
         for (Resource resource : resources.getSpec().getItems()) {
             try {
-                authorizeResource(resource, verb);
+                authorize(resource, verb);
             } catch (Exception e) {
                 if (strict) {
                     throw e;
@@ -282,26 +282,26 @@ public class ResourceService {
         }
     }
 
-    private void authorizeResource(Resource resource, String verb) throws Exception {
-        authorizeResource(resource.getApiVersion(), resource.getKind(), Namespace.sqlise(resource.getMetadata().getNamespace()), resource.getMetadata().getName(), verb);
+    private void authorize(Resource resource, String verb) throws Exception {
+        authorize(resource.getApiVersion(), resource.getKind(), Namespace.sqlise(resource.getMetadata().getNamespace()), resource.getMetadata().getName(), verb);
     }
 
-    private void authorizeResource(String apiVersion, String namespace, String kind, String name, String verb) throws Exception {
+    private void authorize(String apiVersion, String namespace, String kind, String name, String verb) throws Exception {
         resourceAuthenticator.authenticateResource(apiVersion, kind, Namespace.sqlise(namespace), name, verb);
     }
 
     public Resource createEvent(Resource resource, Event event) throws Exception {
         event.metadata.namespace = StringUtils.isNotEmpty(event.metadata.namespace) ? event.metadata.namespace : resource.getMetadata().getNamespace();
         event.metadata.name =  StringUtils.isNotEmpty(event.metadata.name) ? event.metadata.name : String.format("%s-%s-%s",resource.getMetadata().getName(),event.getSpec().getTime(),UUID.randomUUID().toString().substring(0,4));
-        return this.applyResource(resource.getApiVersion(), resource.getMetadata().getNamespace(), resource.getKind(), resource.getMetadata().getName(), "parent", event, false);
+        return this.insertOrUpdate(resource.getApiVersion(), resource.getMetadata().getNamespace(), resource.getKind(), resource.getMetadata().getName(), "parent", event, false);
     }
 
-    public Resource createResource(Resource resource) throws Exception {
-        return this.applyResource(null, null, null, null, null, resource, false);
+    public Resource create(Resource resource) throws Exception {
+        return this.insertOrUpdate(null, null, null, null, null, resource, false);
     }
 
-    public Resource createResource(Resource resource, boolean dryRun) throws Exception {
-        return this.applyResource(null, null, null, null, null, resource, dryRun);
+    public Resource create(Resource resource, boolean dryRun) throws Exception {
+        return this.insertOrUpdate(null, null, null, null, null, resource, dryRun);
     }
 
     protected void createResourceNamespace(Resource resource, boolean dryRun) throws Exception {
@@ -336,7 +336,7 @@ public class ResourceService {
         resourceRegistry.confirmVerbSupported(apiVersion, ckind, "delete");
         var controller = resourceRegistry.getController(apiVersion, ckind);
         var resources = resourceRepository.queryNamespaceResources(StringUtils.isNotEmpty(apiVersion) ? apiVersion : resourceRegistry.getApiVersion(kind), ckind, Namespace.sqlise(namespace), selectors, offset, limit);
-        authorizeResources(resources, "delete-collection", true);
+        authorize(resources, "delete-collection", true);
         if (!dryRun) {
             for (Resource resource : resources.getSpec().getItems()) {
                 resourceAuthenticator.authenticateResource(resource.getApiVersion(), resource.getKind(), Namespace.sqlise(resource.getMetadata().getNamespace()), resource.getMetadata().getName(), "delete-collection");
@@ -362,7 +362,7 @@ public class ResourceService {
             throw new UnauthorisedAccessException("The default (empty) namespace cannot be deleted.");
         }
         var resources = resourceRepository.queryNamespaceResources(namespace, offset, limit);
-        authorizeResources(resources, "delete-collection", true);
+        authorize(resources, "delete-collection", true);
         var namespaceController = resourceRegistry.getController("iac.chthonios.org/v1", "namespace");
         if (!dryRun) {
             for (Resource resource : resources.getSpec().getItems()) {
@@ -380,15 +380,15 @@ public class ResourceService {
         return resources;
     }
 
-    public Object deleteResource(Resource resource) throws Exception {
-        return this.deleteResource(resource.getApiVersion(), resource.getMetadata().getNamespace(), resource.getKind(), resource.getMetadata().getName(), false, ResourceSelectors.emptySet());
+    public Object delete(Resource resource) throws Exception {
+        return this.delete(resource.getApiVersion(), resource.getMetadata().getNamespace(), resource.getKind(), resource.getMetadata().getName(), false, ResourceSelectors.emptySet());
     }
 
-    public Object deleteResource(String apiVersion, String namespace, String kind, String name) throws Exception {
-        return this.deleteResource(apiVersion, namespace, kind, name, false, ResourceSelectors.emptySet());
+    public Object delete(String apiVersion, String namespace, String kind, String name) throws Exception {
+        return this.delete(apiVersion, namespace, kind, name, false, ResourceSelectors.emptySet());
     }
 
-    public Object deleteResource(String apiVersion, String namespace, String kind, String name, boolean dryRun, ResourceSelectors selectors) throws Exception {
+    public Object delete(String apiVersion, String namespace, String kind, String name, boolean dryRun, ResourceSelectors selectors) throws Exception {
         return retryOnContention("deleting resource", () -> {
             String ckind = resourceRegistry.getCanonicalKind(kind);
             resourceRegistry.confirmVerbSupported(apiVersion, ckind, "delete");
@@ -404,7 +404,7 @@ public class ResourceService {
         resourceRegistry.confirmVerbSupported(apiVersion, ckind, verb);
         var controller = resourceRegistry.getController(apiVersion, ckind);
         var result = controller.execute(Namespace.sqlise(namespace), name, verb, context);
-        var resource = (Resource) getResource(apiVersion, namespace, kind, name);
+        var resource = (Resource) get(apiVersion, namespace, kind, name);
         if (!dryRun) publishEvent(resource, verb, context, result);
         return result;
     }
@@ -417,12 +417,12 @@ public class ResourceService {
         return null;
     }
 
-    public Object getResource(String namespace, String kind, String name) throws Exception {
-        return getResource("", namespace, kind, name, ResourceSelectors.emptySet());
+    public Object get(String namespace, String kind, String name) throws Exception {
+        return get("", namespace, kind, name, ResourceSelectors.emptySet());
     }
 
-    public Object getResource(String apiVersion, String namespace, String kind, String name) throws Exception {
-        return getResource(apiVersion, namespace, kind, name, ResourceSelectors.emptySet());
+    public Object get(String apiVersion, String namespace, String kind, String name) throws Exception {
+        return get(apiVersion, namespace, kind, name, ResourceSelectors.emptySet());
     }
 
     /**
@@ -436,7 +436,7 @@ public class ResourceService {
      * @return the resource, optionally transformed
      * @throws Exception if the resource cannot be found or the operation fails
      */
-    public Object getResource(String apiVersion, String namespace, String kind, String name, ResourceSelectors selectors) throws Exception {
+    public Object get(String apiVersion, String namespace, String kind, String name, ResourceSelectors selectors) throws Exception {
         String ckind = resourceRegistry.getCanonicalKind(kind);
         resourceRegistry.confirmVerbSupported(apiVersion, ckind, "get");
         var controller = resourceRegistry.getController(apiVersion, ckind);
@@ -448,7 +448,7 @@ public class ResourceService {
 
         String ckind = resourceRegistry.getCanonicalKind(kind);
         resourceRegistry.confirmVerbSupported(apiVersion, ckind, "get");
-        var resource = (Resource) getResource(apiVersion, namespace, ckind, name);
+        var resource = (Resource) get(apiVersion, namespace, ckind, name);
 
         String parentRelation = (String) resource.getMetadata().getAnnotations().get("iac.chthonios.org/parent-resource");
 
@@ -461,7 +461,7 @@ public class ResourceService {
         Map<String, String> parentComponents = parseRelationAnnotation(parentRelation);
 
         // Query the parent resource
-        Resource parentResource = (Resource) getResource(
+        Resource parentResource = (Resource) get(
                 parentComponents.get("apiVersion"),
                 parentComponents.get("namespace"),
                 parentComponents.get("kind"),
@@ -471,19 +471,19 @@ public class ResourceService {
         return transform(selectors, parentResource,"get");
     }
 
-    public Object labelResource(Resource resource, String label, String value) throws Exception {
-        return this.labelResource(resource.getApiVersion(), resource.getMetadata().getNamespace(),resource.getKind(),resource.getMetadata().getName(),label,value,false, new ResourceSelectors());
+    public Object label(Resource resource, String label, String value) throws Exception {
+        return this.label(resource.getApiVersion(), resource.getMetadata().getNamespace(),resource.getKind(),resource.getMetadata().getName(),label,value,false, new ResourceSelectors());
     }
 
-    public Object labelResource(String namespace, String kind, String name,Map<String, String> source) throws Exception {
-        return this.labelResource("", namespace,kind,name, source,false, new ResourceSelectors());
+    public Object label(String namespace, String kind, String name,Map<String, String> source) throws Exception {
+        return this.label("", namespace,kind,name, source,false, new ResourceSelectors());
     }
 
-    public Object labelResource(String namespace, String kind, String name, String label, String value) throws Exception {
-        return this.labelResource("", namespace,kind,name,Map.of(label, value),false, new ResourceSelectors());
+    public Object label(String namespace, String kind, String name, String label, String value) throws Exception {
+        return this.label("", namespace,kind,name,Map.of(label, value),false, new ResourceSelectors());
     }
 
-    public Object labelResource(String apiVersion, String namespace, String kind, String name, String label, Object value, boolean dryRun, ResourceSelectors selectors) throws Exception {
+    public Object label(String apiVersion, String namespace, String kind, String name, String label, Object value, boolean dryRun, ResourceSelectors selectors) throws Exception {
         if (StringUtils.isEmpty(label)) {
             try {
                 var omap = (Map<String,Object>)value;
@@ -493,20 +493,20 @@ public class ResourceService {
                         sMap.put(entry.getKey(), (String) entry.getValue());
                     }
                 }
-                return this.labelResource(apiVersion, namespace,kind,name, sMap,false, new ResourceSelectors());
+                return this.label(apiVersion, namespace,kind,name, sMap,false, new ResourceSelectors());
             } catch (Exception e) {
                 throw new BadRequestException(String.format("Invalid label map: %s",e.getMessage()));
             }
         }
-        return this.labelResource("", namespace,kind,name,Map.of(label, value.toString()),false, new ResourceSelectors());
+        return this.label("", namespace,kind,name,Map.of(label, value.toString()),false, new ResourceSelectors());
     }
 
-    public Object labelResource(String apiVersion, String namespace, String kind, String name, Map<String, String> source, boolean dryRun, ResourceSelectors selectors) throws Exception {
-        return retryOnContention("labelling resource", () -> this.resourceServiceTransactions.labelResource(apiVersion, namespace, kind, name, source, dryRun, selectors));
+    public Object label(String apiVersion, String namespace, String kind, String name, Map<String, String> source, boolean dryRun, ResourceSelectors selectors) throws Exception {
+        return retryOnContention("labelling resource", () -> this.resourceServiceTransactions.label(apiVersion, namespace, kind, name, source, dryRun, selectors));
     }
 
-    public Object linkResources (String apiVersionA, String namespaceA, String kindA, String nameA, String apiVersionB, String namespaceB, String kindB, String nameB, String relationAB, String relationBA, boolean dryRun, ResourceSelectors selectors) throws Exception {
-        return retryOnContention("linking resources", () -> this.resourceServiceTransactions.linkResources(apiVersionA, namespaceA, kindA, nameA, apiVersionB, namespaceB, kindB, nameB, relationAB, relationBA, dryRun, selectors));
+    public Object link (String apiVersionA, String namespaceA, String kindA, String nameA, String apiVersionB, String namespaceB, String kindB, String nameB, String relationAB, String relationBA, boolean dryRun, ResourceSelectors selectors) throws Exception {
+        return retryOnContention("linking resources", () -> this.resourceServiceTransactions.link(apiVersionA, namespaceA, kindA, nameA, apiVersionB, namespaceB, kindB, nameB, relationAB, relationBA, dryRun, selectors));
     }
 
     public Object listEvents(Resource resource) throws Exception {
@@ -514,18 +514,18 @@ public class ResourceService {
     }
 
     public Object listEvents(String apiVersion, String namespace, String kind, String name) throws Exception {
-        return listResources(apiVersion,namespace,"events", ResourceSelectors.emptySet().withFilter(String.format("parent = %s", formatRelationAnnotation(apiVersion,namespace,kind,name))),0,1000);
+        return list(apiVersion,namespace,"events", ResourceSelectors.emptySet().withFilter(String.format("parent = %s", formatRelationAnnotation(apiVersion,namespace,kind,name))),0,1000);
     }
 
 
     public Object listNamespaceChildren(String namespace, ResourceSelectors selectors, int offset, int limit) throws Exception {
         return transform(selectors,
-                        listResources(
+                        list(
                                 resourceRepository.queryNamespaceSubResources(Namespace.sqlise(namespace), selectors, offset, limit), null,false),"list");
     }
 
-    public Object listKindredResources(String kind, ResourceSelectors selectors, int offset, int limit) throws Exception {
-        return listKindredResources(null, kind, selectors, offset, limit);
+    public Object listKindred(String kind, ResourceSelectors selectors, int offset, int limit) throws Exception {
+        return listKindred(null, kind, selectors, offset, limit);
     }
 
     /**
@@ -534,11 +534,11 @@ public class ResourceService {
      * @param apiVersion the API version to match, or empty for any (fails for a kind defined in several API groups)
      * @param kind       the kind or one of its aliases
      */
-    public Object listKindredResources(String apiVersion, String kind, ResourceSelectors selectors, int offset, int limit) throws Exception {
+    public Object listKindred(String apiVersion, String kind, ResourceSelectors selectors, int offset, int limit) throws Exception {
         String ckind = resourceRegistry.getCanonicalKind(kind);
         resourceRegistry.confirmVerbSupported(apiVersion, ckind, "list");
         return transform(selectors,
-                        listResources(
+                        list(
                                 resourceRepository.queryKindredResources(apiVersion, ckind, selectors, offset, limit), ckind, false),"list", ckind);
     }
 
@@ -546,9 +546,9 @@ public class ResourceService {
         return listNamespaceChildren(namespace, ResourceSelectors.emptySet().withFilter(String.format("parent = %s", formatRelationAnnotation(apiVersion,namespace,kind,name))),0,1000);
     }
 
-    public Object listNamespaceResources(String namespace, ResourceSelectors selectors, int offset, int limit) throws Exception {
+    public Object listNamespace(String namespace, ResourceSelectors selectors, int offset, int limit) throws Exception {
         return transform(selectors,
-                        listResources(
+                        list(
                                 resourceRepository.queryNamespaceResources(Namespace.sqlise(namespace), offset, limit), null,false),"list");
     }
 
@@ -567,12 +567,12 @@ public class ResourceService {
         String ckind = resourceRegistry.getCanonicalKind(kind);
         resourceRegistry.confirmVerbSupported(apiVersion, ckind, "list");
         return transform(selectors,
-                        listResources(
+                        list(
                                 resourceRepository.queryKindredResourcesWithName(apiVersion, ckind, name, selectors, offset, limit), ckind, false),"list", ckind);
     }
 
     public Object listResourceChildren(String apiVersion, String namespace, String kind, String subkind, String name, ResourceSelectors selectors, int offset, int limit) throws Exception {
-        return listResources(apiVersion,namespace,subkind,selectors.withFilter(String.format("parent = %s", formatRelationAnnotation(apiVersion,namespace,kind,name))),offset,limit);
+        return list(apiVersion,namespace,subkind,selectors.withFilter(String.format("parent = %s", formatRelationAnnotation(apiVersion,namespace,kind,name))),offset,limit);
     }
 
     protected Map<String, String> parseRelationAnnotation(String relation) {
@@ -606,9 +606,9 @@ public class ResourceService {
         resourceRegistry.confirmVerbSupported(apiVersion, ckind, "get");
         String apiv = StringUtils.isNotEmpty(apiVersion) ? apiVersion : resourceRegistry.getApiVersion(ckind);
 
-        authorizeResource(apiv, namespace, kind, name, "get");
+        authorize(apiv, namespace, kind, name, "get");
         return transform(selectors,
-                        listResources(
+                        list(
                                 resourceRepository.queryResourceLog(apiv, ckind, Namespace.sqlise(namespace), name,
                                         StringUtils.isNotEmpty(start) ? Long.parseLong(start) : null,
                                         StringUtils.isNotEmpty(end) ? Long.parseLong(end) : null,
@@ -630,16 +630,16 @@ public class ResourceService {
      * @return the paginated resource list, optionally transformed
      * @throws Exception if the query or transformation fails
      */
-    public Object listResources(String apiVersion, String namespace, String kind, ResourceSelectors selectors, int offset, int limit) throws Exception {
+    public Object list(String apiVersion, String namespace, String kind, ResourceSelectors selectors, int offset, int limit) throws Exception {
         String ckind = resourceRegistry.getCanonicalKind(kind);
         resourceRegistry.confirmVerbSupported(apiVersion, ckind, "list");
         resourceRegistry.getController(apiVersion, ckind); // will err if unsupported
         return transform(selectors.getOutputTransformers(),
-                        listResources(
+                        list(
                                 resourceRepository.queryNamespaceResources(StringUtils.isNotEmpty(apiVersion) ? apiVersion : resourceRegistry.getApiVersion(kind), ckind,
                                         Namespace.sqlise(namespace), selectors, offset, limit), ckind,true),"list", ckind);
     }
-    private ResourceList listResources(ResourceList resources, String canonicalKind, boolean strict) throws Exception {
+    private ResourceList list(ResourceList resources, String canonicalKind, boolean strict) throws Exception {
         List<Resource> listedResources = new ArrayList<>();
         for (Resource resource : resources.getSpec().getItems()) {
             try {
@@ -655,20 +655,20 @@ public class ResourceService {
         return resources;
     }
 
-    public Object moveResource(Resource resource, String toName) throws Exception {
-        return moveResource(resource.getApiVersion(),resource.getMetadata().getNamespace(),resource.getKind(),resource.getMetadata().getName(),resource.getMetadata().getNamespace(),toName);
+    public Object move(Resource resource, String toName) throws Exception {
+        return move(resource.getApiVersion(),resource.getMetadata().getNamespace(),resource.getKind(),resource.getMetadata().getName(),resource.getMetadata().getNamespace(),toName);
     }
 
-    public Object moveResource(Resource resource, String toNamespace, String toName) throws Exception {
-        return moveResource(resource.getApiVersion(),resource.getMetadata().getNamespace(),resource.getKind(),resource.getMetadata().getName(),toNamespace,toName);
+    public Object move(Resource resource, String toNamespace, String toName) throws Exception {
+        return move(resource.getApiVersion(),resource.getMetadata().getNamespace(),resource.getKind(),resource.getMetadata().getName(),toNamespace,toName);
     }
 
-    public Object moveResource(String apiVersion, String namespace, String kind, String name, String toName) throws Exception {
-        return moveResource(apiVersion,namespace,kind,name,namespace,toName);
+    public Object move(String apiVersion, String namespace, String kind, String name, String toName) throws Exception {
+        return move(apiVersion,namespace,kind,name,namespace,toName);
     }
 
-    public Object moveResource(String apiVersion, String namespace, String kind, String name, String toNamespace, String toName) throws Exception {
-        return retryOnContention("moving resource", () -> this.resourceServiceTransactions.moveResource(
+    public Object move(String apiVersion, String namespace, String kind, String name, String toNamespace, String toName) throws Exception {
+        return retryOnContention("moving resource", () -> this.resourceServiceTransactions.move(
                 StringUtils.isNotEmpty(apiVersion) ? apiVersion : this.resourceRegistry.getApiVersion(kind),
                 namespace != null ? namespace : "",
                 this.resourceRegistry.getCanonicalKind(kind),
@@ -678,7 +678,7 @@ public class ResourceService {
     }
 
 
-    public Resource patchResource(String apiVersion, String namespace, String kind, String name, Object spec, boolean dryRun) throws Exception {
+    public Resource patch(String apiVersion, String namespace, String kind, String name, Object spec, boolean dryRun) throws Exception {
         String ckind = resourceRegistry.getCanonicalKind(kind);
         resourceRegistry.confirmVerbSupported(apiVersion, ckind, "patch");
         var controller = resourceRegistry.getController(apiVersion, ckind);
@@ -713,7 +713,7 @@ public class ResourceService {
         logger.trace("publishEvents took {} ms for x-chth-correlation-id {}", System.currentTimeMillis() - start, cid);
     }
 
-    private ResourceList publishResources(ResourceList resources, String verb) {
+    private ResourceList publish(ResourceList resources, String verb) {
         var cid = ThreadLocalState.headers.get().get(CORRELATION_ID);
         new Thread(() -> {
             try {
@@ -731,36 +731,36 @@ public class ResourceService {
         return execute("iac.chthonios.org/v1",namespace,"Notification",  name,"send", context,false);
     }
 
-    public Object transformResource(Resource resource,  List<String> outputTransformers) throws Exception {
+    public Object transform(Resource resource,  List<String> outputTransformers) throws Exception {
         var rs = new ResourceSelectors();
         rs.setOutputTransformers(outputTransformers);
-        return this.transformResource(resource, rs);
+        return this.transform(resource, rs);
     }
 
-    public Object transformResource(Resource resource,  ResourceSelectors selectors) throws Exception {
-        return this.transformResource(resource.getApiVersion(), resource.getMetadata().getNamespace(),resource.getKind(),resource.getMetadata().getName(), false,selectors);
+    public Object transform(Resource resource,  ResourceSelectors selectors) throws Exception {
+        return this.transform(resource.getApiVersion(), resource.getMetadata().getNamespace(),resource.getKind(),resource.getMetadata().getName(), false,selectors);
     }
 
-    public Object transformResource(String namespace, String kind, String name, List<String> outputTransformers) throws Exception {
+    public Object transform(String namespace, String kind, String name, List<String> outputTransformers) throws Exception {
         var rs = new ResourceSelectors();
         rs.setOutputTransformers(outputTransformers);
-        return this.transformResource("", namespace,kind,name, false,rs);
+        return this.transform("", namespace,kind,name, false,rs);
     }
 
-    public Object transformResource(String namespace, String kind, String name, ResourceSelectors selectors) throws Exception {
-        return this.transformResource("", namespace,kind,name, false,selectors);
+    public Object transform(String namespace, String kind, String name, ResourceSelectors selectors) throws Exception {
+        return this.transform("", namespace,kind,name, false,selectors);
     }
 
-    public Object transformResource(String apiVersion, String namespace, String kind, String name, boolean dryRun, ResourceSelectors selectors) throws Exception {
-        return retryOnContention("transforming resource", () -> this.resourceServiceTransactions.transformResource(apiVersion, namespace, kind, name, dryRun, selectors));
+    public Object transform(String apiVersion, String namespace, String kind, String name, boolean dryRun, ResourceSelectors selectors) throws Exception {
+        return retryOnContention("transforming resource", () -> this.resourceServiceTransactions.transform(apiVersion, namespace, kind, name, dryRun, selectors));
     }
 
-    public Resource updateResource(Resource resource) throws Exception {
-        return this.applyResource(resource, false);
+    public Resource update(Resource resource) throws Exception {
+        return this.insertOrUpdate(resource, false);
     }
 
-    public Resource updateResource(Resource resource, boolean dryRun) throws Exception {
-        return this.applyResource(resource, dryRun);
+    public Resource update(Resource resource, boolean dryRun) throws Exception {
+        return this.insertOrUpdate(resource, dryRun);
     }
 
     public Object transform(ResourceSelectors resourceSelectors, Resource resource, String verb) throws Exception {

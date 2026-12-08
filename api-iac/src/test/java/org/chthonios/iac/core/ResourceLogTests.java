@@ -106,14 +106,14 @@ public class ResourceLogTests extends AbstractIacServiceTest {
                 .accept("application/json"))
         ;
 
-        mvc.perform(MockMvcRequestBuilders.post("/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(policies)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit")
                         .accept("application/json"))
                 .andExpect(status().isOk());
 
-        mvc.perform(MockMvcRequestBuilders.post("/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(resources)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit")
@@ -223,14 +223,14 @@ public class ResourceLogTests extends AbstractIacServiceTest {
 
        resourceRegistry.getResourceLocalCache().clearResourceLogPolicyCaches();
 
-       mvc.perform(MockMvcRequestBuilders.post("/apply")
+       mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(policies)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit")
                         .accept("application/json"))
                 .andExpect(status().isOk());
 
-        mvc.perform(MockMvcRequestBuilders.post("/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(resources)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit")
@@ -327,14 +327,14 @@ public class ResourceLogTests extends AbstractIacServiceTest {
 
         resourceRegistry.getResourceLocalCache().clearResourceLogPolicyCaches();
 
-        mvc.perform(MockMvcRequestBuilders.post("/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(policies)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit")
                         .accept("application/json"))
                 .andExpect(status().isOk());
 
-        mvc.perform(MockMvcRequestBuilders.post("/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(resources)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit")
@@ -467,18 +467,18 @@ public class ResourceLogTests extends AbstractIacServiceTest {
         resourceRegistry.getResourceLocalCache().clearResourceLogPolicyCaches();
 
         // Create policy and binding
-        mvc.perform(MockMvcRequestBuilders.post("/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(policies).contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit").accept("application/json"))
                 .andExpect(status().isOk());
 
         // Create alpha and beta revisions
-        mvc.perform(MockMvcRequestBuilders.post("/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(alphaResources).contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit").accept("application/json"))
                 .andExpect(status().isOk());
 
-        mvc.perform(MockMvcRequestBuilders.post("/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(betaResources).contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit").accept("application/json"))
                 .andExpect(status().isOk());
@@ -658,19 +658,19 @@ public class ResourceLogTests extends AbstractIacServiceTest {
         resourceRegistry.getResourceLocalCache().clearResourceLogPolicyCaches();
 
         // Create policies and bindings
-        mvc.perform(MockMvcRequestBuilders.post("/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(policies).contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit").accept("application/json"))
                 .andExpect(status().isOk());
 
         // Create widget-special revisions
-        mvc.perform(MockMvcRequestBuilders.post("/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(resources).contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit").accept("application/json"))
                 .andExpect(status().isOk());
 
         // Create widget-normal revisions
-        mvc.perform(MockMvcRequestBuilders.post("/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(normalResources).contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit").accept("application/json"))
                 .andExpect(status().isOk());
@@ -767,12 +767,12 @@ public class ResourceLogTests extends AbstractIacServiceTest {
                 .header(IAM_PASSPHRASE, "changeit").accept("application/json"));
         resourceRegistry.getResourceLocalCache().clearResourceLogPolicyCaches();
 
-        mvc.perform(MockMvcRequestBuilders.post("/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(policies).contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit").accept("application/json"))
                 .andExpect(status().isOk());
 
-        mvc.perform(MockMvcRequestBuilders.post("/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(resources).contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit").accept("application/json"))
                 .andExpect(status().isOk());
@@ -826,7 +826,7 @@ public class ResourceLogTests extends AbstractIacServiceTest {
                 .header(IAM_PASSPHRASE, "changeit")
                 .accept("application/json"));
 
-        mvc.perform(MockMvcRequestBuilders.post("/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(policies)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit")

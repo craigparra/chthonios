@@ -492,7 +492,7 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
         if (!dryRun) {
             if(subResourcesList != null && subResourcesList.getSpec().getItems()!=null){
                 for(Resource subRes : subResourcesList.getSpec().getItems()){
-                    resourceRegistry.getResourceService().deleteResource(subRes);
+                    resourceRegistry.getResourceService().delete(subRes);
                 }
             }
             jdbcTemplate.update("delete from resources where id= ?",

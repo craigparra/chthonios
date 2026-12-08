@@ -29,7 +29,7 @@ import static org.junit.jupiter.api.Assertions.*;
 /**
  * Characterises and locks in the Postgres contention-retry behaviour of {@link ResourceService},
  * following the root-cause analysis of degradation under load (see logs.txt investigation):
- * flat-jitter retry only covered annotate/label/link/move/transform, apply/delete had none, and
+ * flat-jitter retry only covered annotate/label/link/move/transform, upsert/delete had none, and
  * backoff never grew with contention.
  */
 @ActiveProfiles(PROFILE_IN_MEMORY)
@@ -54,14 +54,14 @@ class ResourceServiceRetryTest {
         assertEquals(2000L, ResourceService.baseBackoffMillis(20), "large attempt counts must not overflow or exceed the cap");
     }
 
-    // ── retryOnContention, exercised via annotateResource ───────────────────────
+    // ── retryOnContention, exercised via annotate ───────────────────────
 
     @Test
-    void annotateResource_retriesOnLockContentionThenSucceeds() throws Exception {
+    void annotate_retriesOnLockContentionThenSucceeds() throws Exception {
         int[] attempts = {0};
         ResourceServiceTransactions transactions = new ResourceServiceTransactions(null, null, null, null, null, null, null) {
             @Override
-            public Object annotateResource(String apiVersion, String namespace, String kind, String name, Map<String, Object> source, boolean dryRun, ResourceSelectors selectors) {
+            public Object annotate(String apiVersion, String namespace, String kind, String name, Map<String, Object> source, boolean dryRun, ResourceSelectors selectors) {
                 attempts[0]++;
                 if (attempts[0] < 3) throw new CannotAcquireLockException("simulated contention");
                 return "ok";
@@ -70,18 +70,18 @@ class ResourceServiceRetryTest {
         ResourceService service = new ResourceService(null, null, null, null, null, null, null, transactions);
         ReflectionTestUtils.setField(service, "maxRetries", 5);
 
-        Object result = service.annotateResource("v1", "ns", "kind", "name", Map.of("k", "v"), false, ResourceSelectors.emptySet());
+        Object result = service.annotate("v1", "ns", "kind", "name", Map.of("k", "v"), false, ResourceSelectors.emptySet());
 
         assertEquals("ok", result);
         assertEquals(3, attempts[0], "should succeed on the 3rd attempt");
     }
 
     @Test
-    void annotateResource_exhaustsRetriesAndThrows() {
+    void annotate_exhaustsRetriesAndThrows() {
         int[] attempts = {0};
         ResourceServiceTransactions transactions = new ResourceServiceTransactions(null, null, null, null, null, null, null) {
             @Override
-            public Object annotateResource(String apiVersion, String namespace, String kind, String name, Map<String, Object> source, boolean dryRun, ResourceSelectors selectors) {
+            public Object annotate(String apiVersion, String namespace, String kind, String name, Map<String, Object> source, boolean dryRun, ResourceSelectors selectors) {
                 attempts[0]++;
                 throw new CannotAcquireLockException("simulated contention");
             }
@@ -90,7 +90,7 @@ class ResourceServiceRetryTest {
         ReflectionTestUtils.setField(service, "maxRetries", 3);
 
         RuntimeException ex = assertThrows(RuntimeException.class, () ->
-                service.annotateResource("v1", "ns", "kind", "name", Map.of("k", "v"), false, ResourceSelectors.emptySet()));
+                service.annotate("v1", "ns", "kind", "name", Map.of("k", "v"), false, ResourceSelectors.emptySet()));
 
         assertEquals(3, attempts[0], "must stop after maxRetries attempts");
         assertTrue(ex.getMessage().contains("Max retries exceeded (3)"), "message should report the retry budget");
@@ -102,7 +102,7 @@ class ResourceServiceRetryTest {
         int[] attempts = {0};
         ResourceServiceTransactions transactions = new ResourceServiceTransactions(null, null, null, null, null, null, null) {
             @Override
-            public Object annotateResource(String apiVersion, String namespace, String kind, String name, Map<String, Object> source, boolean dryRun, ResourceSelectors selectors) {
+            public Object annotate(String apiVersion, String namespace, String kind, String name, Map<String, Object> source, boolean dryRun, ResourceSelectors selectors) {
                 attempts[0]++;
                 if (attempts[0] < 3) throw new CannotAcquireLockException("simulated contention");
                 return "ok";
@@ -111,7 +111,7 @@ class ResourceServiceRetryTest {
         ResourceService service = new ResourceService(null, null, null, null, null, null, null, transactions);
         ReflectionTestUtils.setField(service, "maxRetries", 5);
 
-        service.annotateResource("v1", "ns", "kind", "name", Map.of("k", "v"), false, ResourceSelectors.emptySet());
+        service.annotate("v1", "ns", "kind", "name", Map.of("k", "v"), false, ResourceSelectors.emptySet());
 
         assertEquals("2", ThreadLocalState.headers.get().get(Headers.IAC_RETRY_COUNT), "2 retries were needed before the 3rd attempt succeeded");
     }
@@ -128,7 +128,7 @@ class ResourceServiceRetryTest {
         int[] attempts = {0};
         ResourceServiceTransactions transactions = new ResourceServiceTransactions(null, null, null, null, null, null, null) {
             @Override
-            public Object annotateResource(String apiVersion, String namespace, String kind, String name, Map<String, Object> source, boolean dryRun, ResourceSelectors selectors) {
+            public Object annotate(String apiVersion, String namespace, String kind, String name, Map<String, Object> source, boolean dryRun, ResourceSelectors selectors) {
                 attempts[0]++;
                 throw new CannotAcquireLockException("simulated contention");
             }
@@ -137,16 +137,16 @@ class ResourceServiceRetryTest {
         ReflectionTestUtils.setField(service, "maxRetries", 5);
 
         CannotAcquireLockException ex = assertThrows(CannotAcquireLockException.class, () ->
-                service.annotateResource("v1", "ns", "kind", "name", Map.of("k", "v"), false, ResourceSelectors.emptySet()));
+                service.annotate("v1", "ns", "kind", "name", Map.of("k", "v"), false, ResourceSelectors.emptySet()));
 
         assertEquals(1, attempts[0], "must not retry inside an active transaction; the outer boundary owns the retry");
         assertEquals("simulated contention", ex.getMessage(), "the original contention exception must propagate unchanged");
     }
 
-    // ── apply/delete previously had zero retry coverage ─────────────────────────
+    // ── upsert/delete previously had zero retry coverage ─────────────────────────
 
     @Test
-    void applyResource_retriesOnLockContentionThenSucceeds() throws Exception {
+    void insertOrUpdate_retriesOnLockContentionThenSucceeds() throws Exception {
         int[] attempts = {0};
         ResourceRepository repository = new ResourceRepository() {
             @Override
@@ -198,14 +198,14 @@ class ResourceServiceRetryTest {
         ReflectionTestUtils.setField(service, "maxRetries", 5);
 
         Resource resource = new Resource("v1", "Kind", new ResourceMetadata("name", "ns"));
-        Resource result = service.applyResource(null, null, null, null, null, resource, true);
+        Resource result = service.insertOrUpdate(null, null, null, null, null, resource, true);
 
-        assertSame(resource, result, "dry-run apply should pass the resource through unchanged once contention clears");
+        assertSame(resource, result, "dry-run upsert should pass the resource through unchanged once contention clears");
         assertEquals(3, attempts[0], "queryResource should have been attempted 3 times");
     }
 
     @Test
-    void deleteResource_retriesOnLockContentionThenSucceeds() throws Exception {
+    void delete_retriesOnLockContentionThenSucceeds() throws Exception {
         int[] attempts = {0};
         Resource deleted = new Resource("v1", "Kind", new ResourceMetadata("name", "ns"));
         ResourceController controller = new ResourceController() {
@@ -252,7 +252,7 @@ class ResourceServiceRetryTest {
         ResourceService service = new ResourceService(registry, null, null, resourceEvent, null, null, null, null);
         ReflectionTestUtils.setField(service, "maxRetries", 5);
 
-        Object result = service.deleteResource("v1", "ns", "Kind", "name", false, ResourceSelectors.emptySet());
+        Object result = service.delete("v1", "ns", "Kind", "name", false, ResourceSelectors.emptySet());
 
         assertSame(deleted, result);
         assertEquals(3, attempts[0], "controller.deleteResource should have been attempted 3 times");

@@ -55,12 +55,12 @@ public abstract class AbstractResourceLoader {
 
     protected void loadFromJson(Resource resource) throws Exception {
         Object input = fromJson(resource.getContentAsString(StandardCharsets.UTF_8));
-        resources.applyResources(input, false);
+        resources.insertOrUpdate(input, false);
     }
 
     protected void loadFromJson(String passphrase, Resource resource) throws Exception {
         Object input = fromJson(resource.getContentAsString(StandardCharsets.UTF_8));
-        resources.applyResources(headers(passphrase), new CreateResourcesRequest(input), false);
+        resources.insertOrUpdate(headers(passphrase), new CreateResourcesRequest(input), false);
     }
 
     protected void loadFromYaml(Resource resource) throws Exception {
@@ -69,7 +69,7 @@ public abstract class AbstractResourceLoader {
 
     protected void loadFromYaml(Resource resource, boolean ifNotExists) throws Exception {
         Object input = fromYaml(resource.getContentAsString(StandardCharsets.UTF_8));
-        resources.applyResources(input, false);
+        resources.insertOrUpdate(input, false);
     }
 
     protected void loadFromYaml(String passphrase, Resource resource) throws Exception {
@@ -86,8 +86,8 @@ public abstract class AbstractResourceLoader {
             if (ObjectUtils.isNotEmpty(input)) {
                 var kind = ((Map<String,Object>) input.getFirst()).get("kind").toString();
                 var list = namespace == null ?
-                        (Map<String,Object>) resources.listKindredResources(headers(passphrase), kind, ResourceSelectors.emptySet(), "0", "1").getBody() :
-                        (Map<String,Object>) resources.listResources(headers(passphrase), null, namespace, kind, ResourceSelectors.emptySet(), "0", "1").getBody()
+                        (Map<String,Object>) resources.listKindred(headers(passphrase), kind, ResourceSelectors.emptySet(), "0", "1").getBody() :
+                        (Map<String,Object>) resources.list(headers(passphrase), null, namespace, kind, ResourceSelectors.emptySet(), "0", "1").getBody()
                         ;
                 if (ObjectUtils.isNotEmpty(((Map<String,Object>)list.get("spec")).get("items"))) {
                     logger.info("Found existing items for {}, skipping load.", kind);
@@ -95,7 +95,7 @@ public abstract class AbstractResourceLoader {
                 }
             }
         }
-        resources.applyResources(headers(passphrase), new CreateResourcesRequest(input), false);
+        resources.insertOrUpdate(headers(passphrase), new CreateResourcesRequest(input), false);
     }
 
     protected HashMap<String,String> headers(String passphrase) {

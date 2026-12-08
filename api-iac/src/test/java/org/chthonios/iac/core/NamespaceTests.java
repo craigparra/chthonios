@@ -41,7 +41,7 @@ public class NamespaceTests extends AbstractIacServiceTest {
                   name: my-namespace
                 """;
 
-        mvc.perform(MockMvcRequestBuilders.post("/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(resourceContent)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit")
@@ -66,7 +66,7 @@ public class NamespaceTests extends AbstractIacServiceTest {
                   name: my-namespace-2
                 """;
 
-        var result = mvc.perform(MockMvcRequestBuilders.post("/apply")
+        var result = mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(resourceContent)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit")

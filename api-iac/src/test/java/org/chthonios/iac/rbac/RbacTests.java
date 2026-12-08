@@ -61,7 +61,7 @@ public class RbacTests extends AbstractIacServiceTest {
                       verbs: ["create", "update"]
                 """;
 
-        var result = mvc.perform(MockMvcRequestBuilders.post("/apply")
+        var result = mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(resourceContent)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit")
@@ -87,7 +87,7 @@ public class RbacTests extends AbstractIacServiceTest {
                       verbs: ["create", "update"]
                 """;
 
-        var result = mvc.perform(MockMvcRequestBuilders.post("/apply")
+        var result = mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(resourceContent)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit")
@@ -112,7 +112,7 @@ public class RbacTests extends AbstractIacServiceTest {
                       verbs: ["create", "unverb"]
                 """;
 
-        var result = mvc.perform(MockMvcRequestBuilders.post("/apply")
+        var result = mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(resourceContent)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit")
@@ -152,7 +152,7 @@ public class RbacTests extends AbstractIacServiceTest {
                     apiGroup: rbac.chthonios.org
                 """;
 
-        mvc.perform(MockMvcRequestBuilders.post("/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(resourceContent)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit")
@@ -226,21 +226,21 @@ public class RbacTests extends AbstractIacServiceTest {
                               uri: "log:test-ns/my-route?level=INFO"
                 """;
 
-        mvc.perform(MockMvcRequestBuilders.post("/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(resourceContent)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit")
                         .accept("application/json"))
                 .andExpect(status().isOk());
 
-        var resultErr = mvc.perform(MockMvcRequestBuilders.post("/apply")
+        var resultErr = mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(route)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "")
                         .accept("application/json"))
                 .andExpect(status().is4xxClientError()).andReturn().getResponse().getContentAsString();
 
-        var resultOk = mvc.perform(MockMvcRequestBuilders.post("/apply")
+        var resultOk = mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(route)
                         .contentType("application/yaml")
                         .accept("application/json")
@@ -306,14 +306,14 @@ public class RbacTests extends AbstractIacServiceTest {
                               uri: "log:test-ns/my-route?level=INFO"
                 """;
 
-        mvc.perform(MockMvcRequestBuilders.post("/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(resourceContent)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit")
                         .accept("application/json"))
                 .andExpect(status().isOk());
 
-        var resultErr = mvc.perform(MockMvcRequestBuilders.post("/apply")
+        var resultErr = mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(route)
                         .contentType("application/yaml")
                         .accept("application/json"))
@@ -321,14 +321,14 @@ public class RbacTests extends AbstractIacServiceTest {
 
         Assertions.assertEquals("\"No credentials provided.\"", resultErr);
 
-        mvc.perform(MockMvcRequestBuilders.post("/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(route)
                         .contentType("application/yaml")
                         .header(IAM_TOKEN, spaceCadetToken)
                         .accept("application/json"))
                 .andExpect(status().is4xxClientError());
 
-        var resultOK = mvc.perform(MockMvcRequestBuilders.post("/apply")
+        var resultOK = mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(route)
                         .contentType("application/yaml")
                         .header("Authorization", "Basic " + Base64.getEncoder().encodeToString("bob:bobspassword".getBytes()))
@@ -436,7 +436,7 @@ public class RbacTests extends AbstractIacServiceTest {
                     apiGroup: rbac.chthonios.org
                 """;
 
-        mvc.perform(MockMvcRequestBuilders.post("/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(setupContent)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit")
@@ -461,7 +461,7 @@ public class RbacTests extends AbstractIacServiceTest {
                               uri: "log:rbac-cache-test/my-cache-route?level=INFO"
                 """;
 
-        mvc.perform(MockMvcRequestBuilders.post("/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(route)
                         .contentType("application/yaml")
                         .header("Authorization", "Basic " + Base64.getEncoder().encodeToString("bob:bobspassword".getBytes()))
@@ -481,14 +481,14 @@ public class RbacTests extends AbstractIacServiceTest {
                       verbs: ["delete"]
                 """;
 
-        mvc.perform(MockMvcRequestBuilders.post("/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(updatedRole)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit")
                         .accept("application/json"))
                 .andExpect(status().isOk());
 
-        mvc.perform(MockMvcRequestBuilders.post("/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(route)
                         .contentType("application/yaml")
                         .header("Authorization", "Basic " + Base64.getEncoder().encodeToString("bob:bobspassword".getBytes()))
@@ -526,7 +526,7 @@ public class RbacTests extends AbstractIacServiceTest {
                     apiGroup: rbac.chthonios.org
                 """;
 
-        mvc.perform(MockMvcRequestBuilders.post("/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(setupContent)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit")
@@ -551,7 +551,7 @@ public class RbacTests extends AbstractIacServiceTest {
                               uri: "log:rbac-reapply-test/my-reapply-route?level=INFO"
                 """;
 
-        mvc.perform(MockMvcRequestBuilders.post("/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(route)
                         .contentType("application/yaml")
                         .header("Authorization", "Basic " + Base64.getEncoder().encodeToString("bob:bobspassword".getBytes()))
@@ -563,7 +563,7 @@ public class RbacTests extends AbstractIacServiceTest {
                         .accept("application/json"))
                 .andExpect(status().isOk());
 
-        mvc.perform(MockMvcRequestBuilders.post("/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(route)
                         .contentType("application/yaml")
                         .header("Authorization", "Basic " + Base64.getEncoder().encodeToString("bob:bobspassword".getBytes()))
@@ -587,7 +587,7 @@ public class RbacTests extends AbstractIacServiceTest {
                     apiGroup: rbac.chthonios.org
                 """;
 
-        mvc.perform(MockMvcRequestBuilders.post("/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(reapplyBinding)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit")
@@ -612,7 +612,7 @@ public class RbacTests extends AbstractIacServiceTest {
                               uri: "log:rbac-reapply-test/my-reapply-route-2?level=INFO"
                 """;
 
-        mvc.perform(MockMvcRequestBuilders.post("/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(route2)
                         .contentType("application/yaml")
                         .header("Authorization", "Basic " + Base64.getEncoder().encodeToString("bob:bobspassword".getBytes()))
@@ -684,14 +684,14 @@ public class RbacTests extends AbstractIacServiceTest {
                               uri: "log:test-ns/my-route?level=INFO"
                 """;
 
-        mvc.perform(MockMvcRequestBuilders.post("/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(resourceContent)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit")
                         .accept("application/json"))
                 .andExpect(status().isOk());
 
-        var resultErr = mvc.perform(MockMvcRequestBuilders.post("/apply")
+        var resultErr = mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(route)
                         .contentType("application/yaml")
                         .accept("application/json"))
@@ -699,14 +699,14 @@ public class RbacTests extends AbstractIacServiceTest {
 
         Assertions.assertEquals("\"No credentials provided.\"", resultErr);
 
-        mvc.perform(MockMvcRequestBuilders.post("/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(route)
                         .contentType("application/yaml")
                         .header(IAM_TOKEN, spaceCadetToken)
                         .accept("application/json"))
                 .andExpect(status().is4xxClientError());
 
-        var resultOK = mvc.perform(MockMvcRequestBuilders.post("/apply")
+        var resultOK = mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(route)
                         .contentType("application/yaml")
                         .header("Authorization", "Basic " + Base64.getEncoder().encodeToString("bob:bobspassword".getBytes()))

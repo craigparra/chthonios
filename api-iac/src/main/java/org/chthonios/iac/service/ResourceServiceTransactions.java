@@ -68,8 +68,9 @@ public class ResourceServiceTransactions extends ResourceService {
      * @return the moved resource after update
      * @throws Exception if the target name already exists or the move fails
      */
+    @Override
     @Transactional ()
-    public Object moveResource(String apiVersion, String namespace, String kind, String name, String toNamespace, String toName) throws Exception {
+    public Object move(String apiVersion, String namespace, String kind, String name, String toNamespace, String toName) throws Exception {
         try {
             resourceRepository.queryResource(apiVersion, kind, toNamespace, toName);
             throw new BadRequestException(String.format("Cannot move resource: target name (%s) exists in namespace %s.",toName, StringUtils.isEmpty(toNamespace) ? "default" : toNamespace));
@@ -77,7 +78,7 @@ public class ResourceServiceTransactions extends ResourceService {
             var result = resourceRepository.moveResource(apiVersion, namespace, kind, name, toNamespace, toName);
             result.getMetadata().getAnnotations().put(Resource.Annotations.MOVED_FROM, String.format("%s.%s", name,StringUtils.isNotEmpty(namespace) ? namespace : "default"));
 
-            updateResource(result, false);
+            update(result, false);
 
             var resourceListObj = listNamespaceChildren( apiVersion,  namespace,  kind,  name);
             ResourceList resourcesList = (ResourceList) resourceListObj;
@@ -120,54 +121,58 @@ public class ResourceServiceTransactions extends ResourceService {
                         }
 
                         // Save the updated event resource
-                        updateResource(resource, false);
+                        update(resource, false);
                     }
                 }
             }
         }
     }
 
+    @Override
     @Transactional ()
-    public Object annotateResource(String apiVersion, String namespace, String kind, String name, Map<String, Object> source, boolean dryRun, ResourceSelectors selectors) throws Exception {
-        var resource = (Resource) getResource(apiVersion, namespace, kind, name);
+    public Object annotate(String apiVersion, String namespace, String kind, String name, Map<String, Object> source, boolean dryRun, ResourceSelectors selectors) throws Exception {
+        var resource = (Resource) get(apiVersion, namespace, kind, name);
         var annotations = resource.getMetadata().getAnnotations();
         annotations = annotations == null ? new HashMap<>() : annotations;
         annotations.putAll(source);
         resource.getMetadata().setAnnotations(annotations);
-        var result =  transform(selectors, updateResource(resource), "update");
+        var result =  transform(selectors, update(resource), "update");
         return result;
     }
 
+    @Override
     @Transactional
-    public Object labelResource(String apiVersion, String namespace, String kind, String name, Map<String, String> source, boolean dryRun,  ResourceSelectors selectors) throws Exception {
-        var resource = (Resource)getResource(apiVersion, namespace, kind, name);
+    public Object label(String apiVersion, String namespace, String kind, String name, Map<String, String> source, boolean dryRun,  ResourceSelectors selectors) throws Exception {
+        var resource = (Resource)get(apiVersion, namespace, kind, name);
         var labels = resource.getMetadata().getLabels();
         labels = labels == null ? new HashMap<>() : labels;
         labels.putAll(source);
         resource.getMetadata().setLabels(labels);
-        return transform(selectors, updateResource(resource, dryRun),"update");
+        return transform(selectors, update(resource, dryRun),"update");
    }
 
+    @Override
     @Transactional ()
-    public Object linkResources(String apiVersionA, String namespaceA, String kindA, String nameA, String apiVersionB, String namespaceB, String kindB, String nameB, String relationAB, String relationBA, boolean dryRun, ResourceSelectors selectors) throws Exception {
-        var resourceA = (Resource) getResource(apiVersionA, namespaceA, kindA, nameA);
+    public Object link(String apiVersionA, String namespaceA, String kindA, String nameA, String apiVersionB, String namespaceB, String kindB, String nameB, String relationAB, String relationBA, boolean dryRun, ResourceSelectors selectors) throws Exception {
+        var resourceA = (Resource) get(apiVersionA, namespaceA, kindA, nameA);
         var annotations = resourceA.getMetadata().getAnnotations();
         annnotateResourceRelationship(apiVersionB, namespaceB, kindB, nameB, relationAB ,resourceA);
         resourceA.getMetadata().setAnnotations(annotations);
-        resourceA = updateResource(resourceA);
+        resourceA = update(resourceA);
 
-        var resourceB = (Resource) getResource(apiVersionA, namespaceA, kindA, nameA);
+        var resourceB = (Resource) get(apiVersionA, namespaceA, kindA, nameA);
         annotations = resourceA.getMetadata().getAnnotations();
         annnotateResourceRelationship(apiVersionA, namespaceA, kindA, nameA, relationBA ,resourceB);
         resourceB.getMetadata().setAnnotations(annotations);
-        resourceB = updateResource(resourceA);
+        resourceB = update(resourceA);
         return  transform(selectors, resourceRepository.toResourceList(List.of(resourceA,resourceB),2,0,2), "update");
     }
 
+    @Override
     @Transactional ()
-    public Object transformResource(String apiVersion, String namespace, String kind, String name, boolean dryRun,  ResourceSelectors selectors) throws Exception {
-        var resource = (Resource) getResource(apiVersion, namespace, kind, name);
-        resource = updateResource((Resource)transform(selectors,resource, "update"),dryRun);
+    public Object transform(String apiVersion, String namespace, String kind, String name, boolean dryRun,  ResourceSelectors selectors) throws Exception {
+        var resource = (Resource) get(apiVersion, namespace, kind, name);
+        resource = update((Resource)transform(selectors,resource, "update"),dryRun);
         return resource;
     }
 }

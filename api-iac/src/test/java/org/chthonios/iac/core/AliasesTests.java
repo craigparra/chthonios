@@ -50,7 +50,7 @@ public class AliasesTests extends AbstractIacServiceTest {
                     - custardResourceDefinition
                 """;
 
-        mvc.perform(MockMvcRequestBuilders.post("/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
                 .content(resource)
                 .header(IAM_PASSPHRASE, "changeit")
                 .contentType("application/yaml")

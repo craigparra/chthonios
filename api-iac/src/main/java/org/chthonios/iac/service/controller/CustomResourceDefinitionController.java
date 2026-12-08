@@ -103,7 +103,7 @@ public class CustomResourceDefinitionController extends DelegatingController {
 
             GlobalMetadata globalMetadata = new GlobalMetadata(name);
             ResourceSchema resourceSchema = new ResourceSchema(globalMetadata, customResourceDefinition.getSpec().getSchema());
-            resourceService.createResource(resourceSchema, false);
+            resourceService.create(resourceSchema, false);
         }
     }
 
@@ -112,7 +112,7 @@ public class CustomResourceDefinitionController extends DelegatingController {
             var name = String.format("%s-%s",
                     customResourceDefinition.getSpec().getApiVersion().replace(".", "-").replace("/", "-"),
                     customResourceDefinition.getSpec().getKind());
-            resourceService.deleteResource("iac.chthonios.org/v1", "", "ResourceSchema", name, false, ResourceSelectors.emptySet());
+            resourceService.delete("iac.chthonios.org/v1", "", "ResourceSchema", name, false, ResourceSelectors.emptySet());
         }
     }
 
@@ -138,7 +138,7 @@ public class CustomResourceDefinitionController extends DelegatingController {
         } catch (ResourceNotFoundException e) {
             var spec = new ApiGroupSpec(List.of(vers));
             apiGroup = new ApiGroup(new GlobalMetadata(name), spec);
-            resourceService.createResource(apiGroup, false);
+            resourceService.create(apiGroup, false);
             return;
         }
 
@@ -162,7 +162,7 @@ public class CustomResourceDefinitionController extends DelegatingController {
             }
         }
 
-        resourceService.createResource(apiGroup, false);
+        resourceService.create(apiGroup, false);
     }
 
     private void deleteApiGroupResource(CustomResourceDefinition customResourceDefinition) throws Exception {
@@ -189,12 +189,12 @@ public class CustomResourceDefinitionController extends DelegatingController {
                 }
                 if (apiGroup.getSpec().getVersions().size() == 1) {
                     if (apiGroup.getSpec().getVersions().getFirst().getResources() != null && apiGroup.getSpec().getVersions().getFirst().getResources().isEmpty()) {
-                        resourceService.deleteResource("iac.chthonios.org/v1", "", "api-group", name, false, ResourceSelectors.emptySet());
+                        resourceService.delete("iac.chthonios.org/v1", "", "api-group", name, false, ResourceSelectors.emptySet());
                         return;
                     }
                 }
 
-                resourceService.updateResource(apiGroup, false);
+                resourceService.update(apiGroup, false);
             }
         } catch (ResourceNotFoundException e) {
             // nothing to do
@@ -203,7 +203,7 @@ public class CustomResourceDefinitionController extends DelegatingController {
 
     private void createAliases(CustomResourceDefinition crd) throws Exception {
         if (ObjectUtils.isNotEmpty(crd.getSpec().getAliases()))
-            resourceService.createResource(new Aliases(crd.getSpec()));
+            resourceService.create(new Aliases(crd.getSpec()));
     }
 
     private void updateAliases(CustomResourceDefinition crd) throws Exception {
@@ -214,13 +214,13 @@ public class CustomResourceDefinitionController extends DelegatingController {
 
             if (ObjectUtils.isNotEmpty(existing.getSpec().getNames())) {
                 if (ObjectUtils.isEmpty(crd.getSpec().getAliases()))
-                    resourceService.deleteResource("iac.chthonios.org/v1", "", "Aliases", existing.getMetadata().getName());
+                    resourceService.delete("iac.chthonios.org/v1", "", "Aliases", existing.getMetadata().getName());
                 else if (!existing.getSpec().getNames().equals(crd.getSpec().getAliases()))
-                    resourceService.updateResource(aliases);
+                    resourceService.update(aliases);
             }
         } catch (ResourceNotFoundException e) {
             if (ObjectUtils.isNotEmpty(crd.getSpec().getAliases())) {
-                resourceService.createResource(aliases);
+                resourceService.create(aliases);
             }
         }
     }
@@ -229,7 +229,7 @@ public class CustomResourceDefinitionController extends DelegatingController {
         try {
             // Aliases are named after the CRD's api version and kind (see Aliases(CustomResourceDefinitionSpec)).
             Aliases existing = resourceRepository.findAliases(new Aliases(crd.getSpec()).getMetadata().getName());
-            resourceService.deleteResource("iac.chthonios.org/v1", "", "Aliases", existing.getMetadata().getName());
+            resourceService.delete("iac.chthonios.org/v1", "", "Aliases", existing.getMetadata().getName());
         } catch (ResourceNotFoundException e) {
             // nothing to do
         }

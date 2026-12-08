@@ -16,6 +16,7 @@ import static org.chthonios.core.bus.Headers.*;
 import static org.chthonios.core.conf.Components.*;
 import static org.chthonios.core.conf.Properties.*;
 import static org.chthonios.core.conf.Properties.DATABASE_QUERY_LIMIT_DEFAULT;
+import static org.chthonios.iac.sdk.Resources.VERB_INSERT_OR_UPDATE;
 import static java.lang.String.format;
 import static org.apache.camel.language.groovy.GroovyLanguage.groovy;
 
@@ -30,7 +31,7 @@ import static org.apache.camel.language.groovy.GroovyLanguage.groovy;
  *       {@link #process(Exchange)} which routes each request to the appropriate
  *       {@link ResourceService} method based on the {@code x-chth-iac-verb} header.</li>
  * </ol>
- * Supported verbs include: {@code apply}, {@code annotate}, {@code label}, {@code transform},
+ * Supported verbs include: {@code insert-or-update}, {@code annotate}, {@code label}, {@code transform},
  * {@code move}, {@code get}, {@code list}, {@code list-sub-resources}, {@code get-parent-resource},
  * {@code list-namespace}, {@code list-kind}, {@code list-kind-with-name}, {@code list-resource-logs},
  * {@code delete}, {@code delete-collection}, {@code delete-namespace}, and any custom execute verb.</p>
@@ -119,10 +120,10 @@ public class ResourceRoutes extends AbstractProcessor {
             logger.info("Processing x-chth-correlation-id {} verb \"{}\" {}.", exchange.getMessage().getHeader(CORRELATION_ID), exchange.getMessage().getHeader(IAC_VERB), dryRun ? "(dry run)" : "");
 
             switch (exchange.getMessage().getHeader(IAC_VERB, String.class)) {
-                case "apply":
+                case VERB_INSERT_OR_UPDATE:
                     var body = getBody(exchange, new TypeReference<CreateResourcesRequest>(){});
                     setBody(exchange,
-                            this.resourceService.applyResources(
+                            this.resourceService.insertOrUpdate(
                                     exchange.getMessage().getHeader(IAC_API_VERSION, String.class),
                                     exchange.getMessage().getHeader(IAC_NAMESPACE, String.class),
                                     exchange.getMessage().getHeader(IAC_KIND, String.class),
@@ -137,7 +138,7 @@ public class ResourceRoutes extends AbstractProcessor {
                 case "annotate":
                     body = getBody(exchange, new TypeReference<CreateResourcesRequest>(){});
                     setBody(exchange,
-                            this.resourceService.annotateResource(
+                            this.resourceService.annotate(
                                     exchange.getMessage().getHeader(IAC_API_VERSION, String.class),
                                     exchange.getMessage().getHeader(IAC_NAMESPACE, String.class),
                                     exchange.getMessage().getHeader(IAC_KIND, String.class),
@@ -152,7 +153,7 @@ public class ResourceRoutes extends AbstractProcessor {
                 case "label":
                     body = getBody(exchange, new TypeReference<CreateResourcesRequest>(){});
                     setBody(exchange,
-                            this.resourceService.labelResource(
+                            this.resourceService.label(
                                     exchange.getMessage().getHeader(IAC_API_VERSION, String.class),
                                     exchange.getMessage().getHeader(IAC_NAMESPACE, String.class),
                                     exchange.getMessage().getHeader(IAC_KIND, String.class),
@@ -166,7 +167,7 @@ public class ResourceRoutes extends AbstractProcessor {
                     break;
                 case "transform":
                     setBody(exchange,
-                            this.resourceService.transformResource(
+                            this.resourceService.transform(
                                     exchange.getMessage().getHeader(IAC_API_VERSION, String.class),
                                     exchange.getMessage().getHeader(IAC_NAMESPACE, String.class),
                                     exchange.getMessage().getHeader(IAC_KIND, String.class),
@@ -178,7 +179,7 @@ public class ResourceRoutes extends AbstractProcessor {
                     break;
                 case "move":
                     setBody(exchange,
-                            this.resourceService.moveResource(
+                            this.resourceService.move(
                                     exchange.getMessage().getHeader(IAC_API_VERSION, String.class),
                                     exchange.getMessage().getHeader(IAC_NAMESPACE, String.class),
                                     exchange.getMessage().getHeader(IAC_KIND, String.class),
@@ -190,7 +191,7 @@ public class ResourceRoutes extends AbstractProcessor {
                     break;
                 case "get":
                     setBody(exchange,
-                            this.resourceService.getResource(
+                            this.resourceService.get(
                                     exchange.getMessage().getHeader(IAC_API_VERSION, String.class),
                                     exchange.getMessage().getHeader(IAC_NAMESPACE, String.class),
                                     exchange.getMessage().getHeader(IAC_KIND, String.class),
@@ -201,7 +202,7 @@ public class ResourceRoutes extends AbstractProcessor {
                     break;
                 case "list":
                     setBody(exchange,
-                            this.resourceService.listResources(
+                            this.resourceService.list(
                                     exchange.getMessage().getHeader(IAC_API_VERSION, String.class),
                                     exchange.getMessage().getHeader(IAC_NAMESPACE, String.class),
                                     exchange.getMessage().getHeader(IAC_KIND, String.class),
@@ -235,7 +236,7 @@ public class ResourceRoutes extends AbstractProcessor {
                     break;
                 case "list-namespace":
                     setBody(exchange,
-                            this.resourceService.listNamespaceResources(
+                            this.resourceService.listNamespace(
                                     exchange.getMessage().getHeader(IAC_NAMESPACE, String.class),
                                     getBody(exchange, new TypeReference<>(){}),
                                     getQueryOffset(exchange),
@@ -243,7 +244,7 @@ public class ResourceRoutes extends AbstractProcessor {
                     break;
                 case "list-kind":
                     setBody(exchange,
-                            this.resourceService.listKindredResources(
+                            this.resourceService.listKindred(
                                     exchange.getMessage().getHeader(IAC_API_VERSION, String.class),
                                     exchange.getMessage().getHeader(IAC_KIND, String.class),
                                     getBody(exchange, new TypeReference<>(){}),
@@ -277,7 +278,7 @@ public class ResourceRoutes extends AbstractProcessor {
                     break;
                 case "delete":
                     setBody(exchange,
-                            this.resourceService.deleteResource(
+                            this.resourceService.delete(
                                     exchange.getMessage().getHeader(IAC_API_VERSION, String.class),
                                     exchange.getMessage().getHeader(IAC_NAMESPACE, String.class),
                                     exchange.getMessage().getHeader(IAC_KIND, String.class),

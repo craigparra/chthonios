@@ -59,7 +59,7 @@ public class DocumentTests extends AbstractIacServiceTest {
                   data: 'Hello world'
                 """;
 
-        mvc.perform(MockMvcRequestBuilders.post("/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(resourceContent)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit")

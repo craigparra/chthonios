@@ -54,7 +54,7 @@ public class RouteAndProducerTests extends AbstractIacServiceTest {
                               uri: "log:test-ns/my-route?level=INFO"
                 """;
 
-        var result = mvc.perform(MockMvcRequestBuilders.post("/apply")
+        var result = mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(resourceContent)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit")
@@ -87,7 +87,7 @@ public class RouteAndProducerTests extends AbstractIacServiceTest {
                               uri: "log:test-ns/my-route?level=INFO"
                 """;
 
-        var resultErr = mvc.perform(MockMvcRequestBuilders.post("/apply")
+        var resultErr = mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(resourceContent)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit")
@@ -139,14 +139,14 @@ public class RouteAndProducerTests extends AbstractIacServiceTest {
                               uri: "log:test-ns/my-route?level=INFO"
                 """;
 
-        mvc.perform(MockMvcRequestBuilders.post("/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(resourceContent)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit")
                         .accept("application/json"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
 
-        var resultErr = mvc.perform(MockMvcRequestBuilders.post("/apply")
+        var resultErr = mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(resourceUpdate)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit")
@@ -169,7 +169,7 @@ public class RouteAndProducerTests extends AbstractIacServiceTest {
                   uri: "direct:some-route"
                 """;
 
-        var result = mvc.perform(MockMvcRequestBuilders.post("/apply")
+        var result = mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(resourceContent)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit")
@@ -221,14 +221,14 @@ public class RouteAndProducerTests extends AbstractIacServiceTest {
                   uri: "direct:my-route-3"
                 """;
 
-        mvc.perform(MockMvcRequestBuilders.post("/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(route)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit")
                         .accept("application/json"))
                 .andExpect(status().isOk());
 
-        mvc.perform(MockMvcRequestBuilders.post("/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(producer)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit")

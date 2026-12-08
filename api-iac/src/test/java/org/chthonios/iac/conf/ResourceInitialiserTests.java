@@ -130,7 +130,7 @@ class ResourceInitialiserTests {
         final List<Map<String, String>> headers = new ArrayList<>();
 
         @Override
-        public RemoteExchange<ResultList> applyResources(Map<String, String> headers, CreateResourcesRequest request, boolean dryRun) {
+        public RemoteExchange<ResultList> insertOrUpdate(Map<String, String> headers, CreateResourcesRequest request, boolean dryRun) {
             this.headers.add(Map.copyOf(headers));
             this.requests.add(request);
             return new RemoteExchange<>();

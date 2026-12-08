@@ -74,7 +74,7 @@ public class AbstractIacServiceTest {
     private void apply(Resource resource) throws Exception {
         var items = objectMapper.readValues(yamlFactory.createParser(resource.getContentAsString(StandardCharsets.UTF_8)), Object.class).readAll();
         ThreadLocalState.clear();
-        resources.applyResources(new HashMap<>(Map.of(IAM_PASSPHRASE, passphrase)), new CreateResourcesRequest(items), false);
+        resources.insertOrUpdate(new HashMap<>(Map.of(IAM_PASSPHRASE, passphrase)), new CreateResourcesRequest(items), false);
     }
 
     protected void setup(Iam iam) throws Exception {

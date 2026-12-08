@@ -232,7 +232,7 @@ public class DocumentsApi extends AbstractResourceApi {
         var document = documentStore.put(file, ns, ct, enc);
 
         try {
-            return resources.applyResources(getHeaders(request, true), null, namespace, kind, name, relationship, new CreateResourcesRequest(document, this.getSelectors(request)), false);
+            return resources.insertOrUpdate(getHeaders(request, true), null, namespace, kind, name, relationship, new CreateResourcesRequest(document, this.getSelectors(request)), false);
         } catch (Exception e) {
             documentStore.delete(document);
             throw e;

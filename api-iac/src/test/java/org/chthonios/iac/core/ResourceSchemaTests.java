@@ -37,7 +37,7 @@ public class ResourceSchemaTests extends AbstractIacServiceTest {
                   name: -My-namespace
                 """;
 
-        mvc.perform(MockMvcRequestBuilders.post("/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(resourceContent)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit")

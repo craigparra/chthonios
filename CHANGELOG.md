@@ -75,6 +75,16 @@ and every push to `main` publishes an `unstable` Docker image.
 
 ### Changed
 
+- **Breaking IAC API change.** Replace `POST /apply` with `POST /resources` under the configured
+  IAC base path. For children, replace `/-/apply` with `/-/resources` under the parent resource.
+  JSON, YAML and `dryRun` use the same request format. Message clients must send
+  `x-chth-iac-verb: insert-or-update` and replace `VERB_APPLY` with `VERB_INSERT_OR_UPDATE`.
+- Java callers of the `Resources` SDK and `ResourceService` now use `insertOrUpdate` for the
+  former `applyResource` and `applyResources` overloads. Other methods ending in `Resource`
+  or `Resources` drop that suffix, for example `getResource` becomes `get`,
+  `listKindredResources` becomes `listKindred` and `deleteResources` becomes `delete`.
+  The CLI command remains `ctl apply`.
+
 - **Breaking change for Kubernetes probes.** On management port `9091` (override with
   `management.server.port`), point both `startupProbe` and `readinessProbe` at
   `/actuator/health/readiness`. Point `livenessProbe` at `/actuator/health/liveness`.
@@ -109,7 +119,7 @@ and every push to `main` publishes an `unstable` Docker image.
   the service and receive results directly. This removes the extra JSON marshalling and unmarshalling
   on both legs of the SDK's Camel request/reply route, which was a performance bottleneck for very
   large request and response bodies. Requests with tokens still use the policy bus for authorisation,
-  and resource apply operations still use the SDK route.
+  and resource upserts still use the SDK route.
 
 - The ready banner and log line show the Maven build's version with its git commit, for example
   `v0.0.0-RC+57e0b06` (`.dirty` for a build with uncommitted changes). Every `*-exec.jar` (through the `bus`

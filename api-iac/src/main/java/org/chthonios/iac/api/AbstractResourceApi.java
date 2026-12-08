@@ -62,7 +62,7 @@ public class AbstractResourceApi extends AbstractApi {
         return withRequestContext(
                 response,
                 getHeaders(request, true, true, false),
-                () -> resourceService.getResource(
+                () -> resourceService.get(
                         headerOrDefault(request, IAC_API_VERSION, apiVersion),
                         headerOrDefault(request, IAC_NAMESPACE, namespace),
                         headerOrDefault(request, IAC_KIND, kind),
@@ -74,7 +74,7 @@ public class AbstractResourceApi extends AbstractApi {
         return withRequestContext(
                 response,
                 getOperationHeaders(request, dryRun),
-                () -> resourceService.annotateResource(
+                () -> resourceService.annotate(
                         headerOrDefault(request, IAC_API_VERSION, apiVersion),
                         headerOrDefault(request, IAC_NAMESPACE, namespace),
                         headerOrDefault(request, IAC_KIND, kind),
@@ -88,7 +88,7 @@ public class AbstractResourceApi extends AbstractApi {
         return withRequestContext(
                 response,
                 getOperationHeaders(request, dryRun),
-                () -> resourceService.labelResource(
+                () -> resourceService.label(
                         headerOrDefault(request, IAC_API_VERSION, apiVersion),
                         headerOrDefault(request, IAC_NAMESPACE, namespace),
                         headerOrDefault(request, IAC_KIND, kind),
@@ -102,7 +102,7 @@ public class AbstractResourceApi extends AbstractApi {
         return withRequestContext(
                 response,
                 getOperationHeaders(request, dryRun),
-                () -> resourceService.transformResource(
+                () -> resourceService.transform(
                         headerOrDefault(request, IAC_API_VERSION, apiVersion),
                         headerOrDefault(request, IAC_NAMESPACE, namespace),
                         headerOrDefault(request, IAC_KIND, kind),
@@ -116,7 +116,7 @@ public class AbstractResourceApi extends AbstractApi {
         return withRequestContext(
                 response,
                 getHeaders(request, true, true, false),
-                () -> resourceService.moveResource(
+                () -> resourceService.move(
                         headerOrDefault(request, IAC_API_VERSION, apiVersion),
                         headerOrDefault(request, IAC_NAMESPACE, namespace),
                         headerOrDefault(request, IAC_KIND, kind),
@@ -130,7 +130,7 @@ public class AbstractResourceApi extends AbstractApi {
         return withRequestContext(
                 response,
                 getHeaders(request, true, true, false),
-                () -> resourceService.listResources(
+                () -> resourceService.list(
                         headerOrDefault(request, IAC_API_VERSION, apiVersion),
                         headerOrDefault(request, IAC_NAMESPACE, namespace),
                         headerOrDefault(request, IAC_KIND, kind),
@@ -174,7 +174,7 @@ public class AbstractResourceApi extends AbstractApi {
         return withRequestContext(
                 response,
                 getHeaders(request, true, true, false),
-                () -> resourceService.deleteResource(
+                () -> resourceService.delete(
                         headerOrDefault(request, IAC_API_VERSION, apiVersion),
                         headerOrDefault(request, IAC_NAMESPACE, namespace),
                         headerOrDefault(request, IAC_KIND, kind),
@@ -229,7 +229,7 @@ public class AbstractResourceApi extends AbstractApi {
         return withRequestContext(
                 response,
                 getHeaders(request, true, true, false),
-                () -> resourceService.listNamespaceResources(
+                () -> resourceService.listNamespace(
                         headerOrDefault(request, IAC_NAMESPACE, namespace),
                         getSelectors(request),
                         pageValue(request, CHTHONIOS_QUERY_OFFSET, offset, 0),
@@ -245,7 +245,7 @@ public class AbstractResourceApi extends AbstractApi {
         return withRequestContext(
                 response,
                 getHeaders(request, true, true, false),
-                () -> resourceService.listKindredResources(
+                () -> resourceService.listKindred(
                         headerOrDefault(request, IAC_API_VERSION, apiVersion),
                         headerOrDefault(request, IAC_KIND, kind),
                         getSelectors(request),

@@ -126,7 +126,7 @@ public class ResourceInitialiser extends AbstractResourceLoader implements Comma
     private void createCryptograph(String key) throws Exception {
         // the key is the credential; the encryption passphrase and salt only need to be secret and stable
         var spec = new CryptographSpec(key, UUID.randomUUID().toString(), UUID.randomUUID().toString(), 1);
-        resources.applyResources(headers(key),
+        resources.insertOrUpdate(headers(key),
                 new CreateResourcesRequest(new Cryptograph(new ResourceMetadata(CRYPTOGRAPH_NAME, null), spec)),
                 false);
     }
@@ -144,6 +144,6 @@ public class ResourceInitialiser extends AbstractResourceLoader implements Comma
         }
         logger.info("Initialiser: loading {} {} resource(s) from {}.", items.size(), kind,
                 files.stream().map(Resource::getFilename).collect(Collectors.joining(", ")));
-        resources.applyResources(headers(key), new CreateResourcesRequest(items), false);
+        resources.insertOrUpdate(headers(key), new CreateResourcesRequest(items), false);
     }
 }

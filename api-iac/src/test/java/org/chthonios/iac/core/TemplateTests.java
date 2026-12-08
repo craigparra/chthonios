@@ -55,7 +55,7 @@ public class TemplateTests extends AbstractIacServiceTest {
                     Any questions, keep them to yourself :)
                 """;
 
-        mvc.perform(MockMvcRequestBuilders.post("/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
                 .content(resource)
                 .contentType("application/yaml")
                 .header(IAM_PASSPHRASE, "changeit")
@@ -114,7 +114,7 @@ public class TemplateTests extends AbstractIacServiceTest {
                     [/]
                 """;
 
-        String resContent = mvc.perform(MockMvcRequestBuilders.post("/apply")
+        String resContent = mvc.perform(MockMvcRequestBuilders.post("/resources")
                 .content(resource)
                 .contentType("application/yaml")
                 .header(IAM_PASSPHRASE, "changeit")

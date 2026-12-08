@@ -85,7 +85,7 @@ public class CrdTests extends AbstractIacServiceTest {
                                 type: integer
                 """;
 
-        var result = mvc.perform(MockMvcRequestBuilders.post("/apply")
+        var result = mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(resourceContent)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit")
@@ -148,7 +148,7 @@ public class CrdTests extends AbstractIacServiceTest {
      * @throws Exception if the resource API cannot process the YAML document
      */
     private void applyYaml(String content) throws Exception {
-        mvc.perform(MockMvcRequestBuilders.post("/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(content)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit")
@@ -334,14 +334,14 @@ public class CrdTests extends AbstractIacServiceTest {
                 """;
 
 
-        mvc.perform(MockMvcRequestBuilders.post("/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(resourceContent)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit")
                         .accept("application/json"))
                 .andExpect(status().isOk());
 
-        var result = mvc.perform(MockMvcRequestBuilders.post("/apply")
+        var result = mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(updatedContent)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit")
@@ -473,14 +473,14 @@ public class CrdTests extends AbstractIacServiceTest {
                             a: b
                         """;
 
-        mvc.perform(MockMvcRequestBuilders.post("/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(content)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit")
                         .accept("application/json"))
                 .andExpect(status().isOk());
 
-        var result = mvc.perform(MockMvcRequestBuilders.post("/apply")
+        var result = mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(thing)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit")

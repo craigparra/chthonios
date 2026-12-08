@@ -61,7 +61,7 @@ public class EventTests extends AbstractIacServiceTest {
                   reporter: knative/iac.vm.provisioning.vcoperations
                 """;
 
-        mvc.perform(MockMvcRequestBuilders.post("/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(resourceContent)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit")
@@ -87,7 +87,7 @@ public class EventTests extends AbstractIacServiceTest {
                   reporter: knative/iac.vm.provisioning.vcoperations
                 """;
 
-        mvc.perform(MockMvcRequestBuilders.post("/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(resourceContent)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit")
@@ -127,7 +127,7 @@ public class EventTests extends AbstractIacServiceTest {
                   reporter: knative/iac.vm.provisioning.vcoperations
                 """;
 
-        mvc.perform(MockMvcRequestBuilders.post("/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(resourceContent)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit")
@@ -163,7 +163,7 @@ public class EventTests extends AbstractIacServiceTest {
                   length : 200
                 """;
 
-        mvc.perform(MockMvcRequestBuilders.post("/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(resourceContent)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit")
@@ -198,14 +198,14 @@ public class EventTests extends AbstractIacServiceTest {
                   reporter: knative/iac.vm.provisioning.vcoperations
                 """;
 
-        mvc.perform(MockMvcRequestBuilders.post("/namespaces/test-event-ns/resources/my-widget/-/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/namespaces/test-event-ns/resources/my-widget/-/resources")
                         .content(resourceContent2)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit")
                         .accept("application/json"))
                 .andExpect(status().isOk());
 
-        mvc.perform(MockMvcRequestBuilders.post("/namespaces/test-event-ns/resources/my-widget-2/-/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/namespaces/test-event-ns/resources/my-widget-2/-/resources")
                         .content(eventContent)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit")
@@ -280,7 +280,7 @@ public class EventTests extends AbstractIacServiceTest {
                   reporter: knative/iac.vm.provisioning.vcoperations
                 """;
 
-        mvc.perform(MockMvcRequestBuilders.post("/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(resourceContent)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit")
@@ -289,14 +289,14 @@ public class EventTests extends AbstractIacServiceTest {
 
         ThreadLocalState.headers.get().put(IAM_PASSPHRASE, "changeit");
 
-        mvc.perform(MockMvcRequestBuilders.post("/namespaces/test-move/resources/my-widget-test-move/-/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/namespaces/test-move/resources/my-widget-test-move/-/resources")
                         .content(resourceContent2)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit")
                         .accept("application/json"))
                 .andExpect(status().isOk());
 
-        mvc.perform(MockMvcRequestBuilders.post("/namespaces/test-move/resources/my-widget-test-move-2/-/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/namespaces/test-move/resources/my-widget-test-move-2/-/resources")
                         .content(eventContent)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit")
@@ -313,7 +313,7 @@ public class EventTests extends AbstractIacServiceTest {
         Assertions.assertInstanceOf(Resource.class, resource);
         Assertions.assertEquals("iac.chthonios.org/v1/test-move/Resource/my-widget-test-move-2", resource.getSpec().getItems().getFirst().getMetadata().getAnnotations().get("iac.chthonios.org/parent-resource"));
 
-//        resourceService.moveResource("iac.chthonios.org/v1","test-move","Resource","my-widget-test-move-2","moved-widget-2");
+//        resourceService.move("iac.chthonios.org/v1","test-move","Resource","my-widget-test-move-2","moved-widget-2");
 
         mvc.perform(MockMvcRequestBuilders.post("/namespaces/test-move/resources/my-widget-test-move-2/to/moved-widget-2")
                         .header(IAM_PASSPHRASE, "changeit")
@@ -366,7 +366,7 @@ public class EventTests extends AbstractIacServiceTest {
                 """;
 
 
-        mvc.perform(MockMvcRequestBuilders.post("/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(resourceContent)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit")
@@ -389,7 +389,7 @@ public class EventTests extends AbstractIacServiceTest {
                 """;
 
 
-        mvc.perform(MockMvcRequestBuilders.post("/namespaces/test-event-ns/resources/my-widget-3/-/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/namespaces/test-event-ns/resources/my-widget-3/-/resources")
                         .content(eventContent)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit")

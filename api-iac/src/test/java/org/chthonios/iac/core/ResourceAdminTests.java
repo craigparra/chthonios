@@ -36,7 +36,7 @@ public class ResourceAdminTests extends AbstractIacServiceTest {
                   name: admin-ns-1
                 """;
 
-        mvc.perform(MockMvcRequestBuilders.post("/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(resourceContent)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit")
@@ -62,7 +62,7 @@ public class ResourceAdminTests extends AbstractIacServiceTest {
                   height: 20
                 """;
 
-        mvc.perform(MockMvcRequestBuilders.post("/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(resourceContent)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit")
@@ -88,7 +88,7 @@ public class ResourceAdminTests extends AbstractIacServiceTest {
                   height: 20
                 """;
 
-        mvc.perform(MockMvcRequestBuilders.post("/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(resourceContent)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit")
@@ -114,7 +114,7 @@ public class ResourceAdminTests extends AbstractIacServiceTest {
                   height: 20
                 """;
 
-        mvc.perform(MockMvcRequestBuilders.post("/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(resourceContent)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit")
@@ -144,7 +144,7 @@ public class ResourceAdminTests extends AbstractIacServiceTest {
                   width: 10
                   height: 20
                 """}) {
-            mvc.perform(MockMvcRequestBuilders.post("/apply")
+            mvc.perform(MockMvcRequestBuilders.post("/resources")
                             .content(content)
                             .contentType("application/yaml")
                             .header(IAM_PASSPHRASE, "changeit")
@@ -189,7 +189,7 @@ public class ResourceAdminTests extends AbstractIacServiceTest {
                   height: 20
                 """;
 
-        mvc.perform(MockMvcRequestBuilders.post("/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(resourceContent)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit")

@@ -39,7 +39,7 @@ public class KindInSeveralApiGroupsTests extends AbstractIacServiceTest {
     }
 
     private void apply(String yaml) throws Exception {
-        var response = mvc.perform(MockMvcRequestBuilders.post("/apply")
+        var response = mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(yaml)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit")
@@ -252,7 +252,7 @@ public class KindInSeveralApiGroupsTests extends AbstractIacServiceTest {
 
     @Test
     public void roleForAnApiGroupWithoutTheKindIsRejected() throws Exception {
-        var body = mvc.perform(MockMvcRequestBuilders.post("/apply")
+        var body = mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content("""
                                 apiVersion: rbac.chthonios.org/v1
                                 kind: Role

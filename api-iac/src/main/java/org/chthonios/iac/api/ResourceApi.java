@@ -25,8 +25,8 @@ import static org.chthonios.core.conf.Properties.IAC_API_PATH;
 /**
  * Spring MVC REST controller for the primary IAC resource API.
  *
- * <p>Exposes the top-level resource operations (apply, annotate, label, transform, get, list,
- * delete, execute) at the {@code /apply}, {@code /resources}, and similar paths.
+ * <p>Exposes the top-level resource operations (insert or update, annotate, label, transform, get, list,
+ * delete, execute) under {@code /resources} and the namespace paths.
  * Delegates to the {@link Resources} SDK client over the bus.</p>
  *
  * @since 1.0.0
@@ -44,12 +44,12 @@ public class ResourceApi extends AbstractResourceApi {
     Resources resources;
 
     // =========
-    // Operations for resource apply (create / update), get, delete, execute (verb), revisions
+    // Operations for resource upsert, get, delete, execute (verb), revisions
     // =========
 
-    @PostMapping(value = "/apply", consumes = {"application/json", "application/yaml"}, produces = {"application/json", "application/yaml", "text/plain"})
-    @Operation(summary = "Create or update a resource, or resources ",
-            description = "Create or update a resource, or resources")
+    @PostMapping(value = "/resources", consumes = {"application/json", "application/yaml"}, produces = {"application/json", "application/yaml", "text/plain"})
+    @Operation(summary = "Insert or update resources",
+            description = "Insert or update one or more resources")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "Ok", content = {@Content(mediaType = "application/json", schema = @Schema(implementation = Resource.class))}),
     })
@@ -57,10 +57,10 @@ public class ResourceApi extends AbstractResourceApi {
             @Parameter(name = "Authorization", description = "Bearer authentication header", in = ParameterIn.HEADER, schema = @Schema(type = "string")),
     })
     @io.swagger.v3.oas.annotations.parameters.RequestBody(description = "Resource(s) to provision", content = @Content(schema = @Schema(implementation = Resource.class)))
-    public Object applyResourcesMapping(HttpServletRequest request, HttpServletResponse response, @RequestParam(name = "dryRun", defaultValue = "false") boolean dryRun, @RequestBody String resourceInput) throws Exception {
+    public Object insertOrUpdateMapping(HttpServletRequest request, HttpServletResponse response, @RequestParam(name = "dryRun", defaultValue = "false") boolean dryRun, @RequestBody String resourceInput) throws Exception {
         Object input = unmarshallRequestContent(request, resourceInput);
         var headers = getHeaders(request,true);
-        Object result = resources.applyResources(headers, new CreateResourcesRequest(input, this.getSelectors(request)), dryRun).getBody();
+        Object result = resources.insertOrUpdate(headers, new CreateResourcesRequest(input, this.getSelectors(request)), dryRun).getBody();
         return formatResponseContent(request, response, result);
     }
 
@@ -218,12 +218,12 @@ public class ResourceApi extends AbstractResourceApi {
     }
 
     // =========
-    // Operations for child | parent resources apply (create / update), list
+    // Operations for child | parent resource upserts, list
     // =========
 
-    @PostMapping(value = "/namespaces/{namespace}/{kind}/{name}/-/apply", consumes = {"application/json", "application/yaml"}, produces = {"application/json", "application/yaml", "text/plain"})
-    @Operation(summary = "Create or update a sub-resource, or sub-resources ",
-            description = "Create or update a sub-resource, or sub-resources")
+    @PostMapping(value = "/namespaces/{namespace}/{kind}/{name}/-/resources", consumes = {"application/json", "application/yaml"}, produces = {"application/json", "application/yaml", "text/plain"})
+    @Operation(summary = "Insert or update child resources",
+            description = "Insert or update one or more child resources")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "Ok", content = {@Content(mediaType = "application/json", schema = @Schema(implementation = Resource.class))}),
     })
@@ -231,14 +231,14 @@ public class ResourceApi extends AbstractResourceApi {
             @Parameter(name = "Authorization", description = "Bearer authentication header", in = ParameterIn.HEADER, schema = @Schema(type = "string")),
     })
     @io.swagger.v3.oas.annotations.parameters.RequestBody(description = "Resource(s) to provision", content = @Content(schema = @Schema(implementation = Resource.class)))
-    public Object applySubresourcesMapping(HttpServletRequest request, HttpServletResponse response,
+    public Object insertOrUpdateSubresourcesMapping(HttpServletRequest request, HttpServletResponse response,
                                 @PathVariable(name = "namespace") String namespace,
                                 @PathVariable(name = "kind") String kind,
                                 @PathVariable(name = "name") String name,
                                 @RequestParam(name = "dryRun", defaultValue = "false") boolean dryRun, @RequestBody String resourceInput) throws Exception {
         Object input = unmarshallRequestContent(request, resourceInput);
         var headers = getHeaders(request,true);
-        Object result = resources.applyResources(headers, null, namespace,kind,name,"parent", new CreateResourcesRequest(input, this.getSelectors(request)), dryRun).getBody();
+        Object result = resources.insertOrUpdate(headers, null, namespace,kind,name,"parent", new CreateResourcesRequest(input, this.getSelectors(request)), dryRun).getBody();
         return formatResponseContent(request, response, result);
     }
 

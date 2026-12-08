@@ -46,6 +46,14 @@ public class ResourceTests extends AbstractIacServiceTest {
     }
 
     @Test
+    public void oldApplyEndpointIsRemoved() throws Exception {
+        mvc.perform(MockMvcRequestBuilders.post("/apply")
+                        .contentType("application/json")
+                        .content("{}"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
     public void simplePostUnsupportedResourceFails() throws Exception {
         var resourceContent = """
                 apiVersion: iac.chthonios.org/v1
@@ -55,7 +63,7 @@ public class ResourceTests extends AbstractIacServiceTest {
                   name: aname
                 """;
 
-        mvc.perform(MockMvcRequestBuilders.post("/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(resourceContent)
                         .contentType("application/yaml")
                         .accept("application/json"))
@@ -72,7 +80,7 @@ public class ResourceTests extends AbstractIacServiceTest {
                   name: namespace-2
                 """;
 
-        mvc.perform(MockMvcRequestBuilders.post("/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(resourceContent)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit")
@@ -97,7 +105,7 @@ public class ResourceTests extends AbstractIacServiceTest {
                   length : 200
                 """;
 
-        mvc.perform(MockMvcRequestBuilders.post("/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(resourceContent)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit")
@@ -129,7 +137,7 @@ public class ResourceTests extends AbstractIacServiceTest {
                   length : 200
                 """;
 
-        mvc.perform(MockMvcRequestBuilders.post("/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(resourceContent)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit")
@@ -151,7 +159,7 @@ public class ResourceTests extends AbstractIacServiceTest {
                   length : 200
                 """;
 
-        mvc.perform(MockMvcRequestBuilders.post("/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(resourceContent)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit")
@@ -177,7 +185,7 @@ public class ResourceTests extends AbstractIacServiceTest {
                   length : 200
                 """;
 
-        mvc.perform(MockMvcRequestBuilders.post("/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(resourceContent)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit")
@@ -214,7 +222,7 @@ public class ResourceTests extends AbstractIacServiceTest {
                   length : 200
                 """;
 
-        mvc.perform(MockMvcRequestBuilders.post("/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(resourceContent)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit")
@@ -272,7 +280,7 @@ public class ResourceTests extends AbstractIacServiceTest {
                   length : 200
                 """;
 
-        mvc.perform(MockMvcRequestBuilders.post("/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(resourceContent)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit")
@@ -282,7 +290,7 @@ public class ResourceTests extends AbstractIacServiceTest {
 
         Assertions.assertThrows(BadRequestException.class, () -> {
             ThreadLocalState.headers.get().put(IAM_PASSPHRASE, "changeit");
-            resourceService.moveResource("iac.chthonios.org/v1","test-move-fail","Resource","my-widget","my-widget-2");
+            resourceService.move("iac.chthonios.org/v1","test-move-fail","Resource","my-widget","my-widget-2");
         });
     }
 
@@ -295,7 +303,7 @@ public class ResourceTests extends AbstractIacServiceTest {
                   namespace: default
                 """;
 
-        var result = mvc.perform(MockMvcRequestBuilders.post("/apply")
+        var result = mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(resourceContent)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit")
@@ -320,7 +328,7 @@ public class ResourceTests extends AbstractIacServiceTest {
                   length : 200
                 """;
 
-        mvc.perform(MockMvcRequestBuilders.post("/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(resourceContent)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit")
@@ -354,7 +362,7 @@ public class ResourceTests extends AbstractIacServiceTest {
                   length : 200
                 """;
 
-        mvc.perform(MockMvcRequestBuilders.post("/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(resourceContent)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit")
@@ -388,7 +396,7 @@ public class ResourceTests extends AbstractIacServiceTest {
                   length : 200
                 """;
 
-        mvc.perform(MockMvcRequestBuilders.post("/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(resourceContent)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit")
@@ -420,7 +428,7 @@ public class ResourceTests extends AbstractIacServiceTest {
                   length : 200
                 """;
 
-        mvc.perform(MockMvcRequestBuilders.post("/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(resourceContent)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit")
@@ -458,7 +466,7 @@ public class ResourceTests extends AbstractIacServiceTest {
                   length : 200
                 """;
 
-        mvc.perform(MockMvcRequestBuilders.post("/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(resourceContent)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit")
@@ -496,14 +504,14 @@ public class ResourceTests extends AbstractIacServiceTest {
                   length : 200
                 """;
 
-        mvc.perform(MockMvcRequestBuilders.post("/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(resourceContent)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit")
                         .accept("application/json"))
                 .andExpect(status().isOk());
 
-        var resp = mvc.perform(MockMvcRequestBuilders.post("/apply")
+        var resp = mvc.perform(MockMvcRequestBuilders.post("/resources")
                 .content(resourceContent)
                 .contentType("application/yaml")
                 .header(IAM_PASSPHRASE, "changeit")
@@ -531,14 +539,14 @@ public class ResourceTests extends AbstractIacServiceTest {
                   length : 200
                 """;
 
-        mvc.perform(MockMvcRequestBuilders.post("/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(resourceContent)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit")
                         .accept("application/json"))
                 .andExpect(status().isOk());
 
-        var resp = mvc.perform(MockMvcRequestBuilders.post("/apply")
+        var resp = mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(resourceContent)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit")
@@ -576,14 +584,14 @@ public class ResourceTests extends AbstractIacServiceTest {
                   length : 201
                 """;
 
-        mvc.perform(MockMvcRequestBuilders.post("/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(resourceContent)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit")
                         .accept("application/json"))
                 .andExpect(status().isOk());
 
-        var resp = mvc.perform(MockMvcRequestBuilders.post("/apply")
+        var resp = mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(resourceContent2)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit")

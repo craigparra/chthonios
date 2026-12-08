@@ -52,7 +52,7 @@ public class ResourceFieldSelectorTests extends AbstractIacServiceTest {
                   length : 200
                 """;
 
-        mvc.perform(MockMvcRequestBuilders.post("/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(resourceContent)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit")
@@ -100,7 +100,7 @@ public class ResourceFieldSelectorTests extends AbstractIacServiceTest {
                   }
                 """;
 
-        mvc.perform(MockMvcRequestBuilders.post("/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(resourceContent)
                         .contentType("application/json")
                         .header(IAM_PASSPHRASE, "changeit")

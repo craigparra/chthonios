@@ -52,7 +52,7 @@ public class ResourceOutputTransformerTests extends AbstractIacServiceTest {
                   length : 200
                 """;
 
-        mvc.perform(MockMvcRequestBuilders.post("/apply")
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(resourceContent)
                         .contentType("application/yaml")
                         .header(IAM_PASSPHRASE, "changeit")
