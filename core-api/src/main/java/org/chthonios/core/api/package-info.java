@@ -1,6 +1,5 @@
 /**
- * Provides common api functionality and endpoints (paths), such as /healthz and /versions for
- * Chthonios apis.
+ * Provides shared HTTP API support, version endpoints and management health probes.
  *
  * @since 1.0.0
  */

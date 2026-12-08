@@ -49,7 +49,7 @@ public class Ready implements ApplicationContextAware, CommandLineRunner  {
     private CamelClusterService camelClusterService;
     private ApplicationContext applicationContext;
 
-    private boolean ready;
+    private volatile boolean ready;
 
     public Ready() {
     }

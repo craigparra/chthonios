@@ -16,6 +16,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Profile;
 import org.springframework.web.bind.annotation.CrossOrigin;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -29,14 +30,15 @@ import static java.lang.String.format;
  *
  * @since 1.0.0
  */
-@Tag(name = "Health API", description = "This API returns Ok for this category (URI); tests service is started and AMQ ready.",
+@Tag(name = "Health API", description = "Legacy startup, readiness and liveness probes enabled by the health-api profile.",
         externalDocs = @ExternalDocumentation (
                 description = "Source Code Repository",
                 url= "https://github.com/craigparra/chthonios/blob/README.md"))
-@RestController()
+@Profile("health-api")
+@RestController
 @RequestMapping(HEALTH_API_PATH)
 @CrossOrigin
-public class  HealthApi extends AbstractApi {
+public class HealthApi extends AbstractApi {
 
     @Value(HEALTH_MAX_STARTUP_ATTEMPTS) private int maxStartupAttempts;
 

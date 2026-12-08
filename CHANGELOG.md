@@ -61,6 +61,13 @@ publishes an `unstable` Docker image.
 
 ### Changed
 
+- Kubernetes startup and readiness probes now use `/actuator/health/readiness`. Liveness uses
+  `/actuator/health/liveness`. Point probes at management port `9091` (overridable with
+  `management.server.port`) and keep this port off public ingress. Enable Spring profile
+  `health-api` for the legacy application-port probe URLs during migration.
+- Enable `health-transport` to check the configured request/reply transport at
+  `/actuator/health/transport`. Startup, readiness and liveness use local state.
+
 - IAM HTTP endpoints now authenticate and refresh tokens through `IamService`. Token verification and
   personal access token issuance, listing and revocation check the policy for the requested IAM
   operation. PAT management sends only the authorising credential, audience and operation to policy
