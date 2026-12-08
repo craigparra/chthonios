@@ -3,7 +3,6 @@ package org.chthonios.core.sdk;
 import tools.jackson.core.type.TypeReference;
 import org.chthonios.core.model.RemoteExchange;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.HttpHeaders;
 import org.springframework.stereotype.Component;
 
 import static org.chthonios.core.bus.Headers.*;
@@ -40,7 +39,7 @@ public class UseOnceToken extends AbstractClient {
      */
     public RemoteExchange<String> getAuthenticatedToken(String authorization) throws Exception {
         RemoteExchange<String> remoteExchange = new RemoteExchange<String>();
-        remoteExchange.setHeader(HttpHeaders.AUTHORIZATION, authorization);
+        Authentication.setLoginCredentials(remoteExchange, authorization, null, null);
         remoteExchange.setHeader(IAM_TOKEN_TYPE, IAM_TOKEN_TYPE_JWT);
         remoteExchange.setHeader(IAM_TOKEN_TTL, "10000");
 

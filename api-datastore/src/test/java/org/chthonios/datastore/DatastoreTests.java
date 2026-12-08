@@ -56,6 +56,12 @@ public class DatastoreTests {
         mvc.perform(MockMvcRequestBuilders.get("/clear/ns")).andExpect(status().isOk());
     }
 
+    /**
+     * Round-trips a JSON document through the datastore API and checks header precedence and
+     * credential filtering.
+     *
+     * @throws Exception if the test operation fails
+     */
     @Test
     public void storedJsonKeepsItsHttpRepresentation() throws Exception {
         String payload = "{\"items\":[1,2]}";

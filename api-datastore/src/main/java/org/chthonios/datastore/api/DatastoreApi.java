@@ -1,6 +1,7 @@
 package org.chthonios.datastore.api;
 
-import org.chthonios.core.api.AbstractApi;
+import org.chthonios.datastore.sdk.Datastore;
+import org.chthonios.core.api.AbstractMessageApi;
 import org.chthonios.datastore.service.DatastoreService;
 import io.swagger.v3.oas.annotations.*;
 import io.swagger.v3.oas.annotations.enums.ParameterIn;
@@ -17,6 +18,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.Map;
 
+import static org.chthonios.core.conf.Properties.DATASTORE_QUEUE_URI;
 import static org.chthonios.core.bus.Headers.*;
 import static org.chthonios.core.conf.Properties.AUDIENCE_DATASTORE;
 import static org.chthonios.core.conf.Properties.DATASTORE_API_PATH;
@@ -32,19 +34,44 @@ import static org.chthonios.core.conf.Properties.DATASTORE_API_PATH;
 @RestController()
 @RequestMapping(DATASTORE_API_PATH)
 
-public class DatastoreApi extends AbstractApi {
+public class DatastoreApi extends AbstractMessageApi {
+
+    private final Datastore sdk;
+
+    /** {@inheritDoc} */
+    @Override
+    protected Datastore getSdk() {
+        return sdk;
+    }
+
+    @Value(DATASTORE_QUEUE_URI)
+    private String consumerUri;
+
+    /** {@inheritDoc} */
+    @Override
+    protected String getConsumerUri() {
+        return consumerUri;
+    }
 
     private final DatastoreService datastore;
 
     @Value(AUDIENCE_DATASTORE)
     private String audience;
 
+    /** {@inheritDoc} */
     @Override
     protected String getAudience() {
         return audience;
     }
 
-    public DatastoreApi(DatastoreService datastore) {
+    /**
+     * Creates the datastore controller with its REST service and base-path message binding.
+     *
+     * @param datastore service for the REST operations
+     * @param sdk SDK for the base-path POST
+     */
+    public DatastoreApi(DatastoreService datastore, Datastore sdk) {
+        this.sdk = sdk;
         this.datastore = datastore;
     }
 
@@ -325,8 +352,27 @@ public class DatastoreApi extends AbstractApi {
         return formatResponseContent(request, response, mnemonic (request, response,salt));
     }
 
+    /**
+     * Datastore namespace settings selected from the HTTP request.
+     *
+     * @param name namespace supplied by the caller
+     * @param passphrase passphrase used to access the namespace
+     * @param salt salt used for the namespace digest
+     * @param iterations digest iteration count in decimal form
+     */
     private record Namespace(String name, String passphrase, String salt, String iterations) {}
 
+    /**
+     * Resolves datastore namespace credentials from request headers, falling back to the supplied
+     * arguments.
+     *
+     * @param request incoming HTTP request
+     * @param namespace namespace supplied by the caller
+     * @param secret passphrase used to access the namespace
+     * @param salt salt used for the namespace digest
+     * @param iterations digest iteration count in decimal form
+     * @return the settings to pass to the datastore service
+     */
     private Namespace resolveNamespace(HttpServletRequest request, String namespace, String secret, String salt, String iterations) {
         return new Namespace(headerOrParameter(request, DATASTORE_NAMESPACE, namespace),
                 headerOrParameter(request, ENCRYPTION_PASSPHRASE, secret),

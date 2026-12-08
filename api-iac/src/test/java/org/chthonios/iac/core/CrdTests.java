@@ -113,6 +113,14 @@ public class CrdTests extends AbstractIacServiceTest {
         Assertions.assertNotNull(resource);
     }
 
+    /**
+     * Builds a custom resource definition fixture with the requested API version, kind and aliases.
+     *
+     * @param apiVersion API group and version
+     * @param kind resource kind
+     * @param aliases YAML alias list
+     * @return the YAML definition
+     */
     private static String crd(String apiVersion, String kind, String aliases) {
         var id = apiVersion.replace(".", "-").replace("/", "-") + "-" + kind;
         return """
@@ -133,6 +141,12 @@ public class CrdTests extends AbstractIacServiceTest {
                 """.formatted(apiVersion, kind, aliases, id);
     }
 
+    /**
+     * Applies a YAML fixture through the resource API and verifies HTTP success.
+     *
+     * @param content YAML document to apply
+     * @throws Exception if the test request fails
+     */
     private void applyYaml(String content) throws Exception {
         mvc.perform(MockMvcRequestBuilders.post("/apply")
                         .content(content)
@@ -142,6 +156,14 @@ public class CrdTests extends AbstractIacServiceTest {
                 .andExpect(status().isOk());
     }
 
+    /**
+     * Fetches an IAC resource and verifies the expected HTTP status.
+     *
+     * @param path resource request path
+     * @param expected expected HTTP status
+     * @return the response body as text
+     * @throws Exception if the test request fails
+     */
     private String getStatus(String path, int expected) throws Exception {
         return mvc.perform(MockMvcRequestBuilders.get(path)
                         .header(IAM_PASSPHRASE, "changeit")
@@ -149,6 +171,11 @@ public class CrdTests extends AbstractIacServiceTest {
                 .andExpect(status().is(expected)).andReturn().getResponse().getContentAsString();
     }
 
+    /**
+     * Checks that removing the final definition deletes its generated schema, API group and aliases.
+     *
+     * @throws Exception if the test operation fails
+     */
     @Test
     public void deleteCrdWithSchemaRemovesSchemaApiGroupAndAliases() throws Exception {
         applyYaml(crd("uninstall.chthonios.org/v1", "Gizmo", "['gizmo', 'gizmos']"));
@@ -166,6 +193,11 @@ public class CrdTests extends AbstractIacServiceTest {
         getStatus("/namespaces/default/Aliases/uninstall-chthonios-org-v1-Gizmo", 404);
     }
 
+    /**
+     * Checks that deleting one definition preserves the API group used by the remaining definitions.
+     *
+     * @throws Exception if the test operation fails
+     */
     @Test
     public void deleteOneCrdKeepsApiGroupForTheOthers() throws Exception {
         applyYaml(crd("shared.chthonios.org/v1", "Sprocket", "[]"));
@@ -181,6 +213,11 @@ public class CrdTests extends AbstractIacServiceTest {
         Assertions.assertFalse(group.contains("Sprocket"), group);
     }
 
+    /**
+     * Checks that editing the definition updates its generated aliases and removes obsolete aliases.
+     *
+     * @throws Exception if the test operation fails
+     */
     @Test
     public void updateCrdAliasesUpdatesAndRemovesAliases() throws Exception {
         applyYaml(crd("aliased.chthonios.org/v1", "Widgetron", "['widgetron']"));

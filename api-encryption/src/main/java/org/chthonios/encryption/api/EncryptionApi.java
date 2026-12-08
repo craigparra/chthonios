@@ -1,7 +1,9 @@
 package org.chthonios.encryption.api;
 
-import org.chthonios.core.api.AbstractApi;
+import org.springframework.beans.factory.annotation.Value;
+import org.chthonios.core.api.AbstractMessageApi;
 import org.chthonios.core.lang.InvalidCredentialException;
+import org.chthonios.encryption.sdk.Encryption;
 import org.chthonios.encryption.service.EncryptionService;
 import org.jasypt.exceptions.EncryptionOperationNotPossibleException;
 import io.swagger.v3.oas.annotations.*;
@@ -16,10 +18,10 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import static org.chthonios.core.conf.Properties.ENCRYPTION_QUEUE_URI;
 import static org.chthonios.core.bus.Headers.*;
 import static org.chthonios.core.conf.Properties.ENCRYPTION_API_PATH;
 
@@ -33,17 +35,41 @@ import static org.chthonios.core.conf.Properties.ENCRYPTION_API_PATH;
 @RestController()
 @RequestMapping(ENCRYPTION_API_PATH)
 @CrossOrigin
-public class EncryptionApi extends AbstractApi {
+public class EncryptionApi extends AbstractMessageApi {
 
-    private final EncryptionService encryptionService;
+    @Value(ENCRYPTION_QUEUE_URI)
+    private String consumerUri;
 
-    public EncryptionApi(EncryptionService encryptionService) {
-        this.encryptionService = encryptionService;
+    /** {@inheritDoc} */
+    @Override
+    protected String getConsumerUri() {
+        return consumerUri;
     }
 
+    private final EncryptionService encryptionService;
+    private final Encryption encryption;
+
+    /**
+     * Creates the encryption controller with its REST service and base-path message binding.
+     *
+     * @param encryptionService service for the REST operations
+     * @param encryption SDK for the base-path POST
+     */
+    public EncryptionApi(EncryptionService encryptionService, Encryption encryption) {
+        this.encryptionService = encryptionService;
+        this.encryption = encryption;
+    }
+
+    /** {@inheritDoc} */
     @Override
     protected String getAudience() {
         return null;
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    protected Encryption getSdk() {
+        return encryption;
     }
 
     @PostMapping(value = "/encrypt", consumes = {"text/plain","application/json"}, produces = {"application/json","text/plain"})
@@ -165,7 +191,7 @@ public class EncryptionApi extends AbstractApi {
                              String content, String passphrase, String algorithm) throws Exception {
         String selectedAlgorithm = headerOrParameter(request, ENCRYPTION_ALGORITHM, algorithm);
         String password = headerOrParameter(request, ENCRYPTION_PASSPHRASE, passphrase);
-        return withRequestContext(response, responseHeaders(request, ENCRYPTION_OPERATION_ENCRYPT, selectedAlgorithm),
+        return withRequestContext(response, getHeaders(request),
                 () -> encryptionService.encrypt(password, selectedAlgorithm, content));
     }
 
@@ -173,7 +199,7 @@ public class EncryptionApi extends AbstractApi {
                              String content, String passphrase, String algorithm) throws Exception {
         String selectedAlgorithm = headerOrParameter(request, ENCRYPTION_ALGORITHM, algorithm);
         String password = headerOrParameter(request, ENCRYPTION_PASSPHRASE, passphrase);
-        return withRequestContext(response, responseHeaders(request, ENCRYPTION_OPERATION_DECRYPT, selectedAlgorithm),
+        return withRequestContext(response, getHeaders(request),
                 () -> encryptionService.decrypt(password, selectedAlgorithm, content));
     }
 
@@ -182,26 +208,33 @@ public class EncryptionApi extends AbstractApi {
         String selectedAlgorithm = headerOrParameter(request, ENCRYPTION_ALGORITHM, algorithm);
         String selectedSalt = headerOrParameter(request, ENCRYPTION_SALT, salt);
         String count = headerOrParameter(request, ENCRYPTION_ITERATIONS, iterations);
-        return withRequestContext(response, responseHeaders(request, ENCRYPTION_OPERATION_DIGEST, selectedAlgorithm),
+        return withRequestContext(response, getHeaders(request),
                 () -> encryptionService.digest(selectedSalt, count, selectedAlgorithm, content));
     }
 
+    /**
+     * Lists the algorithms supported by the encryption service within the HTTP request context.
+     *
+     * @param request incoming HTTP request
+     * @param response HTTP response to receive the operation headers
+     * @return algorithm names grouped by operation
+     * @throws Exception if the request context or algorithm lookup fails
+     */
     protected Map<String, List<String>> algorithms(HttpServletRequest request, HttpServletResponse response) throws Exception {
-        return withRequestContext(response, responseHeaders(request, ENCRYPTION_OPERATION_ALGORITHMS, null),
+        return withRequestContext(response, getHeaders(request),
                 encryptionService::listAlgorithms);
     }
 
-    private Map<String, String> responseHeaders(HttpServletRequest request, String operation, String algorithm) throws Exception {
-        clear();
-        var headers = new HashMap<String, String>();
-        headers.put(CORRELATION_ID, request.getHeader(CORRELATION_ID));
-        headers.put(ENCRYPTION_OPERATION, operation);
-        if (algorithm != null) {
-            headers.put(ENCRYPTION_ALGORITHM, algorithm);
-        }
-        return headers;
-    }
-
+    /**
+     * Maps a failed cryptographic operation to the HTTP invalid-credential response and retains the
+     * original failure as its cause.
+     *
+     * @param request incoming HTTP request
+     * @param response the response to receive the error status
+     * @param failure the cryptographic failure
+     * @return the formatted HTTP error body
+     * @throws Exception if formatting the error response fails
+     */
     @ExceptionHandler(EncryptionOperationNotPossibleException.class)
     protected String handleEncryptionFailure(HttpServletRequest request, HttpServletResponse response,
                                              EncryptionOperationNotPossibleException failure) throws Exception {

@@ -1,6 +1,8 @@
 package org.chthonios.cache.api;
 
-import org.chthonios.core.api.AbstractApi;
+import org.springframework.beans.factory.annotation.Value;
+import org.chthonios.cache.sdk.Cache;
+import org.chthonios.core.api.AbstractMessageApi;
 import org.chthonios.cache.service.CacheService;
 import io.swagger.v3.oas.annotations.ExternalDocumentation;
 import io.swagger.v3.oas.annotations.OpenAPIDefinition;
@@ -28,6 +30,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 import java.util.Map;
 
+import static org.chthonios.core.conf.Properties.CACHE_QUEUE_URI;
 import static org.chthonios.core.bus.Headers.*;
 import static org.chthonios.core.conf.Properties.CACHE_API_PATH;
 
@@ -40,14 +43,39 @@ import static org.chthonios.core.conf.Properties.CACHE_API_PATH;
 @Tag(name = "Cache Service", description = "This project contains a simple distributed cache service, with both map and list (queue & stack) sematics.", externalDocs = @ExternalDocumentation ( description = "Source Code Repository", url= "https://github.com/craigparra/cthoniosservice-cache/-/blob/main/README.md"))
 @RestController()
 @RequestMapping(CACHE_API_PATH)
-public class CacheApi extends AbstractApi {
+public class CacheApi extends AbstractMessageApi {
+
+    private final Cache sdk;
+
+    /** {@inheritDoc} */
+    @Override
+    protected Cache getSdk() {
+        return sdk;
+    }
+
+    @Value(CACHE_QUEUE_URI)
+    private String consumerUri;
+
+    /** {@inheritDoc} */
+    @Override
+    protected String getConsumerUri() {
+        return consumerUri;
+    }
 
     private final CacheService cacheService;
 
-    public CacheApi(CacheService cacheService) {
+    /**
+     * Creates the cache controller with its REST service and base-path message binding.
+     *
+     * @param cacheService service for the REST operations
+     * @param sdk SDK for the base-path POST
+     */
+    public CacheApi(CacheService cacheService, Cache sdk) {
+        this.sdk = sdk;
         this.cacheService = cacheService;
     }
 
+    /** {@inheritDoc} */
     @Override
     protected String getAudience() {
         return null;
@@ -735,8 +763,27 @@ public class CacheApi extends AbstractApi {
         return list (request, response, namespace, passphrase, salt, iterations);
     }
 
+    /**
+     * Cache namespace settings selected from the HTTP request.
+     *
+     * @param namespace namespace supplied by the caller
+     * @param passphrase passphrase used to access the namespace
+     * @param salt salt used for the namespace digest
+     * @param iterations digest iteration count in decimal form
+     */
     private record CacheRequest(String namespace, String passphrase, String salt, String iterations) {}
 
+    /**
+     * Resolves the cache namespace and encryption settings, giving each message header precedence over
+     * its corresponding argument.
+     *
+     * @param request incoming HTTP request
+     * @param namespace namespace supplied by the caller
+     * @param secret passphrase used to access the namespace
+     * @param salt salt used for the namespace digest
+     * @param iterations digest iteration count in decimal form
+     * @return the parameters for the cache service call
+     */
     private CacheRequest cacheRequest(HttpServletRequest request, String namespace, String secret, String salt, String iterations) {
         return new CacheRequest(headerOrParameter(request, CACHE_NAMESPACE, namespace),
                 headerOrParameter(request, ENCRYPTION_PASSPHRASE, secret),
@@ -848,12 +895,36 @@ public class CacheApi extends AbstractApi {
                 () -> cacheService.size(cache.namespace(), cache.passphrase(), cache.salt(), cache.iterations()));
     }
 
+    /**
+     * Reads all key-value entries in the resolved cache namespace.
+     *
+     * @param request incoming HTTP request
+     * @param response HTTP response to receive the operation headers
+     * @param namespace namespace supplied by the caller
+     * @param secret passphrase used to access the namespace
+     * @param salt salt used for the namespace digest
+     * @param iterations digest iteration count in decimal form
+     * @return the entries keyed by cache key
+     * @throws Exception if namespace access or the cache read fails
+     */
     protected Map<String,String> map (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations) throws Exception {
         var cache = cacheRequest(request, namespace, secret, salt, iterations);
         return withRequestContext(response, getHeaders(request),
                 () -> cacheService.map(cache.namespace(), cache.passphrase(), cache.salt(), cache.iterations()));
     }
 
+    /**
+     * Reads the ordered list in the resolved cache namespace.
+     *
+     * @param request incoming HTTP request
+     * @param response HTTP response to receive the operation headers
+     * @param namespace namespace supplied by the caller
+     * @param secret passphrase used to access the namespace
+     * @param salt salt used for the namespace digest
+     * @param iterations digest iteration count in decimal form
+     * @return the list of cached values in namespace order
+     * @throws Exception if namespace access or the cache read fails
+     */
     protected List<String> list (HttpServletRequest request, HttpServletResponse response, String namespace, String secret, String salt, String iterations) throws Exception {
         var cache = cacheRequest(request, namespace, secret, salt, iterations);
         return withRequestContext(response, getHeaders(request),

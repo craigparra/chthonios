@@ -6,6 +6,9 @@ import org.chthonios.core.model.auth.AuthenticationDetails;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
+
 import static org.chthonios.core.bus.Headers.*;
 import static org.chthonios.core.conf.Properties.IAM_QUEUE_URI_SDK;
 import static org.chthonios.core.conf.Properties.IAM_QUEUE_URI_TRUSTED_SDK;
@@ -23,6 +26,28 @@ public class Authentication extends AbstractClient {
     private String uri;
     @Value(IAM_QUEUE_URI_TRUSTED_SDK)
     private String trustedUri;
+
+    /**
+     * Populates the IAM login headers. Explicit username or password values take precedence. When both
+     * are absent, Basic credentials are decoded as UTF-8 and split at the first colon.
+     *
+     * @param request request to populate
+     * @param authorization optional Basic authorization header
+     * @param username explicit username
+     * @param password explicit password
+     * @throws IllegalArgumentException if the Basic credential contains invalid Base64
+     */
+    public static void setLoginCredentials(RemoteExchange<?> request, String authorization, String username, String password) {
+        if ((username == null || username.isEmpty()) && (password == null || password.isEmpty())
+                && authorization != null && authorization.startsWith("Basic ")) {
+            String credentials = new String(Base64.getDecoder().decode(authorization.substring(6)), StandardCharsets.UTF_8);
+            String[] parts = credentials.split(":", 2);
+            username = parts[0];
+            password = parts.length == 2 ? parts[1] : "";
+        }
+        request.setHeader(IAM_USERNAME, username);
+        request.setHeader(IAM_PASSWORD, password);
+    }
 
     /**
      * {@inheritDoc}

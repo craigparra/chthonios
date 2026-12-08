@@ -79,6 +79,18 @@ public class DatastoreService {
     =================
     */
 
+    /**
+     * Registers the credential digest on first use and verifies it on subsequent access. Empty
+     * settings use the configured namespace and iteration count, with the resolved name as the default
+     * passphrase and salt.
+     *
+     * @param namespace namespace supplied by the caller
+     * @param passphrase passphrase used to access the namespace
+     * @param salt salt used for the namespace digest
+     * @param iterations digest iteration count in decimal form
+     * @return the resolved namespace name
+     * @throws Exception if the credentials are invalid or the digest cannot be computed or stored
+     */
     private String reserveNamespace(String namespace, String passphrase, String salt, String iterations) throws Exception {
         String name = StringUtils.defaultIfEmpty(namespace, defaultNamespace);
         String secret = StringUtils.defaultIfEmpty(passphrase, name);

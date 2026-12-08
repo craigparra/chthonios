@@ -39,6 +39,11 @@ public class JwtTests {
     private static String ISSUER = "test";
     private static String ALGORITHM = "HS256";
 
+    /**
+     * Verifies over HTTP a token issued by the SDK with blank signing parameters.
+     *
+     * @throws Exception if the test operation fails
+     */
     @Test
     public void routeAndHttpUseTheSameSigningDefaults() throws Exception {
         var issued = jwt.issueSignedToken("", "", "", null, null, null, null, null, null, null, null, null);
@@ -213,6 +218,12 @@ public class JwtTests {
         Assertions.assertTrue(claimsJson.contains(ISSUER), "Claims iss value must match issuer");
     }
 
+    /**
+     * Checks that the content header supplies the signed payload and the HTTP reply carries the
+     * requested trace header.
+     *
+     * @throws Exception if the test operation fails
+     */
     @Test
     public void issueRawContentViaHttp() throws Exception {
         String payload = "raw content for the signed token";
@@ -231,6 +242,12 @@ public class JwtTests {
         Assertions.assertEquals(payload, new String(Base64.getUrlDecoder().decode(encodedPayload), StandardCharsets.UTF_8));
     }
 
+    /**
+     * Checks that an incorrect passphrase header takes precedence over the query parameter and
+     * prevents key export.
+     *
+     * @throws Exception if the test operation fails
+     */
     @Test
     public void issuerPassphraseRequiredForKeyExport() throws Exception {
         mvc.perform(MockMvcRequestBuilders.get("/issuer/keys.pem")

@@ -140,6 +140,11 @@ public abstract class AbstractApi {
         this.yamlFactory = yamlFactory;
     }
 
+    /**
+     * Identifies the service audience for policy checks requested by this controller.
+     *
+     * @return the configured audience, or null when the controller uses no audience
+     */
     protected abstract String getAudience();
 
     /**
@@ -301,11 +306,26 @@ public abstract class AbstractApi {
         return result;
     }
 
+    /**
+     * Prepares an HTTP input value for string storage. Text is stored verbatim and other values are
+     * serialised as JSON.
+     *
+     * @param value value to store
+     * @return the string representation for storage
+     * @throws Exception if JSON serialisation fails
+     */
     protected String storedValue(Object value) throws Exception {
         return value instanceof String text ? text : toJson(value);
     }
 
     // Single-value reads from string-backed stores expose JSON objects and preserve plain text.
+    /**
+     * Recovers a JSON object from stored text for an HTTP reply. A null reference or JSON null yields
+     * null. Other text, including malformed object text, is returned verbatim.
+     *
+     * @param value stored text, possibly null
+     * @return the decoded map, null, or the original string
+     */
     protected Object responseValue(String value) {
         if (value == null || "null".equals(value.strip())) {
             return null;
@@ -416,6 +436,13 @@ public abstract class AbstractApi {
         setCodeForExceptionName(response, re.getRemoteExceptionName());
     }
 
+    /**
+     * Maps a local or remote exception name to an HTTP status and adds authentication challenges for
+     * credential failures.
+     *
+     * @param response response to update
+     * @param name exception name used by the bus error mapping
+     */
     private void setCodeForExceptionName(HttpServletResponse response, String name) {
         int code;
         switch (name) {
@@ -479,6 +506,14 @@ public abstract class AbstractApi {
         response.setStatus(code);
     }
 
+    /**
+     * Resolves an operation argument by giving a present HTTP header precedence over the parameter.
+     *
+     * @param request incoming HTTP request
+     * @param header header name
+     * @param parameter parameter to use when the header is absent
+     * @return the selected value, possibly null
+     */
     protected String headerOrParameter(HttpServletRequest request, String header, String parameter) {
         String value = request.getHeader(header);
         return value == null ? parameter : value;
@@ -515,46 +550,33 @@ public abstract class AbstractApi {
     }
 
     /**
-     * Extracts Chthonios bus headers from the HTTP request, optionally supporting Basic authentication.
+     * Builds message headers for a REST operation with optional caller authentication.
      *
-     * <p>When {@code allowBasicAuth} is {@code true}, Basic credentials are exchanged for a
-     * use-once JWT via {@link UseOnceToken} and the resulting token is stored under
-     * {@code IAM_TOKEN}.</p>
-     *
-     * @param request       the current HTTP servlet request
-     * @param allowBasicAuth {@code true} to accept and exchange Basic auth credentials
-     * @param authorize {@code true} to authorize token credentials
-     * @return an ordered map of header name → value for all recognised Chthonios headers
-     * @throws Exception if use-once token exchange fails
+     * @param request incoming HTTP request
+     * @param allowBasicAuth whether to exchange Basic credentials for a use-once token
+     * @param authorize whether to check a supplied token against the controller's audience
+     * @return the message headers, including the correlation ID
+     * @throws Exception if credential exchange or the policy check fails
      */
     protected Map<String,String> getHeaders(HttpServletRequest request, boolean allowBasicAuth, boolean authorize) throws Exception {
         return getHeaders(request,allowBasicAuth, authorize, false);
     }
 
     /**
-     * Extracts Chthonios bus headers from the HTTP request, optionally supporting Basic authentication.
+     * Builds REST operation headers and assigns a correlation ID. A supplied IAM token takes
+     * precedence over credentials derived from the HTTP Authorization header.
      *
-     * <p>When {@code allowBasicAuth} is {@code true}, Basic credentials are exchanged for a
-     * use-once JWT via {@link UseOnceToken} and the resulting token is stored under
-     * {@code IAM_TOKEN}.</p>
-     *
-     * @param request       the current HTTP servlet request
-     * @param allowBasicAuth {@code true} to accept and exchange Basic auth credentials
-     * @param authorize {@code true} to authorize token credentials
-     * @param mandatory {@code true} always authorize, set to false to allow no token presentation
-     * @return an ordered map of header name → value for all recognised Chthonios headers
-     * @throws Exception if use-once token exchange fails
+     * @param request incoming HTTP request
+     * @param allowBasicAuth whether to exchange Basic credentials for a use-once token
+     * @param authorize whether to apply the audience policy
+     * @param mandatory whether to invoke the enabled policy check even when the request has no token
+     * @return the message headers, including the supplied, recovered or generated correlation ID
+     * @throws Exception if credential exchange or the policy check fails
      */
     protected Map<String,String> getHeaders(HttpServletRequest request, boolean allowBasicAuth, boolean authorize, boolean mandatory) throws Exception {
         clear();
 
-        var headers = new LinkedHashMap<String, String>();
-        request.getHeaderNames().asIterator().forEachRemaining(name -> {
-            String key = name.toLowerCase(Locale.ROOT);
-            if (key.startsWith("x-chth-")) {
-                headers.put(key, request.getHeader(name));
-            }
-        });
+        var headers = readMessageHeaders(request);
 
         String correlationId = headers.get(CORRELATION_ID);
         String auth = request.getHeader(HttpHeaders.AUTHORIZATION);
@@ -589,6 +611,43 @@ public abstract class AbstractApi {
     }
 
     /**
+     * Collects the first value of each Chthonios message header under its lowercase name. The cluster
+     * passphrase is consumed at the HTTP boundary and omitted from the map.
+     *
+     * @param request incoming HTTP request
+     * @return mutable message headers in request enumeration order
+     */
+    protected Map<String, String> readMessageHeaders(HttpServletRequest request) {
+        var headers = new LinkedHashMap<String, String>();
+        request.getHeaderNames().asIterator().forEachRemaining(name -> {
+            String key = name.toLowerCase(Locale.ROOT);
+            if (key.startsWith("x-chth-") && !CLUSTER_PASSPHRASE.equals(key)) {
+                headers.put(key, request.getHeader(name));
+            }
+        });
+        return headers;
+    }
+
+    /**
+     * Copies single-line Chthonios reply headers to the HTTP response. Null values, the cluster
+     * passphrase and values containing CR or LF are omitted.
+     *
+     * @param response response to update
+     * @param headers reply headers supplied by the SDK
+     */
+    protected void writeMessageHeaders(HttpServletResponse response, Map<String, Object> headers) {
+        headers.forEach((name, value) -> {
+            if (value != null && name.toLowerCase(Locale.ROOT).startsWith("x-chth-")
+                    && !CLUSTER_PASSPHRASE.equalsIgnoreCase(name)) {
+                String text = value.toString();
+                if (!text.contains("\r") && !text.contains("\n")) {
+                    response.setHeader(name, text);
+                }
+            }
+        });
+    }
+
+    /**
      * Copies all headers from a {@link RemoteExchange} onto the HTTP response.
      *
      * @param <T>            the type of the exchange body
@@ -602,8 +661,16 @@ public abstract class AbstractApi {
     }
 
     /**
-     * Copies response headers and runs the service call on the current thread.
-     * Clears request state when the call completes or throws.
+     * Runs the service operation with a correlation ID and clears thread-local state on exit,
+     * including exceptional completion. Removes credential headers from the supplied map before
+     * writing response headers.
+     *
+     * @param <T> service result type
+     * @param response response to receive the filtered headers
+     * @param headers mutable request headers, updated with the effective correlation ID
+     * @param operation service call to execute
+     * @return the value returned by the service call
+     * @throws Exception if the service call fails
      */
     protected <T> T withRequestContext(HttpServletResponse response, Map<String, String> headers,
                                        Callable<T> operation) throws Exception {

@@ -41,6 +41,7 @@ public class VersionsApi extends AbstractApi {
     static final Logger logger = LoggerFactory.getLogger(VersionsApi.class);
     @Value(VERSIONS_AUDIENCE) private String audience;
 
+    /** {@inheritDoc} */
     @Override
     protected String getAudience() {
         return audience;

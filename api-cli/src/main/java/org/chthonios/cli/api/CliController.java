@@ -51,6 +51,7 @@ public class CliController extends AbstractApi {
     @Value(AUDIENCE_CLI)
     private String audience;
 
+    /** {@inheritDoc} */
     @Override
     protected String getAudience() {
         return audience;

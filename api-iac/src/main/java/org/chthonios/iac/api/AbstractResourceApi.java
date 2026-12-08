@@ -53,6 +53,7 @@ public class AbstractResourceApi extends AbstractApi {
     @Value(AUDIENCE_IAC)
     private String audience;
 
+    /** {@inheritDoc} */
     protected String getAudience() {
         return audience;
     }
@@ -302,16 +303,44 @@ public class AbstractResourceApi extends AbstractApi {
                 ));
     }
 
+    /**
+     * Reads a request header, using the fallback only when the header is absent.
+     *
+     * @param request incoming HTTP request
+     * @param key header name
+     * @param fallback value to use when absent
+     * @return the selected value, which may be empty
+     */
     private String headerOrDefault(HttpServletRequest request, String key, String fallback) {
         String value = request.getHeader(key);
         return value == null ? fallback : value;
     }
 
+    /**
+     * Resolves a pagination value from the header, then the request parameter, using the default when
+     * the selected value is blank.
+     *
+     * @param request incoming HTTP request
+     * @param key pagination header name
+     * @param parameter pagination request parameter
+     * @param fallback default offset or limit
+     * @return the resolved offset or limit
+     * @throws NumberFormatException if a nonblank value cannot be parsed as an integer
+     */
     private int pageValue(HttpServletRequest request, String key, String parameter, int fallback) {
         String value = headerOrDefault(request, key, parameter);
         return StringUtils.isBlank(value) ? fallback : Integer.parseInt(value.trim());
     }
 
+    /**
+     * Collects resource-operation headers, checks any supplied credential and records the effective
+     * dry-run flag.
+     *
+     * @param request incoming HTTP request
+     * @param dryRun whether the operation should run as a dry run
+     * @return the message headers for the resource operation
+     * @throws Exception if credential exchange or authorisation fails
+     */
     private Map<String, String> getOperationHeaders(HttpServletRequest request, boolean dryRun) throws Exception {
         var headers = getHeaders(request, true, true, false);
         headers.put(IAC_DRY_RUN, String.valueOf(dryRun));
@@ -364,6 +393,12 @@ public class AbstractResourceApi extends AbstractApi {
         return new ResourceSelectors(labels, fields, output, filters, sorts);
     }
 
+    /**
+     * {@inheritDoc}
+     *
+     * <p>Also makes the IAC dry-run flag and IAM passphrase available to the operation on the current
+     * thread.</p>
+     */
     @Override
     protected <T> T withRequestContext(HttpServletResponse response, Map<String, String> headers,
                                        Callable<T> operation) throws Exception {

@@ -43,6 +43,7 @@ public class  HealthApi extends AbstractApi {
     @Value(VERSIONS_AUDIENCE)
     private String audience;
 
+    /** {@inheritDoc} */
     @Override
     protected String getAudience() {
         return audience;

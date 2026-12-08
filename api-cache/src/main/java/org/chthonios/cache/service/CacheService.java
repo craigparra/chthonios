@@ -70,12 +70,43 @@ public class CacheService {
         return hazelcastInstance.getMap(cacheNameDigest);
     }
 
+    /**
+     * Resolves namespace credentials and obtains a lease using the configured lifetime and idle
+     * timeout.
+     *
+     * @param namespace namespace supplied by the caller
+     * @param secret passphrase used to access the namespace
+     * @param salt salt used for the namespace digest
+     * @param iterations digest iteration count in decimal form
+     * @return the namespace digest and effective credentials for subsequent cache operations
+     * @throws Exception if the credentials are rejected or the namespace lease cannot be obtained
+     */
     private LeasedNamespace leaseNamespace(String namespace, String secret, String salt, String iterations) throws Exception {
         return this.leaseNamespace(namespace, secret, salt, iterations, this.defaultTTLSeconds, this.defaultIdleSeconds);
     }
 
+    /**
+     * Effective cache settings returned after namespace access has been checked.
+     *
+     * @param digest digest addressing the namespace data
+     * @param passphrase effective namespace passphrase
+     * @param salt effective namespace salt
+     * @param iterations effective digest iteration count
+     */
     private record LeasedNamespace(String digest, String passphrase, String salt, int iterations) {}
 
+    /**
+     * Resolves namespace credentials and obtains a lease using the requested expiry settings.
+     *
+     * @param namespace namespace supplied by the caller
+     * @param secret passphrase used to access the namespace
+     * @param salt salt used for the namespace digest
+     * @param iterations digest iteration count in decimal form
+     * @param ttl lease lifetime in seconds
+     * @param idle maximum idle time in seconds
+     * @return the namespace digest and effective credentials for subsequent cache operations
+     * @throws Exception if the credentials are rejected or the namespace lease cannot be obtained
+     */
     private LeasedNamespace leaseNamespace(String namespace, String secret, String salt, String iterations, String ttl, String idle) throws Exception {
         String name = StringUtils.defaultIfEmpty(namespace, defaultNamespace);
         String passphrase = StringUtils.defaultIfEmpty(secret, name);
@@ -85,6 +116,19 @@ public class CacheService {
         return new LeasedNamespace(digest, passphrase, effectiveSalt, count);
     }
 
+    /**
+     * Checks the configured secret for a reserved namespace or leases the namespace in Hazelcast. A
+     * new lease records the secret digest with the requested expiry.
+     *
+     * @param namespace namespace supplied by the caller
+     * @param secret passphrase used to access the namespace
+     * @param salt salt used for the namespace digest
+     * @param iterations digest iteration count in decimal form
+     * @param ttl lease lifetime in seconds
+     * @param idle maximum idle time in seconds
+     * @return the digest used to address the namespace data
+     * @throws Exception if the credentials are rejected or the namespace lease cannot be obtained
+     */
     private String leaseNamespaceDigest(String namespace, String secret, String salt, int iterations, String ttl, String idle) throws Exception {
 
         if (reservedNamespaces == null || reservedNamespaces.isEmpty()) {
@@ -131,6 +175,17 @@ public class CacheService {
         return storeNamespaceDigest(namespace, namespaceKey, salt, iterations);
     }
 
+    /**
+     * Derives the namespace digest and attempts to register it under the namespace key while holding
+     * the Hazelcast lock.
+     *
+     * @param namespace namespace to digest
+     * @param namespaceKey key in the namespace store
+     * @param salt salt used for the namespace digest
+     * @param iterations number of digest iterations
+     * @return the computed namespace digest
+     * @throws Exception if digest generation or access to the namespace store fails
+     */
     private String storeNamespaceDigest(String namespace, String namespaceKey, String salt, int iterations) throws Exception {
         String namespaceDigest = this.encryptionService.digest(salt, iterations, namespace);
         IMap<String, String> map = getNamespaceStore();

@@ -39,6 +39,8 @@ public class Headers {
 
     public static final String CONTENT_TYPE = "x-chth-content-type";
 
+    /** Authenticates a cluster peer for one HTTP hop. The message binding consumes this credential. */
+    public static final String CLUSTER_PASSPHRASE = "x-chth-cluster-passphrase";
     public static final String CORRELATION_ID = "x-chth-correlation-id";
 
     public static final String DATASTORE_KEY = "x-chth-datastore-key";

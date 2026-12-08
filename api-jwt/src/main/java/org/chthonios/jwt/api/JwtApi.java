@@ -1,6 +1,7 @@
 package org.chthonios.jwt.api;
 
-import org.chthonios.core.api.AbstractApi;
+import org.chthonios.jwt.sdk.Jwt;
+import org.chthonios.core.api.AbstractMessageApi;
 import org.chthonios.jwt.service.TokenIssuerService;
 import io.jsonwebtoken.JwtBuilder;
 import org.apache.commons.lang3.StringUtils;
@@ -47,19 +48,44 @@ import static org.chthonios.core.conf.Properties.*;
 @RestController()
 @RequestMapping(JWT_API_PATH)
 @CrossOrigin()
-public class JwtApi extends AbstractApi {
+public class JwtApi extends AbstractMessageApi {
+
+    private final Jwt sdk;
+
+    /** {@inheritDoc} */
+    @Override
+    protected Jwt getSdk() {
+        return sdk;
+    }
+
+    @Value(JWT_QUEUE_URI)
+    private String consumerUri;
+
+    /** {@inheritDoc} */
+    @Override
+    protected String getConsumerUri() {
+        return consumerUri;
+    }
 
     private final TokenIssuerService tokenIssuerService;
 
     @Value(AUDIENCE_JWT)
     private String audience;
 
+    /** {@inheritDoc} */
     @Override
     protected String getAudience() {
         return audience;
     }
 
-    public JwtApi(TokenIssuerService tokenIssuerService) {
+    /**
+     * Creates the JWT controller with its REST service and base-path message binding.
+     *
+     * @param tokenIssuerService service for the REST operations
+     * @param sdk SDK for the base-path POST
+     */
+    public JwtApi(TokenIssuerService tokenIssuerService, Jwt sdk) {
+        this.sdk = sdk;
         this.tokenIssuerService = tokenIssuerService;
     }
 
@@ -347,10 +373,25 @@ public class JwtApi extends AbstractApi {
                 () -> tokenIssuerService.getIssuerKeys(issuerName, issuerPassphrase, signingAlgorithm));
     }
 
+    /**
+     * Deserialises optional JSON using the supplied Jackson type, including its generic arguments.
+     *
+     * @param <T> decoded value type
+     * @param json JSON text, possibly null or empty
+     * @param type target type
+     * @return the decoded value, or null for missing input
+     */
     private <T> T optionalJson(String json, TypeReference<T> type) {
         return StringUtils.isEmpty(json) ? null : objectMapper.readValue(json, type);
     }
 
+    /**
+     * Parses a JWT timestamp supplied as a decimal number.
+     *
+     * @param value timestamp text or null
+     * @return the parsed timestamp, or null for absent input
+     * @throws NumberFormatException if the supplied text cannot be parsed as a long
+     */
     private Long timestamp(String value) {
         return value == null ? null : Long.valueOf(value);
     }

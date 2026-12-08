@@ -31,14 +31,35 @@ public class TokenIssuerService {
 
     public static final String DEFAULT_ALGORITHM = "HS256";
 
+    /**
+     * Resolved issuer credentials and signing algorithm. Its diagnostic string includes only the
+     * issuer and algorithm.
+     *
+     * @param issuer issuer name
+     * @param passphrase passphrase for that issuer
+     * @param algorithm signing algorithm
+     */
     private record SigningParameters(String issuer, String passphrase, String algorithm) {
 
+        /**
+         * Applies the default issuer, issuer-based passphrase and default signing algorithm to empty
+         * inputs.
+         *
+         * @param issuer requested issuer
+         * @param passphrase requested passphrase
+         * @param algorithm requested signing algorithm
+         */
         private SigningParameters {
             issuer = StringUtils.defaultIfEmpty(issuer, "default");
             passphrase = StringUtils.defaultIfEmpty(passphrase, issuer);
             algorithm = StringUtils.defaultIfEmpty(algorithm, DEFAULT_ALGORITHM);
         }
 
+        /**
+         * Formats the signing parameters for diagnostics, omitting the issuer passphrase.
+         *
+         * @return the issuer and algorithm
+         */
         @Override
         public String toString() {
             return "SigningParameters[issuer=" + issuer + ", algorithm=" + algorithm + "]";
@@ -120,6 +141,15 @@ public class TokenIssuerService {
         }
     }
 
+    /**
+     * Resolves the signing defaults and checks the passphrase for the resulting issuer.
+     *
+     * @param issuer issuer name
+     * @param secret issuer passphrase
+     * @param algorithm signing algorithm
+     * @return the authenticated signing parameters
+     * @throws Exception if the issuer credential check fails
+     */
     private SigningParameters authenticateIssuer(String issuer, String secret, String algorithm) throws Exception {
         var signing = new SigningParameters(issuer, secret, algorithm);
         checkIssuer(signing.issuer(), signing.passphrase());

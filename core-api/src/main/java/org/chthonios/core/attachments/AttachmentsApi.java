@@ -40,6 +40,7 @@ public class AttachmentsApi extends AbstractApi {
 	@Value(AUDIENCE_ATTACHMENTS)
 	private String audience;
 
+	/** {@inheritDoc} */
 	@Override
 	protected String getAudience() {
 		return audience;

@@ -21,6 +21,7 @@ import org.springframework.stereotype.Component;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 import static org.chthonios.core.bus.Headers.*;
 
@@ -42,6 +43,9 @@ import static org.chthonios.core.bus.Headers.*;
 public abstract class AbstractClient {
 
     private static final Logger logger = LoggerFactory.getLogger(AbstractClient.class);
+
+    @Autowired
+    private ClusterPassphrases clusterPassphrases;
 
     protected ProducerTemplate producer;
     protected ObjectMapper objectMapper;
@@ -114,7 +118,7 @@ public abstract class AbstractClient {
      */
     public <In, Out> RemoteExchange<Out> request(String uri, RemoteExchange<In> remoteExchange, RemoteExchange<Out> response, TypeReference<Out> typeReference) throws Exception {
         traceCorrelationId(uri, remoteExchange.getHeaders());
-        Exchange exchange = getProducer().request(uri, new Processor() {
+        Exchange exchange = getProducer().request(requestEndpoint(uri), new Processor() {
             @Override
             public void process(Exchange exchange) throws Exception {
                 setHeaders(exchange, remoteExchange.getHeaders());
@@ -122,6 +126,71 @@ public abstract class AbstractClient {
             }
         });
         return getRemoteExchange(exchange, response, typeReference);
+    }
+
+    /**
+     * Sends wire-format text to the default SDK destination. Propagates a correlation ID and raises a
+     * remote exception when the reply contains bus exception headers.
+     *
+     * @param headers mutable request headers used for correlation propagation
+     * @param body wire-format request body
+     * @return the reply body as a string, possibly null
+     * @throws Exception if transport fails or the remote route reports an error
+     */
+    public String request(Map<String, String> headers, String body) throws Exception {
+        String uri = getRemoteUri();
+        traceCorrelationId(uri, headers);
+        Exchange reply = exchangeRaw(uri, headers, body);
+        throwOnException(reply);
+        return reply.getMessage().getBody(String.class);
+    }
+
+    /**
+     * Relays the supplied wire text and passes the reply headers to the callback before returning the
+     * body. A route-reported error remains available in those headers so an HTTP binding can relay the
+     * same reply.
+     *
+     * @param uri Camel consumer endpoint URI
+     * @param headers outbound message headers
+     * @param body wire-format request body, possibly null
+     * @param replyHeaders consumer of the reply message headers
+     * @return the reply body as a string, possibly null
+     * @throws Exception if the Camel exchange fails or the reply cannot be read
+     */
+    public String requestRaw(String uri, Map<String, String> headers, String body,
+                             Consumer<Map<String, Object>> replyHeaders) throws Exception {
+        Exchange reply = exchangeRaw(uri, headers, body);
+        if (reply.getException() != null) {
+            throw reply.getException();
+        }
+        replyHeaders.accept(reply.getMessage().getHeaders());
+        return reply.getMessage().getBody(String.class);
+    }
+
+    /**
+     * Resolves the producer URI for a request, applying the cluster HTTP client configuration to
+     * eligible destinations.
+     *
+     * @param uri configured producer URI
+     * @return the URI to pass to the producer template
+     */
+    protected String requestEndpoint(String uri) {
+        return clusterPassphrases == null ? uri : clusterPassphrases.outboundEndpoint(uri);
+    }
+
+    /**
+     * Performs a synchronous Camel request with the supplied headers and wire text.
+     *
+     * @param uri target endpoint URI
+     * @param headers headers to copy to the outbound message
+     * @param body wire-format request body
+     * @return the completed exchange, including any route failure
+     */
+    private Exchange exchangeRaw(String uri, Map<String, String> headers, String body) {
+        return getProducer().request(requestEndpoint(uri), exchange -> {
+            setHeaders(exchange, headers);
+            exchange.getMessage().setBody(body);
+        });
     }
 
     /**
@@ -227,10 +296,14 @@ public abstract class AbstractClient {
         Out body = null;
 
         Object object = exchange.getMessage().getBody();
-        if (object instanceof org.apache.camel.converter.stream.InputStreamCache stream) {
+        if (object instanceof byte[] bytes) {
+            if (bytes.length > 0) {
+                body = objectMapper.readValue(bytes, typeReference);
+            }
+        } else if (object instanceof org.apache.camel.converter.stream.InputStreamCache stream) {
             byte[] result = IOUtils.toByteArray(stream);
             body = objectMapper.readValue(result, typeReference);
-        } else {
+        } else if (object != null) {
             try {
                 body = objectMapper.readValue((String) object, typeReference);
             } catch (JacksonException e) {
@@ -245,7 +318,7 @@ public abstract class AbstractClient {
         Map<String, String> headers = new HashMap<>();
         exchange.getMessage().getHeaders().forEach((key, value) -> {
             if (key.startsWith("x-chth") && !key.contains("secret") && !key.contains("password") && !key.contains("passphrase")) {
-                headers.put(key, (String) value);
+                headers.put(key, exchange.getMessage().getHeader(key, String.class));
             }
         });
 
@@ -253,7 +326,11 @@ public abstract class AbstractClient {
     }
 
     void setHeaders(Exchange exchange, Map<String, String> headers) {
-        headers.forEach((key, value) -> exchange.getMessage().setHeader(key, value));
+        headers.forEach((key, value) -> {
+            if (!CLUSTER_PASSPHRASE.equalsIgnoreCase(key)) {
+                exchange.getMessage().setHeader(key, value);
+            }
+        });
     }
 
     void traceCorrelationId(String uri, Map<String, String> headers) {

@@ -110,10 +110,12 @@ public class IamRoutes extends AbstractProcessor {
                 case IAM_OPERATION_AUTH:
                     String auth = exchange.getMessage().getHeader("authorization", String.class);
                     if (auth == null) exchange.getMessage().getHeader("Authorization", String.class);
+                    String password = exchange.getMessage().getHeader(IAM_PASSWORD, String.class);
+                    exchange.getMessage().removeHeader(IAM_PASSWORD);
                     String token = iamService.auth(
                             auth,
                             exchange.getMessage().getHeader(IAM_USERNAME, String.class),
-                            exchange.getMessage().getHeader(IAM_PASSWORD, String.class),
+                            password,
                             StringUtils.isNotEmpty(exchange.getMessage().getHeader(IAM_TOKEN_TYPE, String.class)) ? exchange.getMessage().getHeader(IAM_TOKEN_TYPE, String.class) : IAM_TOKEN_TYPE_JWT,
                             StringUtils.isNotEmpty(exchange.getMessage().getHeader(IAM_TOKEN_TTL, String.class)) ? Long.valueOf(exchange.getMessage().getHeader(IAM_TOKEN_TTL, String.class)) : null,
                             StringUtils.isNotEmpty(exchange.getMessage().getHeader(IAM_TOKEN_IDLE, String.class)) ? Long.valueOf(exchange.getMessage().getHeader(IAM_TOKEN_IDLE, String.class)) : null,

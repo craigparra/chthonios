@@ -1,7 +1,9 @@
 package org.chthonios.iam.api;
 
+import org.springframework.beans.factory.annotation.Autowired;
+import org.chthonios.iam.sdk.Iam;
 import org.chthonios.core.model.auth.AuthenticationDetails;
-import org.chthonios.core.api.AbstractApi;
+import org.chthonios.core.api.AbstractMessageApi;
 import org.apache.commons.lang3.StringUtils;
 import org.chthonios.iam.service.IamService;
 import org.chthonios.iam.model.IssueTokenRequest;
@@ -42,11 +44,30 @@ import static org.chthonios.core.conf.Properties.*;
 @RestController
 @RequestMapping(IAM_API_PATH)
 @CrossOrigin
-public class IamApi extends AbstractApi {
+public class IamApi extends AbstractMessageApi {
+
+    @Autowired
+    private Iam sdk;
+
+    /** {@inheritDoc} */
+    @Override
+    protected Iam getSdk() {
+        return sdk;
+    }
+
+    @Value(IAM_QUEUE_URI)
+    private String consumerUri;
+
+    /** {@inheritDoc} */
+    @Override
+    protected String getConsumerUri() {
+        return consumerUri;
+    }
 
     @Value(AUDIENCE_IAM)
     private String audience;
 
+    /** {@inheritDoc} */
     @Override
     protected String getAudience() {
         return audience;
@@ -54,6 +75,11 @@ public class IamApi extends AbstractApi {
 
     private final IamService iam;
 
+    /**
+     * Creates the controller for IAM REST operations.
+     *
+     * @param iam service that authenticates clients and manages their tokens
+     */
     public IamApi(IamService iam) {
         this.iam = iam;
     }
@@ -414,6 +440,19 @@ public class IamApi extends AbstractApi {
         });
     }
 
+    /**
+     * Checks the token against the IAM audience and operation before invoking the action in the
+     * request context.
+     *
+     * @param <T> result type of the action
+     * @param request incoming HTTP request
+     * @param response HTTP response to receive the operation headers
+     * @param operation IAM operation to authorise
+     * @param token credential to check
+     * @param action action to run after authorisation
+     * @return the result of the action
+     * @throws Exception if authorisation or the action fails
+     */
     private <T> T withAuthorisedToken(HttpServletRequest request, HttpServletResponse response, String operation,
                                       String token, Callable<T> action) throws Exception {
         return withRequestContext(response, operationHeaders(request, operation), () -> {
@@ -422,6 +461,15 @@ public class IamApi extends AbstractApi {
         });
     }
 
+    /**
+     * Clears thread-local state and prepares correlation and operation headers for an IAM service
+     * call.
+     *
+     * @param request incoming HTTP request
+     * @param operation IAM operation to record
+     * @return a mutable map containing the requested correlation ID and operation
+     * @throws Exception if the request state cannot be cleared
+     */
     private Map<String, String> operationHeaders(HttpServletRequest request, String operation) throws Exception {
         clear();
         var headers = new HashMap<String, String>();
@@ -430,14 +478,37 @@ public class IamApi extends AbstractApi {
         return headers;
     }
 
+    /**
+     * Resolves the IAM token from the request, using the supplied fallback when no token header or
+     * Bearer credential is present.
+     *
+     * @param request incoming HTTP request
+     * @param fallback token to use if the request supplies none
+     * @return the selected token, possibly null
+     * @throws Exception if request header extraction fails
+     */
     private String requestToken(HttpServletRequest request, String fallback) throws Exception {
         return getHeaders(request).getOrDefault(IAM_TOKEN, fallback);
     }
 
+    /**
+     * Parses an optional decimal token lifetime.
+     *
+     * @param value decimal value, possibly null or empty
+     * @return the parsed value, or null for missing input
+     * @throws NumberFormatException if a nonempty value cannot be parsed as a long
+     */
     private Long optionalLong(String value) {
         return StringUtils.isEmpty(value) ? null : Long.valueOf(value);
     }
 
+    /**
+     * Copies an optional operation parameter into the headers when its value is non-null.
+     *
+     * @param headers destination headers
+     * @param name header name
+     * @param value value to copy
+     */
     private void putIfPresent(Map<String, String> headers, String name, String value) {
         if (value != null) headers.put(name, value);
     }

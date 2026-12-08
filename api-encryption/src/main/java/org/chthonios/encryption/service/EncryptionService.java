@@ -112,7 +112,16 @@ public class EncryptionService {
         return getDigester(salt, iterations, algorithm).digest(value);
     }
 
-    /** Applies the configured iteration count when the caller omits it. */
+    /**
+     * Computes a digest using the configured iteration count when the supplied count is null or empty.
+     *
+     * @param salt salt for the digest
+     * @param iterations decimal iteration count, or null or empty to use the service default
+     * @param algorithm digest algorithm, or null to use the default
+     * @param value text to digest
+     * @return the Base64-encoded digest
+     * @throws Exception if the iteration count or algorithm is invalid or digest generation fails
+     */
     public String digest(String salt, String iterations, String algorithm, String value) throws Exception {
         int count = Integer.parseInt(StringUtils.defaultIfEmpty(iterations, defaultIterations));
         return digest(salt, count, algorithm, value);

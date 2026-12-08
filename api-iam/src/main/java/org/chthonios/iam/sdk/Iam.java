@@ -3,6 +3,7 @@ package org.chthonios.iam.sdk;
 import org.chthonios.iam.bus.IamRoutes;
 import tools.jackson.core.type.TypeReference;
 import org.chthonios.core.sdk.AbstractClient;
+import org.chthonios.core.sdk.Authentication;
 import org.chthonios.core.model.RemoteExchange;
 import org.chthonios.core.model.auth.AuthenticationDetails;
 import org.chthonios.iam.model.IssueTokenRequest;
@@ -51,9 +52,7 @@ public class Iam extends AbstractClient {
      */
     public RemoteExchange<String> getAuthenticatedToken(String authorization, String username, String password, String tokenType, String tokenTtl, String tokenIdle, String algorithm) throws Exception {
         RemoteExchange<String> remoteExchange = new RemoteExchange<>();
-        remoteExchange.setHeader("authorization", authorization);
-        remoteExchange.setHeader(IAM_USERNAME, username);
-        remoteExchange.setHeader(IAM_PASSWORD, password);
+        Authentication.setLoginCredentials(remoteExchange, authorization, username, password);
         remoteExchange.setHeader(IAM_TOKEN_TYPE, tokenType);
         remoteExchange.setHeader(IAM_TOKEN_TTL, tokenTtl);
         remoteExchange.setHeader(IAM_TOKEN_IDLE, tokenIdle);
@@ -74,8 +73,8 @@ public class Iam extends AbstractClient {
      */
     public RemoteExchange<String> refreshAuthenticatedToken(String authorization, String token, String ttl, String idle) throws Exception {
         RemoteExchange<String> remoteExchange = new RemoteExchange<>();
-        remoteExchange.setHeader("authorization", authorization);
-        remoteExchange.setHeader(IAM_TOKEN, token);
+        remoteExchange.setHeader(IAM_TOKEN, authorization != null && authorization.startsWith("Bearer ")
+                ? authorization.substring("Bearer ".length()) : token);
         remoteExchange.setHeader(IAM_TOKEN_TTL, ttl);
         remoteExchange.setHeader(IAM_TOKEN_IDLE, idle);
         remoteExchange.setHeader(JWT_TOKEN_TTL, ttl);
