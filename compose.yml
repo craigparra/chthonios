@@ -38,6 +38,19 @@ services:
       - source: amq_profile
         target: /var/lib/artemis-instance/etc-override/artemis.profile
 
+  eval:
+    image: chthonios/context-eval:0.1.0
+    restart: unless-stopped
+    networks:
+      - chthonios
+    # The host JVM uses localhost:8000. Containers on chthonios use eval:8000.
+    ports:
+      - "127.0.0.1:8000:8000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      CHTHONIOS_BASE: ${EVAL_CHTHONIOS_BASE:-http://host.docker.internal:8080/iac}
+
   hazelcast:
     container_name: hazelcast
     hostname: hazelcast
