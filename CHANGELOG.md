@@ -89,6 +89,47 @@ and every push to `main` publishes an `unstable` Docker image.
   (`uniqueMember`) instead of Active Directory's `memberOf`.
 - `unboundid-ldapsdk` is a compile dependency of `api-iam`.
 
+#### Follow indexed relationships from a resource search
+
+An IAC list request can now start with **every resource matching a search**, follow a named
+relationship for up to three steps, and return the union of the starting and reached resources.
+For example, one request can find all statements about an ontology and then find statements about
+each resource those statements point to. A team hierarchy can use the same feature to list the
+teams matching a search along with their children and grandchildren.
+
+A database-backed kind opts in through `ResourceIndexPolicy.spec.expansions`. For a `Statement`
+policy that already indexes `object`, `subject`, and `boundedObject`, add this alongside `items`:
+
+```yaml
+expansions:
+  - name: outgoing
+    from: object
+    to: subject
+    when: boundedObject
+```
+
+With that policy in place, this request selects all statements whose subject is `skos:core` and
+follows their outgoing references once:
+
+```http
+GET /iac/kinds/Statement?apiVersion=context.chthonios.org/v1&where=subject%3Dowl.chthonios.org/v1/skos/Ontology/core&expand=outgoing&depth=1
+```
+
+The seed statement `skos:core → rdf:type → owl:Ontology` brings in statements whose subject is
+`owl:Ontology`, including its label and class. The title statement
+`skos:core → dcterms:title → "SKOS Vocabulary"` also appears in the result. Its literal object
+ends that branch because `boundedObject` is false.
+
+- **Depth and paging.** `depth=0` returns the seeds. The default is one step, and the maximum is
+  three. The database looks up each hop as a set. Each resource ID counts once, even when paths
+  converge or cycle. Sorting, offset, and limit apply to the combined result.
+- **Scope and visibility.** Each hop stays within the selected API version and kind.
+  A namespaced list stays in its namespace. A cross-namespace kind list can follow references
+  across namespaces and checks list permission before using a resource to reach another.
+- **Seed filters.** Use `where` (or `w`) for database-evaluated filters. Combining `expand` with
+  a label or field selector returns HTTP 400, including at depth zero, because those selectors
+  run after SQL pagination. [Policy examples and list semantics](docs/list-expansion.md)
+
 ### Changed
 
 - **Breaking IAC API change.** Replace `POST /apply` with `POST /resources` under the configured
