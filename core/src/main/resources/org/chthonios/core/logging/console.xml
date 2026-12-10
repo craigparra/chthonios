@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<included>
+    <include resource="org/springframework/boot/logging/logback/defaults.xml"/>
+    <statusListener class="ch.qos.logback.core.status.NopStatusListener"/>
+    <condition class="org.chthonios.core.logging.ConsoleProfileCondition"/>
+    <if>
+        <then>
+            <include resource="org/springframework/boot/logging/logback/console-appender.xml"/>
+            <root level="info">
+                <appender-ref ref="CONSOLE"/>
+            </root>
+        </then>
+        <else>
+            <springProperty scope="context" name="audience" source="chthonios.service.versions.audience"
+                            defaultValue="audience"/>
+            <springProperty scope="context" name="profiles" source="spring.profiles.active"
+                            defaultValue="default"/>
+            <appender name="JSON" class="ch.qos.logback.core.ConsoleAppender">
+                <encoder class="net.logstash.logback.encoder.LogstashEncoder">
+                    <includeContext>false</includeContext>
+                    <timestampPattern>yyyy-MM-dd HH:mm:ss.SSS</timestampPattern>
+                    <fieldNames>
+                        <timestamp>timestamp</timestamp>
+                        <version>[ignore]</version>
+                        <levelValue>[ignore]</levelValue>
+                    </fieldNames>
+                    <customFields>{"application":"${appname}","audience":"${audience}","profile":"${profiles}"}</customFields>
+                </encoder>
+            </appender>
+            <root level="info">
+                <appender-ref ref="JSON"/>
+            </root>
+        </else>
+    </if>
+</included>
