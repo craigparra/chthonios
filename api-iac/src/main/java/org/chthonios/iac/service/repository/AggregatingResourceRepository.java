@@ -86,14 +86,8 @@ public class AggregatingResourceRepository implements ResourceRepository {
     public ResourceList queryNamespaceResources(String namespace, int offset, int limit) throws Exception {
 
         ResourceList dbResources = dbResourceRepository.queryNamespaceResources(Namespace.sqlise(namespace), offset, limit);
-
-        ResourceList combinedResourceList = new ResourceList( new ResultListMetadata(), new ResourceListSpec(new ArrayList<>()));
-
-        //Add all items from both lists
-        if( dbResources != null){
-            combinedResourceList.add(dbResources);
-        }
-        return combinedResourceList;
+        // Preserve the repository's pagination metadata when it is the only result source.
+        return dbResources != null ? dbResources : new ResourceList(new ResultListMetadata(), new ResourceListSpec(new ArrayList<>()));
     }
 
     /**
