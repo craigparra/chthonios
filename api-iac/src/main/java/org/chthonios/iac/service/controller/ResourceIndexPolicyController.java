@@ -51,6 +51,7 @@ public class ResourceIndexPolicyController extends NoopController {
      */
     private void reindex(Resource resource) throws Exception {
         if (resource instanceof ResourceIndexPolicy rip) {
+            if (rip.getSpec() != null) rip.getSpec().validateExpansions();
             resourceIndexRoutes.reindex(ResourceLocalCache.indexedApiVersion(rip), ResourceLocalCache.indexedKind(rip).toLowerCase());
         } else {
             resourceIndexRoutes.reindex(ResourceLocalCache.DEFAULT_INDEX_POLICY_API_VERSION, resource.getMetadata().getName().toLowerCase());

@@ -1,6 +1,9 @@
 package org.chthonios.iac.model.core;
 
 import java.util.List;
+import java.util.HashSet;
+
+import org.chthonios.core.lang.BadRequestException;
 
 /**
  * Spec for a {@link ResourceIndexPolicy}, listing the individual index items that define
@@ -17,6 +20,54 @@ public class ResourceIndexPolicySpec {
      * have no policy of their own.
      */
     private String apiVersion;
+
+    /** Named same-kind expansions. An omitted list declares no relationships. */
+    private List<ResourceIndexExpansion> expansions;
+
+    public List<ResourceIndexExpansion> getExpansions() {
+        return expansions;
+    }
+
+    public void setExpansions(List<ResourceIndexExpansion> expansions) {
+        this.expansions = expansions;
+    }
+
+    /** Checks that every declared hop can be evaluated against this policy's index columns. */
+    public void validateExpansions() throws BadRequestException {
+        if (expansions == null) return;
+        var names = new HashSet<String>();
+        for (var expansion : expansions) {
+            if (expansion == null || expansion.name() == null || expansion.name().isBlank()) {
+                throw new BadRequestException("Each expansion needs a name.");
+            }
+            if (!names.add(expansion.name())) {
+                throw new BadRequestException("Duplicate expansion name: " + expansion.name());
+            }
+            var from = expansionColumn(expansion.from());
+            var to = expansionColumn(expansion.to());
+            if (from.charAt(0) != to.charAt(0)) {
+                throw new BadRequestException("Expansion keys must have matching column types: " + expansion.name());
+            }
+            if (expansion.when() != null && expansionColumn(expansion.when()).charAt(0) != 'b') {
+                throw new BadRequestException("Expansion condition must use a boolean index: " + expansion.when());
+            }
+        }
+    }
+
+    private String expansionColumn(String key) throws BadRequestException {
+        if (items == null || key == null || key.isBlank()) {
+            throw new BadRequestException("An expansion must reference a named index item.");
+        }
+        var matches = items.stream().filter(item -> item != null && key.equals(item.getName())).toList();
+        if (matches.size() != 1) {
+            throw new BadRequestException("Expected one index item named " + key);
+        }
+        var column = matches.getFirst().getColumn();
+        if (column == null || !column.matches("[sifb][0-9]")) {
+            throw new BadRequestException("Unsupported expansion index column for " + key);
+        }
+        return column;
+    }
 
     /** The ordered list of index policy items. */
     private List<ResourceIndexPolicySpecItem> items;
