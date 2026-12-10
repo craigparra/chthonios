@@ -54,7 +54,7 @@ public class ResourceIndexPolicySpec {
         }
     }
 
-    private String expansionColumn(String key) throws BadRequestException {
+    public String expansionColumn(String key) throws BadRequestException {
         if (items == null || key == null || key.isBlank()) {
             throw new BadRequestException("An expansion must reference a named index item.");
         }

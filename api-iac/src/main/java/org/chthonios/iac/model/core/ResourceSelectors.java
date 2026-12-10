@@ -12,6 +12,16 @@ import java.util.List;
  */
 public class ResourceSelectors {
 
+    private ResourceListExpansion expansion;
+
+    public ResourceListExpansion getExpansion() {
+        return expansion;
+    }
+
+    public void setExpansion(ResourceListExpansion expansion) {
+        this.expansion = expansion;
+    }
+
     /** Label selectors in {@code key=value} or set-based expression format. */
     private List<String> labelSelectors;
     /** Field selectors in {@code field=value} format. */

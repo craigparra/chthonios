@@ -336,6 +336,9 @@ public class ResourceApi extends AbstractResourceApi {
             @ApiResponse(responseCode = "200", description = "Ok", content = {@Content(mediaType = "application/json", schema = @Schema(implementation = Resource.class))}),
     })
     @Parameters({
+            @Parameter(name = "expand", in = ParameterIn.QUERY, description = "Named same-kind relationship in the index policy. Use where to select seeds."),
+            @Parameter(name = "depth", in = ParameterIn.QUERY, description = "Relationship steps from the seed list.",
+                    schema = @Schema(type = "integer", minimum = "0", maximum = "3", defaultValue = "1")),
             @Parameter(name = "Authorization", description = "Bearer authentication header", in = ParameterIn.HEADER, schema = @Schema(type = "string")),
     })
     public Object listResourcesMapping(HttpServletRequest request, HttpServletResponse response,
@@ -372,6 +375,9 @@ public class ResourceApi extends AbstractResourceApi {
             @ApiResponse(responseCode = "200", description = "Ok", content = {@Content(mediaType = "application/json", schema = @Schema(implementation = Resource.class))}),
     })
     @Parameters({
+            @Parameter(name = "expand", in = ParameterIn.QUERY, description = "Named same-kind relationship in the index policy. Use where to select seeds."),
+            @Parameter(name = "depth", in = ParameterIn.QUERY, description = "Relationship steps from the seed list.",
+                    schema = @Schema(type = "integer", minimum = "0", maximum = "3", defaultValue = "1")),
             @Parameter(name = "Authorization", description = "Bearer authentication header", in = ParameterIn.HEADER, schema = @Schema(type = "string")),
     })
     public Object listKindredResourcesMapping(HttpServletRequest request, HttpServletResponse response,
@@ -390,6 +396,9 @@ public class ResourceApi extends AbstractResourceApi {
             @ApiResponse(responseCode = "200", description = "Ok", content = {@Content(mediaType = "application/json", schema = @Schema(implementation = Resource.class))}),
     })
     @Parameters({
+            @Parameter(name = "expand", in = ParameterIn.QUERY, description = "Named same-kind relationship in the index policy. Use where to select seeds."),
+            @Parameter(name = "depth", in = ParameterIn.QUERY, description = "Relationship steps from the seed list.",
+                    schema = @Schema(type = "integer", minimum = "0", maximum = "3", defaultValue = "1")),
             @Parameter(name = "Authorization", description = "Bearer authentication header", in = ParameterIn.HEADER, schema = @Schema(type = "string")),
     })
     public Object listKindredResourcesWithNameMapping(HttpServletRequest request, HttpServletResponse response,

@@ -60,6 +60,9 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
     @Qualifier(JDBC_TEMPLATE_IAC)
     private JdbcTemplate jdbcTemplate;
 
+    @Autowired
+    private ResourceExpansionQuery expansionQuery;
+
     @Value(DATABASE_QUERY_LIMIT_DEFAULT)
     private int queryLimit;
 
@@ -176,6 +179,9 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
 
     @Override
     public ResourceList queryNamespaceResources(String apiVersion, String kind, String namespace, ResourceSelectors selectors, int offset, int limit) throws Exception {
+        if (selectors != null && selectors.getExpansion() != null) {
+            return expansionQuery.execute(this, apiVersion, kind, namespace, null, selectors, offset, ceiling(limit));
+        }
         List<Map<String, Object>> rows;
         var cid = ThreadLocalState.headers.get().get(CORRELATION_ID);
         var start = System.currentTimeMillis();
@@ -325,6 +331,9 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
      * then the bare kind); without one they come from the bare kind's policy, as before.
      */
     private ResourceList queryKindred(String apiVersion, String kind, String name, ResourceSelectors selectors, int offset, int limit) throws Exception {
+        if (selectors != null && selectors.getExpansion() != null) {
+            return expansionQuery.execute(this, apiVersion, kind, null, name, selectors, offset, ceiling(limit));
+        }
         List<Map<String, Object>> rows = new ArrayList<>();
         var count = 0;
         if (kind != null && !kind.isEmpty()) {
@@ -361,7 +370,7 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
         return matchSelectors(mapResources(rows), selectors, rows.size(), offset, count);
     }
 
-    private List<Resource> mapResources(List<Map<String, Object>> rows) throws Exception {
+    List<Resource> mapResources(List<Map<String, Object>> rows) throws Exception {
         var cid = ThreadLocalState.headers.get().get(CORRELATION_ID);
         List<Resource> resources = new ArrayList<>();
         if (rows != null && !rows.isEmpty()) {

@@ -332,6 +332,9 @@ public class ResourceService {
      * @throws Exception if the operation or authorisation fails
      */
     public ResourceList deleteCollection(String apiVersion, String namespace, String kind, ResourceSelectors selectors, boolean dryRun, int offset, int limit) throws Exception {
+        if (selectors != null && selectors.getExpansion() != null) {
+            throw new BadRequestException("expand is supported only on list requests.");
+        }
         String ckind = resourceRegistry.getCanonicalKind(kind);
         resourceRegistry.confirmVerbSupported(apiVersion, ckind, "delete");
         var controller = resourceRegistry.getController(apiVersion, ckind);

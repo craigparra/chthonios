@@ -1,6 +1,6 @@
 package org.chthonios.iac.service.repository;
 
-import org.chthonios.iac.model.core.*;
+import org.chthonios.core.lang.BadRequestException;
 import org.chthonios.iac.model.core.*;
 import org.chthonios.iac.service.ResourceRegistry;
 import org.chthonios.iac.service.ResourceRepository;
@@ -62,7 +62,7 @@ public class AggregatingResourceRepository implements ResourceRepository {
      */
     @Override
     public ResourceList queryKindredResources(String kind, ResourceSelectors selectors, int offset, int limit) throws Exception {
-        return selectRepository(kind).queryKindredResources(kind, selectors, offset, limit);
+        return selectListRepository(kind, selectors).queryKindredResources(kind, selectors, offset, limit);
     }
 
     /**
@@ -70,7 +70,7 @@ public class AggregatingResourceRepository implements ResourceRepository {
      */
     @Override
     public ResourceList queryNamespaceResources(String apiVersion, String kind, String namespace, ResourceSelectors selectors, int offset, int limit) throws Exception {
-        return selectRepository(kind).queryNamespaceResources(apiVersion, kind, namespace, selectors, offset, limit);
+        return selectListRepository(kind, selectors).queryNamespaceResources(apiVersion, kind, namespace, selectors, offset, limit);
     }
 
     /**
@@ -120,7 +120,7 @@ public class AggregatingResourceRepository implements ResourceRepository {
      */
     @Override
     public ResourceList queryKindredResourcesWithName(String kind, String name, ResourceSelectors selectors, int offset, int limit) throws Exception {
-        return selectRepository(kind).queryKindredResourcesWithName(kind, name, selectors, offset, limit);
+        return selectListRepository(kind, selectors).queryKindredResourcesWithName(kind, name, selectors, offset, limit);
     }
 
     /**
@@ -128,7 +128,7 @@ public class AggregatingResourceRepository implements ResourceRepository {
      */
     @Override
     public ResourceList queryKindredResources(String apiVersion, String kind, ResourceSelectors selectors, int offset, int limit) throws Exception {
-        return selectRepository(kind).queryKindredResources(apiVersion, kind, selectors, offset, limit);
+        return selectListRepository(kind, selectors).queryKindredResources(apiVersion, kind, selectors, offset, limit);
     }
 
     /**
@@ -136,7 +136,7 @@ public class AggregatingResourceRepository implements ResourceRepository {
      */
     @Override
     public ResourceList queryKindredResourcesWithName(String apiVersion, String kind, String name, ResourceSelectors selectors, int offset, int limit) throws Exception {
-        return selectRepository(kind).queryKindredResourcesWithName(apiVersion, kind, name, selectors, offset, limit);
+        return selectListRepository(kind, selectors).queryKindredResourcesWithName(apiVersion, kind, name, selectors, offset, limit);
     }
 
     /**
@@ -216,6 +216,14 @@ public class AggregatingResourceRepository implements ResourceRepository {
      */
     public ResourceList queryResourceLog(String apiVersion, String kind, String namespace, String name, Long start, Long end, Long from, Long to,ResourceSelectors selectors, int offset, int limit) throws Exception {
         return dbResourceRepository.queryResourceLog(apiVersion, kind, namespace, name, start, end, from, to, selectors, offset, limit);
+    }
+
+    private ResourceRepository selectListRepository(String kind, ResourceSelectors selectors) throws Exception {
+        var repository = selectRepository(kind);
+        if (selectors != null && selectors.getExpansion() != null && repository != dbResourceRepository) {
+            throw new BadRequestException("expand requires a database-backed kind.");
+        }
+        return repository;
     }
 
     /**

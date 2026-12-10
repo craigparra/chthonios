@@ -8,6 +8,7 @@ import org.chthonios.core.model.RemoteExchange;
 import org.chthonios.core.api.AbstractApi;
 import org.chthonios.iac.sdk.Resources;
 import org.chthonios.iac.model.core.ResourceSelectors;
+import org.chthonios.iac.model.core.ResourceListExpansion;
 import org.chthonios.iac.service.ResourceRegistry;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -127,7 +128,7 @@ public class AbstractResourceApi extends AbstractApi {
                 ));
     }
 
-    private ResourceSelectors getListSelectors(HttpServletRequest request) throws BadRequestException {
+    private ResourceSelectors getListSelectors(HttpServletRequest request, boolean supportsExpansion) throws BadRequestException {
         var selectors = getSelectors(request);
         if (request.getParameter("expand") != null) {
             if (!selectors.getLabelSelectors().isEmpty()) {
@@ -136,6 +137,19 @@ public class AbstractResourceApi extends AbstractApi {
             if (!selectors.getFieldSelectors().isEmpty()) {
                 throw new BadRequestException("fieldSelector cannot be combined with expand. Use an indexed where filter to select seeds.");
             }
+            if (!supportsExpansion) throw new BadRequestException("expand requires a list of a single kind.");
+            if (request.getParameterValues("expand").length != 1) throw new BadRequestException("Supply one expand relation.");
+            var depths = request.getParameterValues("depth");
+            if (depths != null && depths.length != 1) throw new BadRequestException("Supply one depth.");
+            try {
+                var expansion = new ResourceListExpansion(request.getParameter("expand"), depths == null ? 1 : Integer.parseInt(depths[0]));
+                expansion.validate();
+                selectors.setExpansion(expansion);
+            } catch (NumberFormatException e) {
+                throw new BadRequestException("depth must be an integer between 0 and 3.");
+            }
+        } else if (request.getParameter("depth") != null) {
+            throw new BadRequestException("depth requires expand.");
         }
         return selectors;
     }
@@ -148,7 +162,7 @@ public class AbstractResourceApi extends AbstractApi {
                         headerOrDefault(request, IAC_API_VERSION, apiVersion),
                         headerOrDefault(request, IAC_NAMESPACE, namespace),
                         headerOrDefault(request, IAC_KIND, kind),
-                        getListSelectors(request),
+                        getListSelectors(request, true),
                         pageValue(request, CHTHONIOS_QUERY_OFFSET, offset, 0),
                         pageValue(request, CHTHONIOS_QUERY_LIMIT, limit, defaultQueryLimit)
                 ));
@@ -164,7 +178,7 @@ public class AbstractResourceApi extends AbstractApi {
                         headerOrDefault(request, IAC_KIND, kind),
                         headerOrDefault(request, IAC_SUB_KIND, subkind),
                         headerOrDefault(request, IAC_NAME, name),
-                        getListSelectors(request),
+                        getListSelectors(request, false),
                         pageValue(request, CHTHONIOS_QUERY_OFFSET, offset, 0),
                         pageValue(request, CHTHONIOS_QUERY_LIMIT, limit, defaultQueryLimit)
                 ));
@@ -225,7 +239,14 @@ public class AbstractResourceApi extends AbstractApi {
     }
 
 
+    private void rejectExpansionOnDelete(HttpServletRequest request) throws BadRequestException {
+        if (request.getParameter("expand") != null || request.getParameter("depth") != null) {
+            throw new BadRequestException("Expansion parameters are supported only on list requests.");
+        }
+    }
+
     protected Object deleteResources(HttpServletRequest request, HttpServletResponse response, String apiVersion, String namespace, String kind, String offset, String limit) throws Exception {
+        rejectExpansionOnDelete(request);
         return withRequestContext(
                 response,
                 getHeaders(request, true, true, false),
@@ -245,7 +266,7 @@ public class AbstractResourceApi extends AbstractApi {
                 getHeaders(request, true, true, false),
                 () -> resourceService.listNamespace(
                         headerOrDefault(request, IAC_NAMESPACE, namespace),
-                        getListSelectors(request),
+                        getListSelectors(request, false),
                         pageValue(request, CHTHONIOS_QUERY_OFFSET, offset, 0),
                         pageValue(request, CHTHONIOS_QUERY_LIMIT, limit, defaultQueryLimit)
                 ));
@@ -262,7 +283,7 @@ public class AbstractResourceApi extends AbstractApi {
                 () -> resourceService.listKindred(
                         headerOrDefault(request, IAC_API_VERSION, apiVersion),
                         headerOrDefault(request, IAC_KIND, kind),
-                        getListSelectors(request),
+                        getListSelectors(request, true),
                         pageValue(request, CHTHONIOS_QUERY_OFFSET, offset, 0),
                         pageValue(request, CHTHONIOS_QUERY_LIMIT, limit, defaultQueryLimit)
                 ));
@@ -280,7 +301,7 @@ public class AbstractResourceApi extends AbstractApi {
                         headerOrDefault(request, IAC_API_VERSION, apiVersion),
                         headerOrDefault(request, IAC_KIND, kind),
                         headerOrDefault(request, IAC_NAME, name),
-                        getListSelectors(request),
+                        getListSelectors(request, true),
                         pageValue(request, CHTHONIOS_QUERY_OFFSET, offset, 0),
                         pageValue(request, CHTHONIOS_QUERY_LIMIT, limit, defaultQueryLimit)
                 ));
@@ -295,7 +316,7 @@ public class AbstractResourceApi extends AbstractApi {
                         headerOrDefault(request, IAC_NAMESPACE, namespace),
                         headerOrDefault(request, IAC_KIND, kind),
                         headerOrDefault(request, IAC_NAME, name),
-                        getSelectors(request),
+                        getListSelectors(request, false),
                         headerOrDefault(request, IAC_REVISION_START, start),
                         headerOrDefault(request, IAC_REVISION_END, end),
                         headerOrDefault(request, IAC_TIMESTAMP_FROM, from),
@@ -306,6 +327,7 @@ public class AbstractResourceApi extends AbstractApi {
     }
 
     protected Object deleteNamespaceResources(HttpServletRequest request, HttpServletResponse response, String namespace, String offset, String limit) throws Exception {
+        rejectExpansionOnDelete(request);
         return withRequestContext(
                 response,
                 getHeaders(request, true, true, false),
