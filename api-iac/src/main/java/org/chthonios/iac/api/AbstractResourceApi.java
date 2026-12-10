@@ -1,6 +1,7 @@
 package org.chthonios.iac.api;
 
 import org.chthonios.core.lang.ThreadLocalState;
+import org.chthonios.core.lang.BadRequestException;
 import org.chthonios.iac.service.ResourceService;
 import org.springframework.beans.factory.annotation.Value;
 import org.chthonios.core.model.RemoteExchange;
@@ -126,6 +127,19 @@ public class AbstractResourceApi extends AbstractApi {
                 ));
     }
 
+    private ResourceSelectors getListSelectors(HttpServletRequest request) throws BadRequestException {
+        var selectors = getSelectors(request);
+        if (request.getParameter("expand") != null) {
+            if (!selectors.getLabelSelectors().isEmpty()) {
+                throw new BadRequestException("labelSelector cannot be combined with expand. Use an indexed where filter to select seeds.");
+            }
+            if (!selectors.getFieldSelectors().isEmpty()) {
+                throw new BadRequestException("fieldSelector cannot be combined with expand. Use an indexed where filter to select seeds.");
+            }
+        }
+        return selectors;
+    }
+
     protected Object listResources(HttpServletRequest request, HttpServletResponse response, String apiVersion, String namespace, String kind, String offset, String limit) throws Exception {
         return withRequestContext(
                 response,
@@ -134,7 +148,7 @@ public class AbstractResourceApi extends AbstractApi {
                         headerOrDefault(request, IAC_API_VERSION, apiVersion),
                         headerOrDefault(request, IAC_NAMESPACE, namespace),
                         headerOrDefault(request, IAC_KIND, kind),
-                        getSelectors(request),
+                        getListSelectors(request),
                         pageValue(request, CHTHONIOS_QUERY_OFFSET, offset, 0),
                         pageValue(request, CHTHONIOS_QUERY_LIMIT, limit, defaultQueryLimit)
                 ));
@@ -150,7 +164,7 @@ public class AbstractResourceApi extends AbstractApi {
                         headerOrDefault(request, IAC_KIND, kind),
                         headerOrDefault(request, IAC_SUB_KIND, subkind),
                         headerOrDefault(request, IAC_NAME, name),
-                        getSelectors(request),
+                        getListSelectors(request),
                         pageValue(request, CHTHONIOS_QUERY_OFFSET, offset, 0),
                         pageValue(request, CHTHONIOS_QUERY_LIMIT, limit, defaultQueryLimit)
                 ));
@@ -231,7 +245,7 @@ public class AbstractResourceApi extends AbstractApi {
                 getHeaders(request, true, true, false),
                 () -> resourceService.listNamespace(
                         headerOrDefault(request, IAC_NAMESPACE, namespace),
-                        getSelectors(request),
+                        getListSelectors(request),
                         pageValue(request, CHTHONIOS_QUERY_OFFSET, offset, 0),
                         pageValue(request, CHTHONIOS_QUERY_LIMIT, limit, defaultQueryLimit)
                 ));
@@ -248,7 +262,7 @@ public class AbstractResourceApi extends AbstractApi {
                 () -> resourceService.listKindred(
                         headerOrDefault(request, IAC_API_VERSION, apiVersion),
                         headerOrDefault(request, IAC_KIND, kind),
-                        getSelectors(request),
+                        getListSelectors(request),
                         pageValue(request, CHTHONIOS_QUERY_OFFSET, offset, 0),
                         pageValue(request, CHTHONIOS_QUERY_LIMIT, limit, defaultQueryLimit)
                 ));
@@ -266,7 +280,7 @@ public class AbstractResourceApi extends AbstractApi {
                         headerOrDefault(request, IAC_API_VERSION, apiVersion),
                         headerOrDefault(request, IAC_KIND, kind),
                         headerOrDefault(request, IAC_NAME, name),
-                        getSelectors(request),
+                        getListSelectors(request),
                         pageValue(request, CHTHONIOS_QUERY_OFFSET, offset, 0),
                         pageValue(request, CHTHONIOS_QUERY_LIMIT, limit, defaultQueryLimit)
                 ));

@@ -5,6 +5,8 @@ import tools.jackson.dataformat.yaml.YAMLFactory;
 import org.chthonios.iac.AbstractIacServiceTest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -26,6 +28,24 @@ public class ResourceFieldSelectorTests extends AbstractIacServiceTest {
     public ResourceFieldSelectorTests(@Autowired ObjectMapper objectMapper, @Autowired YAMLFactory yamlFactory, @Autowired MockMvc mvc) {
         super(objectMapper, yamlFactory);
         this.mvc = mvc;
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "labelSelector, labelSelector", "selector, labelSelector", "l, labelSelector",
+            "fieldSelector, fieldSelector", "f, fieldSelector"
+    })
+    void expandedListRejectsPostQuerySelectors(String parameter, String selector) throws Exception {
+        var value = selector.equals("fieldSelector") ? "simple(true)" : "team=platform";
+        var response = mvc.perform(MockMvcRequestBuilders.get("/namespaces/default/resources")
+                        .queryParam("expand", "children")
+                        .queryParam("depth", "0")
+                        .queryParam(parameter, value)
+                        .header(IAM_PASSPHRASE, "changeit")
+                        .accept("application/json"))
+                .andExpect(status().isBadRequest()).andReturn().getResponse();
+        Assertions.assertTrue(response.getContentAsString().contains(selector));
+        Assertions.assertTrue(response.getContentAsString().contains("where"));
     }
 
     @Test
