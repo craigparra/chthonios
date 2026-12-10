@@ -22,7 +22,7 @@ services:
       - ldap
 
   chthonios-context-eval:
-    image: chthonios/context-eval:0.1.0
+    image: chthonios/context-eval:0.1.4
     restart: unless-stopped
     networks:
       - chthonios
