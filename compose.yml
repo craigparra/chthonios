@@ -1,6 +1,39 @@
 name: chthonios
 services:
 
+  # IDE: docker compose up -d, then run Spring with the ide-to-compose profile.
+  # Container: docker compose --profile compose up -d (also uses host port 8080).
+  chthonios:
+    image: chthonios/chthonois:latest
+    profiles: [compose]
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    networks:
+      - chthonios
+    environment:
+      SPRING_PROFILES_ACTIVE: compose
+      CHTHONIOS_PASSPHRASE: ${CHTHONIOS_PASSPHRASE:-}
+    depends_on:
+      - zookeeper
+      - activemq
+      - hazelcast
+      - postgres
+      - ldap
+
+  chthonios-context-eval:
+    image: chthonios/context-eval:0.1.0
+    restart: unless-stopped
+    networks:
+      - chthonios
+    # The host JVM uses localhost:8000. Containers on chthonios use chthonios-context-eval:8000.
+    ports:
+      - "127.0.0.1:8000:8000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      CHTHONIOS_BASE: ${EVAL_CHTHONIOS_BASE:-http://host.docker.internal:8080/iac}
+
   #####################
   ## PLATFORM SERVICES
   #####################
@@ -37,19 +70,6 @@ services:
         target: /var/lib/artemis-instance/etc-override/management.xml
       - source: amq_profile
         target: /var/lib/artemis-instance/etc-override/artemis.profile
-
-  eval:
-    image: chthonios/context-eval:0.1.0
-    restart: unless-stopped
-    networks:
-      - chthonios
-    # The host JVM uses localhost:8000. Containers on chthonios use eval:8000.
-    ports:
-      - "127.0.0.1:8000:8000"
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
-    environment:
-      CHTHONIOS_BASE: ${EVAL_CHTHONIOS_BASE:-http://host.docker.internal:8080/iac}
 
   hazelcast:
     container_name: hazelcast
@@ -143,6 +163,8 @@ services:
     # No arm64 build is published; run under amd64 emulation on Apple Silicon
     platform: linux/amd64
     container_name: ldap
+    networks:
+      - chthonios
     ports:
       - "389:389"
     environment:
