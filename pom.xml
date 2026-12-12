@@ -164,6 +164,8 @@
                         <!-- No startup banners in test output: Spring Boot's, and Chthonios' ready banner (Ready). -->
                         <spring.main.banner-mode>off</spring.main.banner-mode>
                         <chthonios.main.banner-mode>off</chthonios.main.banner-mode>
+                        <!-- Any free port, so tests don't collide with an app already running on 9091. -->
+                        <management.server.port>0</management.server.port>
                         <!-- One INFO line per message correlated; noise in tests. -->
                         <logging.level.org.chthonios.core.bus.CorrelationProcessor>OFF</logging.level.org.chthonios.core.bus.CorrelationProcessor>
                         <!-- Correlation chatter at INFO; timeouts are still logged at ERROR. -->
