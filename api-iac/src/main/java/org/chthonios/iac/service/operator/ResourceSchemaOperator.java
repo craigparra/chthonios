@@ -1,8 +1,6 @@
 package org.chthonios.iac.service.operator;
 
-import org.chthonios.iac.bus.watcher.AbstractResourceEventWatcher;
 import org.chthonios.iac.service.ResourceLocalCache;
-import org.apache.camel.Exchange;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -17,12 +15,10 @@ import static org.chthonios.core.conf.Properties.IAC_OPERATOR_RESOURCE_SCHEMA_ID
  *
  * @since 1.0.0
  */
-public class ResourceSchemaOperator extends AbstractResourceEventWatcher {
-
-    private final ResourceLocalCache resourceLocalCache;
+public class ResourceSchemaOperator extends LocalCacheOperator {
 
     public ResourceSchemaOperator(ResourceLocalCache resourceLocalCache) {
-        this.resourceLocalCache = resourceLocalCache;
+        super(resourceLocalCache);
     }
 
     @Value(IAC_OPERATOR_RESOURCE_SCHEMA_ID)
@@ -38,18 +34,5 @@ public class ResourceSchemaOperator extends AbstractResourceEventWatcher {
 
     public String getKind() {
         return "ResourceSchema";
-    }
-
-    @Override
-    protected boolean filterVerb(String verb){
-        return switch (verb) {
-            case "create", "update", "delete" -> true; // allow event;
-            default -> false;
-        };
-    }
-
-    @Override
-    public void process(Exchange exchange) throws Exception {
-        resourceLocalCache.clearResourceSchemaCaches();
     }
 }

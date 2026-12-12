@@ -237,6 +237,12 @@ ends that branch because `boundedObject` is false.
 
 ### Fixed
 
+- A resource created, changed or deleted through IAC now takes effect on that instance before the request returns.
+  Using a new CustomResourceDefinition straight away could fail with `Could not find Resource subclass or CRD` or a
+  `NullPointerException`, and a new ResourceIndexPolicy could index with the version it replaced. Other instances
+  still follow the event topic, and now check the database before rejecting a custom kind they don't know.
+- Events for annotate, label, link, move and transform are sent once the change is committed, and not at all if it
+  rolls back.
 - Role bindings now apply to every level of nested namespaces. Creating a namespace whose parent also had
   a parent failed with an `UnsupportedOperationException` when IAC worked out its ancestors, so bindings
   above the immediate parent weren't inherited and authorised users were refused. Changing a namespace's
@@ -291,6 +297,9 @@ ends that branch because `boundedObject` is false.
 
 ### Security
 
+- Role and RoleBinding changes now reach every instance. The operators that refresh the RBAC cache listened for the
+  wrong API version, so other instances kept the old permissions, including deleted bindings, until they restarted.
+- A request that arrived while role bindings were loading could be checked against only some of them.
 - **Breaking:** A role binding now protects the descendants of its namespace. When a kind's only bindings were
   in a parent namespace, its child namespaces skipped the RBAC check, so anyone could read and change their
   resources. Grant access in the parent, or in the child, to callers who relied on this.

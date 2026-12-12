@@ -1,0 +1,65 @@
+package org.chthonios.iac.service;
+
+import java.util.function.Predicate;
+
+/**
+ * A value loaded on first use and replaced whole, so readers see all of one load or all of another.
+ *
+ * <p>{@link #clear()} discards any load already in progress: its rows may predate the change that caused the
+ * clear. Loads run outside the lock, because loading one kind can read another.</p>
+ *
+ * @param <T> the value type, which must not change after loading unless it's safe for concurrent use
+ */
+final class Snapshot<T> {
+
+    @FunctionalInterface
+    interface Loader<T> {
+        T load() throws Exception;
+    }
+
+    /** Loads to attempt while changes keep arriving, before returning one without keeping it. */
+    private static final int MAX_LOADS = 3;
+
+    private final Loader<T> loader;
+    private final Predicate<T> keep;
+    private volatile T value;
+    private long version;
+
+    /**
+     * @param loader loads the value
+     * @param keep   whether to keep a loaded value, or load again on the next read
+     */
+    Snapshot(Loader<T> loader, Predicate<T> keep) {
+        this.loader = loader;
+        this.keep = keep;
+    }
+
+    T get() throws Exception {
+        T loaded = null;
+        for (int i = 0; i < MAX_LOADS; i++) {
+            long before;
+            synchronized (this) {
+                if (value != null) return value;
+                before = version;
+            }
+            loaded = loader.load();
+            synchronized (this) {
+                if (version == before) {
+                    if (keep.test(loaded)) value = loaded;
+                    return loaded;
+                }
+            }
+        }
+        return loaded;
+    }
+
+    /** Returns the value if it's loaded, otherwise {@code null}. */
+    T loaded() {
+        return value;
+    }
+
+    synchronized void clear() {
+        version++;
+        value = null;
+    }
+}

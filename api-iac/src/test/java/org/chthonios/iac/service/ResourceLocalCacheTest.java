@@ -13,6 +13,8 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
@@ -21,11 +23,12 @@ import static org.mockito.Mockito.when;
 class ResourceLocalCacheTest {
 
     private final List<Namespace> stored = new ArrayList<>();
+    private ResourceRepository repository;
     private ResourceLocalCache cache;
 
     @BeforeEach
     void setUp() throws Exception {
-        var repository = mock(ResourceRepository.class);
+        repository = mock(ResourceRepository.class);
         when(repository.queryKindredResources(Namespace.class)).thenAnswer(i -> new ArrayList<>(stored));
         cache = new ResourceLocalCache(repository);
     }
@@ -36,8 +39,7 @@ class ResourceLocalCacheTest {
         Map<String, Object> annotations = new HashMap<>();
         if (parent != null) annotations.put(Resource.Annotations.PARENT, "iac.chthonios.org/v1/default/Namespace/" + parent);
         metadata.setAnnotations(annotations);
-        var namespace = new Namespace();
-        namespace.setMetadata(metadata);
+        var namespace = new Namespace(metadata);
         return namespace;
     }
 
@@ -58,22 +60,29 @@ class ResourceLocalCacheTest {
         assertEquals(List.of(), cache.getNamespaceParents(null));
     }
 
+    /** Stores a namespace and tells the cache, as the service does. */
+    private void store(Namespace namespace) {
+        stored.removeIf(n -> n.getMetadata().getName().equals(namespace.getMetadata().getName()));
+        stored.add(namespace);
+        cache.onChange(namespace, "update");
+    }
+
     @Test
-    void addNamespace_acceptsAGrandchild() throws Exception {
-        cache.addNamespace(namespace("a", null));
-        cache.addNamespace(namespace("a-b", "a"));
-        cache.addNamespace(namespace("a-b-c", "a-b"));
+    void storingANamespace_acceptsAGrandchild() throws Exception {
+        store(namespace("a", null));
+        store(namespace("a-b", "a"));
+        store(namespace("a-b-c", "a-b"));
 
         assertEquals(List.of("a-b", "a"), cache.getNamespaceParents("a-b-c"));
     }
 
     @Test
-    void addNamespace_onAnUnloadedCacheKeepsTheStoredNamespaces() throws Exception {
+    void storingANamespace_onAnUnloadedCacheKeepsTheStoredNamespaces() throws Exception {
         stored.add(namespace("a", null));
         stored.add(namespace("a-b", "a"));
         stored.add(namespace("x-y", "x"));
 
-        cache.addNamespace(namespace("a-b-c", "a-b"));
+        store(namespace("a-b-c", "a-b"));
 
         assertEquals(List.of("a-b", "a"), cache.getNamespaceParents("a-b-c"));
         assertEquals(List.of("x"), cache.getNamespaceParents("x-y"));
@@ -81,16 +90,29 @@ class ResourceLocalCacheTest {
 
     @Test
     void changingALinkChangesTheAncestorsOfItsDescendants() throws Exception {
-        cache.addNamespace(namespace("a", null));
-        cache.addNamespace(namespace("a-b", null));
-        cache.addNamespace(namespace("a-b-c", "a-b"));
+        store(namespace("a", null));
+        store(namespace("a-b", null));
+        store(namespace("a-b-c", "a-b"));
         assertEquals(List.of("a-b"), cache.getNamespaceParents("a-b-c"));
 
-        cache.addNamespace(namespace("a-b", "a"));
+        store(namespace("a-b", "a"));
         assertEquals(List.of("a-b", "a"), cache.getNamespaceParents("a-b-c"));
 
-        cache.removeNamespace(namespace("a-b", "a"));
+        stored.removeIf(n -> n.getMetadata().getName().equals("a-b"));
+        cache.onChange(namespace("a-b", "a"), "delete");
         assertEquals(List.of("a-b"), cache.getNamespaceParents("a-b-c"));
+    }
+
+    @Test
+    void storingANamespaceWithoutAParent_doesNotLoadThemAgain() throws Exception {
+        store(namespace("a", null));
+        store(namespace("a-b", "a"));
+        cache.getNamespaceParents("a-b");
+
+        store(namespace("unrelated", null));
+        cache.getNamespaceParents("a-b");
+
+        verify(repository, times(1)).queryKindredResources(Namespace.class);
     }
 
     @Test

@@ -1,8 +1,5 @@
 package org.chthonios.iac.service.operator;
 
-import org.chthonios.iac.model.core.Resource;
-import org.chthonios.iac.model.rbac.Role;
-import org.chthonios.iac.bus.watcher.AbstractResourceEventWatcher;
 import org.chthonios.iac.service.ResourceLocalCache;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -18,12 +15,10 @@ import static org.chthonios.core.conf.Properties.IAC_OPERATOR_ROLE_ID;
  *
  * @since 1.0.0
  */
-public class RoleOperator extends AbstractResourceEventWatcher {
-
-    private final ResourceLocalCache resourceLocalCache;
+public class RoleOperator extends LocalCacheOperator {
 
     public RoleOperator(ResourceLocalCache resourceLocalCache) {
-        this.resourceLocalCache = resourceLocalCache;
+        super(resourceLocalCache);
     }
 
     @Value(IAC_OPERATOR_ROLE_ID)
@@ -34,36 +29,10 @@ public class RoleOperator extends AbstractResourceEventWatcher {
     }
 
     public String getApiVersion() {
-        return "iac.chthonios.org/v1";
+        return "rbac.chthonios.org/v1";
     }
 
     public String getKind() {
         return "Role";
-    }
-
-    @Override
-    protected boolean filterVerb(String verb){
-        return switch (verb) {
-            case "create", "update", "delete" -> true; // allow event;
-            default -> false;
-        };
-    }
-
-    public Resource createResource(Resource resource) throws Exception {
-        resourceLocalCache.addRole((Role)resource);
-        resourceLocalCache.clearRoleBindingXrefCaches();
-        return resource;
-    }
-
-    public Resource updateResource(Resource resource) throws Exception {
-        resourceLocalCache.addRole((Role)resource);
-        resourceLocalCache.clearRoleBindingXrefCaches();
-        return resource;
-    }
-
-    public Resource deleteResource(Resource resource) throws Exception {
-        resourceLocalCache.removeRole((Role)resource);
-        resourceLocalCache.clearRoleBindingXrefCaches();
-        return resource;
     }
 }

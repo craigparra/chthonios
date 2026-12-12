@@ -44,11 +44,6 @@ public class RoleController extends DelegatingController implements ResourceCont
         return resource;
     }
 
-    protected Resource afterCreate(Resource resource) throws Exception {
-        resourceRegistry.getResourceLocalCache().addRole((Role)resource);
-        return resource;
-    }
-
     protected Resource beforeUpdate(Resource resource) throws Exception {
         validateRole((Role)resource);
         return resource;

@@ -447,47 +447,45 @@ public class ResourceControllerFactory implements ApplicationContextAware {
      */
     public ResourceController customResourceControllerFactory(String apiVersion, String kind) throws Exception {
         var ckind = resourceRegistry.getCanonicalKind(kind);
-        var crds = resourceLocalCache.getCustomResourceDefinitions();
         if (ObjectUtils.isEmpty(apiVersion))
             apiVersion = resourceRegistry.customResourceApiVersion(ckind);
 
-        for (var crd : crds) {
-            if (crd.getSpec().getApiVersion().equalsIgnoreCase(apiVersion) && crd.getSpec().getKind().equalsIgnoreCase(ckind)) {
-                if (crd.getSpec().isAsynchronous()) {
-                    return new RoleBasedAuthenticationController(
-                            new ResourceSchemaValidationController(
-                                    new CustomResourceAdviceController(
-                                            new AsyncStoreAndForwardController(
-                                                    new NoopController(crd.getSpec().getApiVersion(), kind),
-                                                    resourceRepository),
-                                            resourceLocalCache,
-                                            producerTemplate,
-                                            objectMapper,
-                                            expressionRoutes,
-                                            resourceRegistry,
-                                            applicationContext),
-                                    resourceLocalCache,
-                                    objectMapper,
-                                    schemaValidator),
-                            resourceAuthenticator);
-                } else {
-                    return new RoleBasedAuthenticationController(
-                            new ResourceSchemaValidationController(
-                                    new CustomResourceAdviceController(
-                                            new StoreAndForwardController(
-                                                    new NoopController(crd.getSpec().getApiVersion(), kind),
-                                                    resourceRepository),
-                                            resourceLocalCache,
-                                            producerTemplate,
-                                            objectMapper,
-                                            expressionRoutes,
-                                            resourceRegistry,
-                                            applicationContext),
-                                    resourceLocalCache,
-                                    objectMapper,
-                                    schemaValidator),
-                            resourceAuthenticator);
-                }
+        var crd = resourceLocalCache.getCustomResourceDefinition(apiVersion, ckind);
+        if (crd != null) {
+            if (crd.getSpec().isAsynchronous()) {
+                return new RoleBasedAuthenticationController(
+                        new ResourceSchemaValidationController(
+                                new CustomResourceAdviceController(
+                                        new AsyncStoreAndForwardController(
+                                                new NoopController(crd.getSpec().getApiVersion(), kind),
+                                                resourceRepository),
+                                        resourceLocalCache,
+                                        producerTemplate,
+                                        objectMapper,
+                                        expressionRoutes,
+                                        resourceRegistry,
+                                        applicationContext),
+                                resourceLocalCache,
+                                objectMapper,
+                                schemaValidator),
+                        resourceAuthenticator);
+            } else {
+                return new RoleBasedAuthenticationController(
+                        new ResourceSchemaValidationController(
+                                new CustomResourceAdviceController(
+                                        new StoreAndForwardController(
+                                                new NoopController(crd.getSpec().getApiVersion(), kind),
+                                                resourceRepository),
+                                        resourceLocalCache,
+                                        producerTemplate,
+                                        objectMapper,
+                                        expressionRoutes,
+                                        resourceRegistry,
+                                        applicationContext),
+                                resourceLocalCache,
+                                objectMapper,
+                                schemaValidator),
+                        resourceAuthenticator);
             }
         }
 

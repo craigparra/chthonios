@@ -43,12 +43,6 @@ public class ResourceLogPolicyBindingController extends DelegatingController {
         return resource;
     }
 
-    protected Resource afterCreate(Resource resource) throws Exception {
-        var rlpBinding = (ResourceLogPolicyBinding)resource;
-        resourceLocalCache.addResourceLogPolicyBinding(rlpBinding);
-        return resource;
-    }
-
     private void validateResourceLogPolicyBinding(ResourceLogPolicyBinding rlpBinding) throws Exception {
         if (StringUtils.isEmpty(rlpBinding.getMetadata().getNamespace())) {
             if (resourceLocalCache.getResourceLogPolicy(rlpBinding.getSpec().getPolicyRef().getName()) == null) {

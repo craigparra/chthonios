@@ -237,6 +237,11 @@ class ResourceServiceRetryTest {
             }
 
             @Override
+            public ResourceLocalCache getResourceLocalCache() {
+                return new ResourceLocalCache(null);
+            }
+
+            @Override
             public ResourceController getController(String apiVersion, String kind) {
                 return controller;
             }

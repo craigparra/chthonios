@@ -1,7 +1,5 @@
 package org.chthonios.iac.service.operator;
 
-import org.chthonios.iac.model.core.Resource;
-import org.chthonios.iac.bus.watcher.AbstractResourceEventWatcher;
 import org.chthonios.iac.service.ResourceLocalCache;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -17,12 +15,10 @@ import static org.chthonios.core.conf.Properties.IAC_OPERATOR_ROLE_BINDING_ID;
  *
  * @since 1.0.0
  */
-public class RoleBindingOperator extends AbstractResourceEventWatcher {
-
-    private final ResourceLocalCache resourceLocalCache;
+public class RoleBindingOperator extends LocalCacheOperator {
 
     public RoleBindingOperator(ResourceLocalCache resourceLocalCache) {
-        this.resourceLocalCache = resourceLocalCache;
+        super(resourceLocalCache);
     }
 
     @Value(IAC_OPERATOR_ROLE_BINDING_ID)
@@ -33,28 +29,10 @@ public class RoleBindingOperator extends AbstractResourceEventWatcher {
     }
 
     public String getApiVersion() {
-        return "iac.chthonios.org/v1";
+        return "rbac.chthonios.org/v1";
     }
 
     public String getKind() {
         return "RoleBinding";
-    }
-
-    @Override
-    protected boolean filterVerb(String verb){
-        return switch (verb) {
-            case "create", "delete" -> true; // allow event;
-            default -> false;
-        };
-    }
-
-    public Resource createResource(Resource resource) throws Exception {
-        resourceLocalCache.clearRoleBindingCaches();
-        return resource;
-    }
-
-    public Resource deleteResource(Resource resource) throws Exception {
-        resourceLocalCache.clearRoleBindingCaches();
-        return resource;
     }
 }

@@ -45,11 +45,6 @@ public class ResourceLogPolicyController extends DelegatingController {
         return resource;
     }
 
-    protected Resource afterCreate(Resource resource) throws Exception {
-        resourceLocalCache.addResourceLogPolicy((ResourceLogPolicy)resource);
-        return resource;
-    }
-
     protected void beforeDelete(String namespace, String name) throws Exception {
         var addResourceLogPolicy = resourceLocalCache.getResourceLogPolicy(namespace, name);
 

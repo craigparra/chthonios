@@ -18,6 +18,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import java.util.*;
 import java.util.concurrent.Callable;
@@ -691,7 +692,8 @@ public class ResourceService {
     }
 
     /**
-     * Publishes a resource event for the given verb, including execution context and result.
+     * Publishes a resource event for the given verb, including execution context and result. The local cache
+     * follows the change first, so the caller's next request sees it. In a transaction, both wait for the commit.
      *
      * @param resource       the resource the event pertains to
      * @param verb           the verb describing the operation
@@ -700,11 +702,36 @@ public class ResourceService {
      * @throws Exception if event publishing fails
      */
     public void publishEvent(Resource resource, String verb, Object executeContext, Object executeResult) throws Exception {
-        this.resourceEvent.publishEvent(resource, verb, executeContext, executeResult);
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            announce(resource, verb, executeContext, executeResult);
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                try {
+                    announce(resource, verb, executeContext, executeResult);
+                } catch (Exception e) {
+                    throw new IllegalStateException(String.format("Committed %s of %s/%s, but its event wasn't sent.", verb, resource.getApiVersion(), resource.getKind()), e);
+                }
+            }
+
+            @Override
+            public void afterCompletion(int status) {
+                // Reads made inside the transaction may have cached what it has now undone.
+                if (status != STATUS_COMMITTED) resourceRegistry.getResourceLocalCache().onChange(resource, verb);
+            }
+        });
+    }
+
+    /** Updates this instance's cache, then tells every instance. */
+    private void announce(Resource resource, String verb, Object executeContext, Object executeResult) throws Exception {
+        resourceRegistry.getResourceLocalCache().onChange(resource, verb);
+        resourceEvent.publishEvent(resource, verb, executeContext, executeResult);
     }
 
     public void publishEvent (Resource resource, String verb) throws Exception {
-        this.resourceEvent.publishEvent(resource, verb);
+        publishEvent(resource, verb, null, null);
     }
 
     public void publishEvents(List<Resource> resources, String verb) throws Exception {

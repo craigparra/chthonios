@@ -173,21 +173,21 @@ public class ResourceRegistry implements ApplicationContextAware {
     }
 
     public Class<? extends Resource> customResourceType(String apiVersion, String kind) throws Exception {
-        var crds = getResourceLocalCache().getCustomResourceDefinitions();
-        var matches = crds.stream().filter(crd -> crd.getSpec().getKind().equalsIgnoreCase(kind) && crd.getSpec().getApiVersion().equalsIgnoreCase(apiVersion)).toList();
-        if (matches.isEmpty()) {
+        var crd = getResourceLocalCache().getCustomResourceDefinition(apiVersion, kind);
+        if (crd == null) {
             return null;
         }
-        if (matches.size() == 1 && matches.getFirst().getSpec().isGlobal()) {
-            return GlobalResource.class;
-        }
-
-        return Resource.class;
+        return crd.getSpec().isGlobal() ? GlobalResource.class : Resource.class;
     }
 
     public String customResourceApiVersion(String kind) throws Exception {
+        return customResourceApiVersion(kind, false);
+    }
+
+    private String customResourceApiVersion(String kind, boolean refreshed) throws Exception {
         var ckind = getCanonicalKind(kind);
-        var cached = getResourceLocalCache().getApiVersions().get(ckind);
+        var apiVersions = getResourceLocalCache().getApiVersions();
+        var cached = apiVersions.get(ckind);
         if (cached instanceof BadRequestException bre) {
             throw bre;
         }
@@ -199,7 +199,7 @@ public class ResourceRegistry implements ApplicationContextAware {
         if (candidates.size() > 1) {
             var apis = candidates.stream().map(crd -> crd.getSpec().getApiVersion()).toList();
             var err = new BadRequestException(String.format("Ambiguous unspecified apiVersion found for %s, candidates are [%s].", kind, apis));
-            getResourceLocalCache().getApiVersions().put(ckind, err);
+            apiVersions.put(ckind, err);
             throw err;
         }
         if (candidates.size() == 1) {
@@ -216,14 +216,19 @@ public class ResourceRegistry implements ApplicationContextAware {
         }
         if (kinds.size() > 1) {
             var err = new BadRequestException(String.format("Ambiguous unspecified apiVersion found for %s, candidates are [%s].", kind, apis));
-            getResourceLocalCache().getApiVersions().put(ckind, err);
+            apiVersions.put(ckind, err);
             throw err;
         }
         if (kinds.size() == 1) {
-            getResourceLocalCache().getApiVersions().put(ckind, apis.getFirst());
+            apiVersions.put(ckind, apis.getFirst());
             return apis.getFirst();
         }
-        getResourceLocalCache().getApiVersions().put(ckind, "iac.chthonios.org/v1");
+        if (!refreshed) {
+            // it may have been created by another instance, whose event hasn't arrived
+            getResourceLocalCache().refreshCustomResourceDefinitions();
+            return customResourceApiVersion(kind, true);
+        }
+        apiVersions.put(ckind, "iac.chthonios.org/v1");
         return "iac.chthonios.org/v1";
     }
 

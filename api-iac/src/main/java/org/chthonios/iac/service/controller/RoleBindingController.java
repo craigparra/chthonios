@@ -43,11 +43,6 @@ public class RoleBindingController extends DelegatingController {
         return resource;
     }
 
-    protected Resource afterCreate(Resource resource) throws Exception {
-        resourceLocalCache.addRoleBinding((RoleBinding)resource);
-        return resource;
-    }
-
     private void validateRoleBinding(RoleBinding roleBinding) throws Exception {
         if (StringUtils.isEmpty(roleBinding.getMetadata().getNamespace())) {
             if (resourceLocalCache.getRole(roleBinding.getSpec().getRoleRef().getName()) == null) {

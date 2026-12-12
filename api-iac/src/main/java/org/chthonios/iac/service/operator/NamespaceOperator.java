@@ -1,8 +1,5 @@
 package org.chthonios.iac.service.operator;
 
-import org.chthonios.iac.model.core.Resource;
-import org.chthonios.iac.model.core.Namespace;
-import org.chthonios.iac.bus.watcher.AbstractResourceEventWatcher;
 import org.chthonios.iac.service.ResourceLocalCache;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -18,12 +15,10 @@ import static org.chthonios.core.conf.Properties.IAC_OPERATOR_NAMESPACE_ID;
  *
  * @since 1.0.0
  */
-public class NamespaceOperator extends AbstractResourceEventWatcher {
-
-    private final ResourceLocalCache resourceLocalCache;
+public class NamespaceOperator extends LocalCacheOperator {
 
     public NamespaceOperator(ResourceLocalCache resourceLocalCache) {
-        this.resourceLocalCache = resourceLocalCache;
+        super(resourceLocalCache);
     }
 
     @Value(IAC_OPERATOR_NAMESPACE_ID)
@@ -39,28 +34,5 @@ public class NamespaceOperator extends AbstractResourceEventWatcher {
 
     public String getKind() {
         return "Namespace";
-    }
-
-    @Override
-    protected boolean filterVerb(String verb){
-        return switch (verb) {
-            case "create", "update", "delete" -> true; // allow event;
-            default -> false;
-        };
-    }
-
-    public Resource createResource(Resource resource) throws Exception {
-        resourceLocalCache.addNamespace((Namespace)resource);
-        return resource;
-    }
-
-    public Resource updateResource(Resource resource) throws Exception {
-        resourceLocalCache.addNamespace((Namespace)resource);
-        return resource;
-    }
-
-    public Resource deleteResource(Resource resource) throws Exception {
-        resourceLocalCache.removeNamespace((Namespace)resource);
-        return resource;
     }
 }

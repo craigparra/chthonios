@@ -35,11 +35,15 @@ public class ResourceIndexPolicyController extends NoopController {
     }
 
     public Resource createResource(Resource resource) throws Exception {
+        // already stored: the indexer, which runs on its own thread, must find this version
+        resourceLocalCache.onChange(resource, "create");
         reindex(resource);
         return resource;
     }
 
     public Resource updateResource(Resource resource) throws Exception {
+        // already stored: the indexer, which runs on its own thread, must find this version
+        resourceLocalCache.onChange(resource, "update");
         reindex(resource);
         return resource;
     }
