@@ -369,4 +369,54 @@ class DocumentWriterTest {
         assertTrue(documents.exists(current));
         verify(documents, never()).delete(any());
     }
+
+    @Test
+    void anUploadIsBeingWrittenOnlyWhileItIsSaved() throws Exception {
+        writer.write(file("one"), "stored", TEXT, null, d -> {
+            // The save works on a copy of the document, so it is the content ID that counts.
+            var copy = new Document(new ResourceMetadata("x.md", "stored"), new DocumentSpec());
+            copy.getSpec().setContentId(d.getSpec().getContentId());
+            assertTrue(writer.isWriting(d));
+            assertTrue(writer.isWriting(copy));
+            return current = d;
+        });
+        assertFalse(writer.isWriting(current));
+    }
+
+    @Test
+    void anUploadIsNotBeingWrittenAfterASaveThatThrows() throws Exception {
+        var refused = new Document[1];
+        assertThrows(UnauthorisedAccessException.class, () -> writer.write(file("one"), "stored", TEXT, null, d -> {
+            refused[0] = d;
+            assertTrue(writer.isWriting(d));
+            throw new UnauthorisedAccessException("no");
+        }));
+        assertFalse(writer.isWriting(refused[0]));
+    }
+
+    @Test
+    void onlyTheUploadBeingSavedIsBeingWritten() throws Exception {
+        writer.write(file("one"), "stored", TEXT, null, accept);
+        var one = current;
+        writer.write(file("two"), "stored", TEXT, null, d -> {
+            assertFalse(writer.isWriting(one));
+            // An overlapping upload that ends doesn't end this one.
+            writer.write(file("y.md", "three"), "stored", TEXT, null, other -> {
+                assertTrue(writer.isWriting(d));
+                return other;
+            });
+            assertTrue(writer.isWriting(d));
+            return current = d;
+        });
+    }
+
+    @Test
+    void aDocumentWithoutAContentIdIsNeverBeingWritten() throws Exception {
+        assertFalse(writer.isWriting(legacyDocument("stored", "one")));
+        assertFalse(writer.isWriting(new Document(new ResourceMetadata("x.md", "stored"), null)));
+        writer.write(file("one"), "elsewhere", TEXT, "UTF-8", d -> {
+            assertFalse(writer.isWriting(d));
+            return current = d;
+        });
+    }
 }

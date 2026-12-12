@@ -13,6 +13,7 @@ import org.chthonios.iac.bus.ExpressionRoutes;
 import org.chthonios.iac.bus.PredicateRoutes;
 import org.chthonios.iac.bus.ResourceIndexRoutes;
 import org.chthonios.iac.service.document.DocumentStore;
+import org.chthonios.iac.service.document.DocumentWriter;
 import org.chthonios.iac.service.operator.RouteOperator;
 
 import org.apache.camel.ProducerTemplate;
@@ -49,6 +50,7 @@ public class ResourceControllerFactory implements ApplicationContextAware {
     private final ResourceRepository resourceRepository;
     private final ResourceService resourceService;
     private final DocumentStore documentStore;
+    private final DocumentWriter documentWriter;
     private final ProducerTemplate producerTemplate;
     private final ObjectMapper objectMapper;
     private final EncryptionService encryptionService;
@@ -71,6 +73,7 @@ public class ResourceControllerFactory implements ApplicationContextAware {
             ResourceRepository resourceRepository,
             @Qualifier(IAC_RESOURCE_SERVICE) ResourceService resourceService,
             DocumentStore documentStore,
+            DocumentWriter documentWriter,
             ResourceRegistry resourceRegistry,
             ResourceLocalCache resourceLocalCache,
             ResourceAuthenticator resourceAuthenticator,
@@ -90,6 +93,7 @@ public class ResourceControllerFactory implements ApplicationContextAware {
         this.resourceRepository = resourceRepository;
         this.resourceService = resourceService;
         this.documentStore = documentStore;
+        this.documentWriter = documentWriter;
         this.resourceRegistry = resourceRegistry;
         this.resourceLocalCache = resourceLocalCache;
         this.resourceAuthenticator = resourceAuthenticator;
@@ -132,11 +136,13 @@ public class ResourceControllerFactory implements ApplicationContextAware {
     public ResourceController documentController() {
         return new RoleBasedAuthenticationController(
                 new ResourceSchemaValidationController(
-                        new StoreAndForwardController(
-                                new DocumentController(
-                                new NoopController("iac.chthonios.org/v1", "Document"),
-                                        documentStore, resourceRepository),
-                                resourceRepository),
+                        new DocumentContentController(
+                                new StoreAndForwardController(
+                                        new DocumentController(
+                                                new NoopController("iac.chthonios.org/v1", "Document"),
+                                                documentStore, resourceRepository),
+                                        resourceRepository),
+                                documentStore, documentWriter, resourceRepository, resourceRegistry),
                         resourceLocalCache,
                         objectMapper,
                         schemaValidator),

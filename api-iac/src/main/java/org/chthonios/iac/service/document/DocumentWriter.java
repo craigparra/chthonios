@@ -16,6 +16,8 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.time.Duration;
 import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -43,6 +45,9 @@ public class DocumentWriter implements DisposableBean {
     private final ResourceRepository resourceRepository;
     private final Duration retention;
     private final ScheduledExecutorService scheduler;
+
+    /** The content IDs of the uploads whose save is in progress. */
+    private final Set<String> writing = ConcurrentHashMap.newKeySet();
 
     /** Saves the resource of an uploaded document, which is also where the upload is authorised. */
     @FunctionalInterface
@@ -99,7 +104,7 @@ public class DocumentWriter implements DisposableBean {
         var document = documentStore.put(file, namespace, contentType, encoding);
         Object result;
         try {
-            result = save.apply(document);
+            result = save(document, save);
         } catch (Exception e) {
             discard(document, e);
             throw e;
@@ -110,10 +115,37 @@ public class DocumentWriter implements DisposableBean {
         return result;
     }
 
+    /**
+     * Tells whether a document is an upload whose save is in progress on this instance. Only such a document may
+     * change where the content of a stored one is kept.
+     *
+     * @param document the document, or a copy of it
+     * @return {@code true} during the save; always {@code false} for a document without a content ID, such as
+     *         one that holds its content inline
+     */
+    public boolean isWriting(Document document) {
+        var contentId = contentId(document);
+        return contentId != null && writing.contains(contentId);
+    }
+
     /** Stops the scheduler. Pending deletions are dropped, which leaves unused content in the store. */
     @Override
     public void destroy() {
         scheduler.shutdownNow();
+    }
+
+    /** Saves the resource of an upload, which counts as being written until the save ends. */
+    private Object save(Document document, Save save) throws Exception {
+        var contentId = contentId(document);
+        if (contentId == null) {
+            return save.apply(document);
+        }
+        writing.add(contentId);
+        try {
+            return save.apply(document);
+        } finally {
+            writing.remove(contentId);
+        }
     }
 
     /** Deletes the content of an upload whose save failed, unless the stored resource points to it. */

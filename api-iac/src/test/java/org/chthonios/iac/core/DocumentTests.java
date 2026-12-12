@@ -1,6 +1,7 @@
 package org.chthonios.iac.core;
 
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 import tools.jackson.dataformat.yaml.YAMLFactory;
 import org.chthonios.iac.AbstractIacServiceTest;
 import org.chthonios.iac.service.ResourceRegistry;
@@ -334,6 +335,62 @@ public class DocumentTests extends AbstractIacServiceTest {
         }
         assertFalse(Files.exists(replaced.iterator().next()), "the replaced content is removed");
         expectDownload("test-store", "replace.txt", "two");
+    }
+
+    private ResultActions apply(String contentType, String content) throws Exception {
+        return mvc.perform(MockMvcRequestBuilders.post("/resources")
+                .content(content)
+                .contentType(contentType)
+                .header(IAM_PASSPHRASE, "changeit")
+                .accept("application/json"));
+    }
+
+    private String documentJson(String namespace, String name) throws Exception {
+        return mvc.perform(MockMvcRequestBuilders.get("/namespaces/" + namespace + "/Document/" + name)
+                        .param("apiVersion", "iac.chthonios.org/v1")
+                        .header(IAM_PASSPHRASE, "changeit")
+                        .accept("application/json"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+    }
+
+    @Test
+    public void reappliedYamlKeepsTheStoredContent() throws Exception {
+        upload("test-store", "again.txt", "one").andExpect(status().isOk());
+        apply("application/yaml", """
+                apiVersion: iac.chthonios.org/v1
+                kind: Document
+                metadata:
+                  namespace: test-store
+                  name: again.txt
+                  labels:
+                    reviewed: 'yes'
+                spec:
+                  contentType: text/plain
+                """).andExpect(status().isOk());
+        expectDownload("test-store", "again.txt", "one");
+        assertEquals("yes", objectMapper.readTree(documentJson("test-store", "again.txt")).at("/metadata/labels/reviewed").asString());
+    }
+
+    @Test
+    public void yamlFromBeforeAReplacementKeepsTheCurrentContent() throws Exception {
+        upload("test-store", "restored.txt", "one").andExpect(status().isOk());
+        var saved = (ObjectNode) objectMapper.readTree(documentJson("test-store", "restored.txt"));
+        upload("test-store", "restored.txt", "two").andExpect(status().isOk());
+
+        // This profile keeps replaced content for 0s. Put it back, as it is there for a while with any other retention.
+        var replaced = Path.of("./build/test-store/test-store/restored.txt." + saved.at("/spec/contentId").asString());
+        var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (Files.exists(replaced) && System.nanoTime() < deadline) {
+            Thread.onSpinWait();
+        }
+        assertFalse(Files.exists(replaced), "the replaced content is removed");
+        Files.writeString(replaced, "one");
+
+        // With its old revision the document would be refused as out of date.
+        ((ObjectNode) saved.get("metadata")).remove("annotations");
+        apply("application/json", saved.toString()).andExpect(status().isOk());
+        expectDownload("test-store", "restored.txt", "two");
     }
 
 }
