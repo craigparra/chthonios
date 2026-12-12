@@ -237,6 +237,11 @@ ends that branch because `boundedObject` is false.
 
 ### Fixed
 
+- Role bindings now apply to every level of nested namespaces. Creating a namespace whose parent also had
+  a parent failed with an `UnsupportedOperationException` when IAC worked out its ancestors, so bindings
+  above the immediate parent weren't inherited and authorised users were refused. Changing a namespace's
+  parent now also applies to its descendants, namespaces created before the namespace cache has loaded no longer
+  hide the stored ones, and a cycle of parents no longer overflows the stack.
 - The `compose` profile uses the full OpenLDAP administrator bind DN. This fixes LDAP error 34
   from the IAM and LDAP adapter checks in Actuator health.
 - Deleting a Document removes its content from the backing store using the stored document's
@@ -286,6 +291,11 @@ ends that branch because `boundedObject` is false.
 
 ### Security
 
+- **Breaking:** A role binding now protects the descendants of its namespace. When a kind's only bindings were
+  in a parent namespace, its child namespaces skipped the RBAC check, so anyone could read and change their
+  resources. Grant access in the parent, or in the child, to callers who relied on this.
+- RBAC matches namespace names case-insensitively, as resource lookups do. Requesting `My-Team` for a
+  restricted `my-team` skipped the check.
 - HTTP peer-message bindings require the `x-chth-cluster-passphrase` header and return HTTP 401
   for missing, invalid or duplicate credentials. Configure `chthonios.cluster.passphrase` on
   peers. For rolling rotation, deploy `old,new` everywhere, then `new,old`, then `new`.

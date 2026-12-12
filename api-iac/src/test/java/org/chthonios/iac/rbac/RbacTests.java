@@ -714,4 +714,93 @@ public class RbacTests extends AbstractIacServiceTest {
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();;
 
     }
+
+    @Test
+    public void roleBindingAppliesToGrandchildNamespace() throws Exception {
+        var resourceContent = """
+                apiVersion: iac.chthonios.org/v1
+                kind: Namespace
+                metadata:
+                  name: rbac-tree
+                ---
+                apiVersion: iac.chthonios.org/v1
+                kind: Namespace
+                metadata:
+                  name: rbac-tree-mid
+                  annotations:
+                    iac.chthonios.org/parent-resource:  iac.chthonios.org/v1/default/Namespace/rbac-tree
+                ---
+                apiVersion: iac.chthonios.org/v1
+                kind: Namespace
+                metadata:
+                  name: rbac-tree-mid-leaf
+                  annotations:
+                    iac.chthonios.org/parent-resource:  iac.chthonios.org/v1/default/Namespace/rbac-tree-mid
+                ---
+                apiVersion: rbac.chthonios.org/v1
+                kind: Role
+                metadata:
+                  namespace: rbac-tree
+                  name: route-writer
+                spec:
+                  rules:
+                    - apiGroups: ["iac.chthonios.org"]
+                      resources: ["Route"]
+                      verbs: ["create", "delete"]
+                ---
+                apiVersion: rbac.chthonios.org/v1
+                kind: RoleBinding
+                metadata:
+                  namespace: rbac-tree
+                  name: route-writer
+                spec:
+                  subjects:
+                    - kind: User
+                      name: bob
+                      apiGroup: rbac.chthonios.org
+                  roleRef:
+                    kind: Role
+                    name: route-writer
+                    apiGroup: rbac.chthonios.org
+                """;
+
+        var route = """
+                apiVersion: iac.chthonios.org/v1
+                kind: Route
+                metadata:
+                  namespace: rbac-tree-mid-leaf
+                  name: my-route
+                spec:
+                  id: "my-route-id-leaf"
+                  dsl : yaml
+                  definition:
+                    - from:
+                        uri: "direct:my-route-leaf"
+                        id: 'my-route-id-leaf'
+                        steps:
+                          - to:
+                              uri: "log:test-ns/my-route?level=INFO"
+                """;
+
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
+                        .content(resourceContent)
+                        .contentType("application/yaml")
+                        .header(IAM_PASSPHRASE, "changeit")
+                        .accept("application/json"))
+                .andExpect(status().isOk());
+
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
+                        .content(route)
+                        .contentType("application/yaml")
+                        .header(IAM_TOKEN, spaceCadetToken)
+                        .accept("application/json"))
+                .andExpect(status().is4xxClientError());
+
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
+                        .content(route)
+                        .contentType("application/yaml")
+                        .header(IAM_TOKEN, bobToken)
+                        .accept("application/json"))
+                .andExpect(status().isOk());
+    }
 }

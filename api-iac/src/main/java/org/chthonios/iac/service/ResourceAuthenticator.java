@@ -83,24 +83,20 @@ public class ResourceAuthenticator {
         //  How does this account for Global, and namespace scoped??? This is just kind related, not NS
         var roleBindings = resourceLocalCache.getRoleBindingsForKind(apiVersion, kind);
 
-        // if none no auth is required
+        // bindings in a parent namespace apply hierarchically.
+        var parents = resourceLocalCache.getNamespaceParents(namespace);
+
+        // if none covers this namespace, no auth is required
         if (ObjectUtils.isNotEmpty(roleBindings) && roleBindings.stream().anyMatch(
-                rb -> rb.getMetadata().getNamespace().equals(namespace) ||
-                        StringUtils.isEmpty(rb.getMetadata().getNamespace() ) ||
-                        "default".equals(rb.getMetadata().getNamespace() ))) {
+                rb -> covers(rb.getMetadata().getNamespace(), namespace, parents))) {
 
             // default allow the verb (operation), unless a rule is matched and auth check fails
             var ruleMatched = false;
             for (var roleBinding : roleBindings) {
                 var roleRef = roleBinding.getSpec().getRoleRef();
 
-                if ( StringUtils.isEmpty(namespace) ||
-                        StringUtils.isEmpty(roleBinding.getMetadata().getNamespace()) ||
-                        "default".equals(namespace) ||
-                        "default".equalsIgnoreCase(roleBinding.getMetadata().getNamespace()) ||
-                        namespace.equalsIgnoreCase(roleBinding.getMetadata().getNamespace()) ||
-                        resourceLocalCache.getNamespaceParents(namespace).contains(roleBinding.getMetadata().getNamespace()) // bindings in a parent namespace apply hierarchically.
-                ) {
+                if (StringUtils.isEmpty(namespace) || "default".equals(namespace) ||
+                        covers(roleBinding.getMetadata().getNamespace(), namespace, parents)) {
 
                     // fetch the role bound by its reference (roles in the default namespace are considered "global"
                     //  -- and operate against ALL namespaces, not just the default.
@@ -195,5 +191,17 @@ public class ResourceAuthenticator {
                 throw new InvalidCredentialException("No credentials provided.");
             }
         }
+    }
+
+    /**
+     * Whether a role binding in {@code bindingNamespace} covers {@code namespace}: the binding is global (no
+     * namespace, or {@code default}), or is in that namespace or one of its ancestors. Ignores case, as resource
+     * lookups do.
+     */
+    private static boolean covers(String bindingNamespace, String namespace, List<String> parents) {
+        return StringUtils.isEmpty(bindingNamespace) ||
+                "default".equalsIgnoreCase(bindingNamespace) ||
+                bindingNamespace.equalsIgnoreCase(namespace) ||
+                parents.stream().anyMatch(bindingNamespace::equalsIgnoreCase);
     }
 }

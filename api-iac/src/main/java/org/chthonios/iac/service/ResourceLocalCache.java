@@ -30,8 +30,8 @@ public class ResourceLocalCache {
     private final HashMap<String, Object> apiVersions = new HashMap<>();
     private final HashMap<String, ApiGroup> apiGroups = new HashMap<>();
     private final HashMap<String, String> aliasesCache = new HashMap<>();
-    private final HashMap<String, Namespace> namespaceCache = new HashMap<>();
-    private final HashMap<String, List<String>> namespaceParentsCache = new HashMap<>();
+    // Names are matched case-insensitively, as the repository does.
+    private final Map<String, Namespace> namespaceCache = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
 
     private final List<CustomResourceDefinition> customResourceDefinitions = new ArrayList<>();
     private final Map<String, CustomResourceDefinition> customResourceDefinitionsMap = new HashMap<>();
@@ -124,40 +124,38 @@ public class ResourceLocalCache {
         return namespaceCache;
     }
 
-    public  List<String> getNamespaceParents(String namespace) throws Exception {
-        var parents = getNamespaceParents().get(namespace);
-        return parents == null ? new ArrayList<>() : parents;
-    }
-
-    protected Map<String, List<String>> getNamespaceParents() throws Exception {
-        if (ObjectUtils.isEmpty(namespaceParentsCache)) {
-            for (Namespace namespace : getNamespaces().values()) {
-                namespaceParentsCache.put(namespace.getMetadata().getName(), traverseNamespaceParents(namespace));
-            }
+    /**
+     * Returns the names of a namespace's ancestors, nearest first, by following the
+     * {@code iac.chthonios.org/parent-resource} annotation to the root. Follows the cached namespaces on each call,
+     * so a changed link applies to every descendant. Stops if the links form a cycle.
+     *
+     * @param namespace the namespace name
+     * @return the ancestors' names, empty for a root or unknown namespace
+     * @throws Exception if the namespaces cannot be loaded
+     */
+    public List<String> getNamespaceParents(String namespace) throws Exception {
+        var parents = new ArrayList<String>();
+        if (StringUtils.isEmpty(namespace)) return parents;
+        var namespaces = getNamespaces();
+        var current = namespaces.get(namespace);
+        while (current != null) {
+            var parent = Resource.Annotations.getParent(current);
+            if (parent == null) break;
+            var parentName = StringUtils.substringAfterLast(parent, "/");
+            if (parentName.equalsIgnoreCase(namespace) || parents.stream().anyMatch(parentName::equalsIgnoreCase)) break;
+            parents.add(parentName);
+            current = namespaces.get(parentName);
         }
-        return namespaceParentsCache;
+        return parents;
     }
 
-    protected List<String> traverseNamespaceParents(Namespace namespace){
-        if (namespace == null) return new ArrayList<>();
-        var parent = Resource.Annotations.getParent(namespace);
-        if (parent != null) {
-            var parentName = StringUtils.substringAfterLast(parent,"/");
-            var result = Arrays.asList(parentName);
-            result.addAll(traverseNamespaceParents(namespaceCache.get(parentName)));
-            return result;
-        }
-        return new ArrayList<>();
-    }
-
-    public void addNamespace(Namespace namespace) {
-        namespaceCache.put(namespace.getMetadata().getName(), namespace);
-        namespaceParentsCache.put(namespace.getMetadata().getName(), traverseNamespaceParents(namespace));
+    public void addNamespace(Namespace namespace) throws Exception {
+        // Load the stored namespaces first: adding to an empty cache would make it look loaded.
+        getNamespaces().put(namespace.getMetadata().getName(), namespace);
     }
 
     public void removeNamespace(Namespace namespace) {
         namespaceCache.remove(namespace.getMetadata().getName());
-        namespaceParentsCache.remove(namespace.getMetadata().getName());
     }
 
     public List<CustomResourceDefinition> getCustomResourceDefinitions() throws Exception {
