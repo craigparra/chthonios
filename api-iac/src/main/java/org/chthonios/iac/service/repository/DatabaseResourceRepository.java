@@ -54,6 +54,13 @@ import static org.chthonios.core.conf.Properties.DATABASE_QUERY_LIMIT_DEFAULT;
 @Component("dbRepository")
 public class DatabaseResourceRepository extends AbstractResourceRepository {
 
+    /** The columns a resource is read from (see {@link #mapRowToResource}). All the others are worked out from them. */
+    private static final List<String> SOURCE_COLUMNS = List.of(
+            "api_version", "kind_val", "namespace_val", "name_val", "labels", "annotations", "spec");
+
+    /** How often to try to re-index a resource that keeps changing. */
+    private static final int REINDEX_ATTEMPTS = 10;
+
     private final Logger logger = LoggerFactory.getLogger(DatabaseResourceRepository.class);
 
     @Autowired
@@ -847,12 +854,42 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
         jdbcTemplate.update(String.format("update resources set %s where id = ?", cols), values);
     }
 
-    public void reIndex(Resource resource) throws Exception {
-        updateWithIndexes(resource, resource.id);
+    /**
+     * Refreshes a resource's index columns and index annotations from the current index policy. If the resource
+     * has changed since the row was read, the newer change is kept and indexed instead. If it has been deleted,
+     * nothing happens.
+     *
+     * @param row the resource's row, which may be out of date
+     * @throws ResourceIndexingException if an index expression fails, or the resource keeps changing
+     * @throws Exception                 if the row can't be read or written
+     */
+    public void reIndex(Map<String, Object> row) throws Exception {
+        var id = row.get("id");
+        for (var attempt = 0; attempt < REINDEX_ATTEMPTS; attempt++) {
+            if (reIndexIfUnchanged(row)) return;
+            var rows = jdbcTemplate.queryForList("select id, " + String.join(", ", SOURCE_COLUMNS) + " from resources where id = ?", id);
+            if (rows.isEmpty()) return;
+            row = rows.getFirst();
+        }
+        throw new ResourceIndexingException(String.format("Resource %s/%s/%s (%s) was not re-indexed, as it changed during each of %d attempts",
+                row.get("api_version"), row.get("kind_val"), row.get("namespace_val"), row.get("name_val"), REINDEX_ATTEMPTS));
     }
 
-    public void reIndex(Map <String, Object> resource) throws Exception {
-        reIndex(mapRowToResource(resource));
+    /**
+     * Writes a row back with new index values, only if the stored row still has the values they were worked out from.
+     * The revision can't tell, because some saves don't change it. No lock is held while the index expressions run,
+     * as they may use the database themselves.
+     *
+     * @return whether the row was written
+     */
+    private boolean reIndexIfUnchanged(Map<String, Object> row) throws Exception {
+        var indexes = indexResource(mapRowToResource(row), "update");
+        var values = new ArrayList<>(indexes.values());
+        values.add(row.get("id"));
+        SOURCE_COLUMNS.forEach(column -> values.add(row.get(column)));
+        return jdbcTemplate.update(String.format("update resources set %s = ? where id = ? and %s is not distinct from ?",
+                String.join(" = ?, ", indexes.keySet()),
+                String.join(" is not distinct from ? and ", SOURCE_COLUMNS)), values.toArray()) > 0;
     }
 
     public void optimisticLock(Resource source, Resource target) throws Exception {
