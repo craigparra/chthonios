@@ -91,14 +91,6 @@ class FileStoreTest {
     }
 
     @Test
-    void aDocumentWithoutAnIdIsReplacedInPlace() throws Exception {
-        var d = document("docs", "", "x.md", null);
-        files.writeFile(store, file("one"), d);
-        files.writeFile(store, file("two"), d);
-        assertEquals("two", text(files.readFile(store, d)));
-    }
-
-    @Test
     void aSecondWriteToTheSameKeyIsRefused() throws Exception {
         var d = document("docs", "", "x.md", ID_1);
         files.writeFile(store, file("one"), d);

@@ -36,7 +36,7 @@ class DocumentLocationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"../", "a/../../", "/etc/"})
+    @ValueSource(strings = {"../", "a/../../", "/etc/", "./", "a/./b/"})
     void aPathCannotLeaveTheNamespace(String path) {
         assertThrows(BadRequestException.class, () -> DocumentLocation.of(document("docs", path, "x.md", null)));
     }
@@ -44,6 +44,7 @@ class DocumentLocationTest {
     @Test
     void aNameOrIdCannotChangeTheFolder() {
         assertThrows(BadRequestException.class, () -> DocumentLocation.of(document("docs", "", "..", null)));
+        assertThrows(BadRequestException.class, () -> DocumentLocation.of(document("docs", "", ".", null)));
         assertThrows(BadRequestException.class, () -> DocumentLocation.of(document("docs", "", "x.md", "../../y")));
     }
 }

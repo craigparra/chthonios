@@ -27,7 +27,7 @@ final class DocumentLocation {
      * @param document the document whose location is wanted
      * @return the key, relative to the store's folder or bucket
      * @throws BadRequestException if the path is absolute, a segment of the namespace, path or name
-     *                             is {@code ..}, the name contains {@code /}, or the content ID is not a UUID
+     *                             is {@code ..} or {@code .}, the name contains {@code /}, or the content ID is not a UUID
      */
     static String of(Document document) throws BadRequestException {
         var namespace = Namespace.normalise(document.getMetadata().getNamespace());
@@ -37,11 +37,11 @@ final class DocumentLocation {
         if (path.startsWith("/") || namespace.startsWith("/")) {
             throw new BadRequestException("Document path must be relative: " + path);
         }
-        if (name == null || name.isEmpty() || name.contains("/") || name.equals("..")) {
+        if (name == null || name.isEmpty() || name.contains("/") || name.equals("..") || name.equals(".")) {
             throw new BadRequestException("Invalid document name: " + name);
         }
         for (var segment : (namespace + "/" + path).split("/")) {
-            if (segment.equals("..")) {
+            if (segment.equals("..") || segment.equals(".")) {
                 throw new BadRequestException("Document path cannot leave its namespace: " + path);
             }
         }

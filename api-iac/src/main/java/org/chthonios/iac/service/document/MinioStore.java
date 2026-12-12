@@ -8,19 +8,22 @@ import io.minio.MakeBucketArgs;
 import io.minio.PutObjectArgs;
 import io.minio.GetObjectArgs;
 import io.minio.RemoveObjectArgs;
+import io.minio.StatObjectArgs;
+import io.minio.errors.ErrorResponseException;
 
 import org.springframework.stereotype.Component;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.InputStream;
+import java.nio.file.NoSuchFileException;
 
 /**
  * MinIO-backed document store implementation.
  *
- * <p>Provides put, get, and delete operations against an S3-compatible MinIO bucket.
+ * <p>Provides put, get, delete and exists operations against an S3-compatible MinIO bucket.
  * A new {@link MinioClient} is constructed per operation using the store's endpoint,
  * region, and credentials. The bucket is created automatically on first use if it does
- * not already exist.</p>
+ * not already exist. Each document is kept under the key given by {@link DocumentLocation}.</p>
  *
  * @since 1.0.0
  */
@@ -49,59 +52,90 @@ public class MinioStore {
     }
 
     /**
-     * Uploads a multipart file to the MinIO bucket under the given namespace path.
+     * Uploads a multipart file to the MinIO bucket under the key of the given document.
      *
-     * @param store       the document store configuration for the target bucket
-     * @param document    the uploaded multipart file
-     * @param namespace   the namespace used to scope the object key path
-     * @param contentType the MIME content type of the file
+     * @param store    the document store configuration for the target bucket
+     * @param file     the uploaded multipart file
+     * @param document the document whose key, with its content ID, is written
      * @throws Exception if the upload fails
      */
-    public void putDocument(DocumentStore store, MultipartFile document, String namespace, String contentType ) throws Exception {
+    public void putDocument(DocumentStore store, MultipartFile file, Document document) throws Exception {
         var mc = getMinioClient(store);
-        var args = PutObjectArgs.builder()
-                .bucket(store.getBucket())
-                .object(DocumentStore.normalise(namespace,document.getOriginalFilename()))
-                .contentType(contentType)
-                .stream(document.getInputStream(), document.getSize(), -1)
-                .build();
-
-        mc.putObject(args);
+        try (var in = file.getInputStream()) {
+            mc.putObject(PutObjectArgs.builder()
+                    .bucket(store.getBucket())
+                    .object(DocumentLocation.of(document))
+                    .contentType(document.getSpec().getContentType())
+                    .stream(in, file.getSize(), -1)
+                    .build());
+        }
     }
 
     /**
      * Downloads a document from the MinIO bucket and returns its content as an {@link InputStream}.
      *
      * @param store    the document store configuration for the source bucket
-     * @param document the document resource whose metadata identifies the object key
+     * @param document the document whose key identifies the object
      * @return an {@link InputStream} over the document content
-     * @throws Exception if the download fails
+     * @throws java.nio.file.NoSuchFileException if there is no such object
+     * @throws Exception                         if the download fails
      */
     public InputStream getDocument(DocumentStore store, Document document) throws Exception {
         var mc = getMinioClient(store);
-
-        return mc.getObject(
-                GetObjectArgs.builder()
-                        .bucket(store.getBucket())
-                        .object(DocumentStore.normalise(document.metadata.namespace, document.spec.path+document.metadata.name))
-                        .build());
+        try {
+            return mc.getObject(GetObjectArgs.builder()
+                    .bucket(store.getBucket())
+                    .object(DocumentLocation.of(document))
+                    .build());
+        } catch (ErrorResponseException e) {
+            if (isMissing(e)) {
+                throw (NoSuchFileException) new NoSuchFileException(document.getMetadata().getName()).initCause(e);
+            }
+            throw e;
+        }
     }
 
     /**
-     * Removes a document from the MinIO bucket.
+     * Removes a document from the MinIO bucket. Removing an object that is not there is harmless.
      *
      * @param store    the document store configuration for the target bucket
-     * @param document the document resource whose metadata identifies the object key
+     * @param document the document whose key identifies the object
      * @throws Exception if the removal fails
      */
-    public void removeDocument(DocumentStore store, Document document)  throws Exception {
+    public void removeDocument(DocumentStore store, Document document) throws Exception {
         var mc = getMinioClient(store);
-        var args = RemoveObjectArgs.builder()
+        mc.removeObject(RemoveObjectArgs.builder()
                 .bucket(store.getBucket())
-                .object(DocumentStore.normalise(document.metadata.namespace,document.spec.path+document.metadata.name))
-                .build();
+                .object(DocumentLocation.of(document))
+                .build());
+    }
 
-        mc.removeObject(args);
+    /**
+     * Tells whether the content of a document is in the MinIO bucket.
+     *
+     * @param store    the document store configuration for the bucket
+     * @param document the document whose key identifies the object
+     * @return {@code true} if the object exists
+     * @throws Exception if the check fails for any reason other than a missing object
+     */
+    public boolean exists(DocumentStore store, Document document) throws Exception {
+        var mc = getMinioClient(store);
+        try {
+            mc.statObject(StatObjectArgs.builder()
+                    .bucket(store.getBucket())
+                    .object(DocumentLocation.of(document))
+                    .build());
+            return true;
+        } catch (ErrorResponseException e) {
+            if (isMissing(e)) {
+                return false;
+            }
+            throw e;
+        }
+    }
+
+    private static boolean isMissing(ErrorResponseException e) {
+        return "NoSuchKey".equals(e.errorResponse().code());
     }
 
 }

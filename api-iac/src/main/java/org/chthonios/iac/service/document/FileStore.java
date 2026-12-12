@@ -30,9 +30,9 @@ public class FileStore {
     /**
      * Writes an uploaded file to the location of the given document.
      *
-     * <p>A document with a content ID is written to a new file, and the write fails if that file
-     * already exists. A document without one replaces any file at its old location. The content is
-     * forced to disk before the file is closed, and a partial file is deleted if the write fails.</p>
+     * <p>The content is written to a new file, and the write fails if that file already exists, so a
+     * write never replaces an existing document. The content is forced to disk before the file is
+     * closed, and a partial file is deleted if the write fails.</p>
      *
      * @param store    the document store configuration providing the target folder
      * @param file     the uploaded multipart file
@@ -42,14 +42,7 @@ public class FileStore {
     public void writeFile (DocumentStore store, MultipartFile file, Document document) throws Exception {
         var target = resolve(store, document);
         Files.createDirectories(target.getParent());
-        var options = EnumSet.of(StandardOpenOption.WRITE);
-        if (document.getSpec() != null && document.getSpec().getContentId() != null) {
-            options.add(StandardOpenOption.CREATE_NEW);
-        } else {
-            options.add(StandardOpenOption.CREATE);
-            options.add(StandardOpenOption.TRUNCATE_EXISTING);
-        }
-        var channel = FileChannel.open(target, options);
+        var channel = FileChannel.open(target, EnumSet.of(StandardOpenOption.WRITE, StandardOpenOption.CREATE_NEW));
         try {
             try (var in = file.getInputStream()) {
                 in.transferTo(Channels.newOutputStream(channel));

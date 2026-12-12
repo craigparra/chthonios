@@ -11,10 +11,19 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.ByteArrayInputStream;
+import java.io.File;
+import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
+import java.security.DigestInputStream;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.Base64;
+import java.util.HexFormat;
 import java.util.Map;
+import java.util.UUID;
 
 /**
  * Facade for storing and retrieving binary documents attached to IAC resources.
@@ -55,6 +64,9 @@ public class DocumentStore {
     /**
      * Stores an uploaded file in the appropriate backing store and returns the {@link Document} resource.
      *
+     * <p>A document kept in a file or MinIO store is given a random content ID, which makes its key its
+     * own. Every document gets the SHA-256 of its content, as lower-case hex, in its spec.</p>
+     *
      * @param file        the multipart upload to store
      * @param namespace   the target namespace
      * @param contentType the MIME content type of the file
@@ -63,24 +75,103 @@ public class DocumentStore {
      * @throws Exception if the store operation fails or the file exceeds the maximum allowed size
      */
     public Document put (MultipartFile file, String namespace, String contentType, String encoding ) throws Exception {
-        byte[] bytes = null;
         var store = getMatchingDocumentStore(namespace);
         getAllowableSize(store,file);
-        switch (store.getType().toLowerCase()) {
-            case "minio" -> {
-                // bridge document into minio, return null bytes for crdb resource
-                minioStore.putDocument(store, file, namespace, contentType);
-                return createDocument(file, store, namespace, contentType,encoding, bytes) ;
+        if (!isExternal(store)) {
+            // crdb saves the document locally, no bridge needed
+            var bytes = file.getBytes();
+            var document = createDocument(file, store, namespace,contentType,encoding, bytes);
+            document.getSpec().setSha256(HexFormat.of().formatHex(sha256().digest(bytes)));
+            return document;
+        }
+        // file and minio keep the bytes under a key of their own, return null bytes for crdb resource
+        var document = createDocument(file, store, namespace, contentType, encoding, null);
+        document.getSpec().setContentId(UUID.randomUUID().toString());
+        var hashing = new HashingFile(file, sha256());
+        if ("minio".equalsIgnoreCase(store.getType())) {
+            minioStore.putDocument(store, hashing, document);
+        } else {
+            fileStore.writeFile(store, hashing, document);
+        }
+        document.getSpec().setSha256(hashing.hex());
+        return document;
+    }
+
+    /**
+     * Tells whether the content of a document is kept in its store.
+     *
+     * @param document the document resource or raw object convertible to {@link Document}
+     * @return {@code true} if the content is there; for a document kept in the resource, whether it has data
+     * @throws Exception if the check fails
+     */
+    public boolean exists (Document document) throws Exception {
+        var store = getDocumentStore(document);
+        return switch (store.getType().toLowerCase()) {
+            case "minio" -> minioStore.exists(store, document);
+            case "file" -> fileStore.exists(store, document);
+            default -> document.getSpec() != null && document.getSpec().getData() != null;
+        };
+    }
+
+    /**
+     * Tells whether the content of a document is kept outside the resource, in a file or MinIO store.
+     *
+     * @param document the document
+     * @return {@code true} for a {@code file} or {@code minio} store
+     */
+    public boolean isExternal (Document document) {
+        return isExternal(getDocumentStore(document));
+    }
+
+    private static boolean isExternal(org.chthonios.iac.model.core.DocumentStore store) {
+        return "minio".equalsIgnoreCase(store.getType()) || "file".equalsIgnoreCase(store.getType());
+    }
+
+    private static MessageDigest sha256() {
+        try {
+            return MessageDigest.getInstance("SHA-256");
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** An upload whose stream is hashed as it is read by the store. */
+    private static final class HashingFile implements MultipartFile {
+        private final MultipartFile file;
+        private final MessageDigest digest;
+
+        HashingFile(MultipartFile file, MessageDigest digest) {
+            this.file = file;
+            this.digest = digest;
+        }
+
+        String hex() {
+            return HexFormat.of().formatHex(digest.digest());
+        }
+
+        @Override public String getName() { return file.getName(); }
+        @Override public String getOriginalFilename() { return file.getOriginalFilename(); }
+        @Override public String getContentType() { return file.getContentType(); }
+        @Override public boolean isEmpty() { return file.isEmpty(); }
+        @Override public long getSize() { return file.getSize(); }
+
+        @Override
+        public byte[] getBytes() throws IOException {
+            try (var in = getInputStream()) {
+                return in.readAllBytes();
             }
-            case "file" -> {
-                // bridge document into local filestore, return null bytes for crdb resource
-                var document = createDocument(file, store, namespace,contentType,encoding, bytes);
-                fileStore.writeFile(store, file, document);
-                return document;
-            }
-            default -> {
-                // crdb saves the document locally, no bridge needed
-                return createDocument(file, store, namespace,contentType,encoding, file.getBytes()) ;
+        }
+
+        @Override
+        public InputStream getInputStream() throws IOException {
+            digest.reset();
+            return new DigestInputStream(file.getInputStream(), digest);
+        }
+
+        @Override
+        public void transferTo(File dest) throws IOException {
+            try (var in = getInputStream()) {
+                Files.copy(in, dest.toPath(), StandardCopyOption.REPLACE_EXISTING);
             }
         }
     }
