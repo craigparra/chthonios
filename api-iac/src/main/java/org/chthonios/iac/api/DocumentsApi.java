@@ -3,6 +3,7 @@ package org.chthonios.iac.api;
 import org.chthonios.core.lang.MimeUtils;
 import org.chthonios.iac.model.core.Document;
 import org.chthonios.iac.service.document.DocumentStore;
+import org.chthonios.iac.service.document.DocumentWriter;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.Parameters;
@@ -37,6 +38,7 @@ import static org.chthonios.core.conf.Properties.IAC_API_PATH;
 public class DocumentsApi extends AbstractResourceApi {
 
     private DocumentStore documentStore;
+    private DocumentWriter documentWriter;
 
     /**
      * Returns the document store backing this API.
@@ -55,6 +57,16 @@ public class DocumentsApi extends AbstractResourceApi {
     @Autowired
     public void setDocumentsService(DocumentStore documentStore) {
         this.documentStore = documentStore;
+    }
+
+    /**
+     * Injects the document writer.
+     *
+     * @param documentWriter the writer that stores uploads and replaces documents
+     */
+    @Autowired
+    public void setDocumentWriter(DocumentWriter documentWriter) {
+        this.documentWriter = documentWriter;
     }
 
     @PostMapping(value = {"/documents"}, produces = {"application/json", "text/plain"})
@@ -228,14 +240,8 @@ public class DocumentsApi extends AbstractResourceApi {
         }
         ct = ct != null ? ct : MimeUtils.getMimeType(file.getOriginalFilename());
 
-        var document = documentStore.put(file, ns, ct, enc);
-
-        try {
-            return insertOrUpdateResources(request, response, namespace, kind, name, relationship, document, false);
-        } catch (Exception e) {
-            documentStore.delete(document);
-            throw e;
-        }
+        return documentWriter.write(file, ns, ct, enc, document ->
+                insertOrUpdateResources(request, response, namespace, kind, name, relationship, document, false));
     }
 
     /**

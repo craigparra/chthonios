@@ -245,7 +245,7 @@ public class DocumentStore {
         var path = "";
         if (filename.contains("/")) {
             path = StringUtils.substringBeforeLast(filename, "/")+"/";
-            filename = StringUtils.substringAfterLast(filename, "/");
+            filename = nameOf(filename);
         }
 
         var size = file.getSize();
@@ -265,6 +265,16 @@ public class DocumentStore {
         spec.setStore(documentStore.getName());
         spec.setPath(path);
         return document;
+    }
+
+    /**
+     * Returns the name of the document resource for an uploaded file: its file name without the path.
+     *
+     * @param filename the original file name of the upload
+     * @return the resource name
+     */
+    static String nameOf(String filename) {
+        return filename.contains("/") ? StringUtils.substringAfterLast(filename, "/") : filename;
     }
 
     /**

@@ -13,6 +13,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 
 import static org.chthonios.core.bus.Headers.IAM_PASSPHRASE;
@@ -21,9 +22,15 @@ import static org.springframework.boot.test.context.SpringBootTest.WebEnvironmen
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Base64;
+import java.util.Set;
+import java.util.stream.Collectors;
 import org.springframework.http.MediaType;
 
 @SpringBootTest(webEnvironment = MOCK)
@@ -224,6 +231,97 @@ public class DocumentTests extends AbstractIacServiceTest {
                         .header(IAM_PASSPHRASE, "changeit")
                         .accept("application/json"))
                 .andExpect(status().isNotFound());
+    }
+
+    private ResultActions upload(String namespace, String name, String content) throws Exception {
+        return upload(namespace, name, content, IAM_PASSPHRASE, "changeit");
+    }
+
+    private ResultActions upload(String namespace, String name, String content, String credentialHeader, String credential) throws Exception {
+        return mvc.perform(MockMvcRequestBuilders.multipart("/documents/" + namespace)
+                .file(new MockMultipartFile("document", name, "text/plain", content.getBytes(StandardCharsets.UTF_8)))
+                .header(credentialHeader, credential)
+                .accept("application/json"));
+    }
+
+    private void expectDownload(String namespace, String name, String content) throws Exception {
+        mvc.perform(MockMvcRequestBuilders.get("/documents/" + namespace + "/" + name)
+                        .header(IAM_PASSPHRASE, "changeit"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(content));
+    }
+
+    private void deleteRbac(String kind, String namespace, String name) throws Exception {
+        mvc.perform(MockMvcRequestBuilders.delete("/namespaces/" + namespace + "/" + kind + "/" + name)
+                        .header(IAM_PASSPHRASE, "changeit")
+                        .accept("application/json"))
+                .andExpect(status().isOk());
+    }
+
+    private static Set<Path> filesUnder(String folder) throws Exception {
+        try (var paths = Files.walk(Path.of(folder))) {
+            return paths.filter(Files::isRegularFile).collect(Collectors.toSet());
+        }
+    }
+
+    @Test
+    public void refusedUploadLeavesTheDocument() throws Exception {
+        upload("guarded-store", "keep.txt", "one").andExpect(status().isOk());
+        var stored = filesUnder("./build/guarded-store");
+
+        // Once a binding covers the namespace, only its subject may create or update documents there.
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
+                        .content("""
+                                apiVersion: rbac.chthonios.org/v1
+                                kind: Role
+                                metadata:
+                                  namespace: guarded-store
+                                  name: document-writer
+                                spec:
+                                  rules:
+                                    - apiGroups: ["iac.chthonios.org"]
+                                      resources: ["Document"]
+                                      verbs: ["create", "update"]
+                                ---
+                                apiVersion: rbac.chthonios.org/v1
+                                kind: RoleBinding
+                                metadata:
+                                  namespace: guarded-store
+                                  name: document-writer
+                                spec:
+                                  subjects:
+                                    - kind: User
+                                      name: someone-else
+                                      apiGroup: rbac.chthonios.org
+                                  roleRef:
+                                    kind: Role
+                                    name: document-writer
+                                    apiGroup: rbac.chthonios.org
+                                """)
+                        .contentType("application/yaml")
+                        .header(IAM_PASSPHRASE, "changeit")
+                        .accept("application/json"))
+                .andExpect(status().isOk());
+        try {
+            // The passphrase may do anything, so the refused upload comes from an ordinary user.
+            var bob = "Basic " + Base64.getEncoder().encodeToString("bob:bobspassword".getBytes(StandardCharsets.UTF_8));
+            upload("guarded-store", "keep.txt", "two", "Authorization", bob).andExpect(status().is4xxClientError());
+            expectDownload("guarded-store", "keep.txt", "one");
+            assertEquals(stored, filesUnder("./build/guarded-store"));
+        } finally {
+            // The test context is shared, so the binding must not outlive this test.
+            deleteRbac("rolebindings", "guarded-store", "document-writer");
+            deleteRbac("roles", "guarded-store", "document-writer");
+        }
+    }
+
+    @Test
+    public void replacedDocumentDownloadsTheNewContent() throws Exception {
+        upload("test-store", "replace.txt", "one").andExpect(status().isOk());
+        var files = filesUnder("./build/test-store").size();
+        upload("test-store", "replace.txt", "two").andExpect(status().isOk());
+        expectDownload("test-store", "replace.txt", "two");
+        assertEquals(files, filesUnder("./build/test-store").size(), "the replaced content is removed");
     }
 
 }
