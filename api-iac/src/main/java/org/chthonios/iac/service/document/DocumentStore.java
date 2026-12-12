@@ -74,8 +74,9 @@ public class DocumentStore {
             }
             case "file" -> {
                 // bridge document into local filestore, return null bytes for crdb resource
-                fileStore.writeFile(store, file, namespace);
-                return createDocument(file, store, namespace,contentType,encoding, bytes) ;
+                var document = createDocument(file, store, namespace,contentType,encoding, bytes);
+                fileStore.writeFile(store, file, document);
+                return document;
             }
             default -> {
                 // crdb saves the document locally, no bridge needed

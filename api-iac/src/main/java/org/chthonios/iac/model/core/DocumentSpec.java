@@ -20,6 +20,10 @@ public class DocumentSpec {
     public Object data;
     /** The size of the document in bytes. */
     public long size;
+    /** The ID of the upload that wrote this document's content; part of its key in a file or MinIO store. */
+    public String contentId;
+    /** The hex SHA-256 digest of the document's content. */
+    public String sha256;
 
     /**
      * Default no-arg constructor for deserialisation.
@@ -155,6 +159,42 @@ public class DocumentSpec {
         this.data = data;
     }
 
+    /**
+     * Returns the ID of the upload that wrote the content.
+     *
+     * @return the content ID, or {@code null} for a document stored at its old location
+     */
+    public String getContentId() {
+        return contentId;
+    }
+
+    /**
+     * Sets the ID of the upload that wrote the content.
+     *
+     * @param contentId the content ID to set
+     */
+    public void setContentId(String contentId) {
+        this.contentId = contentId;
+    }
+
+    /**
+     * Returns the hex SHA-256 digest of the content.
+     *
+     * @return the digest string
+     */
+    public String getSha256() {
+        return sha256;
+    }
+
+    /**
+     * Sets the hex SHA-256 digest of the content.
+     *
+     * @param sha256 the digest string to set
+     */
+    public void setSha256(String sha256) {
+        this.sha256 = sha256;
+    }
+
     @Override
     public String toString() {
         return "DocumentSpec{" +
@@ -164,6 +204,8 @@ public class DocumentSpec {
                 ", data=" + data +
                 ", store=" + store +
                 ", path=" + path +
+                ", contentId=" + contentId +
+                ", sha256=" + sha256 +
                 '}';
     }
 }
