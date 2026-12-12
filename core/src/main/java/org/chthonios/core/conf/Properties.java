@@ -132,6 +132,7 @@ public class Properties {
     public static final String IAC_DATASTORE_ITERATIONS = "${chthonios.service.datastore.namespace.iterations.iac:1}";
     public static final String IAC_DATASOURCE_PROPERTIES_PREFIX = "chthonios.service.iac.db";
     public static final String IAC_DATASTORE_SALT = "${chthonios.service.datastore.namespace.salt.iac:changeit}";
+    public static final String IAC_DOCUMENTS_REPLACED_RETENTION = "${chthonios.service.iac.document.replaced.retention:60s}";
     public static final String IAC_DOCUMENTS_STORE_DEFAULT_MAX_SIZE = "${chthonios.service.iac.document.stores.default.max.size:20000000}";
     public static final String IAC_EXPRESSION_ID = "${chthonios.service.iac.expression.id:IAC - Expression Processor}";
     public static final String IAC_EXPRESSION_URI = "${chthonios.service.iac.expression.uri:direct:expression}";

@@ -19,7 +19,13 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.Map;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -28,6 +34,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
@@ -52,6 +59,11 @@ class DocumentWriterTest {
     org.chthonios.iac.service.document.DocumentStore documents;
     ResourceRepository repository;
     DocumentWriter writer;
+
+    ScheduledExecutorService scheduler;
+
+    /** The deletions waiting for the retention to end. */
+    final Deque<Runnable> pending = new ArrayDeque<>();
 
     /** The document the repository holds. */
     Document current;
@@ -80,7 +92,19 @@ class DocumentWriterTest {
             }
             return current;
         });
-        writer = new DocumentWriter(documents, repository);
+        scheduler = mock(ScheduledExecutorService.class);
+        when(scheduler.schedule(any(Runnable.class), eq(60_000L), eq(TimeUnit.MILLISECONDS))).thenAnswer(i -> {
+            pending.add(i.getArgument(0));
+            return null;
+        });
+        writer = new DocumentWriter(documents, repository, Duration.ofSeconds(60), scheduler);
+    }
+
+    /** Ends the retention of everything replaced so far. */
+    void endRetention() {
+        while (!pending.isEmpty()) {
+            pending.remove().run();
+        }
     }
 
     static MultipartFile file(String content) {
@@ -119,20 +143,111 @@ class DocumentWriterTest {
         writer.write(file("one"), "stored", TEXT, null, accept);
         var old = current;
         writer.write(file("two"), "stored", TEXT, null, accept);
+        endRetention();
         assertEquals("two", text(documents.get(current)));
         assertFalse(documents.exists(old));
+    }
+
+    @Test
+    void replacedBytesStayReadableDuringTheRetention() throws Exception {
+        writer.write(file("one"), "stored", TEXT, null, accept);
+        var old = current;
+        writer.write(file("two"), "stored", TEXT, null, accept);
+        assertEquals("one", text(documents.get(old)));
+        endRetention();
+        assertFalse(documents.exists(old));
+        assertEquals("two", text(documents.get(current)));
+    }
+
+    @Test
+    void anUploadThatFinishesInsideAnotherCannotTakeItsBytes() throws Exception {
+        writer.write(file("zero"), "stored", TEXT, null, accept);
+        var zero = current;
+        // A resource is saved twice. B runs between A's two saves, so it replaces A, and then A is saved again.
+        writer.write(file("A"), "stored", TEXT, null, a -> {
+            current = a;
+            writer.write(file("B"), "stored", TEXT, null, accept);
+            return current = a;
+        });
+        endRetention();
+        assertEquals("A", text(documents.get(current)));
+        assertFalse(documents.exists(zero));
+    }
+
+    @Test
+    void aResourceDeletedDuringTheRetentionDoesNotKeepReplacedBytes() throws Exception {
+        // With a content ID and without one: no resource is not the same as a resource with no content ID.
+        writer.write(file("one"), "stored", TEXT, null, accept);
+        var old = current;
+        writer.write(file("two"), "stored", TEXT, null, accept);
+        current = null;
+        endRetention();
+        assertFalse(documents.exists(old));
+
+        current = legacyDocument("stored", "one");
+        var legacy = current;
+        writer.write(file("two"), "stored", TEXT, null, accept);
+        current = null;
+        endRetention();
+        assertFalse(documents.exists(legacy));
+    }
+
+    @Test
+    void aDocumentFromBeforeThisChangeThatIsStoredAgainKeepsItsBytes() throws Exception {
+        current = legacyDocument("stored", "one");
+        var legacy = current;
+        writer.write(file("two"), "stored", TEXT, null, accept);
+        current = legacy;
+        endRetention();
+        assertEquals("one", text(documents.get(current)));
+    }
+
+    @Test
+    void replacedBytesAreKeptWhenTheRepositoryCannotBeRead() throws Exception {
+        writer.write(file("one"), "stored", TEXT, null, accept);
+        var old = current;
+        writer.write(file("two"), "stored", TEXT, null, accept);
+        doThrow(new IOException("down")).when(repository).queryResource(any(), any(), any(), any());
+        endRetention();
+        assertEquals("one", text(documents.get(old)));
+    }
+
+    @Test
+    void failingToScheduleIsNotAFailedUpload() throws Exception {
+        writer.write(file("one"), "stored", TEXT, null, accept);
+        when(scheduler.schedule(any(Runnable.class), anyLong(), any())).thenThrow(new RejectedExecutionException("stopped"));
+        var result = writer.write(file("two"), "stored", TEXT, null, accept);
+        assertSame(current, result);
+        assertEquals("two", text(documents.get(current)));
+    }
+
+    @Test
+    void pendingDeletionsDoNotDelayShutdown() throws Exception {
+        // A Spring context cached by another test class may have a thread of the same name.
+        var others = Thread.getAllStackTraces().keySet();
+        var own = new DocumentWriter(documents, repository, Duration.ofHours(1));
+        own.write(file("one"), "stored", TEXT, null, accept);
+        own.write(file("two"), "stored", TEXT, null, accept);
+        var thread = Thread.getAllStackTraces().keySet().stream()
+                .filter(t -> t.getName().equals("replaced-documents") && !others.contains(t)).findFirst().orElseThrow();
+        assertTrue(thread.isDaemon());
+        own.destroy();
+        assertTrue(thread.join(Duration.ofSeconds(10)));
+        assertEquals("two", text(documents.get(current)));
     }
 
     @Test
     void aReplacementIsFoundWhateverItsCaseOrPath() throws Exception {
         writer.write(file("a/X.md", "one"), "stored", TEXT, null, accept);
         writer.write(file("b/x.md", "two"), "stored", TEXT, null, accept);
+        endRetention();
         assertEquals("two", text(documents.get(current)));
         assertEquals(1, storedFiles());
 
         current = null;
         writer.write(file("three"), null, TEXT, null, accept);
         writer.write(file("four"), "", TEXT, null, accept);
+        endRetention();
         assertEquals("four", text(documents.get(current)));
         assertEquals(2, storedFiles());
     }
@@ -204,6 +319,7 @@ class DocumentWriterTest {
         current = legacyDocument("stored", "one");
         var legacy = current;
         writer.write(file("two"), "stored", TEXT, null, accept);
+        endRetention();
         assertEquals("two", text(documents.get(current)));
         assertFalse(documents.exists(legacy));
     }
@@ -213,8 +329,10 @@ class DocumentWriterTest {
         // Two resources, but before content IDs both kept their content at default/x.md.
         var unnamed = legacyDocument("", "one");
         current = legacyDocument("default", "one");
-        doReturn(unnamed).when(repository).queryResource("iac.chthonios.org/v1", "Document", "", "x.md");
         writer.write(file("two"), "default", TEXT, null, accept);
+        // The other resource is looked for when the retention ends, not when the upload is made.
+        doReturn(unnamed).when(repository).queryResource("iac.chthonios.org/v1", "Document", "", "x.md");
+        endRetention();
         assertEquals("two", text(documents.get(current)));
         assertEquals("one", text(documents.get(unnamed)));
     }
@@ -224,6 +342,7 @@ class DocumentWriterTest {
         current = legacyDocument("", "one");
         var legacy = current;
         writer.write(file("two"), null, TEXT, null, accept);
+        endRetention();
         assertEquals("two", text(documents.get(current)));
         assertFalse(documents.exists(legacy));
     }
@@ -233,6 +352,7 @@ class DocumentWriterTest {
         writer.write(file("one"), "stored", TEXT, null, accept);
         doThrow(new IOException("busy")).when(documents).delete(any());
         var result = writer.write(file("two"), "stored", TEXT, null, accept);
+        endRetention();
         verify(documents, times(1)).delete(any());
         assertSame(current, result);
         assertEquals("two", text(documents.get(current)));
@@ -244,6 +364,7 @@ class DocumentWriterTest {
         writer.write(file("two"), "elsewhere", TEXT, "UTF-8", accept);
         assertThrows(UnauthorisedAccessException.class, () -> writer.write(file("three"), "elsewhere", TEXT, "UTF-8",
                 d -> { throw new UnauthorisedAccessException("no"); }));
+        endRetention();
         assertEquals("two", text(documents.get(current)));
         assertTrue(documents.exists(current));
         verify(documents, never()).delete(any());

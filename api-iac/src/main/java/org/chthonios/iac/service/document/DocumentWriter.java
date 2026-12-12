@@ -2,28 +2,38 @@ package org.chthonios.iac.service.document;
 
 import org.chthonios.core.lang.ResourceNotFoundException;
 import org.chthonios.iac.model.core.Document;
+import org.chthonios.iac.model.core.DocumentSpec;
 import org.chthonios.iac.model.core.Namespace;
 import org.chthonios.iac.model.core.ResourceMetadata;
 import org.chthonios.iac.service.ResourceRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.DisposableBean;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.time.Duration;
 import java.util.Objects;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+
+import static org.chthonios.core.conf.Properties.IAC_DOCUMENTS_REPLACED_RETENTION;
 
 /**
  * Stores an upload and saves its {@link Document} resource, in an order that never loses a document.
  *
- * <p>The new content is written first, under a key of its own, then the resource is saved, and only
- * then is the replaced content deleted. If the save fails, the new content is deleted instead, unless
- * the stored resource already points to it. When in doubt the content is kept: an unused file is
- * harmless, and a missing one is not.</p>
+ * <p>The new content is written first, under a key of its own, then the resource is saved. The replaced
+ * content is deleted only after a delay, and only if the stored resource doesn't point to it then. If the
+ * save fails, the new content is deleted instead, unless the stored resource already points to it. When in
+ * doubt the content is kept: an unused file is harmless, and a missing one is not.</p>
  *
  * @since 1.0.0
  */
 @Component
-public class DocumentWriter {
+public class DocumentWriter implements DisposableBean {
 
     private static final Logger logger = LoggerFactory.getLogger(DocumentWriter.class);
     private static final String API_VERSION = "iac.chthonios.org/v1";
@@ -31,6 +41,8 @@ public class DocumentWriter {
 
     private final DocumentStore documentStore;
     private final ResourceRepository resourceRepository;
+    private final Duration retention;
+    private final ScheduledExecutorService scheduler;
 
     /** Saves the resource of an uploaded document, which is also where the upload is authorised. */
     @FunctionalInterface
@@ -47,19 +59,31 @@ public class DocumentWriter {
     }
 
     /**
-     * Creates a new {@code DocumentWriter}.
+     * Creates a new {@code DocumentWriter}, which deletes replaced content on a daemon thread of its own.
      *
      * @param documentStore      the store for the content
      * @param resourceRepository the repository used to find the stored document. It checks no permissions,
      *                           so a user who may create documents but not read them can still upload
+     * @param retention          how long replaced content is kept before it is deleted
      */
-    public DocumentWriter(DocumentStore documentStore, ResourceRepository resourceRepository) {
+    @Autowired
+    public DocumentWriter(DocumentStore documentStore, ResourceRepository resourceRepository,
+                          @Value(IAC_DOCUMENTS_REPLACED_RETENTION) Duration retention) {
+        this(documentStore, resourceRepository, retention, Executors.newSingleThreadScheduledExecutor(
+                Thread.ofPlatform().name("replaced-documents").daemon().factory()));
+    }
+
+    /** Creates a writer with the given scheduler; a seam for tests. */
+    DocumentWriter(DocumentStore documentStore, ResourceRepository resourceRepository, Duration retention,
+                   ScheduledExecutorService scheduler) {
         this.documentStore = documentStore;
         this.resourceRepository = resourceRepository;
+        this.retention = retention;
+        this.scheduler = scheduler;
     }
 
     /**
-     * Stores an uploaded file, saves its document resource, and removes the content it replaces.
+     * Stores an uploaded file, saves its document resource, and schedules the removal of the content it replaces.
      *
      * @param file        the multipart upload to store
      * @param namespace   the target namespace
@@ -81,9 +105,15 @@ public class DocumentWriter {
             throw e;
         }
         if (previous != null) {
-            removeReplaced(previous, document);
+            scheduleRemoval(previous);
         }
         return result;
+    }
+
+    /** Stops the scheduler. Pending deletions are dropped, which leaves unused content in the store. */
+    @Override
+    public void destroy() {
+        scheduler.shutdownNow();
     }
 
     /** Deletes the content of an upload whose save failed, unless the stored resource points to it. */
@@ -99,19 +129,52 @@ public class DocumentWriter {
         }
     }
 
-    /** Deletes replaced content. The upload has succeeded by now, so a failure is only logged. */
-    private void removeReplaced(Document previous, Document document) {
+    /**
+     * Schedules the deletion of replaced content. The upload has succeeded by now, so a failure is only logged.
+     *
+     * <p>A resource is saved more than once per upload, so when two uploads of a document overlap, the last
+     * save may point back to content that the other upload replaced. The retention lets those saves finish.</p>
+     */
+    private void scheduleRemoval(Document previous) {
         try {
-            if (documentStore.isExternal(previous)
-                    && !Objects.equals(contentId(previous), contentId(document))
-                    && !isShared(previous)) {
-                documentStore.delete(previous);
+            if (documentStore.isExternal(previous)) {
+                var replaced = locationOnly(previous);
+                scheduler.schedule(() -> removeReplaced(replaced), retention.toMillis(), TimeUnit.MILLISECONDS);
             }
         } catch (Exception e) {
-            logger.warn("Could not remove the replaced content of document {}/{} with content ID {}",
-                    Namespace.normalise(previous.getMetadata().getNamespace()), previous.getMetadata().getName(),
-                    contentId(previous), e);
+            logNotRemoved(previous, e);
         }
+    }
+
+    /** Deletes replaced content, unless a stored resource points to it. If that can't be checked, it is kept. */
+    private void removeReplaced(Document replaced) {
+        try {
+            var stored = stored(replaced.getMetadata());
+            // No resource and a resource without a content ID are different: the second may use the old location.
+            var inUse = stored != null && Objects.equals(contentId(stored), contentId(replaced));
+            if (!inUse && !isShared(replaced)) {
+                documentStore.delete(replaced);
+            }
+        } catch (Exception e) {
+            logNotRemoved(replaced, e);
+        }
+    }
+
+    private static void logNotRemoved(Document replaced, Exception cause) {
+        logger.warn("Could not remove the replaced content of document {}/{} with content ID {}",
+                Namespace.normalise(replaced.getMetadata().getNamespace()), replaced.getMetadata().getName(),
+                contentId(replaced), cause);
+    }
+
+    /** Returns a copy of a document with only what is needed to find its content. */
+    private static Document locationOnly(Document document) {
+        var spec = new DocumentSpec();
+        if (document.getSpec() != null) {
+            spec.setStore(document.getSpec().getStore());
+            spec.setPath(document.getSpec().getPath());
+            spec.setContentId(document.getSpec().getContentId());
+        }
+        return new Document(new ResourceMetadata(document.getMetadata().getName(), document.getMetadata().getNamespace()), spec);
     }
 
     /**

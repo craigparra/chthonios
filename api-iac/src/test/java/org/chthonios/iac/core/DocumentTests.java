@@ -23,6 +23,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.charset.StandardCharsets;
@@ -30,6 +31,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Base64;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import org.springframework.http.MediaType;
 
@@ -317,11 +319,21 @@ public class DocumentTests extends AbstractIacServiceTest {
 
     @Test
     public void replacedDocumentDownloadsTheNewContent() throws Exception {
+        var before = filesUnder("./build/test-store");
         upload("test-store", "replace.txt", "one").andExpect(status().isOk());
-        var files = filesUnder("./build/test-store").size();
+        var replaced = filesUnder("./build/test-store");
+        replaced.removeAll(before);
+        assertEquals(1, replaced.size());
         upload("test-store", "replace.txt", "two").andExpect(status().isOk());
         expectDownload("test-store", "replace.txt", "two");
-        assertEquals(files, filesUnder("./build/test-store").size(), "the replaced content is removed");
+
+        // The replaced content is deleted by the writer's own thread, so wait for it.
+        var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (Files.exists(replaced.iterator().next()) && System.nanoTime() < deadline) {
+            Thread.onSpinWait();
+        }
+        assertFalse(Files.exists(replaced.iterator().next()), "the replaced content is removed");
+        expectDownload("test-store", "replace.txt", "two");
     }
 
 }
