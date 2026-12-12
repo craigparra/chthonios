@@ -425,4 +425,48 @@ public class DocumentTests extends AbstractIacServiceTest {
         expectDownload("test-store", "restored.txt", "two");
     }
 
+    private ResultActions applyDocument(String name, String spec) throws Exception {
+        return apply("application/yaml", """
+                apiVersion: iac.chthonios.org/v1
+                kind: Document
+                metadata:
+                  namespace: test-store
+                  name: %s
+                spec: %s
+                """.formatted(name, spec));
+    }
+
+    /** Expects a document not to read or delete the content of another one, but to be updated and deleted itself. */
+    private void expectNoAccessToAnother(String name, String spec, String other) throws Exception {
+        applyDocument(name, spec).andExpect(status().isOk());
+        mvc.perform(MockMvcRequestBuilders.get("/documents/test-store/" + name)
+                        .header(IAM_PASSPHRASE, "changeit"))
+                .andExpect(status().isBadRequest());
+        applyDocument(name, "{contentType: text/markdown}").andExpect(status().isOk());
+        mvc.perform(MockMvcRequestBuilders.delete("/namespaces/test-store/Document/" + name)
+                        .param("apiVersion", "iac.chthonios.org/v1")
+                        .header(IAM_PASSPHRASE, "changeit")
+                        .accept("application/json"))
+                .andExpect(status().isOk());
+        mvc.perform(MockMvcRequestBuilders.get("/namespaces/test-store/Document/" + name)
+                        .param("apiVersion", "iac.chthonios.org/v1")
+                        .header(IAM_PASSPHRASE, "changeit")
+                        .accept("application/json"))
+                .andExpect(status().isNotFound());
+        expectDownload("test-store", other, "one");
+    }
+
+    @Test
+    public void aPathCannotCompleteTheNameOfAnotherDocument() throws Exception {
+        upload("test-store", "joined-ab.txt", "one").andExpect(status().isOk());
+        var id = objectMapper.readTree(documentJson("test-store", "joined-ab.txt")).at("/spec/contentId").asString();
+        expectNoAccessToAnother("b.txt", "{contentType: text/plain, size: 3, path: joined-a, contentId: " + id + "}", "joined-ab.txt");
+    }
+
+    @Test
+    public void aNameCannotBeTheContentKeyOfAnotherDocument() throws Exception {
+        upload("test-store", "key.txt", "one").andExpect(status().isOk());
+        var id = objectMapper.readTree(documentJson("test-store", "key.txt")).at("/spec/contentId").asString();
+        expectNoAccessToAnother("key.txt." + id, "{contentType: text/plain, size: 3}", "key.txt");
+    }
 }

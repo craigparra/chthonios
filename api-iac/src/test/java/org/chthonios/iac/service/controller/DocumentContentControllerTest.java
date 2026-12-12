@@ -375,6 +375,51 @@ class DocumentContentControllerTest {
     }
 
     @Test
+    void aLegacyDocumentThatIsOutOfReachKeepsItsLocation() throws Exception {
+        legacyDocument("a.txt", "one");
+        stored.get(key("stored", "a.txt")).getSpec().setEncoding("UTF-8");
+        var away = dir.resolveSibling(dir.getFileName() + "-away");
+        Files.move(dir, away);
+        try {
+            apply("a.txt", null);
+            apply("a.txt", new DocumentSpec());
+            save(new Document(new ResourceMetadata("A.TXT", "Stored"), new DocumentSpec()));
+        } finally {
+            Files.move(away, dir);
+        }
+        assertEquals("one", content("a.txt"));
+        var kept = stored("a.txt");
+        assertEquals("stored/a.txt", kept.getMetadata().getNamespace() + "/" + kept.getMetadata().getName());
+        assertEquals("file", kept.getSpec().getStore());
+        assertEquals("folder/", kept.getSpec().getPath());
+        assertEquals(3, kept.getSpec().getSize());
+        assertEquals(TEXT, kept.getSpec().getContentType());
+        assertEquals("UTF-8", kept.getSpec().getEncoding());
+    }
+
+    @Test
+    void yamlCanCorrectALocationThatHoldsNothing() throws Exception {
+        Files.createDirectories(dir.resolve("stored/folder"));
+        Files.writeString(dir.resolve("stored/folder/a.txt"), "one");
+        // Nothing is there, the path is invalid, and the path is invalid with a content ID.
+        for (var id : new String[] {null, "6f0e1f6c-7a0b-4b52-9c4e-0d6f3f6f8a11"}) {
+            for (var path : List.of("elsewhere/", "folder")) {
+                if (id != null && path.endsWith("/")) continue;
+                stored.clear();
+                var wrong = new DocumentSpec(TEXT, null, "file", path, 3, null);
+                wrong.setContentId(id);
+                apply("a.txt", wrong);
+                // An update of something else is still possible, and changes no location.
+                apply("a.txt", new DocumentSpec("text/markdown", null, null, null, 0, null));
+                assertEquals(path, stored("a.txt").getSpec().getPath());
+                apply("a.txt", new DocumentSpec(null, null, null, "folder/", 0, null));
+                assertEquals("one", content("a.txt"));
+                assertEquals("text/markdown", stored("a.txt").getSpec().getContentType());
+            }
+        }
+    }
+
+    @Test
     void aDocumentDeletedSinceItWasFoundIsNotUpdated() {
         // The resource service then creates it instead, which is authorised as a create.
         assertThrows(ResourceNotFoundException.class, () -> controller.updateResource(

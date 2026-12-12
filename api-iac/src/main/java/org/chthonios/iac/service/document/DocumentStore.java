@@ -123,6 +123,23 @@ public class DocumentStore {
         return isExternal(getDocumentStore(document));
     }
 
+    /**
+     * Tells whether the content of a document can be kept where the document says. YAML can give any location.
+     *
+     * @param document the document
+     * @return {@code false} if its location in a file or MinIO store is invalid, so that it has no content there
+     */
+    public boolean hasValidLocation (Document document) {
+        try {
+            if (isExternal(document)) {
+                DocumentLocation.of(document);
+            }
+            return true;
+        } catch (BadRequestException e) {
+            return false;
+        }
+    }
+
     private static boolean isExternal(org.chthonios.iac.model.core.DocumentStore store) {
         return "minio".equalsIgnoreCase(store.getType()) || "file".equalsIgnoreCase(store.getType());
     }
@@ -204,13 +221,16 @@ public class DocumentStore {
     }
 
     /**
-     * Deletes a document from its backing store.
+     * Deletes a document from its backing store. Nothing is deleted if the document's location is invalid.
      *
      * @param object the document resource or raw object convertible to {@link Document}
      * @throws Exception if the deletion fails
      */
     public void delete (Object object) throws Exception {
         var document = getDocument(object);
+        if (!hasValidLocation(document)) {
+            return;
+        }
         var store = getDocumentStore(getDocument(document));
         switch (store.getType().toLowerCase()) {
             case "minio" -> {

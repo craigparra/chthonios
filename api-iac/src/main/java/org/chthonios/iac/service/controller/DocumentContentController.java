@@ -14,7 +14,11 @@ import org.chthonios.iac.service.document.DocumentWriter;
  *
  * <p>Only an upload, or an update that holds its content inline, changes the content. Any other update, such as
  * applying YAML again, keeps the stored content, whatever location the update gives. Otherwise older YAML would
- * lose the content or bring back content that was replaced. A document without content is updated as given.</p>
+ * lose the content or bring back content that was replaced. If no content is found, the update can give another
+ * location, and what it leaves out is kept, as the store may only be out of reach.</p>
+ *
+ * <p>When an update with inline content replaces content in a file or MinIO store, the replaced content is not
+ * deleted from the store.</p>
  *
  * @since 1.0.0
  */
@@ -52,8 +56,9 @@ public class DocumentContentController extends DelegatingController {
         if (!documentWriter.isWriting(document) && !isInline(document)) {
             var stored = (Document) resourceRepository.queryResource(getApiVersion(), getKind(),
                     document.getMetadata().getNamespace(), document.getMetadata().getName());
-            if (hasContent(stored)) {
-                keepContent(stored, document);
+            var hasContent = hasContent(stored);
+            if (hasContent || documentStore.isExternal(stored)) {
+                keepContent(stored, document, hasContent);
             }
         }
         return document;
@@ -66,11 +71,15 @@ public class DocumentContentController extends DelegatingController {
 
     /** Tells whether a document has content. An upload's counts even when its store can't find it at the moment. */
     private boolean hasContent(Document document) throws Exception {
-        return (document.getSpec() != null && document.getSpec().getContentId() != null) || documentStore.exists(document);
+        return documentStore.hasValidLocation(document)
+                && ((document.getSpec() != null && document.getSpec().getContentId() != null) || documentStore.exists(document));
     }
 
-    /** Gives a document the content of the stored one, and the content type and encoding if it has none. */
-    private static void keepContent(Document stored, Document document) {
+    /**
+     * Gives a document the content of the stored one, and the content type and encoding if it has none. If the
+     * stored content wasn't found, the document keeps the location it gives.
+     */
+    private static void keepContent(Document stored, Document document, boolean found) {
         // The location includes the namespace and name, which the repository finds in any case.
         document.getMetadata().setNamespace(stored.getMetadata().getNamespace());
         document.getMetadata().setName(stored.getMetadata().getName());
@@ -81,17 +90,25 @@ public class DocumentContentController extends DelegatingController {
             document.setSpec(new DocumentSpec());
         }
         var to = document.getSpec();
-        to.setStore(from.getStore());
-        to.setPath(from.getPath());
-        to.setContentId(from.getContentId());
-        to.setSha256(from.getSha256());
-        to.setSize(from.getSize());
-        to.setData(from.getData());
+        if (found || to.getStore() == null) {
+            to.setStore(from.getStore());
+        }
+        if (found || to.getPath() == null) {
+            to.setPath(from.getPath());
+        }
+        if (found || to.getSize() == 0) {
+            to.setSize(from.getSize());
+        }
+        if (found) {
+            to.setContentId(from.getContentId());
+            to.setSha256(from.getSha256());
+            to.setData(from.getData());
+        }
         if (StringUtils.isEmpty(to.getContentType())) {
             to.setContentType(from.getContentType());
         }
         // Inline data can only be read with the encoding it was stored with.
-        if (StringUtils.isEmpty(to.getEncoding()) || from.getData() != null) {
+        if (StringUtils.isEmpty(to.getEncoding()) || (found && from.getData() != null)) {
             to.setEncoding(from.getEncoding());
         }
     }

@@ -419,4 +419,18 @@ class DocumentWriterTest {
             return current = d;
         });
     }
+
+    @Test
+    void replacingADocumentThatPointedAtAnotherKeepsTheOther() throws Exception {
+        Files.createDirectories(dir.resolve("stored"));
+        Files.writeString(dir.resolve("stored/ax.md"), "other");
+        var spec = new DocumentSpec();
+        spec.setStore("file");
+        spec.setPath("a");
+        current = new Document(new ResourceMetadata("x.md", "stored"), spec);
+        writer.write(file("one"), "stored", TEXT, null, accept);
+        endRetention();
+        assertEquals("one", text(documents.get(current)));
+        assertEquals("other", Files.readString(dir.resolve("stored/ax.md")));
+    }
 }
