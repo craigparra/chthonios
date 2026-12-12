@@ -265,7 +265,10 @@ public class DocumentsApi extends AbstractResourceApi {
 
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(new MediaType(contentType.split("/")[0], contentType.split("/")[1]));
-        headers.setContentLength(size);
+        // A document created through YAML may not give its size, and a length of 0 would cut off its content.
+        if (size > 0) {
+            headers.setContentLength(size);
+        }
 
         if (down != null) {
             ContentDisposition contentDisposition = ContentDisposition.builder("attachment")

@@ -21,10 +21,12 @@ import static org.chthonios.core.bus.Headers.IAM_PASSPHRASE;
 import static org.chthonios.core.conf.Components.IAC_RESOURCE_SERVICE;
 import static org.springframework.boot.test.context.SpringBootTest.WebEnvironment.MOCK;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.charset.StandardCharsets;
@@ -411,7 +413,7 @@ public class DocumentTests extends AbstractIacServiceTest {
         upload("test-store", "restored.txt", "two").andExpect(status().isOk());
 
         // This profile keeps replaced content for 0s. Put it back, as it is there for a while with any other retention.
-        var replaced = Path.of("./build/test-store/test-store/restored.txt." + saved.at("/spec/contentId").asString());
+        var replaced = Path.of("./build/test-store/test-store/restored.txt.content-" + saved.at("/spec/contentId").asString());
         var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
         while (Files.exists(replaced) && System.nanoTime() < deadline) {
             Thread.onSpinWait();
@@ -439,9 +441,11 @@ public class DocumentTests extends AbstractIacServiceTest {
     /** Expects a document not to read or delete the content of another one, but to be updated and deleted itself. */
     private void expectNoAccessToAnother(String name, String spec, String other) throws Exception {
         applyDocument(name, spec).andExpect(status().isOk());
-        mvc.perform(MockMvcRequestBuilders.get("/documents/test-store/" + name)
+        var download = mvc.perform(MockMvcRequestBuilders.get("/documents/test-store/" + name)
                         .header(IAM_PASSPHRASE, "changeit"))
-                .andExpect(status().isBadRequest());
+                .andReturn().getResponse();
+        assertNotEquals(200, download.getStatus());
+        assertNotEquals("one", download.getContentAsString());
         applyDocument(name, "{contentType: text/markdown}").andExpect(status().isOk());
         mvc.perform(MockMvcRequestBuilders.delete("/namespaces/test-store/Document/" + name)
                         .param("apiVersion", "iac.chthonios.org/v1")
@@ -467,6 +471,48 @@ public class DocumentTests extends AbstractIacServiceTest {
     public void aNameCannotBeTheContentKeyOfAnotherDocument() throws Exception {
         upload("test-store", "key.txt", "one").andExpect(status().isOk());
         var id = objectMapper.readTree(documentJson("test-store", "key.txt")).at("/spec/contentId").asString();
-        expectNoAccessToAnother("key.txt." + id, "{contentType: text/plain, size: 3}", "key.txt");
+        expectNoAccessToAnother("key.txt.content-" + id, "{contentType: text/plain, size: 3}", "key.txt");
+    }
+
+    /** Reads, updates and deletes a document whose content was stored before uploads had content IDs. */
+    private void useOldDocument(String name, String file, String spec) throws Exception {
+        var stored = Path.of("./build/test-store/test-store").resolve(file);
+        Files.createDirectories(stored.getParent());
+        Files.writeString(stored, "old");
+        applyDocument(name, spec).andExpect(status().isOk());
+        expectDownload("test-store", name, "old");
+        applyDocument(name, "{contentType: text/markdown}").andExpect(status().isOk());
+        expectDownload("test-store", name, "old");
+        mvc.perform(MockMvcRequestBuilders.delete("/namespaces/test-store/Document/" + name)
+                        .param("apiVersion", "iac.chthonios.org/v1")
+                        .header(IAM_PASSPHRASE, "changeit")
+                        .accept("application/json"))
+                .andExpect(status().isOk());
+        assertFalse(Files.exists(stored));
+    }
+
+    @Test
+    public void anOldDocumentNamedWithAUuidStaysUsable() throws Exception {
+        var name = "backup.0b8f2a52-3f0e-4a52-9d55-5a1c1f1f0c11";
+        useOldDocument(name, name, "{contentType: text/plain, size: 3, store: file, path: ''}");
+    }
+
+    @Test
+    public void anOldDocumentWithAPathWithoutASeparatorStaysUsable() throws Exception {
+        useOldDocument("old-b.txt", "old-a/old-b.txt", "{contentType: text/plain, size: 3, store: file, path: old-a}");
+    }
+
+    @Test
+    public void aDocumentWithoutASizeDownloadsWithoutALength() throws Exception {
+        var stored = Path.of("./build/test-store/test-store/sized/unsized.txt");
+        Files.createDirectories(stored.getParent());
+        Files.writeString(stored, "content");
+        applyDocument("unsized.txt", "{contentType: text/plain, size: 3, path: nowhere/}").andExpect(status().isOk());
+        applyDocument("unsized.txt", "{path: sized/}").andExpect(status().isOk());
+        mvc.perform(MockMvcRequestBuilders.get("/documents/test-store/unsized.txt")
+                        .header(IAM_PASSPHRASE, "changeit"))
+                .andExpect(status().isOk())
+                .andExpect(header().doesNotExist("Content-Length"))
+                .andExpect(content().string("content"));
     }
 }

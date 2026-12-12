@@ -233,7 +233,7 @@ public class ResourceIndexTests extends AbstractIacServiceTest {
         upload("test-store", "reindexed.txt", "one".getBytes(StandardCharsets.UTF_8));
         var old = row(IAC, "document", "test-store", "reindexed.txt");
         var replaced = (DocumentSpec) repository.mapRowToResource(old).getSpec();
-        var replacedFile = Path.of("./build/test-store/test-store/reindexed.txt." + replaced.getContentId());
+        var replacedFile = Path.of("./build/test-store/test-store/reindexed.txt.content-" + replaced.getContentId());
         assertTrue(Files.exists(replacedFile));
         upload("test-store", "reindexed.txt", "two".getBytes(StandardCharsets.UTF_8));
         var current = (DocumentSpec) repository.mapRowToResource(row(IAC, "document", "test-store", "reindexed.txt")).getSpec();

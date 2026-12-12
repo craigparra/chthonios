@@ -90,14 +90,15 @@ public class DocumentContentController extends DelegatingController {
             document.setSpec(new DocumentSpec());
         }
         var to = document.getSpec();
+        // The size belongs to the content, so it isn't kept for another location.
+        if (found || (to.getSize() == 0 && !givesAnotherLocation(to, from))) {
+            to.setSize(from.getSize());
+        }
         if (found || to.getStore() == null) {
             to.setStore(from.getStore());
         }
         if (found || to.getPath() == null) {
             to.setPath(from.getPath());
-        }
-        if (found || to.getSize() == 0) {
-            to.setSize(from.getSize());
         }
         if (found) {
             to.setContentId(from.getContentId());
@@ -111,5 +112,11 @@ public class DocumentContentController extends DelegatingController {
         if (StringUtils.isEmpty(to.getEncoding()) || (found && from.getData() != null)) {
             to.setEncoding(from.getEncoding());
         }
+    }
+
+    private static boolean givesAnotherLocation(DocumentSpec to, DocumentSpec from) {
+        return (to.getStore() != null && !to.getStore().equals(from.getStore()))
+                || (to.getPath() != null && !to.getPath().equals(from.getPath()))
+                || (to.getContentId() != null && !to.getContentId().equals(from.getContentId()));
     }
 }

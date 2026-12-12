@@ -367,7 +367,7 @@ class DocumentContentControllerTest {
     @Test
     void uploadedContentThatIsOutOfReachKeepsItsLocation() throws Exception {
         var uploaded = upload("a.txt", "one").getSpec();
-        var bytes = dir.resolve("stored/a.txt." + uploaded.getContentId());
+        var bytes = dir.resolve("stored/a.txt.content-" + uploaded.getContentId());
         Files.delete(bytes);
         apply("a.txt", new DocumentSpec());
         Files.writeString(bytes, "one");
@@ -402,20 +402,41 @@ class DocumentContentControllerTest {
         Files.createDirectories(dir.resolve("stored/folder"));
         Files.writeString(dir.resolve("stored/folder/a.txt"), "one");
         // Nothing is there, the path is invalid, and the path is invalid with a content ID.
-        for (var id : new String[] {null, "6f0e1f6c-7a0b-4b52-9c4e-0d6f3f6f8a11"}) {
-            for (var path : List.of("elsewhere/", "folder")) {
-                if (id != null && path.endsWith("/")) continue;
-                stored.clear();
-                var wrong = new DocumentSpec(TEXT, null, "file", path, 3, null);
-                wrong.setContentId(id);
-                apply("a.txt", wrong);
-                // An update of something else is still possible, and changes no location.
-                apply("a.txt", new DocumentSpec("text/markdown", null, null, null, 0, null));
-                assertEquals(path, stored("a.txt").getSpec().getPath());
-                apply("a.txt", new DocumentSpec(null, null, null, "folder/", 0, null));
-                assertEquals("one", content("a.txt"));
-                assertEquals("text/markdown", stored("a.txt").getSpec().getContentType());
-            }
+        var missing = new DocumentSpec(TEXT, null, "file", "elsewhere/", 5, null);
+        var invalid = new DocumentSpec(TEXT, null, "file", "../folder/", 5, null);
+        var invalidWithId = copy(invalid);
+        invalidWithId.setContentId("6f0e1f6c-7a0b-4b52-9c4e-0d6f3f6f8a11");
+        for (var wrong : List.of(missing, invalid, invalidWithId)) {
+            stored.clear();
+            apply("a.txt", wrong);
+            // An update of something else is still possible, and changes no location.
+            apply("a.txt", new DocumentSpec("text/markdown", null, null, null, 0, null));
+            assertEquals(wrong.getPath(), stored("a.txt").getSpec().getPath());
+            assertEquals(5, stored("a.txt").getSpec().getSize());
+            // The size was that of other content.
+            apply("a.txt", new DocumentSpec(null, null, null, "folder/", 0, null));
+            assertEquals("one", content("a.txt"));
+            assertEquals(0, stored("a.txt").getSpec().getSize());
+            assertEquals("text/markdown", stored("a.txt").getSpec().getContentType());
+        }
+    }
+
+    @Test
+    void theStoredSizeIsOnlyKeptWithTheStoredLocation() throws Exception {
+        var wrong = new DocumentSpec(TEXT, null, "file", "elsewhere/", 5, null);
+        var withId = new DocumentSpec();
+        withId.setContentId("6f0e1f6c-7a0b-4b52-9c4e-0d6f3f6f8a11");
+        var sizes = new HashMap<DocumentSpec, Long>();
+        sizes.put(new DocumentSpec(null, null, "file", "elsewhere/", 0, null), 5L);
+        sizes.put(new DocumentSpec(null, null, "other", null, 0, null), 0L);
+        sizes.put(new DocumentSpec(null, null, null, "", 0, null), 0L);
+        sizes.put(new DocumentSpec(null, null, null, "", 7, null), 7L);
+        sizes.put(withId, 0L);
+        for (var entry : sizes.entrySet()) {
+            stored.clear();
+            apply("a.txt", wrong);
+            apply("a.txt", entry.getKey());
+            assertEquals(entry.getValue(), stored("a.txt").getSpec().getSize(), entry.getKey().toString());
         }
     }
 

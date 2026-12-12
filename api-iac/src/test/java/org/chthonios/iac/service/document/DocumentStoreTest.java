@@ -102,7 +102,7 @@ class DocumentStoreTest {
     @Test
     void aFileNamedLikeAnotherDocumentsKeyCanBeUploaded() throws Exception {
         var a = documents.put(file("x.md", "one"), "stored", "text/markdown", null);
-        var b = documents.put(file("x.md." + a.getSpec().getContentId(), "two"), "stored", "text/markdown", null);
+        var b = documents.put(file("x.md.content-" + a.getSpec().getContentId(), "two"), "stored", "text/markdown", null);
         documents.delete(b);
         assertFalse(documents.exists(b));
         assertTrue(documents.exists(a));
@@ -111,7 +111,7 @@ class DocumentStoreTest {
     @Test
     void deletingADocumentWithAnInvalidLocationTouchesNoFile() throws Exception {
         var a = documents.put(file("x.md", "one"), "stored", "text/markdown", null);
-        documents.delete(DocumentLocationTest.document("stored", "", "x.md." + a.getSpec().getContentId(), null));
+        documents.delete(DocumentLocationTest.document("stored", "", "x.md.content-" + a.getSpec().getContentId(), null));
         documents.delete(DocumentLocationTest.document("stored", "../stored/", "x.md", a.getSpec().getContentId()));
         assertTrue(documents.exists(a));
     }

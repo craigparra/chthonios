@@ -11,9 +11,9 @@ import java.util.regex.Pattern;
  * Works out where a {@link Document}'s content is kept in a file or MinIO store.
  *
  * <p>A document with a content ID is kept under a key of its own,
- * {@code <namespace>/<path><name>.<contentId>}, so that an upload that is refused cannot damage
+ * {@code <namespace>/<path><name>.content-<contentId>}, so that an upload that is refused cannot damage
  * an existing document. A document without one is kept at its old location,
- * {@code <namespace>/<path><name>}.</p>
+ * {@code <namespace>/<path><name>}. The path is a folder, with or without a {@code /} at its end.</p>
  *
  * <p>Within a namespace a key belongs to one document name, so that no document can read or delete the
  * content of another.</p>
@@ -22,9 +22,13 @@ import java.util.regex.Pattern;
  */
 final class DocumentLocation {
 
+    /** Comes between the name and the content ID. */
+    private static final String ID_SUFFIX = ".content-";
+
     /** A name that looks like the key of a document with a content ID. Some stores ignore case. */
     private static final Pattern NAME_WITH_ID = Pattern.compile(
-            ".*\\.\\p{XDigit}{8}(-\\p{XDigit}{4}){3}-\\p{XDigit}{12}", Pattern.DOTALL);
+            ".*" + Pattern.quote(ID_SUFFIX) + "\\p{XDigit}{8}(-\\p{XDigit}{4}){3}-\\p{XDigit}{12}",
+            Pattern.DOTALL | Pattern.CASE_INSENSITIVE);
 
     private DocumentLocation() {
     }
@@ -34,9 +38,9 @@ final class DocumentLocation {
      *
      * @param document the document whose location is wanted
      * @return the key, relative to the store's folder or bucket
-     * @throws BadRequestException if the path is absolute or doesn't end in {@code /}, a segment of the namespace,
-     *                             path or name is {@code ..} or {@code .}, the name contains {@code /}, the content ID
-     *                             is not a UUID, or there is none and the name ends in {@code .} and a UUID
+     * @throws BadRequestException if the path is absolute, a segment of the namespace, path or name is {@code ..} or
+     *                             {@code .}, the name contains {@code /}, the content ID is not a UUID, or there is none
+     *                             and the name ends in {@code .content-} and a UUID
      */
     static String of(Document document) throws BadRequestException {
         var namespace = Namespace.normalise(document.getMetadata().getNamespace());
@@ -47,7 +51,7 @@ final class DocumentLocation {
             throw new BadRequestException("Document path must be relative: " + path);
         }
         if (!path.isEmpty() && !path.endsWith("/")) {
-            throw new BadRequestException("Document path must end in /: " + path);
+            path += "/";
         }
         if (name == null || name.isEmpty() || name.contains("/") || name.equals("..") || name.equals(".")) {
             throw new BadRequestException("Invalid document name: " + name);
@@ -66,7 +70,7 @@ final class DocumentLocation {
             return location;
         }
         try {
-            return location + "." + UUID.fromString(contentId);
+            return location + ID_SUFFIX + UUID.fromString(contentId);
         } catch (IllegalArgumentException e) {
             throw new BadRequestException("Invalid content ID: " + contentId);
         }

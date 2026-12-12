@@ -26,7 +26,7 @@ class DocumentLocationTest {
     @Test
     void aDocumentWithAnIdHasItsOwnKey() throws Exception {
         var id = "0b8f2a52-3f0e-4a52-9d55-5a1c1f1f0c11";
-        assertEquals("docs/a/b/x.md." + id, DocumentLocation.of(document("docs", "a/b/", "x.md", id)));
+        assertEquals("docs/a/b/x.md.content-" + id, DocumentLocation.of(document("docs", "a/b/", "x.md", id)));
     }
 
     @Test
@@ -36,7 +36,7 @@ class DocumentLocationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"../", "a/../../", "/etc/", "./", "a/./b/"})
+    @ValueSource(strings = {"../", "..", "a/..", "/etc", "a/../../", "/etc/", "./", "a/./b/"})
     void aPathCannotLeaveTheNamespace(String path) {
         assertThrows(BadRequestException.class, () -> DocumentLocation.of(document("docs", path, "x.md", null)));
     }
@@ -49,25 +49,26 @@ class DocumentLocationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"a", "a/b"})
-    void aPathMustEndInASeparator(String path) {
-        // Otherwise b.txt with the path "a" would have the key of ab.txt.
+    @ValueSource(strings = {"a", "a/"})
+    void aPathIsAFolderWithOrWithoutASeparator(String path) throws Exception {
+        // So b.txt with the path "a" never has the key of ab.txt.
         var id = "0b8f2a52-3f0e-4a52-9d55-5a1c1f1f0c11";
-        assertThrows(BadRequestException.class, () -> DocumentLocation.of(document("docs", path, "b.txt", null)));
-        assertThrows(BadRequestException.class, () -> DocumentLocation.of(document("docs", path, "b.txt", id)));
+        assertEquals("docs/a/b.txt", DocumentLocation.of(document("docs", path, "b.txt", null)));
+        assertEquals("docs/a/b.txt.content-" + id, DocumentLocation.of(document("docs", path, "b.txt", id)));
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"x.md.0b8f2a52-3f0e-4a52-9d55-5a1c1f1f0c11", "X.MD.0B8F2A52-3F0E-4A52-9D55-5A1C1F1F0C11"})
+    @ValueSource(strings = {"x.md.content-0b8f2a52-3f0e-4a52-9d55-5a1c1f1f0c11", "X.MD.CONTENT-0B8F2A52-3F0E-4A52-9D55-5A1C1F1F0C11"})
     void aNameThatLooksLikeAnUploadsKeyNeedsAnIdOfItsOwn(String name) throws Exception {
         assertThrows(BadRequestException.class, () -> DocumentLocation.of(document("docs", "", name, null)));
         var id = "6f0e1f6c-7a0b-4b52-9c4e-0d6f3f6f8a11";
-        assertEquals("docs/" + name + "." + id, DocumentLocation.of(document("docs", "", name, id)));
+        assertEquals("docs/" + name + ".content-" + id, DocumentLocation.of(document("docs", "", name, id)));
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"0b8f2a52-3f0e-4a52-9d55-5a1c1f1f0c11", "0b8f2a52-3f0e-4a52-9d55-5a1c1f1f0c11.md", "x.1-2-3-4-5"})
-    void aNameThatOnlyHoldsAnIdKeepsItsOldLocation(String name) throws Exception {
+    @ValueSource(strings = {"backup.0b8f2a52-3f0e-4a52-9d55-5a1c1f1f0c11", "0b8f2a52-3f0e-4a52-9d55-5a1c1f1f0c11",
+            "x.content-0b8f2a52-3f0e-4a52-9d55-5a1c1f1f0c11.md", "x.content-1-2-3-4-5", "x.content-"})
+    void anyOtherNameKeepsItsOldLocation(String name) throws Exception {
         assertEquals("docs/" + name, DocumentLocation.of(document("docs", "", name, null)));
     }
 }

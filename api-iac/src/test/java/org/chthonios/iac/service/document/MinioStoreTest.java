@@ -52,7 +52,7 @@ class MinioStoreTest {
 
     @Test
     void everyOperationUsesTheDocumentsOwnKey() throws Exception {
-        var key = "docs/x.md." + ID_1;
+        var key = "docs/x.md.content-" + ID_1;
         minio.putDocument(store, file("one"), d);
         minio.getDocument(store, d);
         minio.removeDocument(store, d);
