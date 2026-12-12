@@ -1,5 +1,6 @@
 package org.chthonios.iac.service.controller;
 
+import org.apache.commons.lang3.StringUtils;
 import org.chthonios.iac.model.core.Document;
 import org.chthonios.iac.model.core.DocumentSpec;
 import org.chthonios.iac.model.core.Resource;
@@ -9,11 +10,11 @@ import org.chthonios.iac.service.document.DocumentStore;
 import org.chthonios.iac.service.document.DocumentWriter;
 
 /**
- * Decorator controller that lets only an upload change where the content of a {@code Document} is kept.
+ * Decorator controller that keeps the content of a stored {@code Document} when the document is updated.
  *
- * <p>Any other update of a document in a file or MinIO store, such as applying its YAML again, keeps the
- * location, hash and size of the stored content, whatever the update says. Otherwise older YAML would lose the
- * content or bring back content that was replaced. An update that holds its content inline is saved as it is.</p>
+ * <p>Only an upload, or an update that holds its content inline, changes the content. Any other update, such as
+ * applying YAML again, keeps the stored content, whatever location the update gives. Otherwise older YAML would
+ * lose the content or bring back content that was replaced. A document without content is updated as given.</p>
  *
  * @since 1.0.0
  */
@@ -51,7 +52,7 @@ public class DocumentContentController extends DelegatingController {
         if (!documentWriter.isWriting(document) && !isInline(document)) {
             var stored = (Document) resourceRepository.queryResource(getApiVersion(), getKind(),
                     document.getMetadata().getNamespace(), document.getMetadata().getName());
-            if (documentStore.isExternal(stored)) {
+            if (hasContent(stored)) {
                 keepContent(stored, document);
             }
         }
@@ -63,12 +64,18 @@ public class DocumentContentController extends DelegatingController {
         return !documentStore.isExternal(document) && document.getSpec() != null && document.getSpec().getData() != null;
     }
 
-    /** Makes a document point to the content of the stored one. */
+    /** Tells whether a document has content. An upload's counts even when its store can't find it at the moment. */
+    private boolean hasContent(Document document) throws Exception {
+        return (document.getSpec() != null && document.getSpec().getContentId() != null) || documentStore.exists(document);
+    }
+
+    /** Gives a document the content of the stored one, and the content type and encoding if it has none. */
     private static void keepContent(Document stored, Document document) {
         // The location includes the namespace and name, which the repository finds in any case.
         document.getMetadata().setNamespace(stored.getMetadata().getNamespace());
         document.getMetadata().setName(stored.getMetadata().getName());
 
+        // A document from before content IDs can have content without a spec.
         var from = stored.getSpec() != null ? stored.getSpec() : new DocumentSpec();
         if (document.getSpec() == null) {
             document.setSpec(new DocumentSpec());
@@ -79,5 +86,13 @@ public class DocumentContentController extends DelegatingController {
         to.setContentId(from.getContentId());
         to.setSha256(from.getSha256());
         to.setSize(from.getSize());
+        to.setData(from.getData());
+        if (StringUtils.isEmpty(to.getContentType())) {
+            to.setContentType(from.getContentType());
+        }
+        // Inline data can only be read with the encoding it was stored with.
+        if (StringUtils.isEmpty(to.getEncoding()) || from.getData() != null) {
+            to.setEncoding(from.getEncoding());
+        }
     }
 }

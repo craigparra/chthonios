@@ -290,18 +290,88 @@ class DocumentContentControllerTest {
     }
 
     @Test
-    void yamlForAnInlineDocumentIsSavedAsItIs() throws Exception {
+    void yamlWithInlineContentReplacesAnInlineDocument() throws Exception {
         file.setMatchPattern("elsewhere");
         upload("a.txt", "one");
         apply("a.txt", inline("two"));
         assertEquals("two", content("a.txt"));
+    }
 
-        var claim = new DocumentSpec();
-        claim.setStore("file");
-        claim.setPath("folder/");
-        apply("a.txt", claim);
-        assertEquals("file", stored("a.txt").getSpec().getStore());
-        assertEquals("folder/", stored("a.txt").getSpec().getPath());
+    @Test
+    void yamlFromBeforeASwitchToInlineKeepsTheInlineContent() throws Exception {
+        var external = upload("folder/a.txt", "one");
+        file.setMatchPattern("elsewhere");
+        var inline = upload("a.txt", "two").getSpec();
+        save(external);
+        assertEquals("two", content("a.txt"));
+        var kept = stored("a.txt").getSpec();
+        assertEquals("default", kept.getStore());
+        assertEquals("", kept.getPath());
+        assertNull(kept.getContentId());
+        assertEquals(inline.getSha256(), kept.getSha256());
+        assertEquals("UTF-8", kept.getEncoding());
+    }
+
+    @Test
+    void yamlWithoutContentKeepsAnInlineDocument() throws Exception {
+        file.setMatchPattern("elsewhere");
+        upload("a.txt", "one");
+        apply("a.txt", null);
+        assertEquals("one", content("a.txt"));
+        apply("a.txt", new DocumentSpec());
+        assertEquals("one", content("a.txt"));
+        assertEquals(TEXT, stored("a.txt").getSpec().getContentType());
+    }
+
+    @Test
+    void yamlCannotChangeHowKeptInlineDataIsDecoded() throws Exception {
+        apply("a.txt", new DocumentSpec(TEXT, "base64", "default", "", 3, "b25l"));
+        var spec = new DocumentSpec();
+        spec.setEncoding("UTF-8");
+        apply("a.txt", spec);
+        assertEquals("one", content("a.txt"));
+    }
+
+    @Test
+    void yamlKeepsTheTypeAndEncodingItDoesNotGive() throws Exception {
+        upload("a.txt", "one");
+        stored.get(key("stored", "a.txt")).getSpec().setEncoding("UTF-8");
+        apply("a.txt", null);
+        assertEquals(TEXT, stored("a.txt").getSpec().getContentType());
+        assertEquals("UTF-8", stored("a.txt").getSpec().getEncoding());
+        apply("a.txt", new DocumentSpec("text/markdown", "base64", null, null, 0, null));
+        assertEquals("text/markdown", stored("a.txt").getSpec().getContentType());
+        assertEquals("base64", stored("a.txt").getSpec().getEncoding());
+        assertEquals("one", content("a.txt"));
+    }
+
+    @Test
+    void yamlCanSetTheContentOfADocumentWithoutAny() throws Exception {
+        // In a namespace of the file store, and then of the inline store.
+        for (var pattern : List.of("stored", "elsewhere")) {
+            file.setMatchPattern(pattern);
+            stored.clear();
+            apply("a.txt", null);
+            apply("a.txt", inline("one"));
+            assertEquals("one", content("a.txt"));
+
+            stored.clear();
+            Files.createDirectories(dir.resolve("stored/folder"));
+            Files.writeString(dir.resolve("stored/folder/a.txt"), "two");
+            apply("a.txt", new DocumentSpec());
+            apply("a.txt", new DocumentSpec(TEXT, null, "file", "folder/", 3, null));
+            assertEquals("two", content("a.txt"));
+        }
+    }
+
+    @Test
+    void uploadedContentThatIsOutOfReachKeepsItsLocation() throws Exception {
+        var uploaded = upload("a.txt", "one").getSpec();
+        var bytes = dir.resolve("stored/a.txt." + uploaded.getContentId());
+        Files.delete(bytes);
+        apply("a.txt", new DocumentSpec());
+        Files.writeString(bytes, "one");
+        assertEquals("one", content("a.txt"));
     }
 
     @Test

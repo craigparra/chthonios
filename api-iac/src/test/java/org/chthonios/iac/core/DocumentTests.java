@@ -372,6 +372,38 @@ public class DocumentTests extends AbstractIacServiceTest {
         assertEquals("yes", objectMapper.readTree(documentJson("test-store", "again.txt")).at("/metadata/labels/reviewed").asString());
     }
 
+    private void expectContentAndTypeAfterApplying(String name, String spec, String type) throws Exception {
+        upload("test-store", name, "one").andExpect(status().isOk());
+        apply("application/yaml", """
+                apiVersion: iac.chthonios.org/v1
+                kind: Document
+                metadata:
+                  namespace: test-store
+                  name: %s
+                %s
+                """.formatted(name, spec)).andExpect(status().isOk());
+        mvc.perform(MockMvcRequestBuilders.get("/documents/test-store/" + name)
+                        .header(IAM_PASSPHRASE, "changeit"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(type))
+                .andExpect(content().string("one"));
+    }
+
+    @Test
+    public void yamlWithoutASpecKeepsTheContentAndItsType() throws Exception {
+        expectContentAndTypeAfterApplying("no-spec.txt", "", "text/plain");
+    }
+
+    @Test
+    public void yamlWithAnEmptySpecKeepsTheContentAndItsType() throws Exception {
+        expectContentAndTypeAfterApplying("empty-spec.txt", "spec: {}", "text/plain");
+    }
+
+    @Test
+    public void yamlWithAnotherContentTypeChangesOnlyTheType() throws Exception {
+        expectContentAndTypeAfterApplying("other-type.txt", "spec: {contentType: text/markdown}", "text/markdown");
+    }
+
     @Test
     public void yamlFromBeforeAReplacementKeepsTheCurrentContent() throws Exception {
         upload("test-store", "restored.txt", "one").andExpect(status().isOk());

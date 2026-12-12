@@ -117,7 +117,7 @@ public class DocumentWriter implements DisposableBean {
 
     /**
      * Tells whether a document is an upload whose save is in progress on this instance. Only such a document may
-     * change where the content of a stored one is kept.
+     * point a stored one to other content in a file or MinIO store.
      *
      * @param document the document, or a copy of it
      * @return {@code true} during the save; always {@code false} for a document without a content ID, such as
