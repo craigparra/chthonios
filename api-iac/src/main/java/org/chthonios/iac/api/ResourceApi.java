@@ -2,8 +2,6 @@ package org.chthonios.iac.api;
 
 import org.chthonios.core.lang.BadRequestException;
 import org.chthonios.iac.model.core.ResourceSchemaSpec;
-import org.chthonios.iac.sdk.Resources;
-import org.chthonios.iac.model.core.CreateResourcesRequest;
 import org.chthonios.iac.model.core.Resource;
 import io.swagger.v3.oas.annotations.*;
 import io.swagger.v3.oas.annotations.enums.ParameterIn;
@@ -15,7 +13,6 @@ import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.Map;
@@ -27,7 +24,7 @@ import static org.chthonios.core.conf.Properties.IAC_API_PATH;
  *
  * <p>Exposes the top-level resource operations (insert or update, annotate, label, transform, get, list,
  * delete, execute) under {@code /resources} and the namespace paths.
- * Delegates to the {@link Resources} SDK client over the bus.</p>
+ * Delegates to the {@link org.chthonios.iac.service.ResourceService} directly.</p>
  *
  * @since 1.0.0
  */
@@ -39,9 +36,6 @@ import static org.chthonios.core.conf.Properties.IAC_API_PATH;
 @RequestMapping(IAC_API_PATH)
 @CrossOrigin
 public class ResourceApi extends AbstractResourceApi {
-
-    @Autowired
-    Resources resources;
 
     // =========
     // Operations for resource upsert, get, delete, execute (verb), revisions
@@ -59,8 +53,7 @@ public class ResourceApi extends AbstractResourceApi {
     @io.swagger.v3.oas.annotations.parameters.RequestBody(description = "Resource(s) to provision", content = @Content(schema = @Schema(implementation = Resource.class)))
     public Object insertOrUpdateMapping(HttpServletRequest request, HttpServletResponse response, @RequestParam(name = "dryRun", defaultValue = "false") boolean dryRun, @RequestBody String resourceInput) throws Exception {
         Object input = unmarshallRequestContent(request, resourceInput);
-        var headers = getHeaders(request,true);
-        Object result = resources.insertOrUpdate(headers, new CreateResourcesRequest(input, this.getSelectors(request)), dryRun).getBody();
+        Object result = insertOrUpdateResources(request, response, null, null, null, null, input, dryRun);
         return formatResponseContent(request, response, result);
     }
 
@@ -237,8 +230,7 @@ public class ResourceApi extends AbstractResourceApi {
                                 @PathVariable(name = "name") String name,
                                 @RequestParam(name = "dryRun", defaultValue = "false") boolean dryRun, @RequestBody String resourceInput) throws Exception {
         Object input = unmarshallRequestContent(request, resourceInput);
-        var headers = getHeaders(request,true);
-        Object result = resources.insertOrUpdate(headers, null, namespace,kind,name,"parent", new CreateResourcesRequest(input, this.getSelectors(request)), dryRun).getBody();
+        Object result = insertOrUpdateResources(request, response, namespace, kind, name, "parent", input, dryRun);
         return formatResponseContent(request, response, result);
     }
 

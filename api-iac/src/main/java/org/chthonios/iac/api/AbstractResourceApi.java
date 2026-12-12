@@ -6,7 +6,6 @@ import org.chthonios.iac.service.ResourceService;
 import org.springframework.beans.factory.annotation.Value;
 import org.chthonios.core.model.RemoteExchange;
 import org.chthonios.core.api.AbstractApi;
-import org.chthonios.iac.sdk.Resources;
 import org.chthonios.iac.model.core.ResourceSelectors;
 import org.chthonios.iac.model.core.ResourceListExpansion;
 import org.chthonios.iac.service.ResourceRegistry;
@@ -30,7 +29,7 @@ import static org.chthonios.core.conf.Properties.DATABASE_QUERY_LIMIT_DEFAULT;
  * Abstract base class for IAC REST API controllers.
  *
  * <p>Extends the core {@link org.chthonios.core.api.AbstractApi} with IAC-specific
- * helpers for dispatching resource operations (get, list, annotate, label, transform,
+ * helpers for dispatching resource operations (insert or update, get, list, annotate, label, transform,
  * delete, execute) to the {@link ResourceService}.
  * Handles request header extraction, selector building, and HTTP response content-type
  * negotiation.</p>
@@ -39,9 +38,6 @@ import static org.chthonios.core.conf.Properties.DATABASE_QUERY_LIMIT_DEFAULT;
  */
 @Component
 public class AbstractResourceApi extends AbstractApi {
-
-    @Autowired
-    protected Resources resources;
 
     @Autowired
     protected ResourceService resourceService;
@@ -58,6 +54,33 @@ public class AbstractResourceApi extends AbstractApi {
     /** {@inheritDoc} */
     protected String getAudience() {
         return audience;
+    }
+
+    /**
+     * Inserts or updates the supplied resources, optionally relating them to an owning resource.
+     *
+     * <p>The owning resource comes only from the arguments. Unlike the other operations, resource
+     * headers on the request do not override it.</p>
+     *
+     * @param request incoming HTTP request
+     * @param response response to receive the operation headers
+     * @param namespace namespace of the owning resource, or null
+     * @param kind kind of the owning resource, or null
+     * @param name name of the owning resource, or null
+     * @param relationship relationship to the owning resource (such as {@code parent}), or null
+     * @param input resource or resources to insert or update
+     * @param dryRun whether to validate without persisting
+     * @return the resulting resources, after any requested output transformation
+     * @throws Exception if authorisation or the operation fails
+     */
+    protected Object insertOrUpdateResources(HttpServletRequest request, HttpServletResponse response, String namespace, String kind, String name, String relationship, Object input, boolean dryRun) throws Exception {
+        return withRequestContext(
+                response,
+                getOperationHeaders(request, dryRun),
+                () -> resourceService.insertOrUpdate(
+                        null, namespace, kind, name, relationship,
+                        input, dryRun, getSelectors(request)
+                ));
     }
 
     protected Object getResource(HttpServletRequest request, HttpServletResponse response, String apiVersion, String namespace, String kind, String name) throws Exception {
