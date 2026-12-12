@@ -117,4 +117,25 @@ class FileStoreTest {
         assertThrows(IOException.class, () -> files.writeFile(store, brokenFile(), d));
         assertFalse(files.exists(store, d));
     }
+
+    @Test
+    void aFailedForceThrowsAndLeavesNothing() throws Exception {
+        var failing = new FileStore() {
+            @Override
+            void force(java.nio.channels.FileChannel channel) throws IOException {
+                throw new IOException("sync failed");
+            }
+        };
+        var d = document("docs", "", "x.md", ID_1);
+        assertThrows(IOException.class, () -> failing.writeFile(store, file("one"), d));
+        assertFalse(files.exists(store, d));
+    }
+
+    @Test
+    void aRefusedWriteNeverDeletesTheExistingFile() throws Exception {
+        var d = document("docs", "", "x.md", ID_1);
+        files.writeFile(store, file("one"), d);
+        assertThrows(java.nio.file.FileAlreadyExistsException.class, () -> files.writeFile(store, brokenFile(), d));
+        assertEquals("one", text(files.readFile(store, d)));
+    }
 }

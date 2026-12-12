@@ -49,15 +49,22 @@ public class FileStore {
             options.add(StandardOpenOption.CREATE);
             options.add(StandardOpenOption.TRUNCATE_EXISTING);
         }
-        try (var channel = FileChannel.open(target, options)) {
+        var channel = FileChannel.open(target, options);
+        try {
             try (var in = file.getInputStream()) {
                 in.transferTo(Channels.newOutputStream(channel));
-            } catch (Exception e) {
-                discard(channel, target, e);
-                throw e;
             }
-            channel.force(true);
+            force(channel);
+            channel.close();
+        } catch (Exception e) {
+            discard(channel, target, e);
+            throw e;
         }
+    }
+
+    /** Forces the written content to disk; a seam for tests. */
+    void force(FileChannel channel) throws IOException {
+        channel.force(true);
     }
 
     /**
@@ -108,6 +115,10 @@ public class FileStore {
     private void discard(FileChannel channel, Path target, Exception cause) {
         try {
             channel.close();
+        } catch (IOException e) {
+            cause.addSuppressed(e);
+        }
+        try {
             Files.deleteIfExists(target);
         } catch (IOException e) {
             cause.addSuppressed(e);
