@@ -370,7 +370,7 @@ public class JwtApi extends AbstractMessageApi {
         String issuerPassphrase = headerOrParameter(request, JWT_ISSUER_PASSPHRASE, passphrase);
         String signingAlgorithm = headerOrParameter(request, JWT_ALGORITHM, algorithm);
         return withRequestContext(response, getHeaders(request),
-                () -> tokenIssuerService.getIssuerKeys(issuerName, issuerPassphrase, signingAlgorithm));
+                () -> tokenIssuerService.getIssuerKeys(issuerName, issuerPassphrase, signingAlgorithm, false));
     }
 
     /**

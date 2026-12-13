@@ -1,7 +1,9 @@
 package org.chthonios.jwt;
 
 import tools.jackson.databind.ObjectMapper;
+import org.chthonios.core.lang.InvalidCredentialException;
 import org.chthonios.jwt.sdk.Jwt;
+import org.chthonios.jwt.service.TokenIssuerService;
 import org.apache.commons.lang3.StringUtils;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -32,6 +34,7 @@ public class JwtTests {
 
     @Autowired private MockMvc mvc;
     @Autowired Jwt jwt;
+    @Autowired private TokenIssuerService tokenIssuerService;
 
     @Value(JWT_RESERVED_ISSUER_1_NAME) private String reservedIssuerName1;
     @Value(JWT_RESERVED_ISSUER_1_PASSPHRASE) private String reservedIssuerSecret1;
@@ -253,6 +256,7 @@ public class JwtTests {
         mvc.perform(MockMvcRequestBuilders.get("/issuer/keys.pem")
                         .param("issuer", reservedIssuerName1)
                         .param("passphrase", reservedIssuerSecret1)
+                        .param("algorithm", "RS256")
                         .header(JWT_ISSUER_PASSPHRASE, "incorrect"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(header().doesNotExist(JWT_ISSUER_PASSPHRASE));
@@ -298,5 +302,15 @@ public class JwtTests {
         String parsedJson = new ObjectMapper().writer().writeValueAsString(parsed);
         Assertions.assertTrue(parsedJson.contains("\"iss\""), "Parsed claims must contain iss field");
         Assertions.assertTrue(parsedJson.contains(customIssuer), "Parsed iss must match custom issuer");
+    }
+
+    /**
+     * Checks that a private key is not exported on the default passphrase, which is the issuer's name.
+     */
+    @Test
+    public void privateKeyExportNeedsAnExplicitPassphrase() {
+        var error = Assertions.assertThrows(InvalidCredentialException.class,
+                () -> tokenIssuerService.getIssuerKeys("unreserved", "", "RS256", true));
+        Assertions.assertEquals("Give the issuer's passphrase to export its private key.", error.getMessage());
     }
 }

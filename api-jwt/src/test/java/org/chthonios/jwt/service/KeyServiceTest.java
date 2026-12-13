@@ -7,7 +7,10 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import javax.crypto.SecretKey;
+import java.security.KeyFactory;
 import java.security.PublicKey;
+import java.security.spec.X509EncodedKeySpec;
+import java.util.Base64;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -47,5 +50,36 @@ class KeyServiceTest {
         assertEquals("The none algorithm has no key.", signing.getMessage());
         var verifying = assertThrows(BadRequestException.class, () -> keys.getVerifyingKey("secret", "none"));
         assertEquals("The none algorithm has no key.", verifying.getMessage());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"RS256,RSA", "PS256,RSASSA-PSS", "ES256,EC"})
+    void exportsOnlyThePublicKeyByDefault(String algorithm, String keyType) throws Exception {
+        var pem = keys.exportPem("secret", algorithm, false);
+        assertFalse(pem.contains("PRIVATE KEY"));
+        var encoded = Base64.getMimeDecoder().decode(pem.replaceAll("-----[A-Z ]+-----", ""));
+        var exported = KeyFactory.getInstance(keyType).generatePublic(new X509EncodedKeySpec(encoded));
+        assertArrayEquals(keys.getVerifyingKey("secret", algorithm).getEncoded(), exported.getEncoded());
+    }
+
+    @Test
+    void exportsBothKeysWhenThePrivateKeyIsAskedFor() throws Exception {
+        var pem = keys.exportPem("secret", "RS256", true);
+        assertTrue(pem.contains("-----BEGIN PRIVATE KEY-----"));
+        assertTrue(pem.endsWith(keys.exportPem("secret", "RS256", false)));
+    }
+
+    @Test
+    void exportsASharedSecretOnlyWhenAskedFor() throws Exception {
+        var error = assertThrows(BadRequestException.class, () -> keys.exportPem("secret", "HS256", false));
+        assertEquals("HS256 has no public key. Ask for the private key to export its secret.", error.getMessage());
+        assertTrue(keys.exportPem("secret", "HS256", true).startsWith("-----BEGIN SECRET KEY-----"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void hasNothingToExportForUnsignedTokens(boolean includePrivate) {
+        var error = assertThrows(BadRequestException.class, () -> keys.exportPem("secret", "none", includePrivate));
+        assertEquals("The none algorithm has no key.", error.getMessage());
     }
 }

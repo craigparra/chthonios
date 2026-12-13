@@ -146,7 +146,7 @@ public class JwtRoutes extends AbstractProcessor {
                     setBody(exchange, result);
                     break;
                 case JWT_OPERATION_GET_ISSUER_KEYS:
-                    result = this.tokenIssuerService.getIssuerKeys(issuer, passphrase, algorithm);
+                    result = this.tokenIssuerService.getIssuerKeys(issuer, passphrase, algorithm, false);
                     setBody(exchange, result);
                     break;
                 default:

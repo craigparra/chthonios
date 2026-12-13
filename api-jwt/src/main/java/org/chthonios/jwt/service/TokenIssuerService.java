@@ -230,18 +230,21 @@ public class TokenIssuerService {
     }
 
     /**
-     * Returns the PEM-encoded signing keys for the specified issuer and algorithm.
-     *
-     * <p>Authenticates the issuer before exporting the key material.</p>
+     * Exports an issuer's keys as PEM, after checking its passphrase.
      *
      * @param issuer    the issuer name
-     * @param secret    the issuer passphrase
-     * @param algorithm the algorithm identifying which key pair to export
+     * @param secret    the issuer passphrase. Required to export the private key, because the
+     *                  default passphrase is the issuer's name
+     * @param algorithm the algorithm whose keys to export
+     * @param includePrivate whether to include the private key or shared secret
      * @return the PEM-encoded key string
-     * @throws Exception if issuer authentication fails or key export fails
+     * @throws Exception if issuer authentication fails or the algorithm has no key to export
      */
-    public String getIssuerKeys(String issuer, String secret, String algorithm) throws Exception {
+    public String getIssuerKeys(String issuer, String secret, String algorithm, boolean includePrivate) throws Exception {
+        if (includePrivate && StringUtils.isEmpty(secret)) {
+            throw new InvalidCredentialException("Give the issuer's passphrase to export its private key.");
+        }
         var signing = authenticateIssuer(issuer, secret, algorithm);
-        return this.keyService.getVerifyingKeyAsPem(signing.passphrase(),signing.algorithm());
+        return this.keyService.exportPem(signing.passphrase(), signing.algorithm(), includePrivate);
     }
 }

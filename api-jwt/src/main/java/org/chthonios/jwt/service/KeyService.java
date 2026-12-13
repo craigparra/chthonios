@@ -83,19 +83,27 @@ public class KeyService {
     }
 
     /**
-     * Exports the issuer's keys as PEM.
+     * Exports an issuer's keys as PEM: the public key, and the private key only when asked for.
+     *
+     * <p>An HMAC algorithm has no public key, so its shared secret counts as the private key.</p>
      *
      * @param secret issuer passphrase
      * @param algorithm JWT algorithm name
-     * @return the PEM-encoded keys
-     * @throws Exception if the algorithm is not supported or the key cannot be generated
+     * @param includePrivate whether to include the private key or shared secret
+     * @return the PEM-encoded keys, private key first
+     * @throws BadRequestException if the algorithm is not supported, or has no key that can be exported
+     * @throws Exception if the key cannot be generated
      */
-    String getVerifyingKeyAsPem(String secret, String algorithm) throws Exception {
+    public String exportPem(String secret, String algorithm, boolean includePrivate) throws Exception {
         if (getAlgorithm(algorithm) instanceof MacAlgorithm mac) {
-            return toPem(getSharedKey(secret, mac), "PRIVATE KEY");
+            if (!includePrivate) {
+                throw new BadRequestException(algorithm + " has no public key. Ask for the private key to export its secret.");
+            }
+            return toPem(getSharedKey(secret, mac), "SECRET KEY");
         }
         var pair = getKeyPair(secret, algorithm);
-        return toPem(pair.getPrivate(), "PRIVATE KEY") + "\n" + toPem(pair.getPrivate(), "PUBLIC KEY");
+        var publicPem = toPem(pair.getPublic(), "PUBLIC KEY");
+        return includePrivate ? toPem(pair.getPrivate(), "PRIVATE KEY") + "\n" + publicPem : publicPem;
     }
 
     private Key getSharedKey(String secret, MacAlgorithm algorithm) throws Exception {
