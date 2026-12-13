@@ -6,6 +6,7 @@ import org.chthonios.iam.realm.Realm;
 import org.chthonios.iam.realm.access.Grant;
 import org.chthonios.iam.realm.access.RealmClient;
 import org.chthonios.iam.realm.access.RealmStore;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
@@ -27,6 +28,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class GroupServiceTest {
 
+    private final List<Thread> threads = new ArrayList<>();
     private final AtomicLong nanos = new AtomicLong();
     private final Ticker ticker = nanos::get;
     private final CountingSource source = new CountingSource();
@@ -159,18 +161,18 @@ class GroupServiceTest {
         source.release = release;
         Realm realm = realm("r", source);
 
-        List<CompletableFuture<Object>> callers = new ArrayList<>();
-        callers.add(attempt(realm, "bob"));
+        List<Caller> callers = new ArrayList<>();
+        callers.add(call(realm, "bob"));
         assertTrue(started.await(5, TimeUnit.SECONDS));
         for (int i = 0; i < 4; i++) {
-            callers.add(attempt(realm, "bob"));
+            callers.add(call(realm, "bob"));
         }
-        Thread.sleep(300);
+        awaitSharing(callers.subList(1, callers.size()));
         release.countDown();
 
         Set<Throwable> seen = new HashSet<>();
-        for (CompletableFuture<Object> caller : callers) {
-            Object result = caller.get(5, TimeUnit.SECONDS);
+        for (Caller caller : callers) {
+            Object result = caller.result.get(5, TimeUnit.SECONDS);
             assertTrue(result instanceof SourceUnavailableException, String.valueOf(result));
             seen.add((Throwable) result);
         }
@@ -187,19 +189,41 @@ class GroupServiceTest {
         source.release = release;
         Realm realm = realm("r", source);
 
-        List<CompletableFuture<Object>> callers = new ArrayList<>();
-        callers.add(attempt(realm, "bob"));
+        List<Caller> callers = new ArrayList<>();
+        callers.add(call(realm, "bob"));
         assertTrue(started.await(5, TimeUnit.SECONDS));
         for (int i = 0; i < 4; i++) {
-            callers.add(attempt(realm, "bob"));
+            callers.add(call(realm, "bob"));
         }
-        Thread.sleep(300);
+        awaitSharing(callers.subList(1, callers.size()));
         release.countDown();
 
-        for (CompletableFuture<Object> caller : callers) {
-            assertEquals(Set.of("staff"), caller.get(5, TimeUnit.SECONDS));
+        for (Caller caller : callers) {
+            assertEquals(Set.of("staff"), caller.result.get(5, TimeUnit.SECONDS));
         }
         assertEquals(1, source.calls.get());
+    }
+
+    @Test
+    void aCallerAfterForgetDoesItsOwnLookupInsteadOfWaitingForTheOldOne() throws Exception {
+        CountDownLatch started = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        source.groups = Set.of("old");
+        source.started = started;
+        source.release = release;
+        Realm realm = realm("r", source);
+
+        Caller old = call(realm, "bob");
+        assertTrue(started.await(5, TimeUnit.SECONDS));
+        service.forget(realm);
+        source.groups = Set.of("new");
+        source.release = null;
+
+        assertEquals(Set.of("new"), call(realm, "bob").result.get(5, TimeUnit.SECONDS));
+        assertFalse(old.result.isDone(), "the old lookup is still running");
+        assertEquals(2, source.calls.get());
+        release.countDown();
+        assertEquals(Set.of("old"), old.result.get(5, TimeUnit.SECONDS));
     }
 
     @Test
@@ -220,12 +244,11 @@ class GroupServiceTest {
         source.release = release;
         Realm realm = realm("r", source);
 
-        CompletableFuture<Object> slow = attempt(realm, "bob");
+        Caller slow = call(realm, "bob");
         assertTrue(started.await(5, TimeUnit.SECONDS));
-        CompletableFuture<Object> other = attempt(realm, "alice");
-        assertEquals(Set.of(), other.get(2, TimeUnit.SECONDS));
+        assertEquals(Set.of(), call(realm, "alice").result.get(5, TimeUnit.SECONDS));
         release.countDown();
-        slow.get(5, TimeUnit.SECONDS);
+        slow.result.get(5, TimeUnit.SECONDS);
     }
 
     @Test
@@ -236,14 +259,53 @@ class GroupServiceTest {
         assertEquals(Set.of("staff", "ops"), service.groups(realm, "bob"));
     }
 
-    private CompletableFuture<Object> attempt(Realm realm, String user) {
-        return CompletableFuture.supplyAsync(() -> {
+    private record Caller(Thread thread, CompletableFuture<Object> result) {
+    }
+
+    // Each caller gets a thread of its own, so the result does not depend on how many CPUs the machine has.
+    private Caller call(Realm realm, String user) {
+        CompletableFuture<Object> result = new CompletableFuture<>();
+        Thread thread = new Thread(() -> {
             try {
-                return service.groups(realm, user);
-            } catch (RuntimeException e) {
-                return e;
+                result.complete(service.groups(realm, user));
+            } catch (Throwable e) {
+                result.complete(e);
             }
-        });
+        }, "group-caller-" + user);
+        thread.setDaemon(true);
+        threads.add(thread);
+        thread.start();
+        return new Caller(thread, result);
+    }
+
+    private static void awaitSharing(List<Caller> waiters) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (!waiters.stream().allMatch(GroupServiceTest::isWaitingOnSharedLookup)) {
+            if (System.nanoTime() > deadline) {
+                throw new AssertionError("callers never joined the shared lookup: "
+                        + waiters.stream().filter(c -> !isWaitingOnSharedLookup(c)).count() + " of "
+                        + waiters.size() + " were not waiting for it");
+            }
+            Thread.sleep(5);
+        }
+    }
+
+    private static boolean isWaitingOnSharedLookup(Caller caller) {
+        for (StackTraceElement frame : caller.thread().getStackTrace()) {
+            if (frame.getClassName().equals(GroupService.class.getName()) && frame.getMethodName().equals("await")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    @AfterEach
+    void stopCallers() throws InterruptedException {
+        for (Thread thread : threads) {
+            thread.interrupt();
+            thread.join(5000);
+            assertFalse(thread.isAlive(), "a caller thread is still running");
+        }
     }
 
     private static Realm realm(String name, UserSource source, RealmStore... stores) {
