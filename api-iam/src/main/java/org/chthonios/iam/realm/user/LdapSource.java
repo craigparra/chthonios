@@ -62,6 +62,11 @@ public final class LdapSource implements UserSource {
     private static final Filter ENABLED = new HardcodedFilter("(!(userAccountControl:1.2.840.113556.1.4.803:=2))");
     private static final String MEMBER_IN_CHAIN = "(member:1.2.840.113556.1.4.1941:={0})";
 
+    private static final String USER_BASE_PROPERTIES =
+            "chthonios.adapter.ldap.user.searchbase or chthonios.adapter.ldap.user.searchbase.privileged";
+    private static final String SERVICE_BASE_PROPERTY = "chthonios.adapter.ldap.user.searchbase.service.accounts";
+    private static final String GROUP_BASE_PROPERTY = "chthonios.adapter.ldap.group.searchbase";
+
     private final LdapContextSource context;
     private final Settings settings;
     private final Set<LdapName> bases = new LinkedHashSet<>();
@@ -72,8 +77,9 @@ public final class LdapSource implements UserSource {
      * Where and how to look in the directory. Bases are relative to the base of the context source, when it has one.
      *
      * @param userBases          where people are found
-     * @param serviceAccountBase where service accounts are found; when it is null, blank or one of
-     *                           {@code userBases}, nobody is a service account
+     * @param serviceAccountBase where service accounts are found. When bases are nested, the closest one to an entry
+     *                           decides whether it is a service account. When this is null, blank or one of
+     *                           {@code userBases}, nobody is
      * @param userField          the attribute that holds the username
      * @param groupBase          where groups are found
      * @param memberField        the group attribute that lists members; Active Directory always uses {@code member}
@@ -137,13 +143,14 @@ public final class LdapSource implements UserSource {
         Map<LdapName, Found> matches = new LinkedHashMap<>();
         search(template -> {
             for (LdapName base : bases) {
-                template.search(base, filter, controls, entry -> {
-                    SearchResult result = (SearchResult) entry;
-                    String dn = result.getNameInNamespace();
-                    user(result.getAttributes(), username, base.equals(serviceAccountBase)).ifPresent(user ->
-                            matches.merge(LdapUtils.newLdapName(dn), new Found(dn, user),
-                                    (first, again) -> again.user().serviceAccount() ? again : first));
-                });
+                boolean services = base.equals(serviceAccountBase);
+                inBase(base, services ? SERVICE_BASE_PROPERTY : USER_BASE_PROPERTIES, () ->
+                        template.search(base, filter, controls, entry -> {
+                            SearchResult result = (SearchResult) entry;
+                            String dn = result.getNameInNamespace();
+                            user(result.getAttributes(), username, services).ifPresent(user -> matches.merge(
+                                    LdapUtils.newLdapName(dn), new Found(dn, user, base.size()), Found::closest));
+                        }));
             }
             return null;
         });
@@ -217,11 +224,12 @@ public final class LdapSource implements UserSource {
                 new PagedResultsControlExchangeDirContextProcessor(PAGE_SIZE);
         do {
             Object before = pages.getExchange();
-            template.search(groupBase, filter.encode(), controls("cn"), entry -> {
-                SearchResult result = (SearchResult) entry;
-                dns.add(result.getNameInNamespace());
-                names.addAll(values(result.getAttributes(), "cn"));
-            }, pages);
+            inBase(groupBase, GROUP_BASE_PROPERTY, () ->
+                    template.search(groupBase, filter.encode(), controls("cn"), entry -> {
+                        SearchResult result = (SearchResult) entry;
+                        dns.add(result.getNameInNamespace());
+                        names.addAll(values(result.getAttributes(), "cn"));
+                    }, pages));
             // Without the paging reply there is no telling whether more groups follow, and asking again with the
             // same cookie would never end.
             if (pages.getExchange() == before) {
@@ -246,6 +254,18 @@ public final class LdapSource implements UserSource {
                 connection.destroy();
             }
         });
+    }
+
+    /** Runs a search, and says what to fix when its base is missing. */
+    private static void inBase(LdapName base, String property, Runnable search) {
+        try {
+            search.run();
+        } catch (NameNotFoundException e) {
+            String message = "The directory has no entry '" + base + "' that the search account can see; check "
+                    + property;
+            LOG.error(message);
+            throw new SourceUnavailableException(message, e);
+        }
     }
 
     private static <T> T asking(Supplier<T> question) {
@@ -278,6 +298,17 @@ public final class LdapSource implements UserSource {
         return values;
     }
 
-    private record Found(String dn, RealmUser user) {
+    /**
+     * An entry, and the depth of the base it was found in. Bases that hold the same entry are nested, so their depths
+     * differ, except when an alias leads to it; then it is not a service account.
+     */
+    private record Found(String dn, RealmUser user, int baseDepth) {
+
+        private Found closest(Found other) {
+            if (baseDepth == other.baseDepth) {
+                return user.serviceAccount() ? other : this;
+            }
+            return baseDepth > other.baseDepth ? this : other;
+        }
     }
 }

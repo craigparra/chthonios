@@ -131,6 +131,44 @@ class LdapSourceTest {
         assertFalse(source.find("bob").orElseThrow().serviceAccount());
     }
 
+    @Test
+    void aPersonInABaseInsideTheServiceAccountBaseIsNotAServiceAccount() throws Exception {
+        person("uid=bob," + PEOPLE, "bob", "pw");
+        person("uid=svc," + SERVICES, "svc", "pw");
+
+        LdapSource source = source(settings(List.of("OU=People, DC=example, DC=org"), ROOT, false));
+        assertFalse(source.find("bob").orElseThrow().serviceAccount());
+        assertTrue(source.find("svc").orElseThrow().serviceAccount());
+    }
+
+    @Test
+    void anEntryInAServiceAccountBaseInsideAPeopleBaseIsAServiceAccount() throws Exception {
+        String services = "ou=svc," + PEOPLE;
+        server.add("dn: " + services, "objectClass: organizationalUnit", "ou: svc");
+        person("uid=bob," + PEOPLE, "bob", "pw");
+        person("uid=robot," + services, "robot", "pw");
+
+        LdapSource source = source(settings(List.of(PEOPLE), services, false));
+        assertFalse(source.find("bob").orElseThrow().serviceAccount());
+        assertTrue(source.find("robot").orElseThrow().serviceAccount());
+    }
+
+    @Test
+    void theClosestBaseDecidesWhateverTheOrderOfTheBases() throws Exception {
+        String inner = "ou=inner," + SERVICES;
+        server.add("dn: " + inner, "objectClass: organizationalUnit", "ou: inner");
+        person("uid=ann," + inner, "ann", "pw");
+        person("uid=svc," + SERVICES, "svc", "pw");
+        person("uid=bob," + PEOPLE, "bob", "pw");
+
+        for (List<String> userBases : List.of(List.of(ROOT, inner), List.of(inner, ROOT))) {
+            LdapSource source = source(settings(userBases, SERVICES, false));
+            assertFalse(source.find("ann").orElseThrow().serviceAccount());
+            assertTrue(source.find("svc").orElseThrow().serviceAccount());
+            assertFalse(source.find("bob").orElseThrow().serviceAccount());
+        }
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"", " "})
     void nobodyIsAServiceAccountWhenThatBaseIsBlank(String base) throws Exception {
@@ -144,20 +182,12 @@ class LdapSourceTest {
         person("uid=bob," + PEOPLE, "bob", "peoplepass");
         person("uid=bob," + ADMINS, "Bob", "adminpass");
 
-        Logger logger = (Logger) LoggerFactory.getLogger(LdapSource.class);
-        ListAppender<ILoggingEvent> logged = new ListAppender<>();
-        logged.start();
-        logger.addAppender(logged);
-        logger.setAdditive(false);
-        try {
+        List<ILoggingEvent> logged = logged(() -> {
             assertTrue(source().find("bob").isEmpty());
             assertFalse(source().passwordMatches(user("bob"), "peoplepass"));
-        } finally {
-            logger.setAdditive(true);
-            logger.detachAppender(logged);
-        }
-        assertEquals(2, logged.list.size());
-        for (ILoggingEvent event : logged.list) {
+        });
+        assertEquals(2, logged.size());
+        for (ILoggingEvent event : logged) {
             assertEquals(Level.WARN, event.getLevel());
             assertTrue(event.getFormattedMessage().contains("'bob'"));
             assertFalse(event.getFormattedMessage().contains("peoplepass"));
@@ -264,12 +294,26 @@ class LdapSourceTest {
         }
     }
 
-    @Test
-    void aMissingBaseIsUnavailableRatherThanAnUnknownUser() throws Exception {
+    @ParameterizedTest
+    @CsvSource({"typo,services,groups,user.searchbase", "people,typo,groups,user.searchbase.service.accounts",
+            "people,services,typo,group.searchbase"})
+    void aMissingBaseIsUnavailableAndTheErrorSaysWhatToFix(String people, String services, String groups,
+                                                           String property) throws Exception {
         person("uid=bob," + PEOPLE, "bob", "bobpass");
-        LdapSource source = source(settings(List.of(PEOPLE, "ou=typo," + ROOT), null, false));
+        LdapSource source = source(new Settings(List.of("ou=" + people + "," + ROOT), "ou=" + services + "," + ROOT,
+                "uid", "ou=" + groups + "," + ROOT, "member", false));
 
-        assertThrows(SourceUnavailableException.class, () -> source.find("bob"));
+        List<ILoggingEvent> logged = logged(() -> {
+            String message = assertThrows(SourceUnavailableException.class, () -> source.groups(user("bob")))
+                    .getMessage();
+            assertTrue(message.contains("'ou=typo," + ROOT + "'"), message);
+            assertTrue(message.matches(".*chthonios\\.adapter\\.ldap\\." + property.replace(".", "\\.") + "\\b.*"),
+                    message);
+        });
+        assertEquals(1, logged.size());
+        assertEquals(Level.ERROR, logged.getFirst().getLevel());
+        assertTrue(logged.getFirst().getFormattedMessage().contains("'ou=typo," + ROOT + "'"));
+        assertTrue(logged.getFirst().getFormattedMessage().contains("chthonios.adapter.ldap." + property));
     }
 
     @Test
@@ -481,6 +525,21 @@ class LdapSourceTest {
         context.setPassword(SEARCHER_PASSWORD);
         context.afterPropertiesSet();
         return context;
+    }
+
+    private static List<ILoggingEvent> logged(Runnable action) {
+        Logger logger = (Logger) LoggerFactory.getLogger(LdapSource.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        logger.setAdditive(false);
+        try {
+            action.run();
+        } finally {
+            logger.setAdditive(true);
+            logger.detachAppender(appender);
+        }
+        return appender.list;
     }
 
     private static RealmUser user(String username) {
