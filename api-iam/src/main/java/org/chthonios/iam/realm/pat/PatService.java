@@ -8,6 +8,7 @@ import org.chthonios.iam.realm.access.Access;
 import org.chthonios.iam.realm.access.AccessService;
 import org.chthonios.iam.realm.oauth.Caller;
 import org.chthonios.iam.realm.oauth.OAuthErrors;
+import org.chthonios.iam.realm.pat.PatStore.Digests;
 import org.chthonios.iam.realm.pat.PatStore.StoredPat;
 import org.chthonios.iam.realm.user.GroupService;
 import org.chthonios.iam.realm.user.RealmUser;
@@ -46,6 +47,9 @@ import static org.chthonios.core.conf.Properties.IAM_DIGEST_SALT;
 public class PatService {
 
     private static final String PREFIX = "pat-";
+    // The release before realms knows nothing of scopes or realms, and may still run on the same database. It digests
+    // the token alone, so it can never find a token that is stored under the digest of something else.
+    private static final String DIGEST_DOMAIN = "realm-pat:";
     private static final int MAX_VALUE = 256;
     private static final int MAX_ID = 512;
 
@@ -138,21 +142,31 @@ public class PatService {
                 .encodeToString(UUID.randomUUID().toString().getBytes(StandardCharsets.UTF_8));
         StoredPat pat = new StoredPat(UUID.randomUUID().toString(), owner.username(), request.name(), expires, false,
                 sorted(request.audience()), scope, groupLimit(caller, owner, request.groups()));
-        store.insert(realm.name(), pat, digest(token));
+        store.insert(realm.name(), pat, digest(DIGEST_DOMAIN + token));
         return shown(pat, token);
     }
 
     private List<String> groupLimit(Caller caller, RealmUser owner, List<String> asked) {
-        if (asked == null) {
-            return caller.groupLimit() == null ? null : sorted(caller.groupLimit());
+        Set<String> limit = caller.groupLimit();
+        Collection<String> wanted = asked != null ? asked : limit;
+        if (wanted == null || wanted.isEmpty()) {
+            return wanted == null ? null : List.of();
         }
-        if (!asked.isEmpty()) {
-            requireWithin(asked, groups.groups(caller.realm(), owner.username()));
-            if (caller.groupLimit() != null) {
-                requireWithin(asked, caller.groupLimit());
-            }
+        Set<String> held = groups.groups(caller.realm(), owner.username());
+        if (limit == null) {
+            requireWithin(wanted, held);
+            return sorted(wanted);
         }
-        return sorted(asked);
+        Set<String> named = new HashSet<>(GroupService.named(held, wanted));
+        Set<String> found = GroupService.keys(named);
+        if (asked != null) {
+            requireWithin(GroupService.keys(asked), found);
+            requireWithin(GroupService.keys(asked), GroupService.keys(limit));
+        } else {
+            // The owner may be in these again one day, so they stay part of the limit.
+            limit.stream().filter(group -> !found.containsAll(GroupService.keys(Set.of(group)))).forEach(named::add);
+        }
+        return sorted(named);
     }
 
     /**
@@ -181,7 +195,7 @@ public class PatService {
      * @throws org.chthonios.iam.realm.user.SourceUnavailableException when the database could not answer
      */
     public boolean isRevocable(Realm realm, String token) {
-        return isPat(token) && store.findActive(realm.name(), digest(token), System.currentTimeMillis()).isPresent();
+        return stored(realm, token).isPresent();
     }
 
     /**
@@ -207,11 +221,13 @@ public class PatService {
      * @throws org.chthonios.iam.realm.user.SourceUnavailableException as for {@link #check}
      */
     public Optional<ActivePat> find(Realm realm, String token) {
-        if (!isPat(token)) {
-            return Optional.empty();
-        }
-        return store.findActive(realm.name(), digest(token), System.currentTimeMillis())
+        return stored(realm, token)
                 .flatMap(pat -> realm.users().find(pat.subject()).flatMap(owner -> active(realm, owner, pat)));
+    }
+
+    private Optional<StoredPat> stored(Realm realm, String token) {
+        return isPat(token) ? store.findActive(realm.name(), new Digests(digest(DIGEST_DOMAIN + token), digest(token)),
+                System.currentTimeMillis()) : Optional.empty();
     }
 
     private Optional<ActivePat> active(Realm realm, RealmUser owner, StoredPat pat) {

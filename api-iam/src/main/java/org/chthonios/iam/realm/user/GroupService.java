@@ -7,6 +7,7 @@ import org.chthonios.iam.realm.Realm;
 import org.chthonios.iam.realm.access.RealmStore;
 
 import java.time.Duration;
+import java.util.Collection;
 import java.util.HashSet;
 import java.util.Locale;
 import java.util.Set;
@@ -15,6 +16,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.stream.Collectors;
 
 /**
  * Works out every group a user is in: the groups their source holds plus those the realm's file and database
@@ -119,6 +121,31 @@ public class GroupService {
     public void forget(Realm realm) {
         long current = generation(realm.name()).incrementAndGet();
         cache.asMap().keySet().removeIf(k -> k.realm().equals(realm.name()) && k.generation() < current);
+    }
+
+    /**
+     * Cuts groups to those a token's limit names. Capitals are ignored, because tokens that predate realms hold names
+     * the way the older login changed them.
+     *
+     * @param groups the groups a user is in
+     * @param names  the names to keep
+     * @return the groups named, spelled as in {@code groups}
+     */
+    public static Set<String> named(Set<String> groups, Collection<String> names) {
+        Set<String> keys = keys(names);
+        return groups.stream().filter(group -> keys.contains(key(group))).collect(Collectors.toUnmodifiableSet());
+    }
+
+    /**
+     * @param names names of groups
+     * @return what to compare them by when capitals are ignored
+     */
+    public static Set<String> keys(Collection<String> names) {
+        return names.stream().map(GroupService::key).collect(Collectors.toUnmodifiableSet());
+    }
+
+    private static String key(String group) {
+        return group.toLowerCase(Locale.ROOT);
     }
 
     private AtomicLong generation(String realm) {

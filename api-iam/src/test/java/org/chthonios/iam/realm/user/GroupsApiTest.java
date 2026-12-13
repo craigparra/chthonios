@@ -167,6 +167,7 @@ class GroupsApiTest {
         assertEquals(BOBS, groupsFor(null, null));
         assertEquals(List.of(), groupsFor(Set.of(), null));
         assertEquals(List.of("DG-Users"), groupsFor(Set.of("DG-Users", "DG-Managers"), "BOB"));
+        assertEquals(List.of("DG-Developers", "DG-Users"), groupsFor(Set.of("DG-DEVELOPERS", "dg-users"), null));
         assertEquals(BENS, groupsFor(Set.of("DG-Users"), "ben"));
     }
 

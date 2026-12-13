@@ -469,8 +469,8 @@ class PatApiTest {
         assertEquals(Set.of(IAM), audiences(found));
         // bob is granted iam:admin too, but it is not shipped.
         assertEquals(Set.of("iam:tokens"), scopes(found));
-        // The old service writes group names in capitals, so this one is none of bob's as the realm spells them.
-        assertEquals(List.of(), groups("default", token));
+        // The old service writes group names in capitals. The limit still holds, and the directory's spelling is shown.
+        assertEquals(List.of("DG-Developers"), groups("default", token));
 
         assertEquals(List.of(Map.of("id", old.get("id"), "name", "old", "audience", List.of(IAM), "scope",
                 List.of("iam:tokens"), "groups", List.of("DG-DEVELOPERS"), "expires", old.get("expires"))),
@@ -504,9 +504,53 @@ class PatApiTest {
     }
 
     @Test
-    void anOldPatPassesItsGroupsOn() throws Exception {
-        String token = oldPat("o1", "bob", later(), List.of(IAM), List.of("DG-Users"));
-        assertEquals(List.of("DG-Users"), groups("default", pat("default", token, "audience", List.of(IAM))));
+    void anOldPatPassesItsGroupsOnAsTheDirectorySpellsThem() throws Exception {
+        String token = oldPat("o1", "bob", later(), List.of(IAM), List.of("DG-USERS", "DG-DEVELOPERS", "DG-LEFT"));
+        Map<String, Object> inherited = issued(issue("default", token, "audience", List.of(IAM)));
+        // bob is not in the last one now. It stays part of the limit in case he is again.
+        assertEquals(List.of("DG-Developers", "DG-LEFT", "DG-Users"), inherited.get("groups"));
+        assertEquals(List.of("DG-Developers", "DG-Users"), groups("default", (String) inherited.get("token")));
+
+        for (String asked : List.of("DG-Users", "DG-USERS", "dg-users")) {
+            assertEquals(List.of("DG-Users"), issued(issue("default", token, "audience", List.of(IAM), "groups",
+                    List.of(asked))).get("groups"));
+        }
+        for (String asked : List.of("DG-Admins", "DG-ADMINS", "DG-LEFT")) {
+            issue("default", token, "audience", List.of(IAM), "groups", List.of(asked)).refused(403, "access_denied");
+        }
+    }
+
+    /** The lookup of the release before realms, which may still run beside this one on the same database. */
+    private List<Map<String, Object>> foundByThePreviousRelease(String token) throws Exception {
+        return jdbc.queryForList("select id, subject, name, digest, expires, revoked from tokens where digest = ? and "
+                + "revoked = false and expires >= ?", encryption.digest(salt, iterations, null, token),
+                System.currentTimeMillis());
+    }
+
+    @Test
+    void thePreviousReleaseFindsOldPatsButNeverNewOnes() throws Exception {
+        assertEquals(List.of(), foundByThePreviousRelease(pat("default", bob(), "audience", List.of(IAC), "scope",
+                List.of("iac:read"))));
+        assertEquals(List.of(), foundByThePreviousRelease(pat("flaky", dora(), "audience", List.of(IAM))));
+        assertEquals("o1", foundByThePreviousRelease(oldPat("o1", "bob", later(), List.of(IAM), List.of()))
+                .getFirst().get("ID"));
+    }
+
+    @Test
+    void neitherKindOfPatIsAcceptedAsTheOther() throws Exception {
+        String fresh = pat("default", bob(), "audience", List.of(IAM));
+        String old = oldPat("o1", "bob", later(), List.of(IAM), List.of());
+        assertEquals(true, introspect("default", fresh).get("active"));
+        assertEquals(true, introspect("default", old).get("active"));
+        assertEquals(200, oldVerify(old));
+
+        jdbc.update("update tokens set scopes_from_audience = not scopes_from_audience");
+        for (String token : List.of(fresh, old)) {
+            assertEquals(INACTIVE, introspect("default", token));
+            calls.asBearer("/realms/default/groups", token).refused(401, "invalid_token");
+            assertEquals(200, revokeAtOAuth(token).status());
+            assertNotEquals(200, oldVerify(token));
+        }
     }
 
     @Test

@@ -89,6 +89,9 @@ ALTER TABLE tokens ADD COLUMN realm VARCHAR(64) NOT NULL DEFAULT 'default';
 ALTER TABLE tokens ADD COLUMN scopes_from_audience BOOLEAN NOT NULL DEFAULT TRUE;
 ALTER TABLE tokens ADD COLUMN groups_limited BOOLEAN NOT NULL DEFAULT TRUE;
 
+-- Every use of a personal access token looks it up by its digest.
+CREATE INDEX tokens_by_digest ON tokens (digest);
+
 CREATE TABLE token_scopes
 (
     id    VARCHAR(512) NOT NULL,

@@ -47,19 +47,21 @@ final class PatStore {
     }
 
     /**
-     * @param realm  the realm's name
-     * @param digest the digest of a token
-     * @param now    the time in epoch milliseconds
-     * @return the PAT, or empty when the realm has none with that digest that is neither revoked nor expired
+     * @param realm   the realm's name
+     * @param digests the digests of a token
+     * @param now     the time in epoch milliseconds
+     * @return the PAT, or empty when the realm has none with its kind's digest that is neither revoked nor expired
      */
-    Optional<StoredPat> findActive(String realm, String digest, long now) {
+    Optional<StoredPat> findActive(String realm, Digests digests, long now) {
         return available(realm, () -> {
             // Setting the parameters here keeps the digest out of JdbcTemplate's trace log.
-            List<Row> rows = jdbc.query(COLUMNS + "where digest = ? and realm = ? and revoked = false and expires >= ?",
-                    ps -> {
-                        ps.setString(1, digest);
-                        ps.setString(2, realm);
-                        ps.setLong(3, now);
+            List<Row> rows = jdbc.query(COLUMNS + "where ((digest = ? and scopes_from_audience = false) "
+                    + "or (digest = ? and scopes_from_audience = true)) "
+                    + "and realm = ? and revoked = false and expires >= ?", ps -> {
+                        ps.setString(1, digests.current());
+                        ps.setString(2, digests.beforeRealms());
+                        ps.setString(3, realm);
+                        ps.setLong(4, now);
                     }, ROW);
             return rows.stream().findFirst().map(row -> complete(List.of(row), "id = ?", row.id()).getFirst());
         });
@@ -152,6 +154,21 @@ final class PatStore {
         } catch (DataAccessException | TransactionException e) {
             throw new SourceUnavailableException("The database could not be used for the personal access tokens of "
                     + "realm '" + realm + "'", e);
+        }
+    }
+
+    /**
+     * The digests a token may be stored under.
+     *
+     * @param current      that of a token issued by a realm
+     * @param beforeRealms that of a token that predates realms, whose scopes come from its audiences
+     */
+    record Digests(String current, String beforeRealms) {
+
+        /** Leaves the digests out, so logging this cannot leak them. */
+        @Override
+        public String toString() {
+            return "Digests[]";
         }
     }
 

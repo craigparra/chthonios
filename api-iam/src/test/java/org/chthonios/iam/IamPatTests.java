@@ -434,34 +434,58 @@ public class IamPatTests {
         return objectMapper.readValue(pat, new TypeReference<>(){});
     }
 
+    private PersonalAccessToken issueOld(String session) throws Exception {
+        return objectMapper.readValue(mvc.perform(MockMvcRequestBuilders.post("/auth/token/issue")
+                        .header("x-chth-iam-token", session).contentType("application/json").accept("application/json")
+                        .content(objectMapper.writeValueAsString(new IssueTokenRequest("old",
+                                List.of("https://service-iam-v1.dev.chthonios.org"), List.of(), null))))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), PersonalAccessToken.class);
+    }
+
+    private int verify(String token) throws Exception {
+        return mvc.perform(MockMvcRequestBuilders.get("/auth/verify").header("x-chth-iam-token", token)
+                .accept("application/json")).andReturn().getResponse().getStatus();
+    }
+
     @Test
     public void theOldEndpointsRefuseANewPat() throws Exception {
         String token = (String) issueInRealm().get("token");
-        for (String path : List.of("/auth/verify", "/auth/details", "/auth/tokens")) {
-            for (String header : List.of("x-chth-iam-token", "authorization")) {
-                mvc.perform(MockMvcRequestBuilders.get(path).accept("application/json")
-                                .header(header, header.equals("authorization") ? "Bearer " + token : token))
-                        .andExpect(status().is4xxClientError());
+        String issue = objectMapper.writeValueAsString(new IssueTokenRequest("x",
+                List.of("https://service-iam-v1.dev.chthonios.org"), List.of(), null));
+        for (String header : List.of("x-chth-iam-token", "authorization")) {
+            String value = header.equals("authorization") ? "Bearer " + token : token;
+            for (String path : List.of("/auth/verify", "/auth/details", "/auth/tokens")) {
+                mvc.perform(MockMvcRequestBuilders.get(path).header(header, value).accept("application/json"))
+                        .andExpect(status().isUnauthorized());
             }
+            mvc.perform(MockMvcRequestBuilders.post("/auth/token/issue").header(header, value)
+                            .contentType("application/json").accept("application/json").content(issue))
+                    .andExpect(status().isUnauthorized());
+            mvc.perform(MockMvcRequestBuilders.post("/auth/token/revoke/x").header(header, value)
+                            .accept("application/json"))
+                    .andExpect(status().isUnauthorized());
+            mvc.perform(MockMvcRequestBuilders.post("/auth/refresh").header(header, value).accept("application/json"))
+                    .andExpect(status().isForbidden());
         }
-        mvc.perform(MockMvcRequestBuilders.post("/auth/token/issue").header("x-chth-iam-token", token)
-                        .contentType("application/json").accept("application/json")
-                        .content(objectMapper.writeValueAsString(new IssueTokenRequest("x",
-                                List.of("https://service-iam-v1.dev.chthonios.org"), List.of(), null))))
-                .andExpect(status().is4xxClientError());
     }
 
     @Test
     public void theOldEndpointsNeitherListNorRevokeANewPat() throws Exception {
         Map<String, Object> pat = issueInRealm();
         String session = session();
+        PersonalAccessToken old = issueOld(session);
+        Assertions.assertEquals(200, verify(old.token()));
         String listed = mvc.perform(MockMvcRequestBuilders.get("/auth/tokens").header("x-chth-iam-token", session)
                         .accept("application/json"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        Assertions.assertTrue(listed.contains(old.id()), listed);
         Assertions.assertFalse(listed.contains((String) pat.get("id")), listed);
 
-        mvc.perform(MockMvcRequestBuilders.post("/auth/token/revoke/" + pat.get("id"))
-                .header("x-chth-iam-token", session));
+        for (Object id : List.of(pat.get("id"), old.id())) {
+            mvc.perform(MockMvcRequestBuilders.post("/auth/token/revoke/" + id).header("x-chth-iam-token", session))
+                    .andExpect(status().isOk());
+        }
+        Assertions.assertEquals(401, verify(old.token()));
         mvc.perform(MockMvcRequestBuilders.get("/realms/default/groups")
                         .header("authorization", "Bearer " + pat.get("token")))
                 .andExpect(status().isOk());
