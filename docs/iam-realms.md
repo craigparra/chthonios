@@ -1,0 +1,421 @@
+# IAM realms
+
+A realm is a set of users, groups and rules with its own issuer and signing keys. Use one to give people, scripts and services OAuth tokens, to look up a user's groups, and to issue personal access tokens (PATs). Every IAM has a realm called `default`.
+
+**IAC and the older `/auth` paths do not accept anything a realm issues yet.** Realm tokens work at the endpoints on this page and at services of your own that [check them](#check-a-token-in-your-service). [What this release does not do](#what-this-release-does-not-do) lists the other limits.
+
+## Try it
+
+Start the all-in-one server with nothing outside its JVM:
+
+```sh
+mvn -pl deployment-all -am package -DskipTests
+java -jar deployment-all/target/deployment-all-*-exec.jar --spring.profiles.active=in-memory
+```
+
+The development directory has one user, `chthonios`, whose password is `chthonios`. Get a token and ask for that user's groups. `curl` asks for the password, so it stays out of your shell history. The examples use `jq` to read JSON.
+
+```sh
+REALM=http://localhost:8080/iam/realms/default
+TOKEN=$(curl -s -u chthonios -d grant_type=client_credentials $REALM/oauth2/token | jq -r .access_token)
+curl -s -H "Authorization: Bearer $TOKEN" $REALM/groups
+```
+
+```json
+{"subject":"chthonios","groups":["DG-Super"]}
+```
+
+The later examples use the same `REALM` and `TOKEN`. Swapping a password for a token is our extension to OAuth. [Directory-backed client credentials](directory-client-credentials.md) explains it.
+
+## Before the first start
+
+Do these on every server that others can reach.
+
+1. **Set `chthonios.service.iam.base-url`** to the address callers use, including the API path, such as `https://chthonios.example.org/iam`. Every token's issuer is this address, then `/realms/` and the realm's name. The request's `Host` header never changes it. Changing it later makes every token already issued invalid.
+2. **Set `chthonios.service.iam.keys.passphrase`**, the same on every instance, and keep a copy. It encrypts the signing keys in the database. The default is `changeit`. If you lose it, see [Keys](#keys).
+3. **Set the search bases of your directory**, above all `chthonios.adapter.ldap.user.searchbase.service.accounts`. Its default is a base in the development directory. If a search base does not exist, every realm request that has to ask the directory gets a 503, and the log names the property to check.
+4. **Grant `iam:admin` to someone** if you want to use the [administration](#administration) endpoints. Nobody has it at first.
+5. **Keep the instances' clocks together**: within 5 seconds for tokens, and within about a minute for keys.
+
+Do not use the `standalone` or `in-memory` profiles there. They let every user swap a password for a token, and they ship a client with a published secret. `deployment-all` runs `standalone` when you name no profile.
+
+## Configuration
+
+Settings go wherever Spring Boot reads them. This file adds an administrator, a service account, a client and a second realm. Start the server with `--spring.config.additional-location=file:./realms.yml` to use it.
+
+```yaml
+# realms.yml
+chthonios.service.iam:
+  realms:
+    default:
+      grants:
+        # These two are what the realm has when it lists no grants, so keep them if you still want them.
+        - group: system:authenticated
+          audience: https://service-iam-v1.dev.chthonios.org
+          scopes: [iam:tokens]
+        - group: system:authenticated
+          audience: https://service-iac-v1.dev.chthonios.org
+          scopes: [iac:read, iac:write]
+        - group: DG-Super
+          audience: https://service-iam-v1.dev.chthonios.org
+          scopes: [iam:admin]
+      groups:
+        - name: launchers
+          members: [svc-launch, chthonios]
+      users:
+        - username: svc-launch
+          password: "{bcrypt}<hash>"
+          service-account: true
+      clients:
+        - id: launch-pad
+          secret: "{bcrypt}<hash>"
+          audiences: [https://service-iac-v1.dev.chthonios.org]
+          scopes: [iac:read]
+    partners:
+      sources: [db]
+      password-for-token: nobody
+```
+
+Make a hash with `htpasswd -nBC 10 svc-launch`, which asks for the password. Put what follows the colon after `{bcrypt}`. Plain text is refused: IAM does not start, and it names the property that is wrong. The encodings `bcrypt`, `argon2`, `scrypt` and `pbkdf2` are accepted.
+
+Realms are read at start-up. Changing them needs a restart. A list in your file replaces the whole list of a profile, so `clients` above also removes the development client.
+
+Settings for all realms, under `chthonios.service.iam`:
+
+| Property | Default | What it does |
+| --- | --- | --- |
+| `base-url` | `http://localhost:8080/iam` | Where callers reach IAM. Absolute, with no trailing slash, query or fragment |
+| `password-for-token` | `service-accounts` (`everyone` in `standalone` and `in-memory`) | Who may swap a password for a token: `nobody`, `service-accounts` or `everyone` |
+| `access-token-ttl` | `30m` | How long an access token lasts |
+| `groups-cache-ttl` | `5m` | How long a user's groups are remembered |
+| `keys.passphrase` | `changeit` | Encrypts the signing keys |
+| `audience` | `https://service-iam-v1.dev.chthonios.org` | IAM's own audience. IAC's is `chthonios.service.iac.audience` |
+
+Settings for one realm, under `chthonios.service.iam.realms.<name>`. A name has only `a` to `z`, `0` to `9` and `-`.
+
+| Property | Default | What it does |
+| --- | --- | --- |
+| `sources` | `file, db, ldap` | Where users come from, in order |
+| `algorithm` | `RS256` | What signs tokens: `RS`, `PS` or `ES` with `256`, `384` or `512`. Changing it makes the realm's earlier tokens invalid at once |
+| `password-for-token` | The setting for all realms | The same, for this realm |
+| `users` | None | `username`, `password` (a hash), `service-account`, `display-name`, `email` |
+| `groups` | None | `name`, `members` |
+| `grants` | None. `default` has the two shown above | `user` or `group`, `audience`, `scopes` |
+| `clients` | None | `id`, `secret` (a hash), `audiences`, `scopes`, `acts-for-users` |
+
+The directory is shared by all realms. Its settings are under `chthonios.adapter.ldap`:
+
+| Property | Default | What it does |
+| --- | --- | --- |
+| `user.searchbase`, `user.searchbase.privileged` | The development directory's `ou=people` | Where people are |
+| `user.searchbase.service.accounts` | The same | Where service accounts are |
+| `user.searchfield` | `uid` | The attribute that holds the username, such as `sAMAccountName` |
+| `group.searchbase` | The development directory's `ou=groups` | Where groups are |
+| `group.searchfield` | `uniqueMember` | The group attribute that lists members. Active Directory always uses `member` |
+| `active-directory` | `true`, but `false` in the development and Compose profiles | Whether to use Active Directory's own search rules. Set `false` for OpenLDAP |
+
+## Users
+
+IAM asks a realm's sources in order. **The first source that knows a name wins.** A wrong password stops there. A later source is never tried.
+
+| Source | Holds |
+| --- | --- |
+| `file` | The realm's `users` setting |
+| `db` | Users made with the administration endpoints |
+| `ldap` | The directory. Accounts disabled in Active Directory are unknown |
+
+- **Whoever can add a user to a source that comes before LDAP can take over a directory username.** The default order puts `db` first, so this includes everyone with `iam:admin`. The new user's password counts instead of the directory's, and the directory's groups no longer do. Use `sources: [file, ldap, db]` to stop it. Database users then need the directory to be up.
+- A source that cannot answer gives a 503, not "unknown user". Users in an earlier source are unaffected, so a `file` account still works while the directory is down.
+- Usernames ignore capitals. Tokens use the source's own spelling.
+- A name with `:`, a control character, or a space at either end is never found. If a name matches two directory entries, it is not used and the log has a warning.
+
+A service account is a user marked `service-account` in the file or database. In the directory it is one whose closest search base is `user.searchbase.service.accounts`. If that base is also a base for people, nobody in the directory is a service account.
+
+## Groups
+
+A user's groups are those of the source that knows the user, plus the realm's file and database groups that list the user. File and database groups can list users from any source, and they apply whatever `sources` says.
+
+- Groups inside other directory groups are followed.
+- Active Directory's primary group, usually `Domain Users`, is not returned.
+- Groups are never in a token, because a user can have thousands. Look them up with `GET /groups`.
+- **A change to a group can take up to `groups-cache-ttl` to show.** This is also true of scopes held through a group, for new tokens and for PATs. A change made through administration shows at once on the instance that made it, but not on the others.
+
+## Grants and scopes
+
+A grant gives a user or a group an audience and scopes for it. An audience is the service a token is for. All the grants that match a user are added together, from the file and the database. The group `system:authenticated` means every user of the realm. It works in grants only and is never listed as a group. Group names in grants must match exactly, capitals included.
+
+| Scope | Allows | Granted at first |
+| --- | --- | --- |
+| `iam:tokens` | Managing your own PATs | Yes |
+| `iam:admin` | Administration | No |
+| `iam:groups` | Looking up another user's groups | No. Meant for services |
+| `iac:read`, `iac:write` | Nothing yet. IAC will check them in a later release | Yes |
+
+Only `default` has grants at first. In another realm nobody gets a token until you add some.
+
+**Put the service's name in every scope, such as `iac:read`.** A token has one list of scopes for all its audiences, so a plain `read` meant for one service would also count at another.
+
+A token request can ask for less with `scope` (several, separated by spaces) and `resource` (an audience, repeated for several). It gets what was both asked for and granted. If you leave one out, you get everything granted. If nothing is left, the request is refused.
+
+## Clients
+
+A client is a program with its own ID and secret, not a user. It gets tokens with the same request as in [Try it](#try-it). Its tokens have the subject `client:` and its ID, and can hold all of the client's `audiences` and `scopes`.
+
+**A client with a user's name stops that user swapping a password for a token**, because clients are checked first. A client ID has only printable ASCII characters, and its capitals count.
+
+### The development client
+
+`standalone` and `in-memory`, and no other profile, have a client for IAC:
+
+| ID | Secret | Audience | Scopes | Acts for users |
+| --- | --- | --- | --- | --- |
+| `iac` | `iac-dev-secret` (**for development only**) | IAM | `iam:groups` | Yes |
+
+### Act for a user
+
+A client with `acts-for-users` can get a token for any user it names, without the user's password. Give this only to a service that has already checked who the user is. `curl` asks for the client's secret here.
+
+```sh
+curl -s -u iac $REALM/oauth2/token \
+  -d grant_type=urn:ietf:params:oauth:grant-type:token-exchange \
+  -d subject_token_type=urn:chthonios:params:oauth:token-type:username \
+  -d subject_token=chthonios
+```
+
+The token lasts 10 seconds. It holds the user's grants, cut to the client's own audiences and scopes. Its `sub` is the user, its `azp` is the client, and `act` also names the client. It cannot manage PATs or administer the realm.
+
+This is the only kind of token exchange. Exchanging one token for another is refused. So is the `audience` parameter: name the audience with `resource`.
+
+## Endpoints
+
+These are under `{base-url}/realms/{realm}`. The operation is the name to use [on the bus](#use-the-bus).
+
+| HTTP | Operation | Who may call it |
+| --- | --- | --- |
+| `POST /oauth2/token` | `token` | Clients, and users whom `password-for-token` allows |
+| `POST /oauth2/introspect` | `introspect` | Any client of the realm |
+| `POST /oauth2/revoke` | `revoke` | Any client of the realm. See the note below |
+| `GET /userinfo` | `userinfo` | Any valid token of the realm |
+| `GET /groups` | `groups` | Any valid token, for its own subject. Another `subject` needs IAM's audience and `iam:groups` |
+| `GET /oauth2/jwks` | `jwks` | Everyone |
+| `GET /.well-known/openid-configuration` | `discovery` | Everyone |
+| `GET /tokens`, `POST /tokens`, `DELETE /tokens/{id}` | `tokens.list`, `tokens.issue`, `tokens.revoke` | A user's token with IAM's audience and `iam:tokens` |
+| `/admin/...` | `admin.*` | A token with IAM's audience and `iam:admin`. See [Administration](#administration) |
+
+`POST /oauth2/revoke` refuses any token that still works. Access tokens cannot be withdrawn, and the owner revokes a PAT with `DELETE /tokens/{id}`.
+
+Send client IDs and secrets in a Basic header or in the form. The token, introspect and revoke endpoints refuse a request with a query string, so a secret cannot end up in an access log.
+
+Look up another user's groups as a service:
+
+```sh
+SERVICE=$(curl -s -u iac -d grant_type=client_credentials $REALM/oauth2/token | jq -r .access_token)
+curl -s -H "Authorization: Bearer $SERVICE" "$REALM/groups?subject=chthonios"
+```
+
+### Errors
+
+A refusal is JSON with `error` and `error_description`.
+
+| Status | `error` | Usual cause |
+| --- | --- | --- |
+| 400 | `invalid_request` | A missing, repeated or misspelt field, or something not offered |
+| 400 | `invalid_scope`, `invalid_target` | None of the scopes, or none of the resources, is granted |
+| 400 | `invalid_grant`, `unauthorized_client` | No such user to act for, or the client may not act for users |
+| 400 | `unsupported_grant_type`, `unsupported_token_type` | Another grant, or revoking a token that still works |
+| 401 | `invalid_client` | Unknown name, wrong secret, or not allowed by `password-for-token` |
+| 401 | `invalid_token` | The token is missing, expired, revoked or from another realm |
+| 403 | `insufficient_scope`, `access_denied` | The token is not for IAM, lacks the scope, or asks for more than it allows |
+| 404 | `not_found` | No such realm, endpoint or entry |
+| 409 | `already_exists` | The grant exists, or the settings hold that client |
+| 500 | `server_error` | A fault in IAM. The log has the cause |
+| 503 | `temporarily_unavailable` | The directory or database cannot answer, or a search base is wrong. The log has the cause |
+
+## Check a token in your service
+
+An access token is a JWT. This is what one for `chthonios` holds:
+
+```json
+{
+  "iss": "http://localhost:8080/iam/realms/default",
+  "sub": "chthonios",
+  "azp": "chthonios",
+  "aud": ["https://service-iac-v1.dev.chthonios.org", "https://service-iam-v1.dev.chthonios.org"],
+  "scope": "iac:read iac:write iam:tokens",
+  "iat": 1797200000, "nbf": 1797200000, "exp": 1797201800,
+  "jti": "0b9e6d3c-5f0e-4f0e-9d5b-2f6b8f5f7a11"
+}
+```
+
+1. Check the signature with the keys from `GET /oauth2/jwks`, and accept only the realm's algorithm.
+2. Check `iss`, `exp` and that `aud` has your audience. `aud` is a list, or plain text when there is only one.
+3. **Check `scope` too.** A token can carry your audience and no scopes at all.
+4. For group rules, call `GET /groups` with the user's token.
+
+A PAT starts with `pat-` and is not a JWT. Send it to `/oauth2/introspect` as a client, then check `active`, `aud` and `scope` in the reply. Any client may do this, and it works for access tokens too. Here it is with the one from [Try it](#try-it):
+
+```sh
+printf %s "$TOKEN" | curl -s -u iac --data-urlencode token@- $REALM/oauth2/introspect
+```
+
+**An access token cannot be withdrawn. It works until it expires**, after `access-token-ttl`, even if its user or client is deleted or loses a grant.
+
+## Personal access tokens
+
+A PAT is a long-lived token that a user makes for a script. It can never do more than the token that made it, nor more than its owner is granted at the moment it is used. It stops working while its owner cannot be found.
+
+```sh
+PAT_REPLY=$(curl -s -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' $REALM/tokens -d '{
+  "name": "nightly build",
+  "audience": ["https://service-iac-v1.dev.chthonios.org"],
+  "scope": ["iac:read"],
+  "groups": [],
+  "expires": '$(( ($(date +%s) + 30 * 86400) * 1000 ))'
+}')
+PAT=$(echo "$PAT_REPLY" | jq -r .token)
+curl -s -H "Authorization: Bearer $PAT" $REALM/groups
+curl -s -H "Authorization: Bearer $TOKEN" $REALM/tokens
+curl -s -X DELETE -H "Authorization: Bearer $TOKEN" $REALM/tokens/$(echo "$PAT_REPLY" | jq -r .id)
+```
+
+The token itself is only in the reply that makes it.
+
+| Field | Needed | When left out |
+| --- | --- | --- |
+| `name` | Yes | |
+| `audience` | Yes | |
+| `scope` | No | All the scopes the calling token holds for those audiences |
+| `groups` | No | No limit beyond the calling token's own. An empty list shows no groups |
+| `expires` | No | `access-token-ttl` from now. It is in epoch milliseconds, at most a year ahead |
+
+- **`groups` limits only what `GET /groups` shows.** It does not take away scopes the owner holds through other groups. For a narrower PAT, limit `scope` too.
+- A misspelt field is refused, so it cannot quietly make a wider PAT.
+- A client cannot have PATs. A token that acts for a user cannot manage them.
+- New PATs do not work with IAC or the `/auth` paths yet. Make those PATs at `/auth/token/issue` for now.
+
+## Administration
+
+These endpoints change what a realm keeps in the database: users, groups, grants and clients. They neither list nor change what the settings hold. They need a token with IAM's audience and `iam:admin`, which the `realms.yml` above grants to the group `DG-Super`. A client or a PAT may hold it. A token that acts for a user may not administer. Each change is logged with who made it.
+
+Get a new token after you are granted the scope. Then make a user, a group with the user in it, and a grant for the group. The password is read without showing it, and is not in the command:
+
+```sh
+TOKEN=$(curl -s -u chthonios -d grant_type=client_credentials $REALM/oauth2/token | jq -r .access_token)
+read -rs NEW_PASSWORD
+export NEW_PASSWORD
+jq -n '{password: env.NEW_PASSWORD, displayName: "Bob"}' | curl -s -X PUT $REALM/admin/users/bob \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d @-
+unset NEW_PASSWORD
+curl -s -X PUT $REALM/admin/groups/operators \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{"members": ["bob"]}'
+curl -s $REALM/admin/grants -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{
+  "group": "operators", "audience": "https://ops.example.org", "scopes": ["ops:restart"]}'
+```
+
+| HTTP, under `/admin` | Operation | Body |
+| --- | --- | --- |
+| `GET /users`, `GET /users/{username}` | `admin.users.list`, `admin.users.get` | |
+| `PUT /users/{username}` | `admin.users.put` | `password`, `serviceAccount`, `displayName`, `email` |
+| `DELETE /users/{username}` | `admin.users.delete` | |
+| `GET /groups`, `GET /groups/{name}` | `admin.groups.list`, `admin.groups.get` | |
+| `PUT /groups/{name}` | `admin.groups.put` | `members` |
+| `DELETE /groups/{name}` | `admin.groups.delete` | |
+| `GET /grants` | `admin.grants.list` | |
+| `POST /grants` | `admin.grants.create` | `user` or `group`, `audience`, `scopes` |
+| `DELETE /grants/{id}` | `admin.grants.delete` | |
+| `GET /clients`, `GET /clients/{clientId}` | `admin.clients.list`, `admin.clients.get` | |
+| `PUT /clients/{clientId}` | `admin.clients.put` | `audiences`, `scopes`, `actsForUsers` |
+| `DELETE /clients/{clientId}` | `admin.clients.delete` | |
+| `POST /clients/{clientId}/secret` | `admin.clients.secret` | |
+| `POST /keys/rotate` | `admin.keys.rotate` | |
+
+A `PUT` creates or replaces the whole entry. Two things are kept: a user's password when you send none, and a client's secret. IAM makes the secret and shows it once, in the reply that creates the client or replaces the secret. To change a grant, delete it and make it again.
+
+Names have 1 to 256 characters, with none of `: / \ ; %`, no control characters, no invisible characters, and no space at either end. A client ID also has only printable ASCII. A password has at most 72 bytes.
+
+Before you change users and groups:
+
+- **You can create a database user whom an earlier source hides**: the file, or the directory if `ldap` comes before `db`. The password you set has no effect. Deleting it removes the real user's database grants and group memberships and revokes their PATs.
+- **After you delete a user, wait `access-token-ttl` before you use the name again.** An old token of the deleted user passes for the new one. It could even make a PAT, which lasts much longer.
+- Deleting a group deletes every database grant that names it, also one meant for a directory group of that name.
+- Clients in the settings win over the database. Creating or changing one of that name is a 409.
+
+## Keys
+
+Each realm makes its first key when it is first needed. Every instance reads the keys from the database, and remembers them for a minute. Replace a key like this:
+
+```sh
+curl -s -X POST -H "Authorization: Bearer $TOKEN" $REALM/admin/keys/rotate
+```
+
+The new key is published at once and signs after 2 minutes, when every instance and service can know it. The old key is accepted until the last token it signed has expired.
+
+- **After a leak, rotate at once.** The leaked key still signs for up to 2 minutes, and IAM accepts it for `access-token-ttl` plus 5 minutes after the rotation. Someone who has it can make tokens in that time, so check for changes and PATs you do not know afterwards.
+- **If you lower `access-token-ttl` and then rotate, the old key can be withdrawn early.** IAM uses the present setting to decide how long to keep it, so longer tokens it signed before stop working. Wait for the old `access-token-ttl` to pass before you rotate, unless stopping those tokens is what you want.
+- **If you lose the passphrase**, the token endpoint answers 500 and rotation is refused too. The only way back is to delete the keys of each realm, which ends every access token the realm issued. PATs are not affected. Stop every instance, run the statement below on IAM's database for each realm, set the new passphrase and start again.
+
+```sql
+delete from realm_keys where realm = 'default';
+```
+
+## Use the bus
+
+Services can call every operation over the bus. The parameters, replies and refusals are those of HTTP. The bus gives no extra trust: a call without credentials is an anonymous one.
+
+```java
+@Autowired
+private org.chthonios.core.sdk.Realms realms;
+
+String basic = "Basic " + HttpHeaders.encodeBasicAuth(clientId, clientSecret, StandardCharsets.UTF_8);
+Realms.Reply token = realms.call("default", "token", basic, Map.of("grant_type", "client_credentials"));
+String bearer = "Bearer " + token.body().get("access_token").asString();
+Realms.Reply groups = realms.call("default", "groups", bearer, Map.of("subject", "bob"));
+```
+
+A refusal is a `Reply` with a `status()` of 400 or more, not an exception. The body is null where HTTP has none.
+
+A message without the SDK goes to the queue `INTERNAL.QUEUE.SERVICE.IAM.REALMS.REQ.V1`:
+
+| Part | Holds |
+| --- | --- |
+| `x-chth-iam-operation` | The operation, such as `groups` |
+| `x-chth-iam-realm` | The realm. `default` when left out |
+| `x-chth-iam-authorization` | What HTTP has in `Authorization`, or nothing |
+| Body | One JSON object with the parameters, including those that HTTP has in the path |
+| `x-chth-iam-status`, in the reply | The HTTP status |
+
+**Parameters that HTTP has in the path, the query or a form must be text.** A grant's ID is a number in replies, but you send it as text: `{"id": "7"}`. Send a list of texts to repeat a parameter, such as `resource`.
+
+To try a message by hand, set `chthonios.cluster.passphrase` on the server and post to `/iam/exchange/realms`. The passphrase only lets the message in. It gives the caller no rights. The reply to the post is a 200 even for a refusal: the real status is in the `x-chth-iam-status` header.
+
+```sh
+read -rs PEER
+curl -s -i http://localhost:8080/iam/exchange/realms -H "x-chth-cluster-passphrase: $PEER" \
+  -H 'x-chth-iam-operation: groups' -H "x-chth-iam-authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -d '{"subject": "chthonios"}'
+```
+
+For operators:
+
+- **Keep the logger `org.apache.camel.component.jms` at `INFO`.** At `DEBUG` it prints whole messages, with passwords and tokens.
+- **Requests carry credentials.** A broker that keeps expired messages, such as in an `ExpiryQueue`, keeps expired requests with them. Limit who can read those queues.
+- Bus calls are not in the `http.server.requests` metrics.
+- Change the queue with `chthonios.service.iam.queue.realms.uri` in IAM and `chthonios.service.iam.queue.realms.uri.sdk` in its callers.
+
+## Upgrade
+
+1. Do the steps in [Before the first start](#before-the-first-start) first. The passphrase matters most, because the first key is encrypted with it.
+2. Start the new release. It adds its tables and columns to IAM's database by itself and removes nothing. The previous release can run beside it on the same database. It shows a user the names of new PATs and can revoke them, but does not accept them.
+3. PATs made before the upgrade keep working with IAC and `/auth`. They also work in the `default` realm, with their audiences and group limits, and with the scopes that realm ships for those audiences.
+4. Keep making PATs for IAC at `/auth/token/issue`.
+
+## What this release does not do
+
+- IAC and the `/auth` paths do not accept a realm's tokens or new PATs.
+- There are no refresh tokens. Ask for a new token instead.
+- There are no sign-in pages and no external providers. The discovery document names an authorization endpoint, because the format needs one, but it is a 404.
+- `POST /userinfo` is a 404. Use `GET`.
+- DPoP and mutual TLS are not offered. Every token is a plain bearer token, so send it over HTTPS only.
+- Exchanging one token for another is refused.
+
+The reasons are in [decision 0064](decisions/0064-use-spring-authorization-server-for-identity-and-access.md).

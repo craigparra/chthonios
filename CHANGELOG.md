@@ -13,6 +13,15 @@ and every push to `main` publishes an `unstable` Docker image.
 
 ### Added
 
+- IAM realms. Each realm is an OAuth provider under `/realms/{realm}`, with its own issuer, signing keys, users, groups,
+  grants and clients. It issues, checks and describes tokens, looks up groups, manages personal access tokens (PATs) and
+  has an administration API. The same operations work over the bus, with the `Realms` SDK client. See
+  [IAM realms](docs/iam-realms.md) and the [upgrade notes](#upgrade-notes).
+- A user or service account can swap a directory password for an access token with a standard OAuth request.
+  `chthonios.service.iam.password-for-token` decides who may: `nobody`, `service-accounts` (the default) or `everyone`.
+  See [directory-backed client credentials](docs/directory-client-credentials.md).
+- The `standalone` and `in-memory` profiles ship a development client, `iac`, that can look up groups and act for users.
+
 - The JWT service can issue and verify unsigned tokens with the `none` algorithm, only when a request
   asks for it by name. IAM never issues an unsigned token or accepts one as a credential.
 
@@ -134,6 +143,10 @@ ends that branch because `boundedObject` is false.
   run after SQL pagination. [Policy examples and list semantics](docs/list-expansion.md)
 
 ### Changed
+
+- Realms follow directory groups that are inside other groups. The `/auth` paths still see only direct ones. IAC does not
+  use realms yet. When it does, in a later release, some users may match more RoleBindings, because a binding can name a
+  parent group.
 
 - **Breaking JWT API change.** Parameters move from the query string to a JSON body, and query
   parameters are now ignored. `x-chth-jwt-*` headers still work and override the body.
@@ -396,5 +409,19 @@ ends that branch because `boundedObject` is false.
   from port 5900 with Hazelcast's default discovery, so it could be reached from, and join, other
   members on the network. It is now private to the JVM: discovery is off and it listens only on
   loopback on an ephemeral port (`LoopbackHazelcast`).
+
+### Upgrade notes
+
+For IAM realms. [The guide](docs/iam-realms.md#before-the-first-start) explains each step.
+
+- Set `chthonios.service.iam.base-url` to the address callers use. Every realm's issuer starts with it.
+- Set `chthonios.service.iam.keys.passphrase` before the first start, the same on every instance. It encrypts the new
+  signing keys. A lost passphrase can be recovered only by deleting the keys, which ends every token they signed.
+- Set `chthonios.adapter.ldap.user.searchbase.service.accounts`. If a search base does not exist, the new endpoints
+  answer 503.
+- IAM changes its database when it starts. The migration only adds tables, columns and an index, so the previous release
+  can run beside this one.
+- PATs made by a realm do not work with IAC or the `/auth` paths yet. Existing PATs keep working there, and also work in
+  the `default` realm.
 
 [Unreleased]: https://github.com/craigparra/chthonios/commits/HEAD
