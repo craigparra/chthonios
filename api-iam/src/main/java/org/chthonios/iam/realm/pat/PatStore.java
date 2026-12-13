@@ -128,6 +128,20 @@ final class PatStore {
         });
     }
 
+    /**
+     * Revokes every PAT of an owner. It joins the caller's transaction when there is one.
+     *
+     * @param realm the realm's name
+     * @param owner whether a subject names the owner
+     */
+    void revokeAll(String realm, Predicate<String> owner) {
+        // The database may lower letters outside ASCII differently, or not at all, so the names are compared here.
+        available(realm, () -> jdbc.queryForList("select distinct subject from tokens where realm = ? "
+                        + "and revoked = false", String.class, realm).stream().filter(owner)
+                .mapToInt(subject -> jdbc.update("update tokens set revoked = true where realm = ? and subject = ? "
+                        + "and revoked = false", realm, subject)).sum());
+    }
+
     // One query for all three tables, because each check of a token runs it.
     private List<StoredPat> complete(List<Row> rows, String which, Object... parameters) {
         if (rows.isEmpty()) {

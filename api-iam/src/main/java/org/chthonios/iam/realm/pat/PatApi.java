@@ -8,6 +8,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.chthonios.iam.realm.oauth.Caller;
 import org.chthonios.iam.realm.oauth.OAuthErrors;
+import org.chthonios.iam.realm.oauth.StrictJson;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -20,13 +21,6 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
-import tools.jackson.core.JacksonException;
-import tools.jackson.core.StreamReadFeature;
-import tools.jackson.databind.DeserializationFeature;
-import tools.jackson.databind.MapperFeature;
-import tools.jackson.databind.cfg.CoercionAction;
-import tools.jackson.databind.cfg.CoercionInputShape;
-import tools.jackson.databind.json.JsonMapper;
 
 import java.util.List;
 
@@ -49,18 +43,6 @@ public class PatApi {
 
     private static final String REALM_PATH = "/realms/{realm}" + PATH;
     private static final String SCOPE = "iam:tokens";
-
-    // A field that is left out means no limit, so a misspelt one must be refused rather than ignored.
-    private static final JsonMapper STRICT = JsonMapper.builder()
-            .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
-            .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
-            .disable(DeserializationFeature.ACCEPT_FLOAT_AS_INT)
-            .disable(MapperFeature.ALLOW_COERCION_OF_SCALARS)
-            .withCoercionConfigDefaults(config -> {
-                for (CoercionInputShape shape : CoercionInputShape.values()) {
-                    config.setCoercion(shape, CoercionAction.Fail);
-                }
-            }).build();
 
     private final PatService pats;
     private final String audience;
@@ -98,7 +80,7 @@ public class PatApi {
             produces = MediaType.APPLICATION_JSON_VALUE)
     @ResponseStatus(HttpStatus.CREATED)
     public Pat issue(@RequestBody(required = false) byte[] body) {
-        return pats.issue(owner(), read(body));
+        return pats.issue(owner(), StrictJson.read(body, PatRequest.class));
     }
 
     /**
@@ -124,18 +106,5 @@ public class PatApi {
         }
         caller.require(audience, SCOPE);
         return caller;
-    }
-
-    private static PatRequest read(byte[] body) {
-        PatRequest request;
-        try {
-            request = body == null ? null : STRICT.readValue(body, PatRequest.class);
-        } catch (JacksonException e) {
-            throw OAuthErrors.refused(OAuth2ErrorCodes.INVALID_REQUEST);
-        }
-        if (request == null) {
-            throw OAuthErrors.refused(OAuth2ErrorCodes.INVALID_REQUEST);
-        }
-        return request;
     }
 }

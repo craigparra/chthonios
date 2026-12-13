@@ -74,6 +74,26 @@ chthonios:
             - group: system:authenticated
               audience: ${chthonios.service.iac.audience:https://service-iac-v1.dev.chthonios.org}
               scopes: [iac:read]
+        staff:
+          sources: [file, db]
+          users:
+            - username: head
+              password: "{bcrypt}$2a$10$7hVuolZ56ZSJdRPRJEbrxeblduB/K9r/L7r.dl.XvNsKA6Fj/.XD6"   # filepass
+          groups:
+            - name: file-staff
+              members: [head]
+          clients:
+            - id: viewer
+              secret: "{bcrypt}$2a$10$dgNDlu6gozMo4Q4.yqoW5.XXUkvX0gZnzZpXCPHaa0sGXH5pTxEwq"       # viewer-secret
+              audiences: ["${chthonios.service.iac.audience:https://service-iac-v1.dev.chthonios.org}"]
+              scopes: [iac:read]
+          grants:
+            - user: head
+              audience: ${chthonios.service.iam.audience}
+              scopes: [iam:admin, iam:tokens]
+            - user: head
+              audience: ${chthonios.service.iac.audience:https://service-iac-v1.dev.chthonios.org}
+              scopes: [iam:admin]
         closed:
           sources: [file]
           algorithm: ES256

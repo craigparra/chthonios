@@ -27,6 +27,7 @@ import java.util.Base64;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -185,6 +186,19 @@ public class PatService {
      */
     public boolean revoke(Caller caller, String id) {
         return id.length() <= MAX_ID && isClean(id) && store.revoke(caller.realm().name(), id, caller::is);
+    }
+
+    /**
+     * Revokes every PAT of a user, those that predate realms included. Within a transaction on IAM's database it is
+     * part of that transaction.
+     *
+     * @param realm    the realm
+     * @param username the user, whatever the capitals
+     * @throws org.chthonios.iam.realm.user.SourceUnavailableException when the database could not be changed
+     */
+    public void revokeAll(Realm realm, String username) {
+        String key = username.toLowerCase(Locale.ROOT);
+        store.revokeAll(realm.name(), subject -> subject.toLowerCase(Locale.ROOT).equals(key));
     }
 
     /**

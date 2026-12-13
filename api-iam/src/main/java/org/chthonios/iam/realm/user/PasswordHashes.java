@@ -42,6 +42,14 @@ public final class PasswordHashes {
     }
 
     /**
+     * @param raw a password or secret of at most 72 bytes in UTF-8, because bcrypt reads no more
+     * @return its bcrypt hash, ready to store
+     */
+    public static String hash(String raw) {
+        return ENCODER.encode(raw);
+    }
+
+    /**
      * @param property the property holding the value, for the message
      * @param owner    who it belongs to, such as {@code user 'bob'}, for the message
      * @param stored   the value: {@code {id}hash} with bcrypt, argon2, scrypt or pbkdf2

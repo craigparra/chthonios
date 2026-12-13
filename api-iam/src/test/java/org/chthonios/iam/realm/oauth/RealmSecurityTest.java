@@ -126,6 +126,27 @@ class RealmSecurityTest {
         }
     }
 
+    @Test
+    void namesWithSpacesAndOtherLettersWorkInAPath() throws Exception {
+        var token = send("/iam/realms/staff/oauth2/token", basic("head", "filepass"),
+                "grant_type=client_credentials&resource=" + OAuthCalls.IAM);
+        String bearer = "Bearer " + json.readTree(token.body()).get("access_token").asString();
+        String path = "/iam/realms/staff/admin/users/J%C3%BCrgen%20M%C3%BCller";
+        for (String[] step : new String[][]{{"PUT", "201"}, {"GET", "200"}, {"DELETE", "204"}, {"GET", "404"}}) {
+            HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+                    .header("Authorization", bearer).header("Content-Type", "application/json")
+                    .method(step[0], step[0].equals("PUT") ? BodyPublishers.ofString("{}") : BodyPublishers.noBody())
+                    .build();
+            try (HttpClient client = HttpClient.newHttpClient()) {
+                var reply = client.send(request, BodyHandlers.ofString());
+                assertEquals(step[1], String.valueOf(reply.statusCode()), reply::body);
+                if (reply.statusCode() < 204) {
+                    assertEquals("Jürgen Müller", json.readTree(reply.body()).get("username").asString());
+                }
+            }
+        }
+    }
+
     @ParameterizedTest
     @CsvSource({"'',/realms", "' ',/realms", "/,/realms", "//,/realms", "iam,/iam/realms", "/iam,/iam/realms",
             "iam/,/iam/realms", "/iam/,/iam/realms", "' /a/b/ ',/a/b/realms"})

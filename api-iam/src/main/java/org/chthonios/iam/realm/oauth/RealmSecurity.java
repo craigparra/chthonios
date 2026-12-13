@@ -7,6 +7,7 @@ import org.chthonios.iam.realm.RealmContext;
 import org.chthonios.iam.realm.RealmProperties;
 import org.chthonios.iam.realm.Realms;
 import org.chthonios.iam.realm.access.AccessService;
+import org.chthonios.iam.realm.admin.AdminApi;
 import org.chthonios.iam.realm.key.RealmKeys;
 import org.chthonios.iam.realm.pat.PatApi;
 import org.chthonios.iam.realm.pat.PatService;
@@ -18,7 +19,6 @@ import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.authentication.builders.AuthenticationManagerBuilder;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
-import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
@@ -32,9 +32,11 @@ import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.header.HeaderWriterFilter;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.AnyRequestMatcher;
 import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.chthonios.core.conf.Properties.IAM_API_PATH;
@@ -75,14 +77,16 @@ public class RealmSecurity {
                 settings.getTokenIntrospectionEndpoint());
         PathPatternRequestMatcher revoke = realm.matcher(HttpMethod.POST, settings.getTokenRevocationEndpoint());
         RequestMatcher forClients = new OrRequestMatcher(token, introspect, revoke);
-        List<PathPatternRequestMatcher> endpoints = List.of(token, introspect, revoke,
+        List<PathPatternRequestMatcher> endpoints = new ArrayList<>(List.of(token, introspect, revoke,
                 realm.matcher(HttpMethod.GET, settings.getJwkSetEndpoint()),
                 realm.matcher(HttpMethod.GET, "/.well-known/openid-configuration"),
                 realm.matcher(HttpMethod.GET, settings.getOidcUserInfoEndpoint()),
                 realm.matcher(HttpMethod.GET, GroupsApi.PATH),
                 realm.matcher(HttpMethod.GET, PatApi.PATH),
                 realm.matcher(HttpMethod.POST, PatApi.PATH),
-                realm.matcher(HttpMethod.DELETE, PatApi.PATH + "/{id}"));
+                realm.matcher(HttpMethod.DELETE, PatApi.PATH + "/{id}")));
+        AdminApi.ENDPOINTS.forEach((method, paths) ->
+                paths.forEach(path -> endpoints.add(realm.matcher(method, path))));
 
         RealmClients clients = new RealmClients(properties.accessTokenTtl());
         StatelessAuthorizations authorizations = new StatelessAuthorizations(keys, clients, pats);
@@ -98,7 +102,9 @@ public class RealmSecurity {
         http.getSharedObject(AuthenticationManagerBuilder.class).parentAuthenticationManager(null);
         http.securityMatcher(root + "/**")
                 .addFilterAfter(new RealmContextFilter(realms, endpoints, settings), HeaderWriterFilter.class)
-                .csrf(AbstractHttpConfigurer::disable)
+                // Spring's authorization server turns this back on when it is disabled, and it would then answer a
+                // change sent without a token before anything could ask for one.
+                .csrf(csrf -> csrf.ignoringRequestMatchers(AnyRequestMatcher.INSTANCE))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .exceptionHandling(errors -> errors.authenticationEntryPoint(entryPoint(forClients)))
                 .authorizeHttpRequests(requests -> requests.anyRequest().authenticated())
