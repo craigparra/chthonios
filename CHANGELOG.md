@@ -230,15 +230,39 @@ ends that branch because `boundedObject` is false.
   - `chthonios.gateway.policy.queue.uri.fwd.iam` is added for the IAM forward to the policy gateway,
     which used the gateway's consumer URI.
 - Each upload to a file or MinIO store is stored under its own key, the old location plus `.content-` and a
-  UUID. The Document records it in `spec.contentId`, and the content's SHA-256 in `spec.sha256`. The content
-  an upload replaces is deleted after `chthonios.service.iac.document.replaced.retention` (default `60s`), unless
-  the document points to it again. Documents already stored stay where they are. When a download finds its
-  content just replaced, it reads the document again, and returns 404 if the content is still missing.
+  UUID. The Document records it in `spec.contentId`, and the content's SHA-256 in `spec.sha256`. Content that was
+  replaced, refused or deleted is removed after `chthonios.service.iac.document.replaced.retention` (default `60s`),
+  unless the document points to it then. Documents already stored stay where they are. When a download finds its
+  content just replaced, it reads the document again, and returns 404 if the content is still missing. The name of
+  a document uploaded to a file store can have up to 210 bytes in UTF-8, which leaves room for the UUID. A longer
+  one is refused with HTTP 400.
 
-  Before uploading to a file or MinIO store, upgrade every node of a cluster: a server older than this change
-  can't read documents written by a newer one. A document whose own name ends in `.content-` and a UUID, uploaded to a
-  file or MinIO store before this change, can't be read: rename such documents first. In MinIO, a hand-written
-  `spec.path` without a trailing `/` now means a folder, as it already did in a file store.
+  Stop uploads to file and MinIO stores during a rolling upgrade, until every node of the cluster is upgraded. A
+  server older than this change can't read documents uploaded by a newer one. If it saves such a document, for example
+  to label it, apply its YAML again or re-index it, the document loses its `spec.contentId`, and downloads return 404
+  even after upgrading again. The same happens after going back to an older version.
+
+  To repair such a document, first upgrade every node. Find its stored file, which is named
+  `<namespace>/<path><name>.content-<uuid>` in the store's folder or bucket; if there are several, the newest is
+  normally the last upload. Then apply YAML for the document with that UUID in `spec.contentId`, and with
+  `spec.store`, `spec.path` and `spec.contentType` if the document has lost those too. Other fields that the YAML
+  leaves out are kept. If the document still has content at its old location, the YAML doesn't change it: upload the
+  stored file again instead.
+
+  A document whose own name ends in `.content-` and a UUID, uploaded to a file or MinIO store before this change,
+  can't be read. Before upgrading, download it and upload it again under another name. Renaming it isn't enough, as
+  a renamed document loses sight of its content. In MinIO, a hand-written `spec.path` without a trailing `/` now means
+  a folder, as it already did in a file store.
+
+  File stores used to decode names, so `C++ notes.txt` was stored as `C   notes.txt`, and `a%20b.txt` as `a b.txt`.
+  Such documents are still read there, but that file is never deleted when they are replaced or deleted, because
+  another document may use it. The same goes for a document whose path starts with `/` or contains `./`.
+
+  Some files in a store can be left unused: when the server restarts before a removal is due, when a removal fails
+  (the log gives the document, store and path), when uploads of one document overlap, and when YAML that holds its
+  content inline replaces stored content. An unused file has a name ending in `.content-<uuid>`, is older than an
+  hour, and has a UUID that is in no Document's `spec.contentId`, in any namespace. Repair documents that an older
+  version saved, as described above, before deleting such files.
 
 ### Removed
 
@@ -305,8 +329,10 @@ ends that branch because `boundedObject` is false.
   `chthonios.service.iam.queue.trusted.uri` with the trusted queue, so overriding one no longer points
   both IAM routes at the same queue.
 - A refused or failed upload to a file or MinIO store no longer destroys or hides the existing document.
-  Re-applying a document's YAML keeps its content: only an upload, or YAML that holds the content inline,
-  changes it. Re-indexing no longer overwrites changes made while it runs. A YAML path or name can no longer
+  Re-applying the YAML of a document that has content keeps that content: only an upload, or YAML that holds the
+  content inline, changes it. If no content is found for the document, YAML can still point it to another location.
+  A refused delete, for example of a document with a child that the user may not delete, no longer removes the
+  document's content. Re-indexing no longer overwrites changes made while it runs. A YAML path or name can no longer
   reach another document's stored content.
 
 ### Security
