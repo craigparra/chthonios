@@ -5,6 +5,7 @@ import tools.jackson.databind.ObjectMapper;
 import org.chthonios.encryption.service.EncryptionService;
 import org.chthonios.ldap.model.LdapUser;
 import org.chthonios.ldap.service.AbstractLdapUserService;
+import org.chthonios.core.lang.BadRequestException;
 import org.chthonios.core.lang.InvalidCredentialException;
 import org.chthonios.core.lang.UnauthorisedAccessException;
 import org.chthonios.core.model.RemoteExchange;
@@ -439,6 +440,9 @@ public class IamService extends AbstractLdapUserService {
     }
 
     private String issueJWTToken(String principal, String audience, String claims, String jwtAlgorithm, Long tokenTtl, Long tokenIdle, String tokenPayload) throws Exception {
+        if (StringUtils.isNotEmpty(jwtAlgorithm) && !jwtAlgorithm.equals(reservedIssuerAlgorithm)) {
+            throw new BadRequestException(String.format("Tokens are signed with %1$s. Remove the algorithm or ask for %1$s.", reservedIssuerAlgorithm));
+        }
         if (getTokenTtl(tokenTtl) > this.maxJwtTtl) {
             throw new UnauthorisedAccessException("Attempted to issue a token with an exp claim greater than the maximum (" + this.maxJwtTtl + ")");
         }
@@ -446,7 +450,7 @@ public class IamService extends AbstractLdapUserService {
         String token = jwtServiceAdapter.issueSignedToken(
                 reservedIssuerName,
                 reservedIssuerSecret,
-                StringUtils.isNotEmpty(jwtAlgorithm) ? jwtAlgorithm : reservedIssuerAlgorithm,
+                reservedIssuerAlgorithm,
                 null,
                 null,
                 principal,

@@ -4,6 +4,8 @@ import tools.jackson.databind.ObjectMapper;
 import org.chthonios.core.model.auth.AuthenticationDetails;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -16,8 +18,11 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 
+import static org.chthonios.core.bus.Headers.IAM_TOKEN;
+import static org.chthonios.core.bus.Headers.JWT_ALGORITHM;
 import static org.chthonios.core.conf.Properties.PROFILE_IN_MEMORY;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.springframework.boot.test.context.SpringBootTest.WebEnvironment.MOCK;
 
@@ -225,5 +230,34 @@ public class IamJwtTests {
 
         Assertions.assertEquals("bob", authenticationDetails.subject());
         Assertions.assertTrue(authenticationDetails.roles().containsAll(List.of("DG-DEVELOPERS", "DG-ADMINS")));
+    }
+
+    /**
+     * Checks that a caller cannot choose how IAM signs its tokens, including asking for no signature.
+     *
+     * @param algorithm algorithm the caller asks for
+     * @throws Exception if the request cannot be processed
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"none", "RS256", "RSA256"})
+    public void refusesAnAlgorithmOtherThanTheConfiguredOne(String algorithm) throws Exception {
+        mvc.perform(MockMvcRequestBuilders.get("/auth/token")
+                        .param("username", "bob")
+                        .param("password", "bobspassword")
+                        .header(JWT_ALGORITHM, algorithm)
+                        .accept("text/plain"))
+                .andExpect(status().isBadRequest())
+                .andExpect(header().doesNotExist(IAM_TOKEN))
+                .andExpect(content().string("Tokens are signed with HS256. Remove the algorithm or ask for HS256."));
+    }
+
+    @Test
+    public void acceptsTheConfiguredAlgorithmByName() throws Exception {
+        mvc.perform(MockMvcRequestBuilders.get("/auth/token")
+                        .param("username", "bob")
+                        .param("password", "bobspassword")
+                        .header(JWT_ALGORITHM, "HS256")
+                        .accept("text/plain"))
+                .andExpect(status().isOk());
     }
 }
