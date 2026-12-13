@@ -1,0 +1,132 @@
+package org.chthonios.iam.realm.oauth;
+
+import com.nimbusds.jose.jwk.JWKSet;
+import com.nimbusds.jose.jwk.source.JWKSource;
+import com.nimbusds.jose.proc.SecurityContext;
+import org.chthonios.iam.realm.RealmContext;
+import org.chthonios.iam.realm.RealmProperties;
+import org.chthonios.iam.realm.Realms;
+import org.chthonios.iam.realm.access.AccessService;
+import org.chthonios.iam.realm.key.RealmKeys;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.core.annotation.Order;
+import org.springframework.http.HttpMethod;
+import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.config.annotation.authentication.builders.AuthenticationManagerBuilder;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
+import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
+import org.springframework.security.oauth2.server.authorization.settings.AuthorizationServerSettings;
+import org.springframework.security.oauth2.server.authorization.token.JwtGenerator;
+import org.springframework.security.oauth2.server.authorization.web.authentication.OAuth2ClientCredentialsAuthenticationConverter;
+import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.header.HeaderWriterFilter;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.util.StringUtils;
+
+import java.util.List;
+
+import static org.chthonios.core.conf.Properties.IAM_API_PATH;
+
+/**
+ * Wires the endpoints under {@code /realms} to Spring Security's authorization server. Everything is handed to Spring
+ * here rather than as beans, because the monolith shares one context with services that have their own.
+ *
+ * @since 1.0.0
+ */
+@Configuration
+public class RealmSecurity {
+
+    /**
+     * The chain for every path under {@code /realms}. It comes before IAM's older chain.
+     *
+     * @param http       the builder
+     * @param realms     the realms served
+     * @param keys       their signing keys
+     * @param access     the decider of tokens' audiences and scopes
+     * @param properties the realm settings, for how long an access token lasts
+     * @param apiPath    the path IAM's API is served under, or blank
+     * @return the chain
+     */
+    @Bean
+    @Order(1)
+    SecurityFilterChain realmSecurityFilterChain(HttpSecurity http, Realms realms, RealmKeys keys,
+                                                 AccessService access, RealmProperties properties,
+                                                 @Value(IAM_API_PATH) String apiPath) {
+        String root = (apiPath.isBlank() ? "" : "/" + StringUtils.trimLeadingCharacter(
+                StringUtils.trimTrailingCharacter(apiPath.strip(), '/'), '/')) + "/realms";
+        AuthorizationServerSettings settings = AuthorizationServerSettings.builder().multipleIssuersAllowed(true)
+                .build();
+        PathPatternRequestMatcher.Builder realm = PathPatternRequestMatcher.withDefaults().basePath(root + "/{realm}");
+        PathPatternRequestMatcher token = realm.matcher(HttpMethod.POST, settings.getTokenEndpoint());
+        List<PathPatternRequestMatcher> endpoints = List.of(
+                token,
+                realm.matcher(HttpMethod.POST, settings.getTokenIntrospectionEndpoint()),
+                realm.matcher(HttpMethod.POST, settings.getTokenRevocationEndpoint()),
+                realm.matcher(HttpMethod.GET, settings.getJwkSetEndpoint()),
+                realm.matcher(HttpMethod.GET, "/.well-known/openid-configuration"));
+
+        RealmClients clients = new RealmClients(properties.accessTokenTtl());
+        StatelessAuthorizations authorizations = new StatelessAuthorizations(keys, clients);
+        JWKSource<SecurityContext> signingKeys = (selector, context) ->
+                selector.select(new JWKSet(keys.signingKey(RealmContext.current())));
+        JWKSource<SecurityContext> publishedKeys = (selector, context) ->
+                selector.select(keys.publicKeys(RealmContext.current()));
+        JwtGenerator tokens = new JwtGenerator(new NimbusJwtEncoder(signingKeys));
+        tokens.setJwtCustomizer(new AccessTokenClaims());
+
+        http.setSharedObject(JWKSource.class, publishedKeys);
+        // The parent would be IAM's older directory login, which knows nothing of realms.
+        http.getSharedObject(AuthenticationManagerBuilder.class).parentAuthenticationManager(null);
+        http.securityMatcher(root + "/**")
+                .addFilterAfter(new RealmContextFilter(realms, endpoints, settings), HeaderWriterFilter.class)
+                .csrf(AbstractHttpConfigurer::disable)
+                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .exceptionHandling(errors -> errors.authenticationEntryPoint(OAuthErrors::write))
+                .authorizeHttpRequests(requests -> requests.anyRequest().authenticated())
+                .oauth2AuthorizationServer(server -> server
+                        .authorizationServerSettings(settings)
+                        .registeredClientRepository(clients)
+                        .authorizationService(authorizations)
+                        .tokenGenerator(tokens)
+                        .clientAuthentication(client -> client
+                                .authenticationConverters(all -> replace(all,
+                                        new DirectoryCredentials.Converter(clients, token)))
+                                .authenticationProviders(all -> replace(all, new ClientSecretProvider(clients),
+                                        new DirectoryCredentialsProvider(clients)))
+                                .errorResponseHandler(OAuthErrors::write))
+                        .tokenEndpoint(endpoint -> endpoint
+                                .accessTokenRequestConverters(all -> replace(all,
+                                        new OAuth2ClientCredentialsAuthenticationConverter()))
+                                .authenticationProviders(all -> replace(all,
+                                        new ClientCredentialsProvider(access, clients, authorizations, tokens)))
+                                .errorResponseHandler(OAuthErrors::write))
+                        .tokenIntrospectionEndpoint(endpoint -> endpoint.errorResponseHandler(OAuthErrors::write))
+                        .tokenRevocationEndpoint(endpoint -> endpoint
+                                .authenticationProviders(all -> replace(all, new RevocationProvider(authorizations)))
+                                .errorResponseHandler(OAuthErrors::write))
+                        .oidc(oidc -> oidc.providerConfigurationEndpoint(endpoint ->
+                                endpoint.providerConfigurationCustomizer(Discovery::describe))))
+                .oauth2ResourceServer(bearer -> bearer.authenticationEntryPoint(OAuthErrors::write)
+                        .jwt(jwt -> jwt.authenticationManager(noBearerTokens())));
+        return http.build();
+    }
+
+    // Spring's OpenID Connect support insists on checking bearer tokens, but no endpoint here takes one.
+    private static AuthenticationManager noBearerTokens() {
+        return authentication -> {
+            throw OAuthErrors.refused(OAuth2ErrorCodes.INVALID_TOKEN);
+        };
+    }
+
+    // Spring's defaults include grants and ways to sign in that realms do not offer.
+    @SafeVarargs
+    private static <T> void replace(List<T> all, T... wanted) {
+        all.clear();
+        all.addAll(List.of(wanted));
+    }
+}

@@ -56,3 +56,40 @@ chthonios:
             - group: system:authenticated
               audience: ${chthonios.service.iac.audience:https://service-iac-v1.dev.chthonios.org}
               scopes: [iac:read, iac:write]
+        services:
+          sources: [file]
+          password-for-token: service-accounts
+          users:
+            - username: filebob
+              password: "{bcrypt}$2a$10$7hVuolZ56ZSJdRPRJEbrxeblduB/K9r/L7r.dl.XvNsKA6Fj/.XD6"   # filepass
+            - username: svc-file
+              password: "{bcrypt}$2a$10$Qg8p21wLEScB2Z2P2kpYxe1E/pmQTd3PtxkV9DatJT0SAKBbmd456"   # 50%+off
+              service-account: true
+          clients:
+            - id: viewer
+              secret: "{bcrypt}$2a$10$dgNDlu6gozMo4Q4.yqoW5.XXUkvX0gZnzZpXCPHaa0sGXH5pTxEwq"       # viewer-secret
+              audiences: ["${chthonios.service.iac.audience:https://service-iac-v1.dev.chthonios.org}"]
+              scopes: [iac:read]
+          grants:
+            - group: system:authenticated
+              audience: ${chthonios.service.iac.audience:https://service-iac-v1.dev.chthonios.org}
+              scopes: [iac:read]
+        closed:
+          sources: [file]
+          algorithm: ES256
+          password-for-token: nobody
+          users:
+            - username: filebob
+              password: "{bcrypt}$2a$10$7hVuolZ56ZSJdRPRJEbrxeblduB/K9r/L7r.dl.XvNsKA6Fj/.XD6"   # filepass
+            - username: svc-file
+              password: "{bcrypt}$2a$10$Qg8p21wLEScB2Z2P2kpYxe1E/pmQTd3PtxkV9DatJT0SAKBbmd456"   # 50%+off
+              service-account: true
+          clients:
+            - id: viewer
+              secret: "{bcrypt}$2a$10$dgNDlu6gozMo4Q4.yqoW5.XXUkvX0gZnzZpXCPHaa0sGXH5pTxEwq"       # viewer-secret
+              audiences: ["${chthonios.service.iac.audience:https://service-iac-v1.dev.chthonios.org}"]
+              scopes: [iac:read]
+          grants:
+            - group: system:authenticated
+              audience: ${chthonios.service.iac.audience:https://service-iac-v1.dev.chthonios.org}
+              scopes: [iac:read]

@@ -1,0 +1,85 @@
+package org.chthonios.iam.realm.oauth;
+
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.security.authentication.AbstractAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.oauth2.core.AuthorizationGrantType;
+import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
+import org.springframework.security.oauth2.core.endpoint.OAuth2ParameterNames;
+import org.springframework.security.oauth2.server.authorization.authentication.OAuth2ClientAuthenticationToken;
+import org.springframework.security.web.authentication.AuthenticationConverter;
+import org.springframework.security.web.util.matcher.RequestMatcher;
+
+import java.util.Arrays;
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * The username and password of an account that wants to swap them for a token. It is deliberately not one of Spring's
+ * client tokens: another provider would check those too, and turn "directory unavailable" into "wrong password".
+ *
+ * @since 1.0.0
+ */
+class DirectoryCredentials extends AbstractAuthenticationToken {
+
+    private final transient SentCredentials sent;
+
+    DirectoryCredentials(SentCredentials sent) {
+        super(List.of());
+        this.sent = sent;
+    }
+
+    /**
+     * @return the username and password as they were sent
+     */
+    SentCredentials sent() {
+        return sent;
+    }
+
+    @Override
+    public Object getPrincipal() {
+        return sent.ids().getFirst();
+    }
+
+    /** Nothing: the passwords are only in {@link #sent()}. */
+    @Override
+    public Object getCredentials() {
+        return null;
+    }
+
+    /**
+     * Decides whose credentials a request carries. A registered client's are always treated as the client's. Anyone
+     * else's count only when swapping a password for a token.
+     */
+    static class Converter implements AuthenticationConverter {
+
+        private final RealmClients clients;
+        private final RequestMatcher tokenEndpoint;
+
+        Converter(RealmClients clients, RequestMatcher tokenEndpoint) {
+            this.clients = clients;
+            this.tokenEndpoint = tokenEndpoint;
+        }
+
+        @Override
+        public Authentication convert(HttpServletRequest request) {
+            SentCredentials sent = SentCredentials.read(request).orElse(null);
+            if (sent == null) {
+                return null;
+            }
+            Optional<String> client = sent.ids().stream().filter(id -> clients.find(id).isPresent()).findFirst();
+            if (client.isPresent()) {
+                return new OAuth2ClientAuthenticationToken(client.get(), sent.method(), sent, null);
+            }
+            if (tokenEndpoint.matches(request) && asksForClientCredentials(request)) {
+                return new DirectoryCredentials(sent);
+            }
+            throw OAuthErrors.refused(OAuth2ErrorCodes.INVALID_CLIENT);
+        }
+
+        private static boolean asksForClientCredentials(HttpServletRequest request) {
+            return Arrays.equals(request.getParameterValues(OAuth2ParameterNames.GRANT_TYPE),
+                    new String[]{AuthorizationGrantType.CLIENT_CREDENTIALS.getValue()});
+        }
+    }
+}

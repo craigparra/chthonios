@@ -1,0 +1,52 @@
+package org.chthonios.iam.realm.oauth;
+
+import org.chthonios.iam.realm.RealmContext;
+import org.springframework.security.oauth2.core.AuthorizationGrantType;
+import org.springframework.security.oauth2.core.ClientAuthenticationMethod;
+import org.springframework.security.oauth2.server.authorization.oidc.OidcProviderConfiguration;
+import org.springframework.security.oauth2.server.authorization.oidc.OidcProviderMetadataClaimNames;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * Cuts Spring's discovery document down to what a realm offers. The authorization endpoint and the response types stay
+ * although nobody can sign in there yet, because Spring does not write a document without them.
+ *
+ * @since 1.0.0
+ */
+final class Discovery {
+
+    private static final List<String> CLIENT_AUTHENTICATION = List.of(
+            ClientAuthenticationMethod.CLIENT_SECRET_BASIC.getValue(),
+            ClientAuthenticationMethod.CLIENT_SECRET_POST.getValue());
+
+    private static final Set<String> NOT_OFFERED = Set.of(
+            OidcProviderMetadataClaimNames.USER_INFO_ENDPOINT,
+            OidcProviderMetadataClaimNames.END_SESSION_ENDPOINT,
+            OidcProviderMetadataClaimNames.SCOPES_SUPPORTED,
+            OidcProviderMetadataClaimNames.CODE_CHALLENGE_METHODS_SUPPORTED,
+            OidcProviderMetadataClaimNames.TLS_CLIENT_CERTIFICATE_BOUND_ACCESS_TOKENS,
+            OidcProviderMetadataClaimNames.DPOP_SIGNING_ALG_VALUES_SUPPORTED);
+
+    private Discovery() {
+    }
+
+    /**
+     * @param document the document to change
+     */
+    static void describe(OidcProviderConfiguration.Builder document) {
+        document.claims(claims -> {
+            claims.keySet().removeAll(NOT_OFFERED);
+            claims.putAll(Map.of(
+                    OidcProviderMetadataClaimNames.TOKEN_ENDPOINT_AUTH_METHODS_SUPPORTED, CLIENT_AUTHENTICATION,
+                    OidcProviderMetadataClaimNames.INTROSPECTION_ENDPOINT_AUTH_METHODS_SUPPORTED, CLIENT_AUTHENTICATION,
+                    OidcProviderMetadataClaimNames.REVOCATION_ENDPOINT_AUTH_METHODS_SUPPORTED, CLIENT_AUTHENTICATION,
+                    OidcProviderMetadataClaimNames.GRANT_TYPES_SUPPORTED,
+                    List.of(AuthorizationGrantType.CLIENT_CREDENTIALS.getValue()),
+                    OidcProviderMetadataClaimNames.ID_TOKEN_SIGNING_ALG_VALUES_SUPPORTED,
+                    List.of(RealmContext.current().algorithm())));
+        });
+    }
+}
