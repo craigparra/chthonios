@@ -137,11 +137,11 @@ public class ResourceControllerFactory implements ApplicationContextAware {
         return new RoleBasedAuthenticationController(
                 new ResourceSchemaValidationController(
                         new DocumentContentController(
-                                new StoreAndForwardController(
-                                        new DocumentController(
+                                new DocumentController(
+                                        new StoreAndForwardController(
                                                 new NoopController("iac.chthonios.org/v1", "Document"),
-                                                documentStore, resourceRepository),
-                                        resourceRepository),
+                                                resourceRepository),
+                                        documentWriter),
                                 documentStore, documentWriter, resourceRepository, resourceRegistry),
                         resourceLocalCache,
                         objectMapper,

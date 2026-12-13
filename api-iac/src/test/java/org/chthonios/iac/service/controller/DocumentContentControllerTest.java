@@ -86,9 +86,9 @@ class DocumentContentControllerTest {
 
         writer = new DocumentWriter(documents, repository, Duration.ofHours(1));
         controller = new DocumentContentController(
-                new StoreAndForwardController(
-                        new DocumentController(new NoopController("iac.chthonios.org/v1", "Document"), documents, repository),
-                        repository),
+                new DocumentController(
+                        new StoreAndForwardController(new NoopController("iac.chthonios.org/v1", "Document"), repository),
+                        writer),
                 documents, writer, repository, registry);
     }
 

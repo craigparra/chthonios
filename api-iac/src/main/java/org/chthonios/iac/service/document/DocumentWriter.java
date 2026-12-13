@@ -5,6 +5,7 @@ import org.chthonios.iac.model.core.Document;
 import org.chthonios.iac.model.core.DocumentSpec;
 import org.chthonios.iac.model.core.Namespace;
 import org.chthonios.iac.model.core.ResourceMetadata;
+import org.chthonios.iac.model.core.ResourceSelectors;
 import org.chthonios.iac.service.ResourceRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -15,6 +16,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -29,8 +31,8 @@ import static org.chthonios.core.conf.Properties.IAC_DOCUMENTS_REPLACED_RETENTIO
  *
  * <p>The new content is written first, under a key of its own, then the resource is saved. The replaced
  * content is deleted only after a delay, and only if the stored resource doesn't point to it then. If the
- * save fails, the new content is deleted instead, unless the stored resource already points to it. When in
- * doubt the content is kept: an unused file is harmless, and a missing one is not.</p>
+ * save fails, the new content is deleted instead, in the same way, and so is the content of a deleted document.
+ * When in doubt the content is kept: an unused file is harmless, and a missing one is not.</p>
  *
  * @since 1.0.0
  */
@@ -64,12 +66,12 @@ public class DocumentWriter implements DisposableBean {
     }
 
     /**
-     * Creates a new {@code DocumentWriter}, which deletes replaced content on a daemon thread of its own.
+     * Creates a new {@code DocumentWriter}, which deletes unused content on a daemon thread of its own.
      *
      * @param documentStore      the store for the content
      * @param resourceRepository the repository used to find the stored document. It checks no permissions,
      *                           so a user who may create documents but not read them can still upload
-     * @param retention          how long replaced content is kept before it is deleted
+     * @param retention          how long unused content is kept before it is deleted
      */
     @Autowired
     public DocumentWriter(DocumentStore documentStore, ResourceRepository resourceRepository,
@@ -106,7 +108,8 @@ public class DocumentWriter implements DisposableBean {
         try {
             result = save(document, save);
         } catch (Exception e) {
-            discard(document, e);
+            // The save may have taken effect before it failed, or still do so if the connection was lost.
+            scheduleRemoval(document);
             throw e;
         }
         if (previous != null) {
@@ -126,6 +129,18 @@ public class DocumentWriter implements DisposableBean {
     public boolean isWriting(Document document) {
         var contentId = contentId(document);
         return contentId != null && writing.contains(contentId);
+    }
+
+    /**
+     * Schedules the removal of the content of a document that was deleted. It is kept if a stored resource points to
+     * it after the delay. The delete has succeeded by now, so a failure is only logged.
+     *
+     * @param deleted the document as it was stored; nothing is removed for {@code null}
+     */
+    public void removeDeleted(Document deleted) {
+        if (deleted != null) {
+            scheduleRemoval(deleted);
+        }
     }
 
     /** Stops the scheduler. Pending deletions are dropped, which leaves unused content in the store. */
@@ -148,54 +163,43 @@ public class DocumentWriter implements DisposableBean {
         }
     }
 
-    /** Deletes the content of an upload whose save failed, unless the stored resource points to it. */
-    private void discard(Document document, Exception cause) {
-        try {
-            // The save may have taken effect before it failed. If that can't be checked, the content is kept.
-            if (documentStore.isExternal(document)
-                    && !Objects.equals(contentId(stored(document.getMetadata())), contentId(document))) {
-                documentStore.delete(document);
-            }
-        } catch (Exception e) {
-            cause.addSuppressed(e);
-        }
-    }
-
     /**
-     * Schedules the deletion of replaced content. The upload has succeeded by now, so a failure is only logged.
+     * Schedules the deletion of content that was replaced, refused or deleted. A failure is only logged, as the
+     * outcome of the upload or delete is known by now.
      *
      * <p>A resource is saved more than once per upload, so when two uploads of a document overlap, the last
      * save may point back to content that the other upload replaced. The retention lets those saves finish.</p>
      */
-    private void scheduleRemoval(Document previous) {
+    private void scheduleRemoval(Document document) {
         try {
-            if (documentStore.isExternal(previous)) {
-                var replaced = locationOnly(previous);
-                scheduler.schedule(() -> removeReplaced(replaced), retention.toMillis(), TimeUnit.MILLISECONDS);
+            if (documentStore.isExternal(document)) {
+                var unused = locationOnly(document);
+                scheduler.schedule(() -> removeUnused(unused), retention.toMillis(), TimeUnit.MILLISECONDS);
             }
         } catch (Exception e) {
-            logNotRemoved(previous, e);
+            logNotRemoved(document, e);
         }
     }
 
-    /** Deletes replaced content, unless a stored resource points to it. If that can't be checked, it is kept. */
-    private void removeReplaced(Document replaced) {
+    /** Deletes unused content, unless a stored resource points to it. If that can't be checked, it is kept. */
+    private void removeUnused(Document unused) {
         try {
-            var stored = stored(replaced.getMetadata());
+            var stored = stored(unused.getMetadata());
             // No resource and a resource without a content ID are different: the second may use the old location.
-            var inUse = stored != null && Objects.equals(contentId(stored), contentId(replaced));
-            if (!inUse && !isShared(replaced)) {
-                documentStore.delete(replaced);
+            var inUse = stored != null && Objects.equals(contentId(stored), contentId(unused));
+            if (!inUse && !isShared(unused)) {
+                documentStore.delete(unused);
             }
         } catch (Exception e) {
-            logNotRemoved(replaced, e);
+            logNotRemoved(unused, e);
         }
     }
 
-    private static void logNotRemoved(Document replaced, Exception cause) {
-        logger.warn("Could not remove the replaced content of document {}/{} with content ID {}",
-                Namespace.normalise(replaced.getMetadata().getNamespace()), replaced.getMetadata().getName(),
-                contentId(replaced), cause);
+    private static void logNotRemoved(Document unused, Exception cause) {
+        var spec = unused.getSpec();
+        logger.warn("Could not remove the unused content of document {}/{} with content ID {} from store {}, path {}",
+                Namespace.normalise(unused.getMetadata().getNamespace()), unused.getMetadata().getName(),
+                contentId(unused), spec == null ? null : spec.getStore(), spec == null ? null : spec.getPath(), cause);
     }
 
     /** Returns a copy of a document with only what is needed to find its content. */
@@ -211,15 +215,30 @@ public class DocumentWriter implements DisposableBean {
 
     /**
      * Tells whether another resource may use the same content. The empty namespace and {@code default} hold
-     * separate resources, but without a content ID both keep their content in the {@code default} folder.
+     * separate resources, but both keep their content in the {@code default} folder. Without a content ID, a
+     * resource with another name may use the same file, as a file store used to decode names.
      */
     private boolean isShared(Document document) throws Exception {
         var metadata = document.getMetadata();
-        if (contentId(document) != null || !Namespace.sqlise(metadata.getNamespace()).isEmpty()) {
+        var namespaces = List.of(metadata.getNamespace());
+        if (Namespace.sqlise(metadata.getNamespace()).isEmpty()) {
+            namespaces = List.of("", "default");
+            var other = stored(new ResourceMetadata(metadata.getName(), metadata.getNamespace().isEmpty() ? "default" : ""));
+            if (other != null && Objects.equals(contentId(other), contentId(document))) {
+                return true;
+            }
+        }
+        if (contentId(document) != null) {
             return false;
         }
-        var other = stored(new ResourceMetadata(metadata.getName(), metadata.getNamespace().isEmpty() ? "default" : ""));
-        return other != null && contentId(other) == null;
+        for (var namespace : namespaces) {
+            for (var other : resourceRepository.queryNamespaceResources(API_VERSION, KIND, namespace, ResourceSelectors.emptySet())) {
+                if (documentStore.readsFileOf((Document) other, document)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /** Returns the stored document with the given namespace and name, or {@code null} if there is none. */

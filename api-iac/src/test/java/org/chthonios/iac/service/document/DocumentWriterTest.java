@@ -10,7 +10,10 @@ import org.chthonios.iac.service.ResourceRegistry;
 import org.chthonios.iac.service.ResourceRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -22,12 +25,12 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.Deque;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -49,6 +52,7 @@ import static org.mockito.Mockito.when;
 /**
  * Tests for {@link DocumentWriter}, over a real file store and a mock repository.
  */
+@ExtendWith(OutputCaptureExtension.class)
 class DocumentWriterTest {
 
     private static final String TEXT = "text/markdown";
@@ -258,6 +262,8 @@ class DocumentWriterTest {
         assertThrows(UnauthorisedAccessException.class, () -> writer.write(file("two"), "stored", TEXT, null,
                 d -> { throw new UnauthorisedAccessException("no"); }));
         assertEquals("one", text(documents.get(current)));
+        endRetention();
+        assertEquals("one", text(documents.get(current)));
         assertEquals(1, storedFiles());
     }
 
@@ -265,6 +271,7 @@ class DocumentWriterTest {
     void aRefusedFirstUploadLeavesNothing() throws Exception {
         assertThrows(UnauthorisedAccessException.class, () -> writer.write(file("one"), "stored", TEXT, null,
                 d -> { throw new UnauthorisedAccessException("no"); }));
+        endRetention();
         assertEquals(0, storedFiles());
     }
 
@@ -273,6 +280,7 @@ class DocumentWriterTest {
         current = legacyDocument("stored", "one");
         assertThrows(UnauthorisedAccessException.class, () -> writer.write(file("two"), "stored", TEXT, null,
                 d -> { throw new UnauthorisedAccessException("no"); }));
+        endRetention();
         assertEquals("one", text(documents.get(current)));
         assertEquals(1, storedFiles());
     }
@@ -281,20 +289,31 @@ class DocumentWriterTest {
     void bytesTheSavedResourcePointsToAreKept() throws Exception {
         assertThrows(IllegalStateException.class, () -> writer.write(file("one"), "stored", TEXT, null,
                 d -> { current = d; throw new IllegalStateException("event not published"); }));
+        endRetention();
         assertEquals("one", text(documents.get(current)));
+    }
+
+    @Test
+    void aSaveThatTakesEffectAfterItFailedKeepsItsBytes() throws Exception {
+        writer.write(file("one"), "stored", TEXT, null, accept);
+        var late = new Document[1];
+        assertThrows(IllegalStateException.class, () -> writer.write(file("two"), "stored", TEXT, null,
+                d -> { late[0] = d; throw new IllegalStateException("connection lost while waiting for a lock"); }));
+        current = late[0];
+        endRetention();
+        assertEquals("two", text(documents.get(current)));
     }
 
     @Test
     void theNewBytesAreKeptWhenTheRepositoryCannotBeRead() throws Exception {
         var refusal = new IllegalStateException("connection lost");
-        var unreadable = new IOException("still lost");
         var thrown = assertThrows(IllegalStateException.class, () -> writer.write(file("one"), "stored", TEXT, null, d -> {
             current = d;
-            doThrow(unreadable).when(repository).queryResource(any(), any(), any(), any());
+            doThrow(new IOException("still lost")).when(repository).queryResource(any(), any(), any(), any());
             throw refusal;
         }));
         assertSame(refusal, thrown);
-        assertArrayEquals(new Throwable[] {unreadable}, thrown.getSuppressed());
+        endRetention();
         assertEquals("one", text(documents.get(current)));
     }
 
@@ -307,11 +326,138 @@ class DocumentWriterTest {
 
     @Test
     void failingToRemoveRefusedBytesKeepsTheRefusal() throws Exception {
-        var busy = new IOException("busy");
-        doThrow(busy).when(documents).delete(any());
-        var thrown = assertThrows(UnauthorisedAccessException.class, () -> writer.write(file("one"), "stored", TEXT, null,
-                d -> { throw new UnauthorisedAccessException("no"); }));
-        assertArrayEquals(new Throwable[] {busy}, thrown.getSuppressed());
+        var refusal = new UnauthorisedAccessException("no");
+        when(scheduler.schedule(any(Runnable.class), anyLong(), any())).thenThrow(new RejectedExecutionException("stopped"));
+        assertSame(refusal, assertThrows(UnauthorisedAccessException.class,
+                () -> writer.write(file("one"), "stored", TEXT, null, d -> { throw refusal; })));
+    }
+
+    @Test
+    void aFailedRemovalIsLoggedWithTheStoreAndPath(CapturedOutput output) throws Exception {
+        writer.write(file("some/folder/x.md", "one"), "stored", TEXT, null, accept);
+        var old = current;
+        writer.write(file("two"), "stored", TEXT, null, accept);
+        doThrow(new IOException("busy")).when(documents).delete(any());
+        endRetention();
+        var logged = output.getAll().lines().filter(l -> l.contains(old.getSpec().getContentId())).findFirst().orElseThrow();
+        assertTrue(logged.contains("stored/x.md") && logged.contains("store file") && logged.contains("path some/folder/"), logged);
+    }
+
+    @Test
+    void theBytesOfADeletedDocumentAreRemovedAfterTheRetention() throws Exception {
+        writer.write(file("one"), "stored", TEXT, null, accept);
+        var deleted = current;
+        current = null;
+        writer.removeDeleted(deleted);
+        assertTrue(documents.exists(deleted));
+        endRetention();
+        assertFalse(documents.exists(deleted));
+    }
+
+    @Test
+    void theBytesOfADocumentThatWasNotDeletedAreKept() throws Exception {
+        writer.write(file("one"), "stored", TEXT, null, accept);
+        writer.removeDeleted(current);
+        endRetention();
+        assertEquals("one", text(documents.get(current)));
+    }
+
+    @Test
+    void anUploadAfterADeleteKeepsItsBytes() throws Exception {
+        for (var first : new Document[] {null, legacyDocument("stored", "one")}) {
+            current = first;
+            if (first == null) {
+                writer.write(file("one"), "stored", TEXT, null, accept);
+            }
+            var deleted = current;
+            current = null;
+            writer.removeDeleted(deleted);
+            writer.write(file("two"), "stored", TEXT, null, accept);
+            endRetention();
+            assertEquals("two", text(documents.get(current)));
+            assertFalse(documents.exists(deleted));
+        }
+    }
+
+    @Test
+    void failingToScheduleIsNotAFailedDelete() throws Exception {
+        writer.write(file("one"), "stored", TEXT, null, accept);
+        when(scheduler.schedule(any(Runnable.class), anyLong(), any())).thenThrow(new RejectedExecutionException("stopped"));
+        writer.removeDeleted(current);
+        assertEquals("one", text(documents.get(current)));
+    }
+
+    @Test
+    void deletingAnOldDocumentKeepsBytesSharedByTheEmptyAndDefaultNamespaces() throws Exception {
+        var deleted = legacyDocument("", "one");
+        current = legacyDocument("default", "one");
+        writer.removeDeleted(deleted);
+        endRetention();
+        assertEquals("one", text(documents.get(current)));
+    }
+
+    @Test
+    void deletingADocumentKeepsBytesThatItsCopyInTheOtherDefaultNamespacePointsTo() throws Exception {
+        // YAML exported from one and applied to the other has the same content ID, so the same key.
+        writer.write(file("one"), "default", TEXT, null, accept);
+        var deleted = new Document(new ResourceMetadata("x.md", ""), current.getSpec());
+        writer.removeDeleted(deleted);
+        endRetention();
+        assertEquals("one", text(documents.get(current)));
+    }
+
+    /** Another document whose old content is in the file of x.md, as its name was decoded. */
+    private Document decodedToTheSameFile(String namespace, String store) {
+        var spec = new DocumentSpec();
+        spec.setStore(store);
+        return new Document(new ResourceMetadata("%78.md", namespace), spec);
+    }
+
+    @Test
+    void oldBytesThatAnotherNameIsDecodedToAreKept() throws Exception {
+        current = legacyDocument("stored", "one");
+        var legacy = current;
+        var other = decodedToTheSameFile("stored", "file");
+        when(repository.queryNamespaceResources(eq("iac.chthonios.org/v1"), eq("Document"), eq("stored"), any()))
+                .thenReturn(List.of(decodedToTheSameFile("stored", "default"), other));
+        writer.write(file("two"), "stored", TEXT, null, accept);
+        endRetention();
+        assertEquals("one", text(documents.get(other)));
+
+        current = null;
+        writer.removeDeleted(legacy);
+        endRetention();
+        assertEquals("one", text(documents.get(other)));
+
+        // Other documents are no reason to keep it: one with a content ID, and one with a file of its own.
+        other.getSpec().setContentId(FileStoreTest.ID_1);
+        var own = decodedToTheSameFile("stored", "file");
+        own.getMetadata().setName("y+z.md");
+        Files.writeString(dir.resolve("stored/y z.md"), "own");
+        when(repository.queryNamespaceResources(any(), any(), eq("stored"), any())).thenReturn(List.of(other, own));
+        writer.removeDeleted(legacy);
+        endRetention();
+        assertFalse(documents.exists(legacy));
+    }
+
+    @Test
+    void oldBytesAreKeptWhenTheOtherDocumentsCannotBeRead() throws Exception {
+        current = legacyDocument("stored", "one");
+        var legacy = current;
+        when(repository.queryNamespaceResources(any(), any(), any(), any())).thenThrow(new IOException("down"));
+        writer.write(file("two"), "stored", TEXT, null, accept);
+        endRetention();
+        assertEquals("one", text(documents.get(legacy)));
+    }
+
+    @Test
+    void oldBytesThatANameInTheOtherDefaultNamespaceIsDecodedToAreKept() throws Exception {
+        var deleted = legacyDocument("", "one");
+        var other = decodedToTheSameFile("default", "file");
+        when(repository.queryNamespaceResources(any(), any(), eq("default"), any())).thenReturn(List.of(other));
+        writer.removeDeleted(deleted);
+        endRetention();
+        assertEquals("one", text(documents.get(other)));
     }
 
     @Test

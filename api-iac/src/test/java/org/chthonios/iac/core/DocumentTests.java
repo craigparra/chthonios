@@ -4,7 +4,10 @@ import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 import tools.jackson.dataformat.yaml.YAMLFactory;
 import org.chthonios.iac.AbstractIacServiceTest;
+import org.chthonios.iac.model.core.Document;
+import org.chthonios.iac.model.core.DocumentSpec;
 import org.chthonios.iac.service.ResourceRegistry;
+import org.chthonios.iac.service.ResourceRepository;
 import org.chthonios.iac.service.ResourceService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -23,17 +26,20 @@ import static org.springframework.boot.test.context.SpringBootTest.WebEnvironmen
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.hamcrest.Matchers.containsString;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Base64;
 import java.util.Set;
+import java.util.concurrent.Callable;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import org.springframework.http.MediaType;
@@ -46,14 +52,16 @@ public class DocumentTests extends AbstractIacServiceTest {
     private final MockMvc mvc;
     private final ResourceService resourceService;
     private final ResourceRegistry resourceRegistry;
+    private final ResourceRepository resourceRepository;
 
     public DocumentTests(@Autowired ObjectMapper objectMapper, @Autowired YAMLFactory yamlFactory, @Autowired MockMvc mvc,
                          @Autowired @Qualifier(IAC_RESOURCE_SERVICE) ResourceService resourceService,
-                         @Autowired ResourceRegistry resourceRegistry) {
+                         @Autowired ResourceRegistry resourceRegistry, @Autowired ResourceRepository resourceRepository) {
         super(objectMapper, yamlFactory);
         this.mvc = mvc;
         this.resourceService = resourceService;
         this.resourceRegistry = resourceRegistry;
+        this.resourceRepository = resourceRepository;
     }
 
     @Test
@@ -263,9 +271,33 @@ public class DocumentTests extends AbstractIacServiceTest {
                 .andExpect(status().isOk());
     }
 
+    private ResultActions deleteDocument(String namespace, String name) throws Exception {
+        return deleteDocument(namespace, name, IAM_PASSPHRASE, "changeit");
+    }
+
+    private ResultActions deleteDocument(String namespace, String name, String credentialHeader, String credential) throws Exception {
+        return mvc.perform(MockMvcRequestBuilders.delete("/namespaces/{namespace}/Document/{name}", namespace, name)
+                .param("apiVersion", "iac.chthonios.org/v1")
+                .header(credentialHeader, credential)
+                .accept("application/json"));
+    }
+
+    /** Waits for the writer's own thread, which removes unused content. */
+    private static void await(String what, Callable<Boolean> condition) throws Exception {
+        var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (!condition.call() && System.nanoTime() < deadline) {
+            Thread.onSpinWait();
+        }
+        assertTrue(condition.call(), what);
+    }
+
     private static Set<Path> filesUnder(String folder) throws Exception {
-        try (var paths = Files.walk(Path.of(folder))) {
-            return paths.filter(Files::isRegularFile).collect(Collectors.toSet());
+        while (true) {
+            try (var paths = Files.walk(Path.of(folder))) {
+                return paths.filter(Files::isRegularFile).collect(Collectors.toSet());
+            } catch (UncheckedIOException e) {
+                // The writer's thread removed a file during the walk, so walk again.
+            }
         }
     }
 
@@ -312,7 +344,8 @@ public class DocumentTests extends AbstractIacServiceTest {
             var bob = "Basic " + Base64.getEncoder().encodeToString("bob:bobspassword".getBytes(StandardCharsets.UTF_8));
             upload("guarded-store", "keep.txt", "two", "Authorization", bob).andExpect(status().is4xxClientError());
             expectDownload("guarded-store", "keep.txt", "one");
-            assertEquals(stored, filesUnder("./build/guarded-store"));
+            await("the refused content is removed", () -> stored.equals(filesUnder("./build/guarded-store")));
+            expectDownload("guarded-store", "keep.txt", "one");
         } finally {
             // The test context is shared, so the binding must not outlive this test.
             deleteRbac("rolebindings", "guarded-store", "document-writer");
@@ -330,12 +363,7 @@ public class DocumentTests extends AbstractIacServiceTest {
         upload("test-store", "replace.txt", "two").andExpect(status().isOk());
         expectDownload("test-store", "replace.txt", "two");
 
-        // The replaced content is deleted by the writer's own thread, so wait for it.
-        var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
-        while (Files.exists(replaced.iterator().next()) && System.nanoTime() < deadline) {
-            Thread.onSpinWait();
-        }
-        assertFalse(Files.exists(replaced.iterator().next()), "the replaced content is removed");
+        await("the replaced content is removed", () -> Files.notExists(replaced.iterator().next()));
         expectDownload("test-store", "replace.txt", "two");
     }
 
@@ -414,11 +442,7 @@ public class DocumentTests extends AbstractIacServiceTest {
 
         // This profile keeps replaced content for 0s. Put it back, as it is there for a while with any other retention.
         var replaced = Path.of("./build/test-store/test-store/restored.txt.content-" + saved.at("/spec/contentId").asString());
-        var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
-        while (Files.exists(replaced) && System.nanoTime() < deadline) {
-            Thread.onSpinWait();
-        }
-        assertFalse(Files.exists(replaced), "the replaced content is removed");
+        await("the replaced content is removed", () -> Files.notExists(replaced));
         Files.writeString(replaced, "one");
 
         // With its old revision the document would be refused as out of date.
@@ -483,12 +507,8 @@ public class DocumentTests extends AbstractIacServiceTest {
         expectDownload("test-store", name, "old");
         applyDocument(name, "{contentType: text/markdown}").andExpect(status().isOk());
         expectDownload("test-store", name, "old");
-        mvc.perform(MockMvcRequestBuilders.delete("/namespaces/test-store/Document/" + name)
-                        .param("apiVersion", "iac.chthonios.org/v1")
-                        .header(IAM_PASSPHRASE, "changeit")
-                        .accept("application/json"))
-                .andExpect(status().isOk());
-        assertFalse(Files.exists(stored));
+        deleteDocument("test-store", name).andExpect(status().isOk());
+        await("the old content is removed", () -> Files.notExists(stored));
     }
 
     @Test
@@ -520,14 +540,162 @@ public class DocumentTests extends AbstractIacServiceTest {
     public void missingBytesAreNotFound() throws Exception {
         upload("test-store", "missing-bytes.txt", "one").andExpect(status().isOk());
         // Only this name's files: other tests keep documents in the same folder.
-        try (var paths = Files.walk(Path.of("./build/test-store"))) {
-            for (var file : paths.filter(Files::isRegularFile)
-                    .filter(f -> f.getFileName().toString().startsWith("missing-bytes.txt.content-")).toList()) {
+        for (var file : filesUnder("./build/test-store")) {
+            if (file.getFileName().toString().startsWith("missing-bytes.txt.content-")) {
                 Files.delete(file);
             }
         }
         mvc.perform(MockMvcRequestBuilders.get("/documents/test-store/missing-bytes.txt")
                         .header(IAM_PASSPHRASE, "changeit"))
                 .andExpect(status().isNotFound());
+    }
+
+    @Test
+    public void refusedDeleteLeavesTheContent() throws Exception {
+        upload("guarded-store", "parent.txt", "one").andExpect(status().isOk());
+        var stored = filesUnder("./build/guarded-store");
+        // Bob may delete the document, but not its child, which is deleted first.
+        apply("application/yaml", """
+                apiVersion: iac.chthonios.org/v1
+                kind: Resource
+                metadata:
+                  namespace: guarded-store
+                  name: child
+                  annotations:
+                    iac.chthonios.org/parent-resource: iac.chthonios.org/v1/guarded-store/Document/parent.txt
+                spec: {}
+                ---
+                apiVersion: rbac.chthonios.org/v1
+                kind: Role
+                metadata:
+                  namespace: guarded-store
+                  name: document-deleter
+                spec:
+                  rules:
+                    - apiGroups: ["iac.chthonios.org"]
+                      resources: ["Document"]
+                      verbs: ["delete"]
+                ---
+                apiVersion: rbac.chthonios.org/v1
+                kind: Role
+                metadata:
+                  namespace: guarded-store
+                  name: child-deleter
+                spec:
+                  rules:
+                    - apiGroups: ["iac.chthonios.org"]
+                      resources: ["Resource"]
+                      verbs: ["delete"]
+                ---
+                apiVersion: rbac.chthonios.org/v1
+                kind: RoleBinding
+                metadata:
+                  namespace: guarded-store
+                  name: document-deleter
+                spec:
+                  subjects:
+                    - kind: User
+                      name: bob
+                      apiGroup: rbac.chthonios.org
+                  roleRef:
+                    kind: Role
+                    name: document-deleter
+                    apiGroup: rbac.chthonios.org
+                ---
+                apiVersion: rbac.chthonios.org/v1
+                kind: RoleBinding
+                metadata:
+                  namespace: guarded-store
+                  name: child-deleter
+                spec:
+                  subjects:
+                    - kind: User
+                      name: someone-else
+                      apiGroup: rbac.chthonios.org
+                  roleRef:
+                    kind: Role
+                    name: child-deleter
+                    apiGroup: rbac.chthonios.org
+                """).andExpect(status().isOk());
+        try {
+            var bob = "Basic " + Base64.getEncoder().encodeToString("bob:bobspassword".getBytes(StandardCharsets.UTF_8));
+            deleteDocument("guarded-store", "parent.txt", "Authorization", bob).andExpect(status().isForbidden());
+            expectDownload("guarded-store", "parent.txt", "one");
+            assertEquals("Terminating", objectMapper.readTree(documentJson("guarded-store", "parent.txt"))
+                    .at("/metadata/annotations").get("iac.chthonios.org/state").asString());
+        } finally {
+            for (var name : new String[] {"document-deleter", "child-deleter"}) {
+                deleteRbac("rolebindings", "guarded-store", name);
+                deleteRbac("roles", "guarded-store", name);
+            }
+        }
+        deleteDocument("guarded-store", "parent.txt").andExpect(status().isOk());
+        await("the content of the deleted document is removed", () -> filesUnder("./build/guarded-store").size() == stored.size() - 1);
+    }
+
+    /** Runs every removal that is due: there is one thread for them, so one that is scheduled last is done last. */
+    private void finishRemovals() throws Exception {
+        var last = Path.of("./build/test-store/test-store/last.txt");
+        Files.createDirectories(last.getParent());
+        Files.writeString(last, "last");
+        applyDocument("last.txt", "{contentType: text/plain}").andExpect(status().isOk());
+        deleteDocument("test-store", "last.txt").andExpect(status().isOk());
+        await("the last removal is done", () -> Files.notExists(last));
+    }
+
+    @Test
+    public void anOldDocumentWithADecodedNameStaysReadable() throws Exception {
+        // Camel wrote both documents to the same file.
+        var stored = Path.of("./build/test-store/test-store/C   notes.txt");
+        Files.createDirectories(stored.getParent());
+        Files.writeString(stored, "old");
+        for (var name : new String[] {"C++ notes.txt", "C   notes.txt"}) {
+            applyDocument(name, "{contentType: text/plain, size: 3, store: file, path: ''}").andExpect(status().isOk());
+            applyDocument(name, "{contentType: text/markdown}").andExpect(status().isOk());
+        }
+        deleteDocument("test-store", "C   notes.txt").andExpect(status().isOk());
+        finishRemovals();
+        mvc.perform(MockMvcRequestBuilders.get("/documents/{namespace}/{name}", "test-store", "C++ notes.txt")
+                        .header(IAM_PASSPHRASE, "changeit"))
+                .andExpect(status().isOk())
+                .andExpect(content().string("old"));
+        deleteDocument("test-store", "C++ notes.txt").andExpect(status().isOk());
+        finishRemovals();
+        assertTrue(Files.exists(stored), "content is never deleted under a decoded name");
+        Files.delete(stored);
+    }
+
+    @Test
+    public void anUploadWhoseNameIsTooLongForTheFileSystemIsRefused() throws Exception {
+        upload("test-store", "n".repeat(207) + ".txt", "one").andExpect(status().isBadRequest())
+                .andExpect(content().string(containsString("210")));
+        upload("test-store", "n".repeat(206) + ".txt", "one").andExpect(status().isOk());
+    }
+
+    @Test
+    public void aDocumentUnlinkedByAnOlderVersionIsRepairedWithItsContentId() throws Exception {
+        upload("test-store", "some/folder/unlinked.txt", "one").andExpect(status().isOk());
+        var document = (Document) resourceRepository.queryResource("iac.chthonios.org/v1", "Document", "test-store", "unlinked.txt");
+        var id = document.getSpec().getContentId();
+        // An older version ignores the fields it doesn't know, so it saves the document without them.
+        document.getSpec().setContentId(null);
+        document.getSpec().setSha256(null);
+        resourceRepository.storeResource(document, false);
+        mvc.perform(MockMvcRequestBuilders.get("/documents/test-store/unlinked.txt").header(IAM_PASSPHRASE, "changeit"))
+                .andExpect(status().isNotFound());
+
+        applyDocument("unlinked.txt", "{contentId: " + id + "}").andExpect(status().isOk());
+        expectDownload("test-store", "unlinked.txt", "one");
+        var spec = objectMapper.readTree(documentJson("test-store", "unlinked.txt")).get("spec");
+        assertEquals("some/folder/", spec.get("path").asString());
+        assertEquals("text/plain", spec.get("contentType").asString());
+
+        // YAML that an older version applied may have left out the rest too.
+        document = (Document) resourceRepository.queryResource("iac.chthonios.org/v1", "Document", "test-store", "unlinked.txt");
+        document.setSpec(new DocumentSpec());
+        resourceRepository.storeResource(document, false);
+        applyDocument("unlinked.txt", "{contentId: " + id + ", store: file, path: some/folder/, contentType: text/plain}")
+                .andExpect(status().isOk());
+        expectDownload("test-store", "unlinked.txt", "one");
     }
 }
