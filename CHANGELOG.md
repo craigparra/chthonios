@@ -416,9 +416,20 @@ For IAM realms. [The guide](docs/iam-realms.md#before-the-first-start) explains 
 
 - Set `chthonios.service.iam.base-url` to the address callers use. Every realm's issuer starts with it.
 - Set `chthonios.service.iam.keys.passphrase` before the first start, the same on every instance. It encrypts the new
-  signing keys. A lost passphrase can be recovered only by deleting the keys, which ends every token they signed.
+  signing keys. After a lost or changed passphrase the only way back is to delete the keys, which ends every token they
+  signed.
+- Set `chthonios.adapter.ldap.active-directory=false` if the directory is not Active Directory. It is `true` outside the
+  development and Compose profiles, and with OpenLDAP every directory user then gets a 401 from the new endpoints with
+  nothing in the log. The older sign-in paths never needed it.
 - Set `chthonios.adapter.ldap.user.searchbase.service.accounts`. If a search base does not exist, the new endpoints
   answer 503.
+- `deployment-all` runs `standalone` when no profile is named. Such a server now lets every user swap a password for a
+  token, and has the client `iac`, whose published secret can act for any user and read anyone's groups. If others can
+  reach the server, name another profile, or set `chthonios.service.iam.password-for-token` to `service-accounts` or
+  `nobody` and `chthonios.service.iam.realms.default.clients` to your own list or an empty one.
+- Give the scope `iam:admin` only to people trusted with every account in the realm. It can act as any user.
+- Keep the clocks of the instances together: within 5 seconds for tokens, and within about a minute for keys.
+- Keep the logger `org.apache.camel.component.jms` at `INFO`. At `DEBUG` it prints passwords and tokens.
 - IAM changes its database when it starts. The migration only adds tables, columns and an index, so the previous release
   can run beside this one.
 - PATs made by a realm do not work with IAC or the `/auth` paths yet. Existing PATs keep working there, and also work in

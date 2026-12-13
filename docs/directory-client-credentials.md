@@ -85,7 +85,7 @@ A service account is a user marked as one in the file or database, or one in the
 
 | Reply | Meaning |
 | --- | --- |
-| 401 `invalid_client` | The name is unknown, the password is wrong, or `password-for-token` does not allow this user. The reply does not say which |
+| 401 `invalid_client` | The name is unknown, the password is wrong, or `password-for-token` does not allow this user. The reply does not say which. If no directory user gets in, check [`active-directory`](iam-realms.md#before-the-first-start) |
 | 400 `invalid_scope` or `invalid_target` | The user is granted none of the scopes or resources asked for, or nothing at all |
 | 400 `invalid_request` | The request has a query string, or a field that cannot be used. Send everything in the form or the header |
 | 503 `temporarily_unavailable` | The directory or database cannot answer, or a search base does not exist. This is never reported as a wrong password |
