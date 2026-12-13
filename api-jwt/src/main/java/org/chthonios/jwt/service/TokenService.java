@@ -1,5 +1,8 @@
 package org.chthonios.jwt.service;
 
+import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.Jws;
+import io.jsonwebtoken.Jwt;
 import io.jsonwebtoken.JwtBuilder;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.MalformedJwtException;
@@ -44,7 +47,7 @@ public class TokenService {
     @Value("${chthonios.service.jwt.default.clock.skew.seconds:30}") private int clockSkewSeconds;
 
     /**
-     * Signs a token with the named algorithm.
+     * Signs a token with the named algorithm, or leaves it unsigned if that is {@code none}.
      *
      * @param jwtBuilder the builder containing the token claims or content
      * @param secret     the issuer passphrase used to derive the signing key
@@ -53,6 +56,9 @@ public class TokenService {
      * @throws Exception if the algorithm is not supported, or key generation or signing fails
      */
     public String encode(JwtBuilder jwtBuilder, String secret, String algorithm) throws Exception {
+        if (KeyService.NONE.equals(algorithm)) {
+            return jwtBuilder.compact();
+        }
         @SuppressWarnings("unchecked")
         var signature = (SecureDigestAlgorithm<Key, ?>) this.keyService.getAlgorithm(algorithm);
         // Name the algorithm: signWith(key) alone would guess it from the key.
@@ -111,6 +117,9 @@ public class TokenService {
     /**
      * Verifies a token with the named algorithm and returns its claims.
      *
+     * <p>With {@code none} there is no signature to check, so the claims prove nothing about who
+     * issued the token. Expiry and not-before are still checked, and the digest is empty.</p>
+     *
      * @param token     the compact JWT string to verify
      * @param secret    the issuer passphrase used to derive the verifying key
      * @param algorithm the JWT algorithm name the token must use
@@ -120,17 +129,20 @@ public class TokenService {
      * @throws Exception if the signature, expiry or not-before check fails
      */
     public Map<String,Object> verifyClaims(String token, String secret, String algorithm) throws Exception {
-        var key = this.keyService.getVerifyingKey(secret, algorithm);
+        boolean unsigned = KeyService.NONE.equals(algorithm);
+        var key = unsigned ? null : this.keyService.getVerifyingKey(secret, algorithm);
         requireAlgorithm(token, algorithm);
         var parser = Jwts.parser().clockSkewSeconds(this.clockSkewSeconds);
-        if (key instanceof PublicKey publicKey) parser.verifyWith(publicKey);
+        if (unsigned) parser.unsecured();
+        else if (key instanceof PublicKey publicKey) parser.verifyWith(publicKey);
         else parser.verifyWith((SecretKey) key);
         try {
-            var jws = parser.build().parseSignedClaims(token);
+            Jwt<?, Claims> jwt = unsigned
+                    ? parser.build().parseUnsecuredClaims(token) : parser.build().parseSignedClaims(token);
             Map<String,Object> result = new LinkedHashMap<>();
-            result.put("header", jws.getHeader());
-            result.put("payload", jws.getPayload());
-            result.put("digest", Base64.getUrlEncoder().encodeToString(jws.getDigest()));
+            result.put("header", jwt.getHeader());
+            result.put("payload", jwt.getPayload());
+            result.put("digest", jwt instanceof Jws<?> jws ? Base64.getUrlEncoder().encodeToString(jws.getDigest()) : "");
             return result;
         } catch (MalformedJwtException | DecodingException e) {
             throw new BadRequestException(MALFORMED_TOKEN);

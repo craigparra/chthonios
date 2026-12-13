@@ -1,6 +1,7 @@
 package org.chthonios.jwt.service;
 
 import org.chthonios.core.lang.BadRequestException;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -37,6 +38,14 @@ class KeyServiceTest {
     @ValueSource(strings = {"RSA256", "rs256", "password", "EdDSA", ""})
     void refusesAnUnknownAlgorithm(String algorithm) {
         var error = assertThrows(BadRequestException.class, () -> keys.getSigningKey("secret", algorithm));
-        assertTrue(error.getMessage().startsWith("Unknown algorithm '" + algorithm + "'. Use one of: "));
+        assertTrue(error.getMessage().startsWith("Unknown algorithm '" + algorithm + "'. Use one of: none, HS256, "));
+    }
+
+    @Test
+    void hasNoKeyForUnsignedTokens() {
+        var signing = assertThrows(BadRequestException.class, () -> keys.getSigningKey("secret", "none"));
+        assertEquals("The none algorithm has no key.", signing.getMessage());
+        var verifying = assertThrows(BadRequestException.class, () -> keys.getVerifyingKey("secret", "none"));
+        assertEquals("The none algorithm has no key.", verifying.getMessage());
     }
 }

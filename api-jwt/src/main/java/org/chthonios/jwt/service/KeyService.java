@@ -20,15 +20,19 @@ import java.util.List;
  *
  * <p>The same passphrase and algorithm always give the same key, so no key needs to be stored.
  * HMAC algorithms (HS256/384/512) use one shared secret. RSA (RS and PS) and elliptic curve (ES)
- * algorithms use a key pair.</p>
+ * algorithms use a key pair. The {@code none} algorithm has no key.</p>
  *
  * @since 1.0.0
  */
 @Component ()
 public class KeyService {
 
+    /** Name of the JWT algorithm for tokens without a signature. */
+    public static final String NONE = "none";
+
     // Listed here because the library's registry also holds algorithms this service does not offer.
-    private static final List<String> SIGNING_ALGORITHMS = List.of(
+    private static final List<String> ALGORITHMS = List.of(
+            NONE,
             "HS256", "HS384", "HS512",
             "RS256", "RS384", "RS512",
             "PS256", "PS384", "PS512",
@@ -39,12 +43,15 @@ public class KeyService {
      *
      * @param name JWT algorithm name, such as {@code RS256}
      * @return the algorithm
-     * @throws BadRequestException if the name is not a supported algorithm
+     * @throws BadRequestException if the name is not a supported algorithm, or is {@link #NONE}
      */
     public SecureDigestAlgorithm<?, ?> getAlgorithm(String name) throws BadRequestException {
-        if (!SIGNING_ALGORITHMS.contains(name)) {
+        if (!ALGORITHMS.contains(name)) {
             throw new BadRequestException("Unknown algorithm '" + name + "'. Use one of: "
-                    + String.join(", ", SIGNING_ALGORITHMS) + ".");
+                    + String.join(", ", ALGORITHMS) + ".");
+        }
+        if (NONE.equals(name)) {
+            throw new BadRequestException("The none algorithm has no key.");
         }
         return Jwts.SIG.get().forKey(name);
     }
