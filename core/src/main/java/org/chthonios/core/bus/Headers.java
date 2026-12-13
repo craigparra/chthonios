@@ -117,6 +117,8 @@ public class Headers {
     public static final String IAM_AUTH_DETAILS = "x-chth-iam-auth-details";
     public static final String IAM_AUTH_ROLES = "x-chth-iam-auth-roles";
     public static final String IAM_AUTH_SUBJECT = "x-chth-iam-auth-subject";
+    /** The caller's HTTP Authorization value, for an operation of a realm. It is never sent back. */
+    public static final String IAM_AUTHORIZATION = "x-chth-iam-authorization";
     public static final String IAM_CRYPTOGRAPH = "x-chth-iam-cryptograph";
     public static final String IAM_OPERATION = "x-chth-iam-operation";
     public static final String IAM_OPERATION_AUTH = "auth";
@@ -128,6 +130,9 @@ public class Headers {
     public static final String IAM_OPERATION_VERIFY = "verify";
     public static final String IAM_PASSPHRASE = "x-chth-iam-passphrase";
     public static final String IAM_PASSWORD = "x-chth-iam-password";
+    public static final String IAM_REALM = "x-chth-iam-realm";
+    /** The HTTP status of the reply to an operation of a realm. */
+    public static final String IAM_STATUS = "x-chth-iam-status";
     public static final String IAM_TOKEN = "x-chth-iam-token";
     public static final String IAM_TOKEN_IDLE = "x-chth-iam-token-idle";
     public static final String IAM_TOKEN_TTL = "x-chth-iam-token-ttl";

@@ -100,7 +100,7 @@ public final class OAuthErrors {
      * @param status   the status, 400 or more
      * @throws IOException when the response cannot be written
      */
-    static void write(HttpServletResponse response, int status) throws IOException {
+    public static void write(HttpServletResponse response, int status) throws IOException {
         String code = switch (status) {
             case 404 -> NOT_FOUND;
             case 503 -> OAuth2ErrorCodes.TEMPORARILY_UNAVAILABLE;

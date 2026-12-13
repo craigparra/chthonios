@@ -206,10 +206,13 @@ public class Properties {
     public static final String IAM_MAX_UUID_IDLE = "${chthonios.service.iam.max.uuid.idle:259200000}"; // 3 days
     public static final String IAM_MAX_UUID_TTL = "${chthonios.service.iam.max.uuid.ttl:604800000}"; // 7 days
     public static final String IAM_QUEUE_ID = "${chthonios.service.iam.queue.id:IAM - (Identity and Access Management) Service - Internal (API)}";
+    public static final String IAM_QUEUE_ID_REALMS = "${chthonios.service.iam.queue.realms.id:IAM - Realms}";
     public static final String IAM_QUEUE_ID_SECURE = "${chthonios.service.iam.queue.id:IAM - Secure}";
     public static final String IAM_QUEUE_ID_TRUSTED = "${chthonios.service.iam.queue.id:IAM - Trusted}";
     public static final String IAM_QUEUE_URI = "${chthonios.service.iam.queue.uri:jms:queue:INTERNAL.QUEUE.SERVICE.IAM.REQ.V1}";
     public static final String IAM_QUEUE_URI_FWD = "${chthonios.service.iam.queue.uri.fwd:jms:queue:INTERNAL.QUEUE.SERVICE.IAM.REQ.V1}";
+    public static final String IAM_QUEUE_URI_REALMS = "${chthonios.service.iam.queue.realms.uri:jms:queue:INTERNAL.QUEUE.SERVICE.IAM.REALMS.REQ.V1}";
+    public static final String IAM_QUEUE_URI_REALMS_SDK = "${chthonios.service.iam.queue.realms.uri.sdk:jms:queue:INTERNAL.QUEUE.SERVICE.IAM.REALMS.REQ.V1}";
     public static final String IAM_QUEUE_URI_SDK = "${chthonios.service.iam.queue.uri.sdk:jms:queue:INTERNAL.QUEUE.SERVICE.IAM.REQ.V1}";
     public static final String IAM_QUEUE_URI_SECURE = "${chthonios.service.iam.queue.secure.uri:jms:queue:INTERNAL.QUEUE.SERVICE.IAM.REQ.V1.SECURE}";
     public static final String IAM_QUEUE_URI_SECURE_SDK = "${chthonios.service.iam.queue.secure.uri.sdk:jms:queue:INTERNAL.QUEUE.SERVICE.IAM.REQ.V1.SECURE}";

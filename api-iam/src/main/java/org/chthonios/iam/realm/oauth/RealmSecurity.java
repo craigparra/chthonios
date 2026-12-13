@@ -148,7 +148,7 @@ public class RealmSecurity {
      * @param apiPath the path IAM's API is served under, with or without slashes around it, or blank
      * @return the path the realms are served under
      */
-    static String root(String apiPath) {
+    public static String root(String apiPath) {
         String path = apiPath.strip().replaceAll("^/+|/+$", "");
         return (path.isEmpty() ? "" : "/" + path) + "/realms";
     }
