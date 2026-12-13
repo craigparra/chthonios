@@ -46,7 +46,7 @@ public class Iam extends AbstractClient {
      * @param tokenType     {@code "uuid"} or JWT algorithm name
      * @param tokenTtl      time-to-live in milliseconds as a string
      * @param tokenIdle     idle-timeout in milliseconds as a string
-     * @param algorithm     JWT signing algorithm (e.g. {@code RS256})
+     * @param algorithm     the configured JWT signing algorithm, or blank to use it; any other name is refused
      * @return a {@link RemoteExchange} whose body contains the issued token string
      * @throws Exception if the bus request fails or authentication is refused
      */

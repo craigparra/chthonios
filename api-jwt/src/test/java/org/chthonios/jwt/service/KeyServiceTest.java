@@ -82,4 +82,19 @@ class KeyServiceTest {
         var error = assertThrows(BadRequestException.class, () -> keys.exportPem("secret", "none", includePrivate));
         assertEquals("The none algorithm has no key.", error.getMessage());
     }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "HS256", "ES512"})
+    void acceptsASigningAlgorithmSetting(String algorithm) {
+        assertDoesNotThrow(() -> KeyService.requireSigningAlgorithm(algorithm, "some.property"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"none", "RSA256", "hs256"})
+    void refusesASettingThatCannotSign(String algorithm) {
+        var error = assertThrows(IllegalStateException.class,
+                () -> KeyService.requireSigningAlgorithm(algorithm, "some.property"));
+        assertTrue(error.getMessage().startsWith(
+                "Set some.property to a signing algorithm, not '" + algorithm + "'. Use one of: HS256, "));
+    }
 }

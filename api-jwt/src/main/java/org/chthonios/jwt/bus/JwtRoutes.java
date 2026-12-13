@@ -108,7 +108,9 @@ public class JwtRoutes extends AbstractProcessor {
                     if (StringUtils.isNotEmpty((String)exchange.getMessage().getHeader(JWT_CONTENT_TYPE))){
                         out = this.tokenIssuerService.issueToken(
                                 issuer, passphrase, algorithm,
-                                message.getBody() != null ? (String) message.getBody() : message.getHeader(JWT_CONTENT, String.class),
+                                // The SDK sends content as a header, with a body that is never null.
+                                message.getHeader(JWT_CONTENT) != null
+                                        ? message.getHeader(JWT_CONTENT, String.class) : message.getBody(String.class),
                                 message.getHeader(JWT_CONTENT_TYPE, String.class)
                         );
 

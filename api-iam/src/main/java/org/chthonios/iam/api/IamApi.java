@@ -97,13 +97,13 @@ public class IamApi extends AbstractMessageApi {
             @Parameter(name = "token-type", description = "The type of token to issue, either a cached UUID or JSON web token", in = ParameterIn.QUERY, schema = @Schema(type = "string")),
             @Parameter(name = "token-ttl", description = "The duration (milliseconds) until the exp claim expires ", in = ParameterIn.QUERY, schema = @Schema(type = "string")),
             @Parameter(name = "token-idle", description = "The duration (milliseconds) the token can remain idle before it expires", in = ParameterIn.QUERY, schema = @Schema(type = "string")),
-            @Parameter(name = "algorithm", description = "The JWT signing algorithm to use (optional)", in = ParameterIn.QUERY, schema = @Schema(type = "string", allowableValues = {"password", "HS256", "HS384", "HS512", "RS256", "RS384", "RS512"}, defaultValue = "RS256")),
+            @Parameter(name = "algorithm", description = "The signing algorithm IAM is configured with (optional). Any other is refused when issuing a token", in = ParameterIn.QUERY, schema = @Schema(type = "string")),
             @Parameter(name = "authorization", description = "Basic authentication header (optional)", in = ParameterIn.HEADER, schema = @Schema(type = "string")),
             @Parameter(name = IAM_USERNAME, description = "Username to authenticate (also sAMAccountName in Active Directory)", in = ParameterIn.HEADER, schema = @Schema(type = "string")),
             @Parameter(name = IAM_PASSWORD, description = "Password to authenticate (secure)", in = ParameterIn.HEADER, schema = @Schema(type = "string")),
             @Parameter(name = IAM_TOKEN_TTL, description = "The duration (milliseconds) until the exp claim expires", in = ParameterIn.HEADER, schema = @Schema(type = "string", defaultValue = "1800000")),
             @Parameter(name = IAM_TOKEN_IDLE, description = "The duration (milliseconds) the token can remain idle before it expires", in = ParameterIn.HEADER, schema = @Schema(type = "string", defaultValue = "1800000")),
-            @Parameter(name = JWT_ALGORITHM, description = "The JWT signing algorithm to use", in = ParameterIn.HEADER, schema = @Schema(type = "string", allowableValues = {"password", "HS256", "HS384", "HS512", "RS256", "RS384", "RS512"}, defaultValue = "RS256")),
+            @Parameter(name = JWT_ALGORITHM, description = "The signing algorithm IAM is configured with (optional). Any other is refused when issuing a token", in = ParameterIn.HEADER, schema = @Schema(type = "string")),
     })
     /**
      * Issues an authentication token (UUID or JWT) after binding the caller's credentials against Active Directory.
@@ -115,7 +115,7 @@ public class IamApi extends AbstractMessageApi {
      * @param tokenType  the type of token to issue ({@code uuid} or JWT algorithm name)
      * @param tokenTtl   time-to-live in milliseconds for the issued token
      * @param tokenIdle  idle-timeout in milliseconds before the token expires
-     * @param algorithm  JWT signing algorithm (e.g. {@code RS256}, {@code HS256})
+     * @param algorithm  the configured JWT signing algorithm, or blank to use it; any other name is refused
      * @return the issued token string, or {@code null} when a Basic-auth challenge was sent
      * @throws Exception if authentication or token issuance fails
      */
@@ -140,10 +140,10 @@ public class IamApi extends AbstractMessageApi {
     })
     @Parameters({
             @Parameter(name = "token", description = "The token to verify (optional)", in = ParameterIn.QUERY, schema = @Schema(type = "string")),
-            @Parameter(name = "algorithm", description = "The JWT signing algorithm to use", in = ParameterIn.QUERY, schema = @Schema(type = "string", allowableValues = {"password", "HS256", "HS384", "HS512", "RS256", "RS384", "RS512"}, defaultValue = "RS256")),
+            @Parameter(name = "algorithm", description = "The signing algorithm IAM is configured with (optional). Any other is refused when issuing a token", in = ParameterIn.QUERY, schema = @Schema(type = "string")),
             @Parameter(name = "authorization", description = "Bearer authentication header (optional)", in = ParameterIn.HEADER, schema = @Schema(type = "string")),
             @Parameter(name = IAM_TOKEN, description = "The token to verify", in = ParameterIn.HEADER, schema = @Schema(type = "string", example = "eyJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJUaGUgTG90dGVyeSBDb3Jwb3JhdGlvbiIsInN1YiI6InJvb3QiLCJhdWQiOlsiaHR0cHM6Ly9lc2ItZ2F0ZXdheS1tZXNzYWdlLXYxLmRldi5kZXZwbGF0Zm9ybS5jbG91ZCJdLCJpYXQiOjAsImV4cCI6NDEwMjQwMzc2MCwibmJmIjowLCJJTlRFUk5BTC4qIjoiKiJ9._T3A4s3ekFAEyCg0UP_HzwBUb5sANQnKPR2IzlL1074")),
-            @Parameter(name = JWT_ALGORITHM, description = "The token signing algorithm to use", in = ParameterIn.HEADER, schema = @Schema(type = "string", allowableValues = {"password", "HS256", "HS384", "HS512", "RS256", "RS384", "RS512"}, defaultValue = "RS256")),
+            @Parameter(name = JWT_ALGORITHM, description = "The signing algorithm IAM is configured with (optional). Any other is refused when issuing a token", in = ParameterIn.HEADER, schema = @Schema(type = "string")),
     })
     /**
      * Verifies that the supplied token is valid, non-expired, and non-premature via the policy gateway.
@@ -171,7 +171,7 @@ public class IamApi extends AbstractMessageApi {
     })
     @Parameters({
             @Parameter(name = "token", description = "The refresh token provided for re-newing a JWT (optional))", in = ParameterIn.QUERY, schema = @Schema(type = "string")),
-            @Parameter(name = "algorithm", description = "The JWT signing algorithm to use", in = ParameterIn.QUERY, schema = @Schema(type = "string", allowableValues = {"password", "HS256", "HS384", "HS512", "RS256", "RS384", "RS512"}, defaultValue = "RS256")),
+            @Parameter(name = "algorithm", description = "The signing algorithm IAM is configured with (optional). Any other is refused when issuing a token", in = ParameterIn.QUERY, schema = @Schema(type = "string")),
             @Parameter(name = "authorization", description = "Bearer authentication header (optional)", in = ParameterIn.HEADER, schema = @Schema(type = "string")),
             @Parameter(name = IAM_TOKEN, description = "The JWT to refresh", in = ParameterIn.HEADER, schema = @Schema(type = "string", example = "eyJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJUaGUgTG90dGVyeSBDb3Jwb3JhdGlvbiIsInN1YiI6InJvb3QiLCJhdWQiOlsiaHR0cHM6Ly9lc2ItZ2F0ZXdheS1tZXNzYWdlLXYxLmRldi5kZXZwbGF0Zm9ybS5jbG91ZCJdLCJpYXQiOjAsImV4cCI6NDEwMjQwMzc2MCwibmJmIjowLCJJTlRFUk5BTC4qIjoiKiJ9._T3A4s3ekFAEyCg0UP_HzwBUb5sANQnKPR2IzlL1074")),
             @Parameter(name = IAM_TOKEN_TTL, description = "The duration (milliseconds) until the exp claim expires", in = ParameterIn.HEADER, schema = @Schema(type = "string", defaultValue = "1800000")),

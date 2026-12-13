@@ -3,6 +3,7 @@ package org.chthonios.jwt.service;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.MacAlgorithm;
 import io.jsonwebtoken.security.SecureDigestAlgorithm;
+import org.apache.commons.lang3.StringUtils;
 import org.bouncycastle.util.io.pem.PemObject;
 import org.bouncycastle.util.io.pem.PemWriter;
 import org.chthonios.core.lang.BadRequestException;
@@ -104,6 +105,22 @@ public class KeyService {
         var pair = getKeyPair(secret, algorithm);
         var publicPem = toPem(pair.getPublic(), "PUBLIC KEY");
         return includePrivate ? toPem(pair.getPrivate(), "PRIVATE KEY") + "\n" + publicPem : publicPem;
+    }
+
+    /**
+     * Checks a configured algorithm for a service that trusts the tokens it verifies. Such a
+     * service must not use {@link #NONE}, because anyone can write an unsigned token.
+     *
+     * @param algorithm configured JWT algorithm name; blank means the default
+     * @param property name of the setting, for the error message
+     * @throws IllegalStateException if the algorithm cannot sign tokens
+     */
+    public static void requireSigningAlgorithm(String algorithm, String property) {
+        if (StringUtils.isEmpty(algorithm)) return;
+        if (NONE.equals(algorithm) || !ALGORITHMS.contains(algorithm)) {
+            throw new IllegalStateException("Set " + property + " to a signing algorithm, not '" + algorithm
+                    + "'. Use one of: " + String.join(", ", ALGORITHMS.subList(1, ALGORITHMS.size())) + ".");
+        }
     }
 
     private Key getSharedKey(String secret, MacAlgorithm algorithm) throws Exception {

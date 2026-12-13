@@ -14,6 +14,8 @@ import org.chthonios.cache.sdk.Cache;
 import org.chthonios.iam.model.IssueTokenRequest;
 import org.chthonios.iam.model.PersonalAccessToken;
 import org.chthonios.jwt.sdk.Jwt;
+import org.chthonios.jwt.service.KeyService;
+import jakarta.annotation.PostConstruct;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -86,6 +88,14 @@ public class IamService extends AbstractLdapUserService {
     private int digestIterations;
 
     /**
+     * Stops IAM from starting with an algorithm that cannot sign its tokens.
+     */
+    @PostConstruct
+    void requireSigningAlgorithm() {
+        KeyService.requireSigningAlgorithm(reservedIssuerAlgorithm, "chthonios.service.iam.reserved.issuer.algorithm");
+    }
+
+    /**
      * Authenticates the caller against Active Directory and issues the requested token type.
      * Credentials may be supplied as explicit parameters or decoded from a Basic authorization header.
      *
@@ -96,7 +106,7 @@ public class IamService extends AbstractLdapUserService {
      * @param tokenType     {@code "uuid"} for a cached UUID token, or any JWT algorithm name for a signed JWT
      * @param tokenTtl      time-to-live in milliseconds; defaults to 1 800 000 (30 min) when {@code null}
      * @param tokenIdle     idle-timeout in milliseconds; defaults to 1 800 000 (30 min) when {@code null}
-     * @param jwtAlgorithm  JWT signing algorithm (e.g. {@code RS256}); falls back to the configured default
+     * @param jwtAlgorithm  the configured JWT signing algorithm, or blank to use it; any other name is refused
      * @return the issued token string (Base64-encoded UUID or signed JWT)
      * @throws Exception if authentication fails or the requested TTL/idle exceeds the configured maximum
      */

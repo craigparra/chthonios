@@ -486,7 +486,12 @@ public abstract class AbstractApi {
             case "org.apache.camel.TypeConversionException":
             case "tools.jackson.core.exc.StreamReadException":
             case "tools.jackson.databind.exc.InvalidFormatException":
+            case "tools.jackson.databind.exc.MismatchedInputException":
+            case "org.springframework.http.converter.HttpMessageNotReadableException":
                 code = HttpStatus.BAD_REQUEST.value();
+                break;
+            case "org.springframework.web.HttpMediaTypeNotSupportedException":
+                code = HttpStatus.UNSUPPORTED_MEDIA_TYPE.value();
                 break;
             case "org.chthonios.core.lang.ConflictException" :
                 code = HttpStatus.CONFLICT.value();

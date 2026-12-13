@@ -156,7 +156,9 @@ public class TokenService {
         Object actual;
         try {
             var header = Base64.getUrlDecoder().decode(StringUtils.substringBefore(StringUtils.defaultString(token), "."));
-            actual = JSON.readValue(header, new TypeReference<Map<String,Object>>(){}).get("alg");
+            var fields = JSON.readValue(header, new TypeReference<Map<String,Object>>(){});
+            if (fields == null) throw new BadRequestException(MALFORMED_TOKEN);
+            actual = fields.get("alg");
         } catch (IllegalArgumentException | JacksonException e) {
             throw new BadRequestException(MALFORMED_TOKEN);
         }

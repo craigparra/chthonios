@@ -48,7 +48,7 @@ class TokenServiceTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"", "nonsense", "a.b.c", "eyJhbGciOiJIUzI1NiJ9", "eyJhbGciOiJIUzI1NiJ9.e30"})
+    @ValueSource(strings = {"", "nonsense", "a.b.c", "eyJhbGciOiJIUzI1NiJ9", "eyJhbGciOiJIUzI1NiJ9.e30", "bnVsbA.eyJzdWIiOiJ4In0.x"})
     void refusesAMalformedToken(String token) {
         var error = assertThrows(BadRequestException.class, () -> tokens.verifyClaims(token, "secret", "HS256"));
         assertEquals("The token is not a valid JWT.", error.getMessage());

@@ -382,6 +382,39 @@ public class JwtTests {
         Assertions.assertEquals("Give the issuer's passphrase to export its private key.", error.getMessage());
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"{", "[]", "{\"audience\":\"x\"}", "{\"issuedAt\":\"abc\"}"})
+    public void refusesAMalformedBody(String body) throws Exception {
+        mvc.perform(MockMvcRequestBuilders.post("/issue").contentType("application/json").content(body))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    public void refusesAMalformedAudienceHeaderOverHttpAndBus() throws Exception {
+        mvc.perform(MockMvcRequestBuilders.post("/issue").header(JWT_AUDIENCE, "\"x\""))
+                .andExpect(status().isBadRequest());
+        var error = Assertions.assertThrows(RemoteException.class,
+                () -> jwt.issue(ISSUER, null, null, null, null, null, "\"x\"", null, null, null, null, null));
+        Assertions.assertEquals("tools.jackson.databind.exc.MismatchedInputException", error.getRemoteExceptionName());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"application/x-www-form-urlencoded", "text/plain"})
+    public void refusesABodyThatIsNotJson(String contentType) throws Exception {
+        mvc.perform(MockMvcRequestBuilders.post("/issue").contentType(contentType).content("issuer=test"))
+                .andExpect(status().isUnsupportedMediaType());
+    }
+
+    @Test
+    public void signsTheSameContentOverHttpAndBus() throws Exception {
+        String content = "{\"sub\":\"reader\"}";
+        String token = jwt.issue(ISSUER, null, null, content, "application/json", null, null, null, null, null, null, null).getBody();
+        Assertions.assertEquals(content, new String(Base64.getUrlDecoder().decode(token.split("\\.")[1])));
+        mvc.perform(post("/issue", Map.of("issuer", ISSUER, "content", content, "contentType", "application/json")).accept("text/plain"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(token));
+    }
+
     private MockHttpServletRequestBuilder post(String path, Object body) {
         return MockMvcRequestBuilders.post(path)
                 .contentType("application/json")

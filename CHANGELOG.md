@@ -296,8 +296,17 @@ ends that branch because `boundedObject` is false.
   ES256, ES384, ES512 and HS512 were all signed with HS256. **Tokens issued under those names no
   longer verify and must be issued again.** HS256 and HS384 tokens are unaffected. Unknown algorithm
   names return HTTP 400 in place of a token signed with RSA, and so does a malformed token.
+  **Before upgrading, check that `chthonios.service.iam.reserved.issuer.algorithm` and
+  `chthonios.gateway.policy.reserved.issuer.algorithm` name the same algorithm.** Different names that
+  used to work together, such as RS256 and HS512, now reject every token.
+- IAM and the policy gateway no longer start if their algorithm setting is `none` or an unknown name
+  such as `RSA256`.
 - IAM returns HTTP 400 when a caller asks for a signing algorithm other than its configured one.
   It used to accept any name.
+- HTTP endpoints return HTTP 400 for a request body they cannot read and HTTP 415 for an unsupported
+  content type, in place of HTTP 500.
+- Issuing a content token through the JWT message API or SDK signs the supplied content. It used to
+  sign the text `null`.
 
 - A resource created, changed or deleted through IAC now takes effect on that instance before the request returns.
   Using a new CustomResourceDefinition straight away could fail with `Could not find Resource subclass or CRD` or a

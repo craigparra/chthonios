@@ -7,6 +7,8 @@ import org.chthonios.core.lang.UnauthorisedAccessException;
 import org.chthonios.core.model.auth.AuthenticationDetails;
 import org.chthonios.core.sdk.Authentication;
 import org.chthonios.jwt.sdk.Jwt;
+import org.chthonios.jwt.service.KeyService;
+import jakarta.annotation.PostConstruct;
 import org.chthonios.policy.service.JwtValidationService;
 import org.apache.camel.Exchange;
 import org.apache.camel.LoggingLevel;
@@ -91,6 +93,14 @@ public class PolicyRoutes extends AbstractProcessor {
         this.jwt = jwt;
         this.authentication = authentication;
         this.jwtValidationService = jwtValidationService;
+    }
+
+    /**
+     * Stops the policy gateway from starting with an algorithm that would accept unsigned tokens.
+     */
+    @PostConstruct
+    void requireSigningAlgorithm() {
+        KeyService.requireSigningAlgorithm(reservedIssuerAlgorithm, "chthonios.gateway.policy.reserved.issuer.algorithm");
     }
 
     /**

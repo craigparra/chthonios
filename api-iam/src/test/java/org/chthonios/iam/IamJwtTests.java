@@ -260,4 +260,17 @@ public class IamJwtTests {
                         .accept("text/plain"))
                 .andExpect(status().isOk());
     }
+
+    @Test
+    public void apiDocsDoNotOfferAlgorithmsThatIamRefuses() throws Exception {
+        String docs = mvc.perform(MockMvcRequestBuilders.get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        // The test application also serves the JWT API, which does offer RS256.
+        for (String path : List.of("token", "verify", "refresh")) {
+            var operations = objectMapper.readTree(docs).at("/paths/~1auth~1" + path);
+            Assertions.assertFalse(operations.isMissingNode(), path);
+            Assertions.assertFalse(operations.toString().contains("RS256"), path);
+        }
+    }
 }
