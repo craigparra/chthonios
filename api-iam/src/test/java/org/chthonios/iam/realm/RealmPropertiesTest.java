@@ -123,6 +123,7 @@ class RealmPropertiesTest {
                         d + "users[1].username=BOB", d + "users[1].password=" + HASH),
                 refusal("colon in username", d + "users[0].username",
                         d + "users[0].username=a:b", d + "users[0].password=" + HASH),
+                refusal("other letters in client id", d + "clients[0].id", d + "clients[0].id=jürgen", d + "clients[0].secret=" + HASH),
                 refusal("colon in client id", d + "clients[0].id", d + "clients[0].id=a:b", d + "clients[0].secret=" + HASH),
                 refusal("uppercase realm", r + "Partners", r + "Partners.sources=file"),
                 refusal("underscore realm", r + "my_realm", r + "my_realm.sources=file"),

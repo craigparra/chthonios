@@ -55,16 +55,17 @@ class ClientAdmin {
     }
 
     AdminClient get(Realm realm, String clientId) {
-        AdminRules.requireName(clientId);
+        AdminRules.requireClientId(clientId);
         return changes.read(realm, () -> query(SELECT + " and c.client_id = ?", realm.name(), clientId)).stream()
                 .findFirst().orElseThrow(() -> OAuthErrors.refused(OAuthErrors.NOT_FOUND));
     }
 
     /** Creates a client with a new secret, or replaces all but the secret of one that exists. */
     Saved<AdminClient> put(Caller admin, String clientId, ClientRequest request) {
-        AdminRules.requireName(clientId);
+        AdminRules.requireClientId(clientId);
         AdminRules.requireAudiences(request.audiences());
         AdminRules.requireScopes(request.scopes());
+        requireNotInFile(admin.realm(), clientId);
         String realm = admin.realm().name();
         boolean acts = Boolean.TRUE.equals(request.actsForUsers());
         List<String> audiences = request.audiences().stream().sorted().toList();
@@ -76,9 +77,6 @@ class ClientAdmin {
             boolean created = jdbc.update("update realm_clients set acts_for_users = ?" + ONE, acts, realm,
                     clientId) == 0;
             if (created) {
-                if (inFile(admin.realm(), clientId)) {
-                    throw OAuthErrors.refused(OAuthErrors.ALREADY_EXISTS);
-                }
                 // Setting the parameters here keeps the hash out of JdbcTemplate's trace log.
                 jdbc.update("insert into realm_clients (realm, client_id, secret_hash, acts_for_users) "
                         + "values (?, ?, ?, ?)", ps -> {
@@ -97,7 +95,8 @@ class ClientAdmin {
 
     /** Replaces a client's secret. The old one stops working at once. */
     AdminClientSecret replaceSecret(Caller admin, String clientId) {
-        AdminRules.requireName(clientId);
+        AdminRules.requireClientId(clientId);
+        requireNotInFile(admin.realm(), clientId);
         String secret = newSecret();
         String hash = PasswordHashes.hash(secret);
         return changes.change(admin, "admin.clients.secret", clientId, () -> {
@@ -114,7 +113,7 @@ class ClientAdmin {
     }
 
     void delete(Caller admin, String clientId) {
-        AdminRules.requireName(clientId);
+        AdminRules.requireClientId(clientId);
         String realm = admin.realm().name();
         changes.change(admin, "admin.clients.delete", clientId, () -> {
             if (jdbc.update("delete from realm_clients" + ONE, realm, clientId) == 0) {
@@ -125,10 +124,14 @@ class ClientAdmin {
         });
     }
 
-    // A client in the file wins over one in the database, which would never be asked for its secret.
-    private static boolean inFile(Realm realm, String clientId) {
-        return realm.stores().stream().anyMatch(store -> store instanceof FileSource
-                && store.client(clientId).isPresent());
+    // The file's client is the one that signs in, so a change here would look made and do nothing. Deleting what the
+    // database still holds is allowed.
+    private static void requireNotInFile(Realm realm, String clientId) {
+        if (realm.stores().stream().anyMatch(store -> store instanceof FileSource
+                && store.client(clientId).isPresent())) {
+            throw OAuthErrors.refused(OAuthErrors.ALREADY_EXISTS, "The realm's settings hold this client and override "
+                    + "the database, so it can only be changed there.");
+        }
     }
 
     private void deleteAccess(String realm, String clientId) {

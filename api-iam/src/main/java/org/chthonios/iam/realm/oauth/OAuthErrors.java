@@ -70,6 +70,16 @@ public final class OAuthErrors {
     }
 
     /**
+     * @param code        the error code
+     * @param description what is wrong, in ASCII and without anything the caller sent
+     * @return an exception that {@link #write} turns into the reply for that code, with this description instead of the
+     *         usual one
+     */
+    public static OAuth2AuthenticationException refused(String code, String description) {
+        return new Explained(new OAuth2Error(code, description, null));
+    }
+
+    /**
      * Writes the reply for a refusal.
      *
      * @param response  the response to write to
@@ -79,7 +89,8 @@ public final class OAuthErrors {
     public static void write(HttpServletResponse response, AuthenticationException exception) throws IOException {
         String code = code(exception);
         Reply reply = REPLIES.getOrDefault(code, OTHER);
-        write(response, reply.status(), code, reply.description());
+        write(response, reply.status(), code, exception instanceof Explained explained
+                ? explained.getError().getDescription() : reply.description());
     }
 
     /**
@@ -130,6 +141,14 @@ public final class OAuthErrors {
     private static String code(AuthenticationException exception) {
         return exception instanceof OAuth2AuthenticationException oauth ? oauth.getError().getErrorCode()
                 : OAuth2ErrorCodes.INVALID_CLIENT;
+    }
+
+    /** Tells our own descriptions from Spring's, which are not shown. */
+    private static final class Explained extends OAuth2AuthenticationException {
+
+        private Explained(OAuth2Error error) {
+            super(error);
+        }
     }
 
     private record Reply(int status, String description) {

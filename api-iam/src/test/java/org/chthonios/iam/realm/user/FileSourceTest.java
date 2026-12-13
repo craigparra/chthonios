@@ -114,4 +114,18 @@ class FileSourceTest {
         IllegalStateException e = assertThrows(IllegalStateException.class, () -> new FileSource(PREFIX, settings));
         assertTrue(e.getMessage().contains(PREFIX + ".users[1].username"), e.getMessage());
     }
+
+    @Test
+    void aClientIdMustBePrintableAscii() {
+        for (String id : List.of("jürgen", "a\u00a0b", "a\tb", "a\u007f")) {
+            RealmSettings settings = new RealmSettings(null, null, null, null, null, null,
+                    List.of(new ClientSettings(id, encoder.encode("pw"), Set.of(), Set.of(), false)));
+            IllegalStateException e = assertThrows(IllegalStateException.class,
+                    () -> new FileSource(PREFIX, settings));
+            assertEquals(PREFIX + ".clients[0].id: client '" + id + "' must contain only printable ASCII characters",
+                    e.getMessage());
+        }
+        new FileSource(PREFIX, new RealmSettings(null, null, null, null, null, null,
+                List.of(new ClientSettings("My app~!", encoder.encode("pw"), Set.of(), Set.of(), false))));
+    }
 }

@@ -1,6 +1,7 @@
 package org.chthonios.iam.realm.admin;
 
 import org.chthonios.iam.realm.oauth.OAuthErrors;
+import org.chthonios.iam.realm.user.FileSource;
 import org.chthonios.iam.realm.user.GroupService;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
@@ -33,13 +34,33 @@ final class AdminRules {
     }
 
     /**
-     * @param name the name of a user, group or client
+     * @param name the name of a user or group
      */
     static void requireName(String name) {
-        requireText(name, MAX_NAME);
-        if (key(name).length() > MAX_NAME || NOT_IN_NAMES.matcher(name).find() || !name.equals(name.strip())
-                || name.equals(".") || name.equals("..")) {
-            throw invalid();
+        if (name == null || name.isEmpty() || name.length() > MAX_NAME || key(name).length() > MAX_NAME) {
+            throw invalid("A name needs 1 to 256 characters, also when it is written in lower case.");
+        }
+        if (!isClean(name) || name.codePoints().anyMatch(c -> Character.getType(c) == Character.FORMAT)) {
+            throw invalid("A name may not contain control characters or invisible characters.");
+        }
+        if (NOT_IN_NAMES.matcher(name).find()) {
+            throw invalid("A name may not contain any of : / \\ ; % or a line separator.");
+        }
+        if (isSpace(name.codePointAt(0)) || isSpace(name.codePointBefore(name.length()))) {
+            throw invalid("A name may not begin or end with a space of any kind.");
+        }
+        if (name.equals(".") || name.equals("..")) {
+            throw invalid("A name may not be . or ..");
+        }
+    }
+
+    /**
+     * @param clientId the ID of a client
+     */
+    static void requireClientId(String clientId) {
+        requireName(clientId);
+        if (!FileSource.isClientId(clientId)) {
+            throw invalid("A client ID may contain only printable ASCII characters.");
         }
     }
 
@@ -120,6 +141,15 @@ final class AdminRules {
      */
     static OAuth2AuthenticationException invalid() {
         return OAuthErrors.refused(OAuth2ErrorCodes.INVALID_REQUEST);
+    }
+
+    private static OAuth2AuthenticationException invalid(String description) {
+        return OAuthErrors.refused(OAuth2ErrorCodes.INVALID_REQUEST, description);
+    }
+
+    // Neither of these covers all: the first leaves out tabs, the second no-break spaces.
+    private static boolean isSpace(int c) {
+        return Character.isSpaceChar(c) || Character.isWhitespace(c);
     }
 
     private static void requireEach(List<String> values, Consumer<String> rule) {

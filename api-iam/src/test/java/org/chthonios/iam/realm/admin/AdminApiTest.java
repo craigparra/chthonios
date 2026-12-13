@@ -9,6 +9,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -482,10 +483,35 @@ class AdminApiTest {
             fetch(path).refused(404, "not_found");
             send("DELETE", path, null).refused(404, "not_found");
         }
-        send("POST", client("viewer") + "/secret", null).refused(404, "not_found");
-        send("PUT", client("viewer"), Map.of("audiences", List.of(), "scopes", List.of()))
-                .refused(409, "already_exists");
+        overridden();
         assertEquals(List.of(), list("/clients"));
+    }
+
+    private void overridden() throws Exception {
+        for (Reply reply : List.of(send("POST", client("viewer") + "/secret", null),
+                send("PUT", client("viewer"), Map.of("audiences", List.of(), "scopes", List.of())))) {
+            reply.refused(409, "already_exists");
+            assertEquals("The realm's settings hold this client and override the database, so it can only be changed "
+                    + "there.", reply.body().get("error_description"));
+        }
+    }
+
+    @Test
+    void aClientThatTheFileOverridesCanOnlyBeDeleted() throws Exception {
+        jdbc.update("insert into realm_clients (realm, client_id, secret_hash, acts_for_users) "
+                + "values ('staff', 'viewer', 'old', true)");
+        jdbc.update("insert into realm_client_access (realm, client_id, kind, name) "
+                + "values ('staff', 'viewer', 'scope', 'iac:write')");
+        overridden();
+        assertEquals("old", jdbc.queryForObject("select secret_hash from realm_clients", String.class));
+        assertEquals(List.of(Map.of("clientId", "viewer", "audiences", List.of(), "scopes", List.of("iac:write"),
+                "actsForUsers", true)), list("/clients"));
+        assertEquals(Set.of("iac:read"), scopes(calls.token("staff", "viewer", "viewer-secret")));
+
+        ok(204, send("DELETE", client("viewer"), null));
+        assertEquals(List.of(), list("/clients"));
+        assertEquals(0, jdbc.queryForObject("select count(*) from realm_client_access", Integer.class));
+        assertEquals(Set.of("iac:read"), scopes(calls.token("staff", "viewer", "viewer-secret")));
     }
 
     @Test
@@ -533,7 +559,9 @@ class AdminApiTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"a:b", "a/b", "a\\b", "a;b", "a%b", "a\nb", "a\u0000b", "a\u0085b", "a\u2028b", ".", "..",
-            " a", "a ", "a\t", "\u2003a", " ", "client:x", "system:x", "system:authenticated"})
+            " a", "a ", "a\t", "\u2003a", " ", "client:x", "system:x", "system:authenticated",
+            "bob\u00a0", "\u00a0bob", "bob\u2007", "\u202fbob", "\u00a0", "b\u200bob", "bob\u200d", "\ufeffbob",
+            "b\u202eob", "b\u00adob", "b\udb40\udc41ob"})
     void refusesBadNames(String name) throws Exception {
         for (String path : List.of(user(name), group(name), client(name))) {
             for (String method : List.of("GET", "PUT", "DELETE")) {
@@ -548,6 +576,42 @@ class AdminApiTest {
             send("POST", "/grants", Map.of("group", name, "audience", IAC, "scopes", List.of()))
                     .refused(400, "invalid_request");
         }
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "\u00a0bob|A name may not begin or end with a space of any kind.",
+            "bob\u00a0|A name may not begin or end with a space of any kind.",
+            "b\u200bob|A name may not contain control characters or invisible characters.",
+            "b:ob|A name may not contain any of : / \\ ; % or a line separator.",
+            "..|A name may not be . or .."})
+    void saysWhatIsWrongWithAName(String name, String description) throws Exception {
+        for (Reply reply : List.of(send("PUT", group("team"), Map.of("members", List.of(name))),
+                send("POST", "/grants", Map.of("user", name, "audience", IAC, "scopes", List.of())),
+                send("POST", "/grants", Map.of("group", name, "audience", IAC, "scopes", List.of())))) {
+            assertEquals(description, reply.refused(400, "invalid_request").body().get("error_description"));
+        }
+    }
+
+    @Test
+    void aNameOfTheWrongLengthSaysSo() throws Exception {
+        for (String name : List.of("", "n".repeat(257))) {
+            assertEquals("A name needs 1 to 256 characters, also when it is written in lower case.",
+                    send("PUT", group("team"), Map.of("members", List.of(name))).refused(400, "invalid_request")
+                            .body().get("error_description"));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"jürgen", "王小明", "a😀", "a\u00a0b"})
+    void aClientIdMustBeAscii(String id) throws Exception {
+        for (Reply reply : List.of(fetch(client(id)), send("DELETE", client(id), null),
+                send("POST", client(id) + "/secret", null),
+                send("PUT", client(id), Map.of("audiences", List.of(), "scopes", List.of())))) {
+            assertEquals("A client ID may contain only printable ASCII characters.",
+                    reply.refused(400, "invalid_request").body().get("error_description"));
+        }
+        ok(201, send("PUT", user(id), Map.of()));
     }
 
     private void refusesInABody(String name) throws Exception {
@@ -580,9 +644,12 @@ class AdminApiTest {
         grant("user", name, IAM, "iam:tokens");
         assertEquals(List.of(name), groups("staff", calls.token("staff", name, PASSWORD).token()));
         // Only now, because a client signs in before a user of the same name.
-        secret(name, List.of(), List.of(), false);
-        assertEquals(name, ok(200, fetch(client(name))).get("clientId"));
-        for (String path : List.of(user(name), group(name), client(name))) {
+        if (StandardCharsets.US_ASCII.newEncoder().canEncode(name)) {
+            secret(name, List.of(), List.of(), false);
+            assertEquals(name, ok(200, fetch(client(name))).get("clientId"));
+            ok(204, send("DELETE", client(name), null));
+        }
+        for (String path : List.of(user(name), group(name))) {
             ok(204, send("DELETE", path, null));
         }
     }
@@ -726,9 +793,10 @@ class AdminApiTest {
             send("PUT", client("viewer"), Map.of("audiences", List.of(), "scopes", List.of()))
                     .refused(409, "already_exists");
             assertEquals(List.of(), log.all());
-            ok(201, send("PUT", user("x' in realm 'y' by 'z\u202e"), Map.of()));
-            assertEquals(List.of("admin.users.put 'x\\u0027 in realm \\u0027y\\u0027 by \\u0027z\\u202e' in realm "
-                    + "'staff' by 'head'"), log.all());
+            ok(201, send("PUT", user("x' in realm 'y' by 'z"), Map.of()));
+            grant("user", "bob", "a\u202eb");
+            assertEquals(List.of("admin.users.put 'x\\u0027 in realm \\u0027y\\u0027 by \\u0027z' in realm 'staff' "
+                    + "by 'head'", "admin.grants.create 'user bob, a\\u202eb' in realm 'staff' by 'head'"), log.all());
         }
     }
 }

@@ -98,6 +98,15 @@ public final class FileSource implements UserSource, RealmStore {
         return Optional.ofNullable(clients.get(clientId));
     }
 
+    /**
+     * @param id a client's ID
+     * @return whether it holds only printable ASCII, as OAuth requires. Spring refuses any other when the client
+     *         signs in
+     */
+    public static boolean isClientId(String id) {
+        return id.chars().allMatch(c -> c >= ' ' && c <= '~');
+    }
+
     private void addUsers(String property, List<UserSettings> settings) {
         for (int i = 0; i < settings.size(); i++) {
             UserSettings user = settings.get(i);
@@ -144,6 +153,10 @@ public final class FileSource implements UserSource, RealmStore {
             ClientSettings client = settings.get(i);
             String path = property + ".clients[" + i + "]";
             requireName(path + ".id", client.id(), "client");
+            if (!isClientId(client.id())) {
+                throw new IllegalStateException(path + ".id: client '" + client.id()
+                        + "' must contain only printable ASCII characters");
+            }
             PasswordHashes.require(path + ".secret", "client '" + client.id() + "'", client.secret());
             RealmClient added = new RealmClient(client.id(), client.secret(), client.audiences(), client.scopes(),
                     client.actsForUsers());
