@@ -32,8 +32,14 @@ import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtException;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import javax.crypto.Cipher;
+import javax.crypto.SecretKeyFactory;
+import javax.crypto.spec.GCMParameterSpec;
+import javax.crypto.spec.PBEKeySpec;
+import javax.crypto.spec.SecretKeySpec;
 import javax.sql.DataSource;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Duration;
@@ -41,7 +47,9 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.Date;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -66,6 +74,8 @@ class RealmKeysTest {
 
     private static final Duration TTL = Duration.ofMinutes(30);
     private static final String PASSPHRASE = "keys-passphrase";
+    // Only the test of the encryption itself pays for the real, slow derivation.
+    private static final int FEW_ITERATIONS = 10;
     private static final Realm REALM = realm("default", "ES256");
 
     private HikariDataSource database;
@@ -171,21 +181,119 @@ class RealmKeysTest {
     }
 
     @Test
-    void anEmptyRealmPublishesNothingAndReadingItMakesNoKey() throws Exception {
-        assertTrue(keys.publicKeys(REALM).isEmpty());
-        JWK stranger = strangersKey();
-        assertThrows(BadJwtException.class, () -> keys.decoder(REALM).decode(token(REALM, stranger)));
+    void publishingMakesTheFirstKeyButCheckingATokenDoesNot() throws Exception {
+        String unknown = token(REALM, strangersKey());
+        assertThrows(BadJwtException.class, () -> keys.decoder(REALM).decode(unknown));
         assertEquals(0, rows());
+
+        Set<String> published = published(keys, REALM);
+
+        assertEquals(1, published.size());
+        assertEquals(1, rows());
+        assertEquals(published, published(other, REALM));
+        assertEquals(published, Set.of(other.signingKey(REALM).getKeyID()));
+    }
+
+    @Test
+    void aNewKeyIsPublishedAtOnceAndSignsTwoMinutesLater() {
+        JWK old = keys.signingKey(REALM);
+        clock.advance(Duration.ofSeconds(10));
+        keys.rotate(REALM);
+
+        assertEquals(old, keys.signingKey(REALM));
+        assertEquals(2, published(keys, REALM).size());
+
+        clock.advance(Duration.ofSeconds(119));
+        assertEquals(old, keys.signingKey(REALM));
+        clock.advance(Duration.ofSeconds(1));
+        JWK current = keys.signingKey(REALM);
+        assertNotEquals(old.getKeyID(), current.getKeyID());
+        assertEquals(Set.of(old.getKeyID(), current.getKeyID()), published(keys, REALM));
+    }
+
+    @Test
+    void aKeyBecomesDueWhileTheKeysAreCached() {
+        JWK old = keys.signingKey(REALM);
+        clock.advance(Duration.ofSeconds(1));
+        keys.rotate(REALM);
+        clock.advance(Duration.ofSeconds(90));
+        assertEquals(old, keys.signingKey(REALM));
+        hooked.down();
+
+        clock.advance(Duration.ofSeconds(30));
+
+        assertNotEquals(old.getKeyID(), keys.signingKey(REALM).getKeyID());
+        assertEquals(0, hooked.connections());
+    }
+
+    @Test
+    void twoRotationsThirtySecondsApartSignWithEachKeyInTurn() {
+        JWK first = keys.signingKey(REALM);
+        clock.advance(Duration.ofHours(1));
+        keys.rotate(REALM);
+        String second = activeKid();
+        clock.advance(Duration.ofSeconds(30));
+        keys.rotate(REALM);
+        String third = activeKid();
+
+        assertEquals(first.getKeyID(), keys.signingKey(REALM).getKeyID());
+        clock.advance(Duration.ofSeconds(89));
+        assertEquals(first.getKeyID(), keys.signingKey(REALM).getKeyID());
+        clock.advance(Duration.ofSeconds(1));
+        assertEquals(second, keys.signingKey(REALM).getKeyID());
+        clock.advance(Duration.ofSeconds(29));
+        assertEquals(second, keys.signingKey(REALM).getKeyID());
+        clock.advance(Duration.ofSeconds(1));
+        assertEquals(third, keys.signingKey(REALM).getKeyID());
+        assertEquals(Set.of(first.getKeyID(), second, third), published(keys, REALM));
+    }
+
+    @Test
+    void noInstanceSignsWithAKeyAnotherHasNotPublished() {
+        keys.signingKey(REALM);
+        clock.advance(Duration.ofHours(1));
+        for (int second = 0; second < 300; second += 10) {
+            // Each refreshes its cache at a different time, and both rotate.
+            if (second % 60 == 0) {
+                keys.publicKeys(REALM);
+            }
+            if (second == 10 || second == 40) {
+                other.rotate(REALM);
+            }
+            if (second == 50) {
+                keys.rotate(REALM);
+            }
+            assertTrue(published(keys, REALM).contains(other.signingKey(REALM).getKeyID()), "at " + second);
+            assertTrue(published(other, REALM).contains(keys.signingKey(REALM).getKeyID()), "at " + second);
+            clock.advance(Duration.ofSeconds(10));
+        }
+        assertEquals(activeKid(), keys.signingKey(REALM).getKeyID());
+    }
+
+    @Test
+    void aRotationByAnInstanceWhoseClockIsBehindStillReplacesTheKeyInTheEnd() {
+        keys.signingKey(REALM);
+        clock.advance(Duration.ofHours(1));
+        keys.rotate(REALM);
+        RealmKeys behind = new RealmKeys(new JdbcTemplate(database), PASSPHRASE, TTL,
+                Clock.offset(clock, Duration.ofSeconds(-3)), FEW_ITERATIONS);
+
+        behind.rotate(REALM);
+
+        clock.advance(Duration.ofMinutes(3));
+        assertEquals(activeKid(), keys.signingKey(REALM).getKeyID());
     }
 
     @Test
     void keepsTheOldPublicKeyAfterRotationUntilItsTokensExpire() throws Exception {
         JWK old = keys.signingKey(REALM);
+        clock.advance(Duration.ofSeconds(1));
         keys.rotate(REALM);
+        clock.advance(Duration.ofMinutes(2));
         JWK current = keys.signingKey(REALM);
         assertNotEquals(old.getKeyID(), current.getKeyID());
 
-        clock.advance(TTL.plusMinutes(5));
+        clock.advance(TTL.plusMinutes(3));
         assertEquals(Set.of(old.getKeyID(), current.getKeyID()), published(keys, REALM));
         assertEquals("bob", keys.decoder(REALM).decode(token(REALM, old)).getSubject());
 
@@ -198,6 +306,7 @@ class RealmKeysTest {
         assertEquals(2, rows());
         assertEquals(0, jdbc.queryForObject("select count(*) from realm_keys where kid = ?", Integer.class,
                 old.getKeyID()));
+        assertEquals(current, keys.signingKey(REALM));
         assertEquals("bob", keys.decoder(REALM).decode(token(REALM, current)).getSubject());
     }
 
@@ -207,8 +316,11 @@ class RealmKeysTest {
         JwtDecoder decoder = keys.decoder(REALM);
         decoder.decode(token(REALM, old));
 
+        clock.advance(Duration.ofSeconds(1));
         other.rotate(REALM);
-        JWK current = other.signingKey(REALM);
+        // An instance whose clock is ahead signs with the new key while this one still caches the old list.
+        JWK current = new RealmKeys(new JdbcTemplate(database), PASSPHRASE, TTL,
+                Clock.offset(clock, Duration.ofMinutes(2)), FEW_ITERATIONS).signingKey(REALM);
 
         assertNotEquals(old.getKeyID(), current.getKeyID());
         assertEquals("bob", decoder.decode(token(REALM, current)).getSubject());
@@ -216,18 +328,57 @@ class RealmKeysTest {
     }
 
     @Test
-    void anInstanceLearnsWithinAMinuteThatItsSigningKeyWasRetiredElsewhere() {
+    void anInstanceLearnsWithinAMinuteOfARotationElsewhere() {
         JWK old = keys.signingKey(REALM);
         other.rotate(REALM);
 
         clock.advance(Duration.ofSeconds(59));
-        assertEquals(old, keys.signingKey(REALM));
+        assertEquals(Set.of(old.getKeyID()), published(keys, REALM));
         clock.advance(Duration.ofSeconds(1));
-        assertEquals(other.signingKey(REALM), keys.signingKey(REALM));
+        assertEquals(published(other, REALM), published(keys, REALM));
+        assertEquals(2, published(keys, REALM).size());
     }
 
     @Test
-    void theWrongPassphraseIsAnErrorAndMakesNoNewKey() {
+    void aPrivateKeyIsDecryptedOnceAndForgottenWhenItCanNoLongerBeUsed() {
+        keys.signingKey(REALM);
+        RealmKeys reader = instance(database, PASSPHRASE);
+        JWK old = reader.signingKey(REALM);
+        jdbc.update("update realm_keys set private_jwk = 'unreadable'");
+
+        clock.advance(Duration.ofMinutes(1));
+        assertEquals(old, reader.signingKey(REALM));
+
+        reader.rotate(REALM);
+        Duration unusable = TTL.plusMinutes(5).plusSeconds(1);
+        clock.advance(unusable);
+        assertNotEquals(old, reader.signingKey(REALM));
+        // Only a clock set back makes the old key sign again, which shows whether it was still in memory.
+        clock.advance(unusable.negated());
+        assertThrows(IllegalStateException.class, () -> reader.signingKey(REALM));
+    }
+
+    @Test
+    void privateKeysAreEncryptedWithAesGcmAndASlowDerivation() throws Exception {
+        Realm rsa = realm("default", "RS256");
+        JWK key = new RealmKeys(new JdbcTemplate(database), PASSPHRASE, TTL, clock).signingKey(rsa);
+
+        Map<String, Object> row = jdbc.queryForMap("select private_jwk, salt from realm_keys");
+        String stored = (String) row.get("private_jwk");
+        byte[] value = Base64.getDecoder().decode(stored);
+        byte[] salt = HexFormat.of().parseHex((String) row.get("salt"));
+        assertEquals(16, salt.length);
+        byte[] secret = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+                .generateSecret(new PBEKeySpec(PASSPHRASE.toCharArray(), salt, 600_000, 256)).getEncoded();
+        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+        cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(secret, "AES"), new GCMParameterSpec(128, value, 0, 16));
+        String json = new String(cipher.doFinal(value, 16, value.length - 16), StandardCharsets.UTF_8);
+        assertEquals(key, JWK.parse(json));
+        assertTrue(stored.length() < 16384 / 4, "the column holds 16384 characters, and this took " + stored.length());
+    }
+
+    @Test
+    void theWrongPassphraseIsAnErrorAndMakesNoNewKey() throws Exception {
         JWK key = keys.signingKey(REALM);
         RealmKeys wrong = instance(database, "other");
         String expected = "Set chthonios.service.iam.keys.passphrase to the passphrase that encrypted the keys of "
@@ -238,6 +389,8 @@ class RealmKeysTest {
 
         assertEquals(1, rows());
         assertEquals(key, instance(database, PASSPHRASE).signingKey(REALM));
+        assertEquals(Set.of(key.getKeyID()), published(wrong, REALM));
+        assertEquals("bob", wrong.decoder(REALM).decode(token(REALM, key)).getSubject());
     }
 
     @Test
@@ -404,6 +557,7 @@ class RealmKeysTest {
         together(() -> rotated(keys), () -> rotated(other));
 
         assertEquals(1, activeRows());
+        clock.advance(Duration.ofMinutes(3));
         JWK current = keys.signingKey(REALM);
         assertNotEquals(old, current);
         assertEquals(current, other.signingKey(REALM));
@@ -427,7 +581,9 @@ class RealmKeysTest {
         together(() -> keys.signingKey(REALM), () -> rotated(other));
 
         assertEquals(1, activeRows());
-        assertEquals(instance(database, PASSPHRASE).signingKey(REALM), other.signingKey(REALM));
+        clock.advance(Duration.ofMinutes(3));
+        assertEquals(activeKid(), keys.signingKey(REALM).getKeyID());
+        assertEquals(keys.signingKey(REALM), other.signingKey(REALM));
     }
 
     @Test
@@ -456,7 +612,7 @@ class RealmKeysTest {
         keys.signingKey(REALM);
         String encrypted = jdbc.queryForObject("select private_jwk from realm_keys", String.class);
 
-        String shown = new RealmKeyStore(jdbc, PASSPHRASE).read(REALM).toString();
+        String shown = new RealmKeyStore(jdbc, PASSPHRASE, clock, FEW_ITERATIONS).read(REALM).toString();
 
         assertFalse(shown.contains(encrypted));
     }
@@ -467,7 +623,11 @@ class RealmKeysTest {
     }
 
     private RealmKeys instance(DataSource dataSource, String passphrase) {
-        return new RealmKeys(new JdbcTemplate(dataSource), passphrase, TTL, clock);
+        return new RealmKeys(new JdbcTemplate(dataSource), passphrase, TTL, clock, FEW_ITERATIONS);
+    }
+
+    private String activeKid() {
+        return jdbc.queryForObject("select kid from realm_keys where active = true", String.class);
     }
 
     private int rows() {

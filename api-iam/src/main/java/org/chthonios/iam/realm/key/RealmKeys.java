@@ -14,6 +14,7 @@ import com.nimbusds.jose.jwk.gen.RSAKeyGenerator;
 import com.nimbusds.jose.proc.SecurityContext;
 import com.nimbusds.jwt.proc.DefaultJWTProcessor;
 import org.chthonios.iam.realm.Realm;
+import org.chthonios.iam.realm.key.RealmKeyStore.NewKey;
 import org.chthonios.iam.realm.key.RealmKeyStore.StoredKey;
 import org.chthonios.iam.realm.user.SourceUnavailableException;
 import org.slf4j.Logger;
@@ -30,6 +31,7 @@ import java.security.Key;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -37,12 +39,13 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /**
  * Each realm's own signing keys, shared by every instance through the database and kept in memory for a minute.
- * A realm has one active key for its algorithm. A retired key no longer signs, but is published and accepted until
- * the last token it signed has expired.
+ * A new key is published at once but signs only two minutes later, when every instance publishes it. A key that has
+ * been replaced is published and accepted until the last token it signed has expired.
  *
  * @since 1.0.0
  */
@@ -52,8 +55,11 @@ public class RealmKeys {
 
     private static final Duration CACHE_TIME = Duration.ofMinutes(1);
     private static final Duration UNKNOWN_KEY_INTERVAL = Duration.ofSeconds(5);
+    // Longer than the cache time, so every instance publishes a new key before any instance signs with it.
+    private static final Duration PUBLISHED_BEFORE_SIGNING = Duration.ofMinutes(2);
     private static final Duration CLOCK_DIFFERENCE = Duration.ofSeconds(5);
-    // Longer than the cache time, because another instance may sign with a retired key until its cache expires.
+    // Longer than PUBLISHED_BEFORE_SIGNING and CACHE_TIME together, because a retired key signs until its successor
+    // is due, and its last token must still find it published.
     private static final Duration EXTRA_PUBLICATION = Duration.ofMinutes(5);
     private static final int RSA_BITS = 3072;
     private static final int ATTEMPTS = 3;
@@ -70,14 +76,19 @@ public class RealmKeys {
      * @param clock          the time
      */
     public RealmKeys(JdbcTemplate jdbc, String passphrase, Duration accessTokenTtl, Clock clock) {
-        this.store = new RealmKeyStore(jdbc, passphrase);
+        this(jdbc, passphrase, accessTokenTtl, clock, RealmKeyCipher.ITERATIONS);
+    }
+
+    RealmKeys(JdbcTemplate jdbc, String passphrase, Duration accessTokenTtl, Clock clock, int iterations) {
+        this.store = new RealmKeyStore(jdbc, passphrase, clock, iterations);
         this.keepRetired = accessTokenTtl.plus(EXTRA_PUBLICATION);
         this.clock = clock;
     }
 
     /**
-     * The active key for the realm's algorithm, made if there is none. It holds the private part and its
-     * {@code toString} shows it, so never log it.
+     * The key to sign with now: the newest key for the realm's algorithm that has been published for two minutes.
+     * When none has, it is the oldest, so a realm's first key signs at once. It is made if the realm has no key.
+     * It holds the private part and its {@code toString} shows it, so never log it.
      *
      * @param realm the realm
      * @return the key to sign with
@@ -89,8 +100,8 @@ public class RealmKeys {
     }
 
     /**
-     * The public parts of the active key and of the retired keys whose tokens may not have expired yet. It is
-     * empty until the realm first signs something.
+     * The public parts of every key that signs, is about to sign, or signed tokens that may not have expired yet.
+     * The realm's first key is made if it has none, so the list is never empty.
      *
      * @param realm the realm
      * @return the keys to publish
@@ -101,21 +112,32 @@ public class RealmKeys {
     }
 
     /**
-     * Retires the active key, signs with a new one from now on, and deletes keys no token can need any more. When
-     * several instances rotate at once, one new key may serve them all.
+     * Replaces the realm's key. The new key is published at once and signs two minutes from now; until then the old
+     * key goes on signing. The old key is accepted until its last token has expired, and is deleted by a later
+     * rotation. When several instances rotate at once, one new key may serve them all.
      *
      * @param realm the realm
-     * @throws SourceUnavailableException when the database could not be changed; the old key stays active
-     * @throws IllegalStateException      when the active key was encrypted with another passphrase
+     * @throws SourceUnavailableException when the database could not be changed; the old key stays in use
+     * @throws IllegalStateException      when the current key was encrypted with another passphrase
      */
     public void rotate(Realm realm) {
+        CachedKeys keys = cached(realm);
         JWK key = generate(realm);
+        NewKey encrypted = store.encrypt(key);
         for (int attempt = 0; attempt < ATTEMPTS; attempt++) {
-            Instant now = clock.instant();
-            boolean replaced = store.replace(realm, key, now, now.minus(keepRetired));
-            if (replaced || store.read(realm).stream().anyMatch(StoredKey::active)) {
-                cached(realm).forget();
+            Optional<StoredKey> current = active(store.read(realm));
+            // An instance with the wrong passphrase must not store a key the others cannot read.
+            current.ifPresent(keys::privateKey);
+            if (store.replace(realm, current.map(StoredKey::kid).orElse(null), encrypted, keepRetired)) {
+                keys.remember(key);
+                keys.forgetSnapshot();
                 LOG.info("Rotated the {} signing key of realm '{}'", realm.algorithm(), realm.name());
+                return;
+            }
+            if (active(store.read(realm)).isPresent()) {
+                keys.forgetSnapshot();
+                LOG.info("Another instance replaced the {} signing key of realm '{}' at the same time",
+                        realm.algorithm(), realm.name());
                 return;
             }
         }
@@ -171,23 +193,8 @@ public class RealmKeys {
         return cache.computeIfAbsent(new CacheKey(realm.name(), realm.algorithm()), key -> new CachedKeys(realm));
     }
 
-    private List<StoredKey> readOrCreate(Realm realm) {
-        List<StoredKey> stored = store.read(realm);
-        JWK key = null;
-        for (int attempt = 0; attempt < ATTEMPTS && stored.stream().noneMatch(StoredKey::active); attempt++) {
-            if (key == null) {
-                key = generate(realm);
-            }
-            if (store.insert(realm, key, clock.instant())) {
-                LOG.info("Made the first {} signing key of realm '{}'", realm.algorithm(), realm.name());
-            }
-            // Whoever's key was stored, it is the one to use.
-            stored = store.read(realm);
-        }
-        if (stored.stream().noneMatch(StoredKey::active)) {
-            throw noActiveKey(realm);
-        }
-        return stored;
+    private static Optional<StoredKey> active(List<StoredKey> keys) {
+        return keys.stream().filter(StoredKey::active).findFirst();
     }
 
     private static SourceUnavailableException noActiveKey(Realm realm) {
@@ -223,6 +230,8 @@ public class RealmKeys {
 
         private final Realm realm;
         private final ReentrantLock lock = new ReentrantLock();
+        // Decrypting is slow on purpose, so each key is decrypted once. Empty means the passphrase is wrong.
+        private final ConcurrentMap<String, Optional<JWK>> privateKeys = new ConcurrentHashMap<>();
         private volatile Snapshot snapshot;
         // Counts finished reads, so a caller that waited for the lock knows whether a read ended meanwhile.
         private volatile int reads;
@@ -235,19 +244,21 @@ public class RealmKeys {
         }
 
         private JWK signingKey() {
-            Snapshot current = snapshot;
-            if (!fresh(current) || current.active().isEmpty()) {
-                current = refresh(true);
-            }
-            return current.signingKey();
+            return privateKey(current().signing());
         }
 
         private JWKSet publicKeys() {
-            Snapshot current = snapshot;
-            if (!fresh(current)) {
-                current = refresh(false);
-            }
-            return new JWKSet(current.usable().map(StoredKey::publicKey).toList());
+            return new JWKSet(current().usable().map(StoredKey::publicKey).toList());
+        }
+
+        private JWK privateKey(StoredKey stored) {
+            return privateKeys.computeIfAbsent(stored.kid(), kid -> store.decrypt(stored))
+                    .orElseThrow(() -> new IllegalStateException("Set chthonios.service.iam.keys.passphrase to the "
+                            + "passphrase that encrypted the keys of realm '" + realm.name() + "'."));
+        }
+
+        private void remember(JWK key) {
+            privateKeys.put(key.getKeyID(), Optional.of(key));
         }
 
         private Optional<JWK> find(String kid) {
@@ -256,7 +267,7 @@ public class RealmKeys {
             return known.isPresent() ? known : findAgain(kid);
         }
 
-        private void forget() {
+        private void forgetSnapshot() {
             // Waiting for the lock means a read that began before the rotation cannot store its answer after this.
             lock.lock();
             try {
@@ -266,21 +277,48 @@ public class RealmKeys {
             }
         }
 
-        private Snapshot refresh(boolean toSign) {
+        /** The realm's keys, of which there is at least one: the first is made here. */
+        private Snapshot current() {
+            Snapshot current = snapshot;
+            if (fresh(current) && active(current.keys).isPresent()) {
+                return current;
+            }
             int before = reads;
             lock.lock();
             try {
-                Snapshot current = snapshot;
-                if (fresh(current) && (!toSign || current.active().isPresent())) {
+                current = snapshot;
+                if (fresh(current) && active(current.keys).isPresent()) {
                     return current;
                 }
                 if (reads != before) {
                     throwFailure();
                 }
-                return read(toSign ? () -> readOrCreate(realm) : () -> store.read(realm));
+                return read(this::readOrCreate);
             } finally {
                 lock.unlock();
             }
+        }
+
+        private List<StoredKey> readOrCreate() {
+            List<StoredKey> stored = store.read(realm);
+            JWK key = null;
+            NewKey encrypted = null;
+            for (int attempt = 0; attempt < ATTEMPTS && active(stored).isEmpty(); attempt++) {
+                if (key == null) {
+                    key = generate(realm);
+                    encrypted = store.encrypt(key);
+                }
+                if (store.insert(realm, encrypted)) {
+                    remember(key);
+                    LOG.info("Made the first {} signing key of realm '{}'", realm.algorithm(), realm.name());
+                }
+                // Whoever's key was stored, it is the one to use.
+                stored = store.read(realm);
+            }
+            if (active(stored).isEmpty()) {
+                throw noActiveKey(realm);
+            }
+            return stored;
         }
 
         // Anyone can send a token with a made-up key ID, so these reads are limited, failed ones included.
@@ -319,7 +357,8 @@ public class RealmKeys {
             Instant started = clock.instant();
             failure = null;
             try {
-                Snapshot current = new Snapshot(realm, started, reader.get());
+                Snapshot current = new Snapshot(started, reader.get());
+                privateKeys.keySet().retainAll(current.usable().map(StoredKey::kid).collect(Collectors.toSet()));
                 snapshot = current;
                 return current;
             } catch (SourceUnavailableException e) {
@@ -344,29 +383,20 @@ public class RealmKeys {
     /** One answer from the database. */
     private final class Snapshot {
 
-        private final Realm realm;
         private final Instant read;
         private final List<StoredKey> keys;
-        private volatile JWK signingKey;
 
-        private Snapshot(Realm realm, Instant read, List<StoredKey> keys) {
-            this.realm = realm;
+        private Snapshot(Instant read, List<StoredKey> keys) {
             this.read = read;
             this.keys = keys;
         }
 
-        private Optional<StoredKey> active() {
-            return keys.stream().filter(StoredKey::active).findFirst();
-        }
-
-        // Decrypted only to sign, so an instance with the wrong passphrase can still check and publish.
-        private JWK signingKey() {
-            JWK key = signingKey;
-            if (key == null) {
-                key = store.decrypt(realm, active().orElseThrow());
-                signingKey = key;
-            }
-            return key;
+        // Asked each time, because a key can become due while the snapshot is cached.
+        private StoredKey signing() {
+            Instant due = clock.instant().minus(PUBLISHED_BEFORE_SIGNING);
+            List<StoredKey> oldestFirst = usable().sorted(Comparator.comparing(StoredKey::created)).toList();
+            return oldestFirst.reversed().stream().filter(key -> !key.created().isAfter(due)).findFirst()
+                    .orElseGet(oldestFirst::getFirst);
         }
 
         private Stream<StoredKey> usable() {
