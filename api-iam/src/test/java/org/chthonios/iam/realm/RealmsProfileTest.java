@@ -2,6 +2,7 @@ package org.chthonios.iam.realm;
 
 import org.chthonios.iam.conf.SwitchableSource;
 import org.chthonios.iam.realm.access.Grant;
+import org.chthonios.iam.realm.key.RealmKeys;
 import org.chthonios.iam.realm.user.RealmUser;
 import org.chthonios.iam.realm.user.SourceUnavailableException;
 import org.chthonios.iam.realm.user.UserChain;
@@ -105,5 +106,13 @@ class RealmsProfileTest {
     void theDatabaseSourceIsNotBuiltBeforeTheMigrationHasRun() {
         String[] dependsOn = context.getBeanFactory().getBeanDefinition("dbSourceFactory").getDependsOn();
         assertArrayEquals(new String[]{IAM_FLYWAY_MIGRATIONS}, dependsOn);
+    }
+
+    @Test
+    void theRealmKeysAreNotBuiltBeforeTheMigrationHasRun() {
+        String[] names = context.getBeanNamesForType(RealmKeys.class);
+        assertEquals(1, names.length);
+        assertArrayEquals(new String[]{IAM_FLYWAY_MIGRATIONS},
+                context.getBeanFactory().getBeanDefinition(names[0]).getDependsOn());
     }
 }

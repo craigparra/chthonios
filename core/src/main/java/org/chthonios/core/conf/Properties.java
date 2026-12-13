@@ -199,6 +199,7 @@ public class Properties {
     public static final String IAM_DIGEST_ITERATIONS = "${chthonios.service.iam.digest.iterations:1}";
     public static final String IAM_DIGEST_SALT = "${chthonios.service.iam.digest.salt:changeit}";
     public static final String IAM_FLYWAY_LOCATIONS = "${chthonios.service.iam.db.flyway.locations:classpath:db/migration/datastore/h2}";
+    public static final String IAM_KEYS_PASSPHRASE = "${chthonios.service.iam.keys.passphrase:changeit}";
     public static final String IAM_LDAP_PROPERTIES = "ldapPropertiesIam";
     public static final String IAM_MAX_JWT_IDLE = "${chthonios.service.iam.max.jwt.idle:259200000}"; // 3 days
     public static final String IAM_MAX_JWT_TTL = "${chthonios.service.iam.max.jwt.ttl:604800000}"; // 7 days
