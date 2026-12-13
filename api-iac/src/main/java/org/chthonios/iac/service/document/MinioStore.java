@@ -1,5 +1,6 @@
 package org.chthonios.iac.service.document;
 
+import org.chthonios.core.lang.BadRequestException;
 import org.chthonios.iac.model.core.DocumentStore;
 import org.chthonios.iac.model.core.Document;
 import io.minio.MinioClient;
@@ -85,7 +86,7 @@ public class MinioStore {
         try {
             return mc.getObject(GetObjectArgs.builder()
                     .bucket(store.getBucket())
-                    .object(DocumentLocation.of(document))
+                    .object(keyToRead(document))
                     .build());
         } catch (ErrorResponseException e) {
             if (isMissing(e)) {
@@ -123,7 +124,7 @@ public class MinioStore {
         try {
             mc.statObject(StatObjectArgs.builder()
                     .bucket(store.getBucket())
-                    .object(DocumentLocation.of(document))
+                    .object(keyToRead(document))
                     .build());
             return true;
         } catch (ErrorResponseException e) {
@@ -131,6 +132,19 @@ public class MinioStore {
                 return false;
             }
             throw e;
+        }
+    }
+
+    /** Returns the document's own key, or the one it had before content IDs if its path isn't valid any more. */
+    private static String keyToRead(Document document) throws BadRequestException {
+        try {
+            return DocumentLocation.of(document);
+        } catch (BadRequestException e) {
+            var old = DocumentLocation.ofOldObject(document);
+            if (old == null) {
+                throw e;
+            }
+            return old;
         }
     }
 

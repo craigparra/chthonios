@@ -2,9 +2,14 @@ package org.chthonios.iac.service.document;
 
 import org.chthonios.core.lang.BadRequestException;
 import org.chthonios.iac.model.core.Document;
+import org.chthonios.iac.model.core.DocumentSpec;
 import org.chthonios.iac.model.core.Namespace;
+import org.chthonios.iac.model.core.ResourceMetadata;
 
+import java.nio.charset.StandardCharsets;
+import java.util.HexFormat;
 import java.util.UUID;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -18,6 +23,10 @@ import java.util.regex.Pattern;
  * <p>Within a namespace a key belongs to one document name, so that no document can read or delete the
  * content of another.</p>
  *
+ * <p>The stores before content IDs didn't always use the path and name as they were given.
+ * {@link #ofOldFile} and {@link #ofOldObject} give the locations they used. Content is read there, and never
+ * written or deleted, because two names could share one location.</p>
+ *
  * @since 1.0.0
  */
 final class DocumentLocation {
@@ -29,6 +38,9 @@ final class DocumentLocation {
     private static final Pattern NAME_WITH_ID = Pattern.compile(
             ".*" + Pattern.quote(ID_SUFFIX) + "\\p{XDigit}{8}(-\\p{XDigit}{4}){3}-\\p{XDigit}{12}",
             Pattern.DOTALL | Pattern.CASE_INSENSITIVE);
+
+    /** The escaped bytes of one or more characters, such as {@code %20} or {@code %C3%A9}. */
+    private static final Pattern ESCAPED = Pattern.compile("(?:%\\p{XDigit}{2})+");
 
     private DocumentLocation() {
     }
@@ -74,5 +86,76 @@ final class DocumentLocation {
         } catch (IllegalArgumentException e) {
             throw new BadRequestException("Invalid content ID: " + contentId);
         }
+    }
+
+    /**
+     * Returns where a file store wrote the content of the given document before content IDs. It used a Camel file URI,
+     * so the path and name were decoded, and {@code .} and empty segments of the path were dropped.
+     *
+     * @param document the document whose location is wanted
+     * @return the location, relative to the store's decoded folder (see {@link #decodeFolder}), or {@code null} if the
+     *         document has a content ID, or a file store couldn't have read it there, or its location belongs to
+     *         another document or namespace
+     */
+    static String ofOldFile(Document document) {
+        var namespace = Namespace.normalise(document.getMetadata().getNamespace());
+        var name = document.getMetadata().getName();
+        // A decoded namespace is the folder of another one.
+        if (name == null || !decodeFolder(namespace).equals(namespace)) {
+            return null;
+        }
+        // Camel also turned an escaped plus sign into a space.
+        name = decode(name).replace('+', ' ');
+        var path = decodeFolder(pathOf(document));
+        // Camel took a backslash for a separator. It wrote a name with a separator to a folder, but couldn't read it.
+        return name.contains("\\") || (path + name).contains("\0") ? null : old(document, path, name);
+    }
+
+    /**
+     * Returns the key under which a MinIO store kept the content of the given document before content IDs. The client
+     * dropped a {@code /} at the start of the path, and changed nothing else.
+     *
+     * @param document the document whose key is wanted
+     * @return the key, or {@code null} if the document has a content ID or its key is invalid
+     */
+    static String ofOldObject(Document document) {
+        return old(document, pathOf(document), document.getMetadata().getName());
+    }
+
+    /**
+     * Decodes a folder the way a Camel file URI did: twice, keeping plus signs, and ending at a question mark.
+     *
+     * @param folder the folder as given
+     * @return the folder that was used
+     */
+    static String decodeFolder(String folder) {
+        var decoded = decode(decode(folder));
+        var end = decoded.indexOf('?');
+        return (end < 0 ? decoded : decoded.substring(0, end)).replace('\\', '/');
+    }
+
+    /** Checks an old location in the same way as a current one, without the separators and dots that were dropped. */
+    private static String old(Document document, String path, String name) {
+        if (document.getSpec() != null && document.getSpec().getContentId() != null) {
+            return null;
+        }
+        var spec = new DocumentSpec();
+        spec.setPath((path + "/").replaceAll("(?<=^|/)(?:\\.?/)+", ""));
+        try {
+            return of(new Document(new ResourceMetadata(name, document.getMetadata().getNamespace()), spec));
+        } catch (BadRequestException e) {
+            return null;
+        }
+    }
+
+    private static String pathOf(Document document) {
+        var path = document.getSpec() == null ? null : document.getSpec().getPath();
+        return path == null ? "" : path;
+    }
+
+    /** Decodes escaped bytes once. A percent sign that starts no escaped byte stays as it is. */
+    private static String decode(String text) {
+        return ESCAPED.matcher(text).replaceAll(escaped -> Matcher.quoteReplacement(new String(
+                HexFormat.of().parseHex(escaped.group().replace("%", "")), StandardCharsets.UTF_8)));
     }
 }

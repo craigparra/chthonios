@@ -7,6 +7,7 @@ import io.minio.RemoveObjectArgs;
 import io.minio.StatObjectArgs;
 import io.minio.errors.ErrorResponseException;
 import io.minio.messages.ErrorResponse;
+import org.chthonios.core.lang.BadRequestException;
 import org.chthonios.iac.model.core.Document;
 import org.chthonios.iac.model.core.DocumentStore;
 import org.junit.jupiter.api.BeforeEach;
@@ -84,5 +85,19 @@ class MinioStoreTest {
         assertThrows(ErrorResponseException.class, () -> minio.getDocument(store, d));
         assertThrows(ErrorResponseException.class, () -> minio.exists(store, d));
         assertThrows(IOException.class, () -> minio.putDocument(store, file("one"), d));
+    }
+
+    @Test
+    void anOldDocumentWithALeadingSeparatorIsReadWhereTheClientWroteIt() throws Exception {
+        // The client dropped the separator from the key, and didn't change names.
+        var old = document("docs", "/abs/", "C++ a%20b.md", null);
+        minio.getDocument(store, old);
+        minio.exists(store, old);
+        verify(client).getObject(argThat((GetObjectArgs a) -> a.object().equals("docs/abs/C++ a%20b.md")));
+        verify(client).statObject(argThat((StatObjectArgs a) -> a.object().equals("docs/abs/C++ a%20b.md")));
+        assertThrows(BadRequestException.class, () -> minio.getDocument(store, document("docs", "/../other/", "x.md", null)));
+        assertThrows(BadRequestException.class, () -> minio.getDocument(store, document("docs", "/abs/", "x.md", ID_1)));
+        assertThrows(BadRequestException.class, () -> minio.getDocument(store, document("docs", "/", "x.md.content-" + ID_1, null)));
+        assertThrows(BadRequestException.class, () -> minio.removeDocument(store, old));
     }
 }

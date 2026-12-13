@@ -124,12 +124,35 @@ public class DocumentStore {
     }
 
     /**
-     * Tells whether the content of a document can be kept where the document says. YAML can give any location.
+     * Tells whether the content of a document can be read where the document says. YAML can give any location.
      *
      * @param document the document
      * @return {@code false} if its location in a file or MinIO store is invalid, so that it has no content there
      */
     public boolean hasValidLocation (Document document) {
+        return hasOwnLocation(document) || ("minio".equalsIgnoreCase(getDocumentStore(document).getType())
+                ? DocumentLocation.ofOldObject(document) : DocumentLocation.ofOldFile(document)) != null;
+    }
+
+    /**
+     * Tells whether a document may read its content from the file that belongs to another document. Only a document
+     * without a content ID in a file store can, because such a store used to decode names.
+     *
+     * @param document the document that may read the file
+     * @param owner    the document whose file it is
+     * @return {@code true} if both may use the same file
+     * @throws Exception if the check fails
+     */
+    boolean readsFileOf (Document document, Document owner) throws Exception {
+        var store = getDocumentStore(document);
+        var ownersStore = getDocumentStore(owner);
+        return "file".equalsIgnoreCase(store.getType()) && "file".equalsIgnoreCase(ownersStore.getType())
+                && hasOwnLocation(owner)
+                && fileStore.readsFileOf(store, document, ownersStore, owner);
+    }
+
+    /** Tells whether a document's location is one where content can be written and deleted, and not only read. */
+    private boolean hasOwnLocation(Document document) {
         try {
             if (isExternal(document)) {
                 DocumentLocation.of(document);
@@ -221,14 +244,15 @@ public class DocumentStore {
     }
 
     /**
-     * Deletes a document from its backing store. Nothing is deleted if the document's location is invalid.
+     * Deletes a document from its backing store. Nothing is deleted if the document's location is invalid, or if
+     * its content is only found where older versions put it, as another document may use it.
      *
      * @param object the document resource or raw object convertible to {@link Document}
      * @throws Exception if the deletion fails
      */
     public void delete (Object object) throws Exception {
         var document = getDocument(object);
-        if (!hasValidLocation(document)) {
+        if (!hasOwnLocation(document)) {
             return;
         }
         var store = getDocumentStore(getDocument(document));

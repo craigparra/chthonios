@@ -9,6 +9,7 @@ import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
 
@@ -114,5 +115,19 @@ class DocumentStoreTest {
         documents.delete(DocumentLocationTest.document("stored", "", "x.md.content-" + a.getSpec().getContentId(), null));
         documents.delete(DocumentLocationTest.document("stored", "../stored/", "x.md", a.getSpec().getContentId()));
         assertTrue(documents.exists(a));
+    }
+
+    @Test
+    void anOldDocumentWithALeadingSeparatorIsReadButNeverDeleted() throws Exception {
+        var stored = dir.resolve("stored/abs/x y.md");
+        Files.createDirectories(stored.getParent());
+        Files.writeString(stored, "old");
+        var old = DocumentLocationTest.document("stored", "/abs/", "x+y.md", null);
+        assertTrue(documents.hasValidLocation(old));
+        assertTrue(documents.exists(old));
+        documents.delete(old);
+        assertTrue(Files.exists(stored));
+        assertFalse(documents.hasValidLocation(DocumentLocationTest.document("stored", "/%2e%2e/", "x.md", null)));
+        assertFalse(documents.hasValidLocation(DocumentLocationTest.document("stored", "/abs/", "x.md", FileStoreTest.ID_1)));
     }
 }
