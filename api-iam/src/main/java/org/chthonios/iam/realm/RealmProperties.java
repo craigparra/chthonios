@@ -1,0 +1,143 @@
+package org.chthonios.iam.realm;
+
+import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.DefaultValue;
+
+import java.time.Duration;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * IAM's realm settings, as bound from {@code chthonios.service.iam}. Binding only checks the shape; the rules are
+ * enforced when the realms are built, so a refusal can name the property that is wrong.
+ *
+ * @param baseUrl          where IAM is reached from outside: absolute, with no trailing slash, query or fragment
+ * @param passwordForToken who may trade a password for a token, unless a realm says otherwise
+ * @param accessTokenTtl   how long an access token lasts
+ * @param groupsCacheTtl   how long a source's answer about groups is kept
+ * @param realms           the realms by name
+ * @since 1.0.0
+ */
+@ConfigurationProperties("chthonios.service.iam")
+public record RealmProperties(
+        String baseUrl,
+        @DefaultValue("service-accounts") PasswordForToken passwordForToken,
+        @DefaultValue("30m") Duration accessTokenTtl,
+        @DefaultValue("5m") Duration groupsCacheTtl,
+        Map<String, RealmSettings> realms) {
+
+    /** The sources a realm gets when it names none. Later stages add {@code db} and {@code ldap} here. */
+    public static final List<String> DEFAULT_SOURCES = List.of("file");
+
+    /** The signing algorithm a realm gets when it names none. */
+    public static final String DEFAULT_ALGORITHM = "RS256";
+
+    /** Gives a missing realm map the empty value. */
+    public RealmProperties {
+        realms = realms == null ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(realms));
+    }
+
+    /**
+     * One realm's settings.
+     *
+     * @param sources          where users come from, in order; {@link #DEFAULT_SOURCES} when omitted
+     * @param algorithm        the signing algorithm; {@link #DEFAULT_ALGORITHM} when omitted
+     * @param passwordForToken overrides the instance setting, or null
+     * @param users            users held in the file source
+     * @param groups           groups held in the file store
+     * @param grants           grants held in the file store
+     * @param clients          clients held in the file store
+     */
+    public record RealmSettings(
+            List<String> sources,
+            String algorithm,
+            PasswordForToken passwordForToken,
+            List<UserSettings> users,
+            List<GroupSettings> groups,
+            List<GrantSettings> grants,
+            List<ClientSettings> clients) {
+
+        /** Fills in what a realm leaves out. */
+        public RealmSettings {
+            sources = sources == null ? DEFAULT_SOURCES : List.copyOf(sources);
+            algorithm = algorithm == null ? DEFAULT_ALGORITHM : algorithm;
+            users = users == null ? List.of() : List.copyOf(users);
+            groups = groups == null ? List.of() : List.copyOf(groups);
+            grants = grants == null ? List.of() : List.copyOf(grants);
+            clients = clients == null ? List.of() : List.copyOf(clients);
+        }
+
+        /**
+         * @param replacement the grants to hold instead
+         * @return the same settings with other grants
+         */
+        public RealmSettings withGrants(List<GrantSettings> replacement) {
+            return new RealmSettings(sources, algorithm, passwordForToken, users, groups, replacement, clients);
+        }
+    }
+
+    /**
+     * A user held in the file source.
+     *
+     * @param username       the name
+     * @param password       the password as a Spring {@code {id}hash} value
+     * @param serviceAccount whether the user is a service account
+     * @param displayName    the name to show, or null
+     * @param email          the email address, or null
+     */
+    public record UserSettings(String username, String password, boolean serviceAccount, String displayName,
+                               String email) {
+    }
+
+    /**
+     * A group held in the file store.
+     *
+     * @param name    the group's name
+     * @param members the users in it, whichever source they come from
+     */
+    public record GroupSettings(String name, List<String> members) {
+
+        /** Gives a group with no members the empty list. */
+        public GroupSettings {
+            members = members == null ? List.of() : List.copyOf(members);
+        }
+    }
+
+    /**
+     * A grant held in the file store: exactly one of {@code user} and {@code group}.
+     *
+     * @param user     the user it is for, or null
+     * @param group    the group it is for, or null
+     * @param audience the audience the scopes apply to
+     * @param scopes   the scopes
+     */
+    public record GrantSettings(String user, String group, String audience, Set<String> scopes) {
+
+        /** Gives a grant with no scopes the empty set. */
+        public GrantSettings {
+            scopes = scopes == null ? Set.of() : Set.copyOf(scopes);
+        }
+    }
+
+    /**
+     * A client held in the file store.
+     *
+     * @param id           the client's ID
+     * @param secret       the secret as a Spring {@code {id}hash} value
+     * @param audiences    the audiences it may ask for
+     * @param scopes       the scopes it may ask for
+     * @param actsForUsers whether it may act for users
+     */
+    public record ClientSettings(String id, String secret, Set<String> audiences, Set<String> scopes,
+                                 boolean actsForUsers) {
+
+        /** Gives a client with no audiences or scopes the empty sets. */
+        public ClientSettings {
+            audiences = audiences == null ? Set.of() : Set.copyOf(audiences);
+            scopes = scopes == null ? Set.of() : Set.copyOf(scopes);
+        }
+    }
+}

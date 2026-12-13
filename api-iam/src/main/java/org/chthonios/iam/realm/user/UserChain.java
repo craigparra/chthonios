@@ -1,0 +1,87 @@
+package org.chthonios.iam.realm.user;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+
+/**
+ * A realm's user sources in order. The first source that knows a user speaks for them: a later source is never
+ * asked for that user's password, so a wrong password cannot fall through to a weaker source.
+ *
+ * @since 1.0.0
+ */
+public class UserChain {
+
+    private final List<UserSource> sources;
+
+    /**
+     * @param sources the sources, most trusted first
+     */
+    public UserChain(List<UserSource> sources) {
+        this.sources = List.copyOf(sources);
+    }
+
+    /**
+     * Finds a user in the first source that knows them.
+     *
+     * @param username the name, whatever the capitals
+     * @return the user, or empty when no source knows them
+     * @throws SourceUnavailableException when a source that had to be asked could not answer
+     */
+    public Optional<RealmUser> find(String username) {
+        return lookup(username).map(Found::user);
+    }
+
+    /**
+     * Tries each candidate password in turn against the first source that knows the user.
+     *
+     * @param username           the name, whatever the capitals
+     * @param candidatePasswords passwords to try in order; blank ones are skipped and never reach a source
+     * @return the user when one candidate matches, otherwise empty
+     * @throws SourceUnavailableException when the source that knows the user could not answer
+     */
+    public Optional<RealmUser> authenticate(String username, List<String> candidatePasswords) {
+        List<String> candidates = candidatePasswords == null ? List.of()
+                : candidatePasswords.stream().filter(p -> p != null && !p.isBlank()).toList();
+        if (candidates.isEmpty()) {
+            return Optional.empty();
+        }
+        Optional<Found> found = lookup(username);
+        if (found.isEmpty()) {
+            return Optional.empty();
+        }
+        for (String candidate : candidates) {
+            if (found.get().source().passwordMatches(found.get().user(), candidate)) {
+                return Optional.of(found.get().user());
+            }
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * The groups held by the source that knows the user.
+     *
+     * @param username the name, whatever the capitals
+     * @return the group names; empty when the user is unknown or the source holds none
+     * @throws SourceUnavailableException when the source that had to be asked could not answer
+     */
+    public Set<String> sourceGroups(String username) {
+        return lookup(username).map(f -> f.source().groups(f.user())).orElse(Set.of());
+    }
+
+    private Optional<Found> lookup(String username) {
+        if (username == null || username.isBlank()) {
+            return Optional.empty();
+        }
+        for (UserSource source : sources) {
+            Optional<RealmUser> user = source.find(username);
+            if (user.isPresent()) {
+                return Optional.of(new Found(user.get(), source));
+            }
+        }
+        return Optional.empty();
+    }
+
+    private record Found(RealmUser user, UserSource source) {
+    }
+}

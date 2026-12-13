@@ -1,0 +1,58 @@
+# The realms used by the tests that activate the realms profile. Hashes are bcrypt of the passwords named in the
+# comments.
+chthonios:
+  service:
+    iam:
+      realms:
+        default:
+          sources: [file]
+          users:
+            - username: filebob
+              password: "{bcrypt}$2a$10$7hVuolZ56ZSJdRPRJEbrxeblduB/K9r/L7r.dl.XvNsKA6Fj/.XD6"   # filepass
+            - username: svc-file
+              password: "{bcrypt}$2a$10$Qg8p21wLEScB2Z2P2kpYxe1E/pmQTd3PtxkV9DatJT0SAKBbmd456"   # 50%+off
+              service-account: true
+          groups:
+            - name: file-admins
+              members: [bob]
+          clients:
+            - id: iac
+              secret: "{bcrypt}$2a$10$ANzPFKV8vqgxkQVmRVthKOMneMfUqz3tYXrXh9FdzwSAfiJb8fmX6"       # iac-secret
+              audiences: ["${chthonios.service.iam.audience}"]
+              scopes: [iam:groups]
+              acts-for-users: true
+            - id: viewer
+              secret: "{bcrypt}$2a$10$dgNDlu6gozMo4Q4.yqoW5.XXUkvX0gZnzZpXCPHaa0sGXH5pTxEwq"       # viewer-secret
+              audiences: ["${chthonios.service.iac.audience:https://service-iac-v1.dev.chthonios.org}"]
+              scopes: [iac:read]
+          grants:
+            - group: system:authenticated
+              audience: ${chthonios.service.iam.audience}
+              scopes: [iam:tokens]
+            - group: system:authenticated
+              audience: ${chthonios.service.iac.audience:https://service-iac-v1.dev.chthonios.org}
+              scopes: [iac:read, iac:write]
+            - group: file-admins
+              audience: ${chthonios.service.iam.audience}
+              scopes: [iam:admin]
+        partners:
+          sources: [file]
+          users:
+            - username: bob
+              password: "{bcrypt}$2a$10$wb/3kkto/gKBN2He9rXtke8PSILMECTMeUH3Yz9Y7zyaNSihIUYE."   # partnerpass
+          grants:
+            - group: system:authenticated
+              audience: ${chthonios.service.iac.audience:https://service-iac-v1.dev.chthonios.org}
+              scopes: [iac:read]
+        flaky:
+          sources: [file, switchable]
+          users:
+            - username: safe
+              password: "{bcrypt}$2a$10$/LJzdyoYKlDUQED6E0FVo.sd4vDAMNkgqcstBHUvMGXAwPYMIpMCu"   # safepass
+          grants:
+            - group: system:authenticated
+              audience: ${chthonios.service.iam.audience}
+              scopes: [iam:tokens]
+            - group: system:authenticated
+              audience: ${chthonios.service.iac.audience:https://service-iac-v1.dev.chthonios.org}
+              scopes: [iac:read, iac:write]

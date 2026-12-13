@@ -1,0 +1,67 @@
+package org.chthonios.iam.conf;
+
+import org.chthonios.iam.realm.user.RealmUser;
+import org.chthonios.iam.realm.user.SourceUnavailableException;
+import org.chthonios.iam.realm.user.UserSource;
+import org.chthonios.iam.realm.user.UserSourceFactory;
+import org.springframework.context.annotation.Profile;
+import org.springframework.stereotype.Component;
+
+import java.util.Locale;
+import java.util.Optional;
+import java.util.Set;
+
+/**
+ * A source named {@code switchable} for tests of a directory that goes away. It holds {@code dora} / {@code dorapass}
+ * in {@code DG-Users}, and while {@link #available(boolean) unavailable} every call throws
+ * {@link SourceUnavailableException}. Clear the group cache before a test that needs to see the failure.
+ */
+@Component
+@Profile("realms")
+public class SwitchableSource implements UserSource, UserSourceFactory {
+
+    private volatile boolean available = true;
+
+    /**
+     * @param available false to make every call fail, true to make them work again
+     */
+    public void available(boolean available) {
+        this.available = available;
+    }
+
+    @Override
+    public String name() {
+        return "switchable";
+    }
+
+    @Override
+    public UserSource create(String realm) {
+        return this;
+    }
+
+    @Override
+    public Optional<RealmUser> find(String username) {
+        check();
+        return "dora".equals(username == null ? null : username.toLowerCase(Locale.ROOT))
+                ? Optional.of(new RealmUser("dora", name(), false, "Dora", "dora@example.org"))
+                : Optional.empty();
+    }
+
+    @Override
+    public boolean passwordMatches(RealmUser user, String password) {
+        check();
+        return "dorapass".equals(password);
+    }
+
+    @Override
+    public Set<String> groups(RealmUser user) {
+        check();
+        return Set.of("DG-Users");
+    }
+
+    private void check() {
+        if (!available) {
+            throw new SourceUnavailableException("The switchable source is switched off");
+        }
+    }
+}
