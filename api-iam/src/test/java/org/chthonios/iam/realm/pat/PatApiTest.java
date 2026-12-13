@@ -1,0 +1,700 @@
+package org.chthonios.iam.realm.pat;
+
+import org.chthonios.encryption.service.EncryptionService;
+import org.chthonios.iam.conf.SwitchableSource;
+import org.chthonios.iam.realm.oauth.CapturedLog;
+import org.chthonios.iam.realm.oauth.OAuthCalls;
+import org.chthonios.iam.realm.oauth.OAuthCalls.Reply;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.HttpHeaders;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.web.servlet.mvc.support.DefaultHandlerExceptionResolver;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+
+import static org.chthonios.core.conf.Components.JDBC_TEMPLATE_IAM;
+import static org.chthonios.core.conf.Properties.IAM_DIGEST_ITERATIONS;
+import static org.chthonios.core.conf.Properties.IAM_DIGEST_SALT;
+import static org.chthonios.core.conf.Properties.PROFILE_IN_MEMORY;
+import static org.chthonios.iam.realm.oauth.OAuthCalls.IAC;
+import static org.chthonios.iam.realm.oauth.OAuthCalls.IAM;
+import static org.chthonios.iam.realm.oauth.OAuthCalls.basic;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+@ActiveProfiles({PROFILE_IN_MEMORY, "realms"})
+@DirtiesContext
+class PatApiTest {
+
+    private static final String REPORTS = "https://reports.example.org";
+    private static final List<String> BOBS = List.of("DG-Admins", "DG-Developers", "DG-Users", "file-admins");
+    private static final Map<String, Object> INACTIVE = Map.of("active", false);
+    private static final String EXCHANGE = "urn:ietf:params:oauth:grant-type:token-exchange";
+    private static final String USERNAME = "urn:chthonios:params:oauth:token-type:username";
+
+    @Autowired
+    private MockMvc mvc;
+    @Autowired
+    private ObjectMapper json;
+    @Autowired
+    private EncryptionService encryption;
+    @Autowired
+    private SwitchableSource switchable;
+    @Autowired
+    @Qualifier(JDBC_TEMPLATE_IAM)
+    private JdbcTemplate jdbc;
+    @Value(IAM_DIGEST_SALT)
+    private String salt;
+    @Value(IAM_DIGEST_ITERATIONS)
+    private int iterations;
+    private OAuthCalls calls;
+
+    @BeforeEach
+    void setUp() {
+        calls = new OAuthCalls(mvc, json);
+        clean();
+        for (String realm : List.of("default", "flaky", "partners")) {
+            register(realm, "pat-service", IAM, "iam:tokens");
+        }
+    }
+
+    // Other test classes share this database.
+    @AfterEach
+    void clean() {
+        switchable.available(true);
+        switchable.known(true);
+        for (String table : List.of("tokens", "token_audience", "token_roles", "token_scopes")) {
+            jdbc.update("delete from " + table);
+        }
+        jdbc.update("delete from realm_grant_scopes where grant_id in (select id from realm_grants where audience = ?)",
+                REPORTS);
+        jdbc.update("delete from realm_grants where audience = ?", REPORTS);
+        jdbc.update("delete from realm_clients where client_id = 'pat-service'");
+        jdbc.update("delete from realm_client_access where client_id = 'pat-service'");
+    }
+
+    private void register(String realm, String id, String audience, String scope) {
+        jdbc.update("insert into realm_clients (realm, client_id, secret_hash, acts_for_users) values (?, ?, ?, true)",
+                realm, id, "{bcrypt}" + new BCryptPasswordEncoder(4).encode("secret"));
+        String access = "insert into realm_client_access (realm, client_id, kind, name) values (?, ?, ?, ?)";
+        jdbc.update(access, realm, id, "audience", audience);
+        jdbc.update(access, realm, id, "scope", scope);
+    }
+
+    private void grantReports(String user, String... scopes) {
+        jdbc.update("insert into realm_grants (realm, kind, name, audience) values ('default', 'user', ?, ?)", user,
+                REPORTS);
+        for (String scope : scopes) {
+            jdbc.update("insert into realm_grant_scopes (grant_id, scope) select id, ? from realm_grants "
+                    + "where name = ? and audience = ?", scope, user, REPORTS);
+        }
+    }
+
+    private String bob(String... fields) throws Exception {
+        return calls.token("default", "bob", "bobspassword", fields).token();
+    }
+
+    private String dora() throws Exception {
+        return calls.token("flaky", "dora", "dorapass").token();
+    }
+
+    private Reply send(String realm, String token, String body) throws Exception {
+        return calls.send(post("/realms/" + realm + "/tokens").header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                .contentType("application/json").content(body));
+    }
+
+    /** Asks for a PAT, with the fields' names and values in turn. */
+    private Reply issue(String realm, String token, Object... fields) throws Exception {
+        Map<String, Object> body = new LinkedHashMap<>(Map.of("name", "ci"));
+        for (int i = 0; i < fields.length; i += 2) {
+            body.put((String) fields[i], fields[i + 1]);
+        }
+        return send(realm, token, json.writeValueAsString(body));
+    }
+
+    private String pat(String realm, String token, Object... fields) throws Exception {
+        return (String) issued(issue(realm, token, fields)).get("token");
+    }
+
+    private static Map<String, Object> issued(Reply reply) {
+        assertEquals(201, reply.status(), () -> reply.body().toString());
+        return reply.body();
+    }
+
+    private Reply revoke(String realm, String token, Object id) throws Exception {
+        return calls.send(delete("/realms/" + realm + "/tokens/" + id)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token));
+    }
+
+    private List<Map<String, Object>> list(String realm, String token) throws Exception {
+        MvcResult result = mvc.perform(get("/realms/" + realm + "/tokens")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)).andReturn();
+        String content = result.getResponse().getContentAsString();
+        assertEquals(200, result.getResponse().getStatus(), content);
+        assertTrue(result.getResponse().getHeader(HttpHeaders.CACHE_CONTROL).contains("no-store"));
+        return json.readValue(content, new TypeReference<>() {
+        });
+    }
+
+    private Map<String, Object> introspect(String realm, String token) throws Exception {
+        Reply reply = calls.form("/realms/" + realm + "/oauth2/introspect", basic("pat-service", "secret"), "token",
+                token);
+        assertEquals(200, reply.status(), () -> reply.body().toString());
+        return reply.body();
+    }
+
+    private static Set<String> scopes(Map<String, Object> introspected) {
+        assertEquals(true, introspected.get("active"));
+        Object scope = introspected.get("scope");
+        return scope == null ? Set.of() : Set.of(((String) scope).split(" "));
+    }
+
+    private static Set<Object> audiences(Map<String, Object> introspected) {
+        assertEquals(true, introspected.get("active"));
+        return introspected.get("aud") instanceof List<?> several ? Set.copyOf(several)
+                : Set.of(introspected.get("aud"));
+    }
+
+    private Object groups(String realm, String token) throws Exception {
+        Reply reply = calls.asBearer("/realms/" + realm + "/groups", token);
+        assertEquals(200, reply.status(), () -> reply.body().toString());
+        return reply.body().get("groups");
+    }
+
+    /** Inserts a row exactly as the old code does, and returns the token. */
+    private String oldPat(String id, String subject, long expires, List<String> audience, List<String> roles)
+            throws Exception {
+        String token = "pat-" + UUID.randomUUID();
+        jdbc.update("insert into tokens (id, subject, name, digest, expires, revoked) values (?,?,?,?,?,?)", id,
+                subject, "old", encryption.digest(salt, iterations, null, token), expires, false);
+        audience.forEach(url -> jdbc.update("insert into token_audience (id, url) values (?,?)", id, url));
+        roles.forEach(role -> jdbc.update("insert into token_roles (id, role) values (?,?)", id, role));
+        return token;
+    }
+
+    private static long later() {
+        return Instant.now().plusSeconds(600).toEpochMilli();
+    }
+
+    private String acting(String scope) throws Exception {
+        return calls.form("/realms/default/oauth2/token", basic("pat-service", "secret"), "grant_type", EXCHANGE,
+                "subject_token_type", USERNAME, "subject_token", "bob", "scope", scope).token();
+    }
+
+    @Test
+    void issuesListsAndRevokes() throws Exception {
+        String bob = bob();
+        long before = System.currentTimeMillis();
+        Reply reply = issue("default", bob, "audience", List.of(IAC, IAM), "scope", List.of("iac:read", "iam:tokens"),
+                "groups", List.of("DG-Users"));
+        Map<String, Object> issued = issued(reply);
+        assertTrue(reply.header(HttpHeaders.CACHE_CONTROL).contains("no-store"));
+        assertEquals(Set.of("id", "name", "token", "audience", "scope", "groups", "expires"), issued.keySet());
+        String id = (String) issued.get("id");
+        assertEquals(id, UUID.fromString(id).toString());
+        assertTrue(((String) issued.get("token")).startsWith("pat-"));
+        long expires = ((Number) issued.get("expires")).longValue();
+        long ttl = Duration.ofMinutes(30).toMillis();
+        assertTrue(expires >= before + ttl && expires <= System.currentTimeMillis() + ttl);
+
+        Map<String, Object> shown = new LinkedHashMap<>(issued);
+        shown.remove("token");
+        assertEquals(List.of(shown), list("default", bob));
+        assertEquals(Map.of("id", id, "name", "ci", "audience", List.of(IAC, IAM), "scope",
+                List.of("iac:read", "iam:tokens"), "groups", List.of("DG-Users"), "expires", issued.get("expires")),
+                shown);
+
+        Reply revoked = revoke("default", bob, id);
+        assertEquals(204, revoked.status());
+        assertTrue(revoked.header(HttpHeaders.CACHE_CONTROL).contains("no-store"));
+        assertEquals(List.of(), list("default", bob));
+        assertEquals(INACTIVE, introspect("default", (String) issued.get("token")));
+        calls.asBearer("/realms/default/groups", (String) issued.get("token")).refused(401, "invalid_token");
+        revoke("default", bob, id).refused(404, "not_found");
+        revoke("default", bob, "no-such-id").refused(404, "not_found");
+    }
+
+    @Test
+    void theTokenIsNowhereInTheDatabaseOrTheText() throws Exception {
+        String token = pat("default", bob(), "audience", List.of(IAM));
+        assertFalse(jdbc.queryForList("select * from tokens").toString().contains(token));
+        assertFalse(new Pat("id", "ci", token, List.of(), List.of(), null, 0).toString().contains(token));
+    }
+
+    @Test
+    void aPatWorksAsABearerTokenAndIntrospects() throws Exception {
+        long expires = Instant.now().plus(Duration.ofDays(300)).toEpochMilli();
+        String token = pat("default", bob(), "audience", List.of(IAC), "scope", List.of("iac:read"), "expires",
+                expires);
+
+        assertEquals("bob", calls.asBearer("/realms/default/userinfo", token).body().get("sub"));
+        assertEquals(BOBS, groups("default", token));
+        Map<String, Object> found = introspect("default", token);
+        assertEquals("bob", found.get("sub"));
+        assertEquals(Set.of(IAC), audiences(found));
+        assertEquals(Set.of("iac:read"), scopes(found));
+        assertEquals(expires / 1000, ((Number) found.get("exp")).longValue());
+        assertEquals(Set.of("active", "sub", "aud", "scope", "exp", "client_id", "token_type"), found.keySet());
+
+        // It is not for IAM, so it cannot manage PATs.
+        calls.asBearer("/realms/default/tokens", token).refused(403, "insufficient_scope");
+    }
+
+    @Test
+    void scopesLeftOutAreTheCallingTokensForThoseAudiences() throws Exception {
+        String bob = bob();
+        assertEquals(Set.of("iac:read", "iac:write"),
+                scopes(introspect("default", pat("default", bob, "audience", List.of(IAC)))));
+        String narrow = pat("default", bob, "audience", List.of(IAM, IAC), "scope", List.of("iam:tokens", "iac:read"));
+        Map<String, Object> child = introspect("default", pat("default", narrow, "audience", List.of(IAC, IAM)));
+        assertEquals(Set.of("iam:tokens", "iac:read"), scopes(child));
+    }
+
+    @Test
+    void aPatWithoutScopesStaysWithoutThem() throws Exception {
+        String token = pat("default", bob(), "audience", List.of(IAC), "scope", List.of());
+        Map<String, Object> found = introspect("default", token);
+        assertEquals(Set.of(IAC), audiences(found));
+        assertEquals(Set.of(), scopes(found));
+        assertEquals(List.of(), list("default", bob()).getFirst().get("scope"));
+    }
+
+    @Test
+    void aGroupLimitHoldsForTheGroupsLookup() throws Exception {
+        String token = pat("default", bob(), "audience", List.of(IAM), "groups", List.of("DG-Users"));
+        assertEquals(List.of("DG-Users"), groups("default", token));
+        assertFalse(introspect("default", token).toString().contains("DG-"));
+        // bob holds this scope through file-admins, which the limit leaves out.
+        assertTrue(scopes(introspect("default", token)).contains("iam:admin"));
+    }
+
+    @Test
+    void noGroupsMeansNoneAndLeftOutMeansAll() throws Exception {
+        String bob = bob();
+        Map<String, Object> none = issued(issue("default", bob, "audience", List.of(IAC), "groups", List.of()));
+        assertEquals(List.of(), none.get("groups"));
+        assertEquals(List.of(), groups("default", (String) none.get("token")));
+        Map<String, Object> all = issued(issue("default", bob, "audience", List.of(IAC)));
+        assertFalse(all.containsKey("groups"));
+        assertEquals(BOBS, groups("default", (String) all.get("token")));
+    }
+
+    @Test
+    void aLimitedPatPassesItsLimitOn() throws Exception {
+        String limited = pat("default", bob(), "audience", List.of(IAM), "groups", List.of("DG-Users", "DG-Admins"));
+        Map<String, Object> child = issued(issue("default", limited, "audience", List.of(IAM)));
+        assertEquals(List.of("DG-Admins", "DG-Users"), child.get("groups"));
+        assertEquals(List.of("DG-Admins", "DG-Users"), groups("default", (String) child.get("token")));
+
+        String none = pat("default", bob(), "audience", List.of(IAM), "groups", List.of());
+        assertEquals(List.of(), groups("default", pat("default", none, "audience", List.of(IAM))));
+    }
+
+    @Test
+    void aNarrowPatCannotCreateABroaderOne() throws Exception {
+        String narrow = pat("default", bob(), "audience", List.of(IAM), "scope", List.of("iam:tokens"), "groups",
+                List.of("DG-Users"));
+        issue("default", narrow, "audience", List.of(IAM, IAC)).refused(403, "access_denied");
+        issue("default", narrow, "audience", List.of(IAM), "scope", List.of("iam:tokens", "iam:admin"))
+                .refused(403, "access_denied");
+        issue("default", narrow, "audience", List.of(IAM), "groups", List.of("DG-Users", "DG-Admins"))
+                .refused(403, "access_denied");
+        assertEquals(1, list("default", narrow).size());
+    }
+
+    @Test
+    void nobodyGetsMoreThanTheyHold() throws Exception {
+        String bob = bob();
+        issue("default", bob, "audience", List.of(REPORTS)).refused(403, "access_denied");
+        issue("default", bob, "audience", List.of(IAM), "scope", List.of("iam:groups")).refused(403, "access_denied");
+        // bob holds this scope, but for the other audience.
+        issue("default", bob, "audience", List.of(IAM), "scope", List.of("iac:read")).refused(403, "access_denied");
+        for (String group : List.of("DG-Managers", "dg-users", "system:authenticated")) {
+            issue("default", bob, "audience", List.of(IAM), "groups", List.of("DG-Users", group))
+                    .refused(403, "access_denied");
+        }
+        assertEquals(List.of(), list("default", bob));
+    }
+
+    @Test
+    void anAudienceLostSinceTheCallingTokenWasMadeIsRefused() throws Exception {
+        grantReports("bob", "reports:read");
+        String bob = bob();
+        jdbc.update("delete from realm_grants where audience = ?", REPORTS);
+        issue("default", bob, "audience", List.of(IAM, REPORTS)).refused(403, "access_denied");
+    }
+
+    @Test
+    void losingAGrantNarrowsThePat() throws Exception {
+        grantReports("bob", "reports:read", "reports:write");
+        String token = pat("default", bob(), "audience", List.of(REPORTS));
+        String wider = pat("default", bob(), "audience", List.of(REPORTS, IAC), "scope",
+                List.of("reports:read", "iac:read"));
+        assertEquals(Set.of("reports:read", "reports:write"), scopes(introspect("default", token)));
+
+        jdbc.update("delete from realm_grant_scopes where scope = 'reports:write'");
+        assertEquals(Set.of("reports:read"), scopes(introspect("default", token)));
+        jdbc.update("delete from realm_grant_scopes where scope = 'reports:read'");
+        assertEquals(Set.of(), scopes(introspect("default", token)));
+        assertEquals(Set.of(REPORTS), audiences(introspect("default", token)));
+
+        jdbc.update("delete from realm_grants where audience = ?", REPORTS);
+        assertEquals(INACTIVE, introspect("default", token));
+        calls.asBearer("/realms/default/groups", token).refused(401, "invalid_token");
+        assertEquals(Set.of(IAC), audiences(introspect("default", wider)));
+        assertEquals(Set.of("iac:read"), scopes(introspect("default", wider)));
+    }
+
+    @Test
+    void aScopeHeldOnlyForAnAudienceThePatIsNotForDoesNotCount() throws Exception {
+        grantReports("bob", "shared");
+        String token = pat("default", bob(), "audience", List.of(REPORTS, IAC), "scope", List.of("shared", "iac:read"));
+        jdbc.update("delete from realm_grant_scopes where scope = 'shared'");
+        jdbc.update("update token_scopes set scope = 'iam:tokens' where scope = 'shared'");
+        assertEquals(Set.of("iac:read"), scopes(introspect("default", token)));
+    }
+
+    @Test
+    void aPatStopsWhenItsOwnerLeaves() throws Exception {
+        String token = pat("flaky", dora(), "audience", List.of(IAM));
+        assertEquals("dora", introspect("flaky", token).get("sub"));
+        String jwt = dora();
+        switchable.known(false);
+        assertEquals(INACTIVE, introspect("flaky", token));
+        for (String path : List.of("groups", "userinfo", "tokens")) {
+            calls.asBearer("/realms/flaky/" + path, token).refused(401, "invalid_token");
+        }
+        issue("flaky", jwt, "audience", List.of(IAM)).refused(401, "invalid_token");
+    }
+
+    @Test
+    void anUnavailableDirectoryIsA503NotInactive() throws Exception {
+        String jwt = dora();
+        String token = pat("flaky", jwt, "audience", List.of(IAM));
+        switchable.available(false);
+        try (CapturedLog log = CapturedLog.ofFailures()) {
+            everyEndpointIsA503("flaky", token);
+            issue("flaky", jwt, "audience", List.of(IAM)).refused(503, "temporarily_unavailable");
+            assertFalse(log.all().toString().contains(token));
+        }
+    }
+
+    private void everyEndpointIsA503(String realm, String token) throws Exception {
+        for (String path : List.of("groups", "userinfo", "tokens")) {
+            calls.asBearer("/realms/" + realm + "/" + path, token).refused(503, "temporarily_unavailable");
+        }
+        issue(realm, token, "audience", List.of(IAM)).refused(503, "temporarily_unavailable");
+        revoke(realm, token, "x").refused(503, "temporarily_unavailable");
+        calls.form("/realms/" + realm + "/oauth2/introspect", basic("pat-service", "secret"), "token", token)
+                .refused(503, "temporarily_unavailable");
+    }
+
+    @Test
+    void aDatabaseThatCannotAnswerIsA503() throws Exception {
+        String bob = bob();
+        String token = pat("default", bob, "audience", List.of(IAM));
+        jdbc.execute("alter table tokens rename to tokens_away");
+        try (CapturedLog log = CapturedLog.ofFailures()) {
+            everyEndpointIsA503("default", token);
+            calls.asBearer("/realms/default/tokens", bob).refused(503, "temporarily_unavailable");
+            issue("default", bob, "audience", List.of(IAM)).refused(503, "temporarily_unavailable");
+            revoke("default", bob, "x").refused(503, "temporarily_unavailable");
+            revokeAtOAuth(token).refused(503, "temporarily_unavailable");
+            assertFalse(log.all().toString().contains(token));
+        } finally {
+            jdbc.execute("alter table tokens_away rename to tokens");
+        }
+        assertEquals("bob", introspect("default", token).get("sub"));
+    }
+
+    @Test
+    void aPatIsStoredWholeOrNotAtAll() throws Exception {
+        String bob = bob();
+        jdbc.execute("alter table token_roles rename to token_roles_away");
+        try (CapturedLog ignored = CapturedLog.ofFailures()) {
+            issue("default", bob, "audience", List.of(IAM), "groups", List.of("DG-Users"))
+                    .refused(503, "temporarily_unavailable");
+        } finally {
+            jdbc.execute("alter table token_roles_away rename to token_roles");
+        }
+        for (String table : List.of("tokens", "token_audience", "token_scopes", "token_roles")) {
+            assertEquals(0, jdbc.queryForObject("select count(*) from " + table, Integer.class), table);
+        }
+    }
+
+    @Test
+    void anOldPatKeepsItsAudienceAndGroups() throws Exception {
+        String session = mvc.perform(get("/auth/token").param("username", "bob").param("password", "bobspassword")
+                .param("token-type", "uuid").accept("text/plain")).andReturn().getResponse().getContentAsString();
+        MvcResult result = mvc.perform(post("/auth/token/issue").header("x-chth-iam-token", session)
+                .contentType("application/json").accept("application/json").content(json.writeValueAsString(
+                        Map.of("name", "old", "audience", List.of(IAM), "roles", List.of("DG-DEVELOPERS")))))
+                .andReturn();
+        Map<String, Object> old = json.readValue(result.getResponse().getContentAsString(), new TypeReference<>() {
+        });
+        String token = (String) old.get("token");
+
+        Map<String, Object> found = introspect("default", token);
+        assertEquals("bob", found.get("sub"));
+        assertEquals(Set.of(IAM), audiences(found));
+        // bob is granted iam:admin too, but it is not shipped.
+        assertEquals(Set.of("iam:tokens"), scopes(found));
+        // The old service writes group names in capitals, so this one is none of bob's as the realm spells them.
+        assertEquals(List.of(), groups("default", token));
+
+        assertEquals(List.of(Map.of("id", old.get("id"), "name", "old", "audience", List.of(IAM), "scope",
+                List.of("iam:tokens"), "groups", List.of("DG-DEVELOPERS"), "expires", old.get("expires"))),
+                list("default", token));
+        assertEquals(200, oldVerify(token));
+        assertEquals(204, revoke("default", bob(), old.get("id")).status());
+        assertNotEquals(200, oldVerify(token));
+        assertEquals(INACTIVE, introspect("default", token));
+    }
+
+    private int oldVerify(String token) throws Exception {
+        return mvc.perform(get("/auth/verify").header("x-chth-iam-token", token).accept("application/json"))
+                .andReturn().getResponse().getStatus();
+    }
+
+    @Test
+    void anOldPatsOtherAudiencesStayWithoutScopesWhileGranted() throws Exception {
+        grantReports("bob", "reports:read");
+        String token = oldPat("o1", "BOB", later(), List.of(IAC, REPORTS, "https://gone.example.org"),
+                List.of("DG-Users"));
+        Map<String, Object> found = introspect("default", token);
+        assertEquals("bob", found.get("sub"));
+        assertEquals(Set.of(IAC, REPORTS), audiences(found));
+        assertEquals(Set.of("iac:read", "iac:write"), scopes(found));
+        assertEquals(List.of("DG-Users"), groups("default", token));
+        assertEquals(List.of(), groups("default", oldPat("o2", "bob", later(), List.of(IAC), List.of())));
+
+        assertEquals(Set.of("o1", "o2"), Set.copyOf(list("default", bob()).stream().map(p -> p.get("id")).toList()));
+        assertEquals(204, revoke("default", bob(), "o1").status());
+        assertEquals(INACTIVE, introspect("default", token));
+    }
+
+    @Test
+    void anOldPatPassesItsGroupsOn() throws Exception {
+        String token = oldPat("o1", "bob", later(), List.of(IAM), List.of("DG-Users"));
+        assertEquals(List.of("DG-Users"), groups("default", pat("default", token, "audience", List.of(IAM))));
+    }
+
+    @Test
+    void aRowThatNamesNoUserOrHasExpiredIsInactive() throws Exception {
+        int id = 0;
+        for (String subject : List.of("nobody", "client:pat-service", " bob", "bob\n", "bob\u0001")) {
+            assertEquals(INACTIVE, introspect("default", oldPat("o" + id++, subject, later(), List.of(IAM),
+                    List.of())), subject);
+        }
+        assertEquals(INACTIVE, introspect("default", oldPat("expired", "bob", System.currentTimeMillis() - 1,
+                List.of(IAM), List.of())));
+        assertEquals(INACTIVE, introspect("default", "pat-unknown"));
+        assertEquals(INACTIVE, introspect("default", "pat-"));
+        assertEquals(INACTIVE, introspect("default", "pat-\u0000"));
+    }
+
+    @Test
+    void aPatFromAnotherRealmIsRefused() throws Exception {
+        String defaults = pat("default", bob(), "audience", List.of(IAC));
+        String doras = pat("flaky", dora(), "audience", List.of(IAM));
+        // The partners realm has its own bob.
+        assertEquals(INACTIVE, introspect("partners", defaults));
+        calls.asBearer("/realms/partners/groups", defaults).refused(401, "invalid_token");
+        assertEquals(INACTIVE, introspect("default", doras));
+        calls.asBearer("/realms/default/groups", doras).refused(401, "invalid_token");
+    }
+
+    @Test
+    void onlyTheOwnersPatsOfThisRealmAreListedOrRevoked() throws Exception {
+        String bob = bob();
+        String ben = calls.token("default", "ben", "benspassword").token();
+        Object bobs = issued(issue("default", bob, "audience", List.of(IAM))).get("id");
+        Object bens = issued(issue("default", ben, "audience", List.of(IAM))).get("id");
+        jdbc.update("insert into tokens (id, subject, name, digest, expires, revoked, realm) "
+                + "values ('elsewhere', 'bob', 'x', 'd', ?, false, 'partners')", later());
+
+        assertEquals(List.of(bobs), list("default", bob).stream().map(p -> p.get("id")).toList());
+        assertEquals(List.of(bens), list("default", ben).stream().map(p -> p.get("id")).toList());
+        revoke("default", bob, bens).refused(404, "not_found");
+        revoke("default", bob, "elsewhere").refused(404, "not_found");
+        assertEquals(2, jdbc.queryForObject("select count(*) from tokens where revoked = false and id <> ?",
+                Integer.class, bobs));
+    }
+
+    private void everyOperationIsRefused(String token, String error) throws Exception {
+        String id = (String) issued(issue("default", bob(), "audience", List.of(IAM))).get("id");
+        calls.asBearer("/realms/default/tokens", token).refused(403, error);
+        issue("default", token, "audience", List.of(IAM)).refused(403, error);
+        revoke("default", token, id).refused(403, error);
+        assertEquals(1, jdbc.queryForObject("select count(*) from tokens where revoked = false", Integer.class));
+    }
+
+    @Test
+    void aServiceActingForAUserMayNotManageTheirPats() throws Exception {
+        String token = acting("iam:tokens");
+        assertEquals("iam:tokens", OAuthCalls.claims(token).get("scope"));
+        everyOperationIsRefused(token, "access_denied");
+    }
+
+    @Test
+    void aClientCannotOwnPats() throws Exception {
+        everyOperationIsRefused(calls.token("default", "pat-service", "secret").token(), "access_denied");
+    }
+
+    @Test
+    void theAudienceAndScopeAreNeeded() throws Exception {
+        everyOperationIsRefused(bob("resource", IAC), "insufficient_scope");
+        clean();
+        everyOperationIsRefused(bob("scope", "iam:admin"), "insufficient_scope");
+        for (Reply reply : List.of(calls.fetch("/realms/default/tokens"), send("default", "junk", "{}"),
+                send("default", "pat-junk", "{}"), revoke("default", "pat-junk", "x"))) {
+            reply.refused(401, "invalid_token");
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "", "null", "[]", "\"x\"", "{", "{} {}",
+            "{'name':'x'}",
+            "{'name':'x','audience':null}",
+            "{'name':'x','audience':[]}",
+            "{'name':'x','audience':'IAM'}",
+            "{'name':'x','audience':{}}",
+            "{'name':'x','audience':['IAM','IAM']}",
+            "{'name':'x','audience':['IAM','']}",
+            "{'name':'x','audience':['IAM',' ']}",
+            "{'name':'x','audience':['IAM',null]}",
+            "{'name':'x','audience':['IAM',5]}",
+            "{'name':'x','audience':['IAM','a\\u0000b']}",
+            "{'audience':['IAM']}",
+            "{'name':null,'audience':['IAM']}",
+            "{'name':'','audience':['IAM']}",
+            "{'name':' \\t','audience':['IAM']}",
+            "{'name':'a\\u0000b','audience':['IAM']}",
+            "{'name':'a\\nb','audience':['IAM']}",
+            "{'name':'a\\ud800b','audience':['IAM']}",
+            "{'name':5,'audience':['IAM']}",
+            "{'name':true,'audience':['IAM']}",
+            "{'name':['x'],'audience':['IAM']}",
+            "{'name':'x','name':'y','audience':['IAM']}",
+            "{'name':'x','audience':['IAM'],'scope':'iam:tokens'}",
+            "{'name':'x','audience':['IAM'],'scope':''}",
+            "{'name':'x','audience':['IAM'],'scope':[null]}",
+            "{'name':'x','audience':['IAM'],'scope':['iam:tokens','iam:tokens']}",
+            "{'name':'x','audience':['IAM'],'scope':['']}",
+            "{'name':'x','audience':['IAM'],'scope':[true]}",
+            "{'name':'x','audience':['IAM'],'groups':''}",
+            "{'name':'x','audience':['IAM'],'groups':'DG-Users'}",
+            "{'name':'x','audience':['IAM'],'groups':['DG-Users','DG-Users']}",
+            "{'name':'x','audience':['IAM'],'groups':['a\\u0007b']}",
+            "{'name':'x','audience':['IAM'],'group':['DG-Users']}",
+            "{'name':'x','audience':['IAM'],'expires':'4000000000000'}",
+            "{'name':'x','audience':['IAM'],'expires':''}",
+            "{'name':'x','audience':['IAM'],'expires':1.5}",
+            "{'name':'x','audience':['IAM'],'expires':true}",
+            "{'name':'x','audience':['IAM'],'expires':[]}",
+            "{'name':'x','audience':['IAM'],'expires':0}",
+            "{'name':'x','audience':['IAM'],'expires':-1}",
+            "{'name':'x','audience':['IAM'],'expires':9223372036854775807}",
+            "{'name':'x','audience':['IAM'],'expires':92233720368547758070}"})
+    void aRequestThatMakesNoSenseIsA400(String body) throws Exception {
+        try (CapturedLog log = CapturedLog.ofFailures()) {
+            send("default", bob(), body.replace('\'', '"').replace("\"IAM\"", "\"" + IAM + "\""))
+                    .refused(400, "invalid_request");
+            assertEquals(List.of(), log.all());
+        }
+        assertEquals(0, jdbc.queryForObject("select count(*) from tokens", Integer.class));
+    }
+
+    @Test
+    void valuesMustFitTheirColumns() throws Exception {
+        String bob = bob();
+        String fits = "x".repeat(256);
+        String tooLong = fits + "x";
+        assertEquals(fits, issued(issue("default", bob, "audience", List.of(IAM), "name", fits)).get("name"));
+        issue("default", bob, "audience", List.of(IAM), "name", tooLong).refused(400, "invalid_request");
+        issue("default", bob, "audience", List.of(tooLong)).refused(400, "invalid_request");
+        issue("default", bob, "audience", List.of(IAM), "scope", List.of(tooLong)).refused(400, "invalid_request");
+        issue("default", bob, "audience", List.of(IAM), "groups", List.of(tooLong)).refused(400, "invalid_request");
+        revoke("default", bob, "x".repeat(600)).refused(404, "not_found");
+    }
+
+    @Test
+    void itLastsAYearAtMost() throws Exception {
+        String bob = bob();
+        Instant year = Instant.now().plus(Duration.ofDays(365));
+        issued(issue("default", bob, "audience", List.of(IAM), "expires",
+                year.minus(Duration.ofHours(1)).toEpochMilli()));
+        issue("default", bob, "audience", List.of(IAM), "expires", year.plus(Duration.ofDays(2)).toEpochMilli())
+                .refused(400, "invalid_request");
+        issue("default", bob, "audience", List.of(IAM), "expires", System.currentTimeMillis() - 1)
+                .refused(400, "invalid_request");
+    }
+
+    @Test
+    void theRevokeEndpointPointsToTokens() throws Exception {
+        grantReports("bob");
+        String token = pat("default", bob(), "audience", List.of(REPORTS));
+        for (boolean granted : new boolean[]{true, false}) {
+            if (!granted) {
+                jdbc.update("delete from realm_grants where audience = ?", REPORTS);
+            }
+            assertEquals(granted, introspect("default", token).get("active"));
+            Reply reply = revokeAtOAuth(token).refused(400, "unsupported_token_type");
+            assertTrue(((String) reply.body().get("error_description")).contains("/tokens"));
+        }
+        assertEquals(200, revokeAtOAuth("pat-unknown").status());
+        assertEquals(204, revoke("default", bob(), list("default", bob()).getFirst().get("id")).status());
+        assertEquals(200, revokeAtOAuth(token).status());
+    }
+
+    private Reply revokeAtOAuth(String token) throws Exception {
+        return calls.form("/realms/default/oauth2/revoke", basic("pat-service", "secret"), "token", token);
+    }
+
+    @Test
+    void otherMethodsAndTypesAreRefused() throws Exception {
+        String bob = bob();
+        List<Reply> replies = new ArrayList<>();
+        replies.add(calls.send(get("/realms/default/tokens/x").header(HttpHeaders.AUTHORIZATION, "Bearer " + bob)));
+        replies.add(calls.send(delete("/realms/default/tokens").header(HttpHeaders.AUTHORIZATION, "Bearer " + bob)));
+        for (Reply reply : replies) {
+            reply.refused(404, "not_found");
+        }
+        try (CapturedLog ignored = new CapturedLog(DefaultHandlerExceptionResolver.class)) {
+            calls.send(post("/realms/default/tokens").header(HttpHeaders.AUTHORIZATION, "Bearer " + bob)
+                    .contentType("application/x-www-form-urlencoded").content("name=x"))
+                    .refused(415, "invalid_request");
+        }
+    }
+}

@@ -22,16 +22,26 @@ import static org.chthonios.core.conf.Properties.AUDIENCE_IAM;
 public class RealmsConfiguration {
 
     /**
+     * @param iamAudience the audience of IAM
+     * @param iacAudience the audience of IAC
+     * @return what the default realm's users are granted unless its settings say otherwise
+     */
+    @Bean
+    public ShippedGrants shippedGrants(@Value(AUDIENCE_IAM) String iamAudience,
+                                       @Value(AUDIENCE_IAC) String iacAudience) {
+        return new ShippedGrants(iamAudience, iacAudience);
+    }
+
+    /**
      * @param properties the realm settings
      * @param factories  the suppliers of the sources a realm may name besides {@code file}
-     * @param iamAudience the audience of IAM, for the shipped grants
-     * @param iacAudience the audience of IAC, for the shipped grants
+     * @param shipped    the default realm's grants when its settings hold none
      * @return every realm this instance serves
      */
     @Bean
     public Realms realms(RealmProperties properties, ObjectProvider<UserSourceFactory> factories,
-                         @Value(AUDIENCE_IAM) String iamAudience, @Value(AUDIENCE_IAC) String iacAudience) {
-        return new RealmFactory(properties, factories.orderedStream().toList(), iamAudience, iacAudience).build();
+                         ShippedGrants shipped) {
+        return new RealmFactory(properties, factories.orderedStream().toList(), shipped).build();
     }
 
     /**

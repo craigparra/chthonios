@@ -13,6 +13,7 @@ import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -73,6 +74,23 @@ class AccessServiceTest {
         assertEquals(Set.of("other"), access.audiences());
         assertEquals(Set.of("iac:read"), access.scopes());
         assertEquals(Set.of(IAC, "other"), service.forUser(realm(), "bob", Set.of("iac:read"), Set.of()).audiences());
+    }
+
+    @Test
+    void keepsOnlyWhatIsStillGrantedForTheSameAudience() {
+        Access left = service.stillGranted(realm(), "bob", Map.of(IAM, Set.of("iac:read"), IAC,
+                Set.of("iac:read", "iac:delete"), "gone", Set.of("iac:write"))).orElseThrow();
+
+        assertEquals(Set.of(IAM, IAC), left.audiences());
+        assertEquals(Set.of("iac:read"), left.scopes());
+    }
+
+    @Test
+    void holdingNoScopesOrNoAudiencesIsNotAskingForEverything() {
+        assertEquals(new Access(Set.of(IAC), Set.of()),
+                service.stillGranted(realm(), "bob", Map.of(IAC, Set.of())).orElseThrow());
+        assertEquals(Optional.empty(), service.stillGranted(realm(), "bob", Map.of()));
+        assertEquals(Optional.empty(), service.stillGranted(realm(), "bob", Map.of("gone", Set.of("iac:read"))));
     }
 
     @Test

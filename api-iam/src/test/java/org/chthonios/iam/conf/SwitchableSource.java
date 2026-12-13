@@ -21,6 +21,7 @@ import java.util.Set;
 public class SwitchableSource implements UserSource, UserSourceFactory {
 
     private volatile boolean available = true;
+    private volatile boolean known = true;
     private volatile RuntimeException fault;
 
     /**
@@ -28,6 +29,13 @@ public class SwitchableSource implements UserSource, UserSourceFactory {
      */
     public void available(boolean available) {
         this.available = available;
+    }
+
+    /**
+     * @param known false to make dora leave, true to bring her back
+     */
+    public void known(boolean known) {
+        this.known = known;
     }
 
     /**
@@ -50,7 +58,7 @@ public class SwitchableSource implements UserSource, UserSourceFactory {
     @Override
     public Optional<RealmUser> find(String username) {
         check();
-        return "dora".equals(username == null ? null : username.toLowerCase(Locale.ROOT))
+        return known && "dora".equals(username == null ? null : username.toLowerCase(Locale.ROOT))
                 ? Optional.of(new RealmUser("dora", name(), false, "Dora", "dora@example.org"))
                 : Optional.empty();
     }

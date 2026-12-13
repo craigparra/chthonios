@@ -44,6 +44,9 @@ import static org.chthonios.core.conf.Properties.*;
 @Component
 public class IamService extends AbstractLdapUserService {
 
+    // A token issued by a realm has scopes, which nothing that asks this service can check.
+    private static final String BEFORE_REALMS = " and realm = 'default' and scopes_from_audience = true";
+
     @Autowired
     AuthenticationManager authenticationManager;
     @Autowired
@@ -272,7 +275,7 @@ public class IamService extends AbstractLdapUserService {
         } else if (isPATToken(token)) {
             long now = System.currentTimeMillis();
             String digest = this.encryptionService.digest(digestSalt, digestIterations, null, token);
-            List<Map<String, Object>> rows = jdbcTemplate.queryForList("select id, subject, name, digest, expires, revoked from tokens where digest = ? and revoked = false and expires >= ?", digest, now);
+            List<Map<String, Object>> rows = jdbcTemplate.queryForList("select id, subject, name, digest, expires, revoked from tokens where digest = ? and revoked = false and expires >= ?" + BEFORE_REALMS, digest, now);
 
             if (!rows.isEmpty()) {
                 Map<String, Object> row = rows.getFirst();
@@ -405,7 +408,7 @@ public class IamService extends AbstractLdapUserService {
     public List<PersonalAccessToken> getPersonalAccessTokens(String authToken) throws Exception {
         AuthenticationDetails authenticationDetails = getSecureAuthorisation(authToken);
         String subject = authenticationDetails.subject();
-        List<Map<String, Object>> rows = jdbcTemplate.queryForList("select id, subject, name, digest, expires, revoked from tokens where subject = ? and revoked = false", subject);
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList("select id, subject, name, digest, expires, revoked from tokens where subject = ? and revoked = false" + BEFORE_REALMS, subject);
         List<PersonalAccessToken> personalAccessTokens = new ArrayList<>();
         if (!rows.isEmpty()) {
             for (Map<String, Object> row : rows) {
@@ -446,7 +449,7 @@ public class IamService extends AbstractLdapUserService {
      */
     public void revokePersonalAccessToken(String authToken, String id) throws Exception {
         AuthenticationDetails authenticationDetails = getSecureAuthorisation(authToken);
-        jdbcTemplate.update("update tokens set revoked = true where id = ? and subject = ? ", id, authenticationDetails.subject());
+        jdbcTemplate.update("update tokens set revoked = true where id = ? and subject = ?" + BEFORE_REALMS, id, authenticationDetails.subject());
     }
 
     private String issueJWTToken(String principal, String audience, String claims, String jwtAlgorithm, Long tokenTtl, Long tokenIdle, String tokenPayload) throws Exception {

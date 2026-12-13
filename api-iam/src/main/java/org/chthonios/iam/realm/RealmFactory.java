@@ -1,6 +1,5 @@
 package org.chthonios.iam.realm;
 
-import org.chthonios.iam.realm.RealmProperties.GrantSettings;
 import org.chthonios.iam.realm.RealmProperties.RealmSettings;
 import org.chthonios.iam.realm.access.RealmStore;
 import org.chthonios.iam.realm.user.DbSource;
@@ -35,16 +34,13 @@ final class RealmFactory {
 
     private final RealmProperties properties;
     private final Map<String, UserSourceFactory> factories;
-    private final String iamAudience;
-    private final String iacAudience;
+    private final ShippedGrants shipped;
 
-    RealmFactory(RealmProperties properties, List<UserSourceFactory> factories, String iamAudience,
-                 String iacAudience) {
+    RealmFactory(RealmProperties properties, List<UserSourceFactory> factories, ShippedGrants shipped) {
         this.properties = properties;
         this.factories = new LinkedHashMap<>();
         factories.forEach(f -> this.factories.put(f.name(), f));
-        this.iamAudience = iamAudience;
-        this.iacAudience = iacAudience;
+        this.shipped = shipped;
     }
 
     Realms build() {
@@ -66,7 +62,7 @@ final class RealmFactory {
                     + "' is not one of " + ALGORITHMS.stream().sorted().toList());
         }
         if (name.equals(DEFAULT_REALM) && settings.grants().isEmpty()) {
-            settings = settings.withGrants(shippedGrants());
+            settings = settings.withGrants(shipped.all());
         }
         FileSource file = new FileSource(property, settings);
         UserSource db = database(property, name);
@@ -105,11 +101,6 @@ final class RealmFactory {
         names.add(FileSource.NAME);
         names.addAll(factories.keySet());
         return names;
-    }
-
-    private List<GrantSettings> shippedGrants() {
-        return List.of(new GrantSettings(null, "system:authenticated", iamAudience, Set.of("iam:tokens")),
-                new GrantSettings(null, "system:authenticated", iacAudience, Set.of("iac:read", "iac:write")));
     }
 
     private static String requireBaseUrl(String baseUrl) {

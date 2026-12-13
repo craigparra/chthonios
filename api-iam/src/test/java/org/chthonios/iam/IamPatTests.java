@@ -413,4 +413,57 @@ public class IamPatTests {
         Assertions.assertTrue(remainingTokens.isEmpty(),
                 "Expected empty token list after revoking all PATs but found: " + remainingTokens.size());
     }
+
+    private String session() throws Exception {
+        return mvc.perform(MockMvcRequestBuilders.get("/auth/token").param("username", "bob")
+                        .param("password", "bobspassword").param("token-type", "uuid").accept("text/plain"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+    }
+
+    private Map<String, Object> issueInRealm() throws Exception {
+        String tokenResponse = mvc.perform(MockMvcRequestBuilders.post("/realms/default/oauth2/token")
+                        .param("grant_type", "client_credentials").param("client_id", "bob")
+                        .param("client_secret", "bobspassword"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        Map<String, Object> token = objectMapper.readValue(tokenResponse, new TypeReference<>(){});
+        String pat = mvc.perform(MockMvcRequestBuilders.post("/realms/default/tokens")
+                        .header("authorization", "Bearer " + token.get("access_token"))
+                        .contentType("application/json")
+                        .content("{\"name\":\"new\",\"audience\":[\"https://service-iam-v1.dev.chthonios.org\"]}"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        return objectMapper.readValue(pat, new TypeReference<>(){});
+    }
+
+    @Test
+    public void theOldEndpointsRefuseANewPat() throws Exception {
+        String token = (String) issueInRealm().get("token");
+        for (String path : List.of("/auth/verify", "/auth/details", "/auth/tokens")) {
+            for (String header : List.of("x-chth-iam-token", "authorization")) {
+                mvc.perform(MockMvcRequestBuilders.get(path).accept("application/json")
+                                .header(header, header.equals("authorization") ? "Bearer " + token : token))
+                        .andExpect(status().is4xxClientError());
+            }
+        }
+        mvc.perform(MockMvcRequestBuilders.post("/auth/token/issue").header("x-chth-iam-token", token)
+                        .contentType("application/json").accept("application/json")
+                        .content(objectMapper.writeValueAsString(new IssueTokenRequest("x",
+                                List.of("https://service-iam-v1.dev.chthonios.org"), List.of(), null))))
+                .andExpect(status().is4xxClientError());
+    }
+
+    @Test
+    public void theOldEndpointsNeitherListNorRevokeANewPat() throws Exception {
+        Map<String, Object> pat = issueInRealm();
+        String session = session();
+        String listed = mvc.perform(MockMvcRequestBuilders.get("/auth/tokens").header("x-chth-iam-token", session)
+                        .accept("application/json"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        Assertions.assertFalse(listed.contains((String) pat.get("id")), listed);
+
+        mvc.perform(MockMvcRequestBuilders.post("/auth/token/revoke/" + pat.get("id"))
+                .header("x-chth-iam-token", session));
+        mvc.perform(MockMvcRequestBuilders.get("/realms/default/groups")
+                        .header("authorization", "Bearer " + pat.get("token")))
+                .andExpect(status().isOk());
+    }
 }

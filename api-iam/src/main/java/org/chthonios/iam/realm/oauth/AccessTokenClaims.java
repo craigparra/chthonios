@@ -26,7 +26,8 @@ class AccessTokenClaims implements OAuth2TokenCustomizer<JwtEncodingContext> {
     static final String ACCESS = Access.class.getName();
 
     private static final String AUTHORIZED_PARTY = "azp";
-    private static final String ACTOR = "act";
+    /** The claim that names the service acting for the user. */
+    static final String ACTOR = "act";
 
     @Override
     public void customize(JwtEncodingContext context) {

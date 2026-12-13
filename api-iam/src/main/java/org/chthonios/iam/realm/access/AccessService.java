@@ -11,6 +11,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -108,6 +109,29 @@ public class AccessService {
         Map<String, Set<String>> own = new LinkedHashMap<>();
         client.audiences().forEach(audience -> own.put(audience, client.scopes()));
         return apply(own, scopes, audiences);
+    }
+
+    /**
+     * What is left of something given to the user earlier. Unlike a request, holding no scopes or no audiences never
+     * means everything.
+     * It does not check that the user exists: the caller must find the user in the realm's chain first.
+     *
+     * @param realm    the realm
+     * @param username the user
+     * @param held     the audiences given, each with the scopes given for it
+     * @return the audiences the user is still granted, with the scopes still granted for the same audience, or empty
+     *         when no audience is left
+     * @throws org.chthonios.iam.realm.user.SourceUnavailableException when the user's groups cannot be found
+     */
+    public Optional<Access> stillGranted(Realm realm, String username, Map<String, Set<String>> held) {
+        Map<String, Set<String>> granted = byAudience(granted(realm, username));
+        granted.keySet().retainAll(held.keySet());
+        if (granted.isEmpty()) {
+            return Optional.empty();
+        }
+        Set<String> scopes = new HashSet<>();
+        granted.forEach((audience, now) -> now.stream().filter(held.get(audience)::contains).forEach(scopes::add));
+        return Optional.of(new Access(granted.keySet(), scopes));
     }
 
     private static Map<String, Set<String>> byAudience(List<Grant> grants) {

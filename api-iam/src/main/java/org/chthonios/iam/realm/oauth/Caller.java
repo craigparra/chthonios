@@ -18,10 +18,11 @@ import java.util.Set;
  * @param scopes     the scopes the token holds; empty when it holds none
  * @param groupLimit the only groups the token may show or use, of those its user is in. Null means no limit. An empty
  *                   set means no groups at all.
+ * @param actor      the subject of the service that acts for the user, or null when the user, or client, acts itself
  * @since 1.0.0
  */
 public record Caller(Realm realm, String subject, boolean client, Set<String> audiences, Set<String> scopes,
-                     Set<String> groupLimit) {
+                     Set<String> groupLimit, String actor) {
 
     /** Copies the sets so a caller cannot change after it is made. */
     public Caller {
@@ -61,6 +62,18 @@ public record Caller(Realm realm, String subject, boolean client, Set<String> au
     public void require(String audience, String scope) {
         if (!holds(audience, scope)) {
             throw OAuthErrors.refused(OAuth2ErrorCodes.INSUFFICIENT_SCOPE);
+        }
+    }
+
+    /**
+     * Refuses the request when a service acts for the user. Its token lasts seconds, so it must not be turned into
+     * anything that lasts longer.
+     *
+     * @throws org.springframework.security.oauth2.core.OAuth2AuthenticationException {@code access_denied}, a 403
+     */
+    public void requireNoActor() {
+        if (actor != null) {
+            throw OAuthErrors.refused(OAuth2ErrorCodes.ACCESS_DENIED);
         }
     }
 

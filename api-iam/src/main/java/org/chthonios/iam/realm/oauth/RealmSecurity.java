@@ -8,6 +8,8 @@ import org.chthonios.iam.realm.RealmProperties;
 import org.chthonios.iam.realm.Realms;
 import org.chthonios.iam.realm.access.AccessService;
 import org.chthonios.iam.realm.key.RealmKeys;
+import org.chthonios.iam.realm.pat.PatApi;
+import org.chthonios.iam.realm.pat.PatService;
 import org.chthonios.iam.realm.user.GroupsApi;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -53,6 +55,7 @@ public class RealmSecurity {
      * @param realms     the realms served
      * @param keys       their signing keys
      * @param access     the decider of tokens' audiences and scopes
+     * @param pats       the checker of personal access tokens
      * @param properties the realm settings, for how long an access token lasts
      * @param apiPath    the path IAM's API is served under, or blank
      * @return the chain
@@ -60,7 +63,8 @@ public class RealmSecurity {
     @Bean
     @Order(1)
     SecurityFilterChain realmSecurityFilterChain(HttpSecurity http, Realms realms, RealmKeys keys,
-                                                 AccessService access, RealmProperties properties,
+                                                 AccessService access, PatService pats,
+                                                 RealmProperties properties,
                                                  @Value(IAM_API_PATH) String apiPath) {
         String root = root(apiPath);
         AuthorizationServerSettings settings = AuthorizationServerSettings.builder().multipleIssuersAllowed(true)
@@ -75,10 +79,13 @@ public class RealmSecurity {
                 realm.matcher(HttpMethod.GET, settings.getJwkSetEndpoint()),
                 realm.matcher(HttpMethod.GET, "/.well-known/openid-configuration"),
                 realm.matcher(HttpMethod.GET, settings.getOidcUserInfoEndpoint()),
-                realm.matcher(HttpMethod.GET, GroupsApi.PATH));
+                realm.matcher(HttpMethod.GET, GroupsApi.PATH),
+                realm.matcher(HttpMethod.GET, PatApi.PATH),
+                realm.matcher(HttpMethod.POST, PatApi.PATH),
+                realm.matcher(HttpMethod.DELETE, PatApi.PATH + "/{id}"));
 
         RealmClients clients = new RealmClients(properties.accessTokenTtl());
-        StatelessAuthorizations authorizations = new StatelessAuthorizations(keys, clients);
+        StatelessAuthorizations authorizations = new StatelessAuthorizations(keys, clients, pats);
         JWKSource<SecurityContext> signingKeys = (selector, context) ->
                 selector.select(new JWKSet(keys.signingKey(RealmContext.current())));
         JWKSource<SecurityContext> publishedKeys = (selector, context) ->
@@ -116,7 +123,8 @@ public class RealmSecurity {
                                 .errorResponseHandler(OAuthErrors::write))
                         .tokenIntrospectionEndpoint(endpoint -> endpoint.errorResponseHandler(OAuthErrors::write))
                         .tokenRevocationEndpoint(endpoint -> endpoint
-                                .authenticationProviders(all -> replace(all, new RevocationProvider(authorizations)))
+                                .authenticationProviders(all -> replace(all, new RevocationProvider(authorizations,
+                                        pats)))
                                 .errorResponseHandler(OAuthErrors::write))
                         .oidc(oidc -> oidc
                                 .providerConfigurationEndpoint(endpoint ->
@@ -126,7 +134,7 @@ public class RealmSecurity {
                                         .errorResponseHandler(UserInfoProvider::refused))))
                 .oauth2ResourceServer(bearer -> bearer.authenticationEntryPoint(OAuthErrors::write)
                         .bearerTokenResolver(bearerTokens(forClients))
-                        .jwt(jwt -> jwt.authenticationManager(new RealmTokens(keys))));
+                        .jwt(jwt -> jwt.authenticationManager(new RealmTokens(keys, pats))));
         return http.build();
     }
 

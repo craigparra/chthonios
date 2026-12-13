@@ -1,0 +1,186 @@
+package org.chthonios.iam.realm.pat;
+
+import org.chthonios.iam.realm.user.SourceUnavailableException;
+import org.springframework.dao.DataAccessException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.PreparedStatementSetter;
+import org.springframework.jdbc.core.RowMapper;
+import org.springframework.jdbc.support.JdbcTransactionManager;
+import org.springframework.transaction.TransactionException;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.TreeMap;
+import java.util.function.Predicate;
+import java.util.function.Supplier;
+import java.util.stream.Collectors;
+
+/**
+ * The {@code tokens} table and the tables of audiences, scopes and groups beside it. A token is found by its digest and
+ * is never stored itself. Every database failure is a {@link SourceUnavailableException}.
+ *
+ * @since 1.0.0
+ */
+final class PatStore {
+
+    private static final String COLUMNS =
+            "select id, subject, name, expires, scopes_from_audience, groups_limited from tokens ";
+    private static final String OWNED = "realm = ? and revoked = false and lower(subject) = lower(?)";
+    private static final RowMapper<Row> ROW = (rs, number) -> new Row(rs.getString("id"), rs.getString("subject"),
+            rs.getString("name"), rs.getLong("expires"), rs.getBoolean("scopes_from_audience"),
+            rs.getBoolean("groups_limited"));
+
+    private final JdbcTemplate jdbc;
+    private final TransactionTemplate transaction;
+
+    /**
+     * @param jdbc the IAM database
+     */
+    PatStore(JdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+        this.transaction = new TransactionTemplate(
+                new JdbcTransactionManager(Objects.requireNonNull(jdbc.getDataSource())));
+    }
+
+    /**
+     * @param realm  the realm's name
+     * @param digest the digest of a token
+     * @param now    the time in epoch milliseconds
+     * @return the PAT, or empty when the realm has none with that digest that is neither revoked nor expired
+     */
+    Optional<StoredPat> findActive(String realm, String digest, long now) {
+        return available(realm, () -> {
+            // Setting the parameters here keeps the digest out of JdbcTemplate's trace log.
+            List<Row> rows = jdbc.query(COLUMNS + "where digest = ? and realm = ? and revoked = false and expires >= ?",
+                    ps -> {
+                        ps.setString(1, digest);
+                        ps.setString(2, realm);
+                        ps.setLong(3, now);
+                    }, ROW);
+            return rows.stream().findFirst().map(row -> complete(List.of(row), "id = ?", row.id()).getFirst());
+        });
+    }
+
+    /**
+     * @param realm   the realm's name
+     * @param subject the owner, whatever the capitals
+     * @return the owner's PATs that are not revoked, by name
+     */
+    List<StoredPat> ownedBy(String realm, String subject) {
+        return available(realm, () -> complete(
+                jdbc.query(COLUMNS + "where " + OWNED + " order by name, id", ROW, realm, subject),
+                "id in (select id from tokens where " + OWNED + ")", realm, subject));
+    }
+
+    /**
+     * Stores a new PAT with everything that belongs to it, or nothing.
+     *
+     * @param realm  the realm's name
+     * @param pat    the PAT
+     * @param digest the digest of its token
+     */
+    void insert(String realm, StoredPat pat, String digest) {
+        PreparedStatementSetter values = ps -> {
+            ps.setString(1, pat.id());
+            ps.setString(2, pat.subject());
+            ps.setString(3, pat.name());
+            ps.setString(4, digest);
+            ps.setLong(5, pat.expires());
+            ps.setString(6, realm);
+            ps.setBoolean(7, pat.scopesFromAudience());
+            ps.setBoolean(8, pat.groups() != null);
+        };
+        available(realm, () -> transaction.execute(status -> {
+            jdbc.update("insert into tokens (id, subject, name, digest, expires, revoked, realm, scopes_from_audience, "
+                    + "groups_limited) values (?, ?, ?, ?, ?, false, ?, ?, ?)", values);
+            insertEach("insert into token_audience (id, url) values (?, ?)", pat.id(), pat.audience());
+            insertEach("insert into token_scopes (id, scope) values (?, ?)", pat.id(), pat.scope());
+            insertEach("insert into token_roles (id, role) values (?, ?)", pat.id(),
+                    pat.groups() == null ? List.of() : pat.groups());
+            return true;
+        }));
+    }
+
+    private void insertEach(String sql, String id, List<String> values) {
+        jdbc.batchUpdate(sql, values.stream().map(value -> new Object[]{id, value}).toList());
+    }
+
+    /**
+     * @param realm the realm's name
+     * @param id    the PAT's ID
+     * @param owner whether a subject names the one who may revoke it
+     * @return false when the realm has no such PAT of that owner, or it is already revoked
+     */
+    boolean revoke(String realm, String id, Predicate<String> owner) {
+        return available(realm, () -> {
+            List<String> subjects = jdbc.queryForList(
+                    "select subject from tokens where id = ? and realm = ? and revoked = false", String.class, id,
+                    realm);
+            return subjects.stream().anyMatch(owner)
+                    && jdbc.update("update tokens set revoked = true where id = ? and realm = ? and revoked = false",
+                    id, realm) > 0;
+        });
+    }
+
+    // One query for all three tables, because each check of a token runs it.
+    private List<StoredPat> complete(List<Row> rows, String which, Object... parameters) {
+        if (rows.isEmpty()) {
+            return List.of();
+        }
+        Map<String, Map<String, List<String>>> parts = new TreeMap<>();
+        List<Object> all = new ArrayList<>();
+        for (int i = 0; i < 3; i++) {
+            all.addAll(List.of(parameters));
+        }
+        jdbc.query("select id, 'audience' as kind, url as name from token_audience where " + which
+                + " union all select id, 'scope', scope from token_scopes where " + which
+                + " union all select id, 'group', role from token_roles where " + which, rs -> {
+            parts.computeIfAbsent(rs.getString(1), id -> new TreeMap<>())
+                    .computeIfAbsent(rs.getString(2), kind -> new ArrayList<>()).add(rs.getString(3));
+        }, all.toArray());
+        return rows.stream().map(row -> row.with(parts.getOrDefault(row.id(), Map.of())))
+                .collect(Collectors.toList());
+    }
+
+    private <T> T available(String realm, Supplier<T> work) {
+        try {
+            return work.get();
+        } catch (DataAccessException | TransactionException e) {
+            throw new SourceUnavailableException("The database could not be used for the personal access tokens of "
+                    + "realm '" + realm + "'", e);
+        }
+    }
+
+    /**
+     * A PAT as it is stored, without its digest.
+     *
+     * @param id                 the ID
+     * @param subject            the owner; an old PAT has the name as it was typed
+     * @param name               what the owner calls it
+     * @param expires            when it stops working, in epoch milliseconds
+     * @param scopesFromAudience whether it predates scopes, and so gets the shipped ones for its audiences
+     * @param audience           its audiences, in order
+     * @param scope              its stored scopes, in order
+     * @param groups             the only groups it may show, in order, or null for no limit
+     */
+    record StoredPat(String id, String subject, String name, long expires, boolean scopesFromAudience,
+                     List<String> audience, List<String> scope, List<String> groups) {
+    }
+
+    private record Row(String id, String subject, String name, long expires, boolean scopesFromAudience,
+                       boolean groupsLimited) {
+
+        private StoredPat with(Map<String, List<String>> parts) {
+            return new StoredPat(id, subject, name, expires, scopesFromAudience, sorted(parts.get("audience")),
+                    sorted(parts.get("scope")), groupsLimited ? sorted(parts.get("group")) : null);
+        }
+
+        private static List<String> sorted(List<String> values) {
+            return values == null ? List.of() : values.stream().sorted().toList();
+        }
+    }
+}

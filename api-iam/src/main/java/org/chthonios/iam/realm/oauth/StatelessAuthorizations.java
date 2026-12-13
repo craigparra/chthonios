@@ -2,8 +2,11 @@ package org.chthonios.iam.realm.oauth;
 
 import org.chthonios.iam.realm.RealmContext;
 import org.chthonios.iam.realm.key.RealmKeys;
+import org.chthonios.iam.realm.pat.PatService;
+import org.chthonios.iam.realm.pat.PatService.ActivePat;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.OAuth2AccessToken;
+import org.springframework.security.oauth2.core.OAuth2TokenIntrospectionClaimNames;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtClaimNames;
 import org.springframework.security.oauth2.jwt.JwtException;
@@ -16,7 +19,7 @@ import java.util.Map;
 
 /**
  * Stands in for Spring's store of issued tokens. Access tokens are not stored: one is found by checking its signature
- * with the current realm's keys.
+ * with the current realm's keys. A personal access token is found by asking {@link PatService}.
  *
  * @since 1.0.0
  */
@@ -24,20 +27,25 @@ class StatelessAuthorizations implements OAuth2AuthorizationService {
 
     private final RealmKeys keys;
     private final RealmClients clients;
+    private final PatService pats;
 
-    StatelessAuthorizations(RealmKeys keys, RealmClients clients) {
+    StatelessAuthorizations(RealmKeys keys, RealmClients clients, PatService pats) {
         this.keys = keys;
         this.clients = clients;
+        this.pats = pats;
     }
 
     /**
      * @param token     the token
      * @param tokenType ignored, because a token's type is clear from the token
      * @return the token with its own claims, or null when it is not a valid token of the current realm
-     * @throws org.chthonios.iam.realm.user.SourceUnavailableException when its key could not be looked up
+     * @throws org.chthonios.iam.realm.user.SourceUnavailableException when it, or its key, could not be looked up
      */
     @Override
     public OAuth2Authorization findByToken(String token, OAuth2TokenType tokenType) {
+        if (PatService.isPat(token)) {
+            return pats.find(RealmContext.current(), token).map(pat -> authorization(token, pat)).orElse(null);
+        }
         Jwt jwt;
         try {
             jwt = keys.decoder(RealmContext.current()).decode(token);
@@ -50,10 +58,27 @@ class StatelessAuthorizations implements OAuth2AuthorizationService {
         claims.remove(JwtClaimNames.NBF);
         OAuth2AccessToken accessToken = new OAuth2AccessToken(OAuth2AccessToken.TokenType.BEARER, token,
                 jwt.getIssuedAt(), jwt.getExpiresAt());
-        return OAuth2Authorization.withRegisteredClient(clients.findById(jwt.getClaimAsString("azp")))
-                .principalName(jwt.getSubject())
+        return authorization(jwt.getClaimAsString("azp"), jwt.getSubject(), accessToken, claims);
+    }
+
+    // The group limit is left out: groups are only ever in the reply to a groups lookup.
+    private OAuth2Authorization authorization(String token, ActivePat pat) {
+        Caller owner = pat.caller();
+        Map<String, Object> claims = new HashMap<>(Map.of(OAuth2TokenIntrospectionClaimNames.SUB, owner.subject(),
+                OAuth2TokenIntrospectionClaimNames.AUD, owner.audiences().stream().sorted().toList()));
+        if (!owner.scopes().isEmpty()) {
+            claims.put(OAuth2TokenIntrospectionClaimNames.SCOPE, owner.scopes().stream().sorted().toList());
+        }
+        return authorization(owner.subject(), owner.subject(),
+                new OAuth2AccessToken(OAuth2AccessToken.TokenType.BEARER, token, null, pat.expires()), claims);
+    }
+
+    private OAuth2Authorization authorization(String client, String subject, OAuth2AccessToken token,
+                                              Map<String, Object> claims) {
+        return OAuth2Authorization.withRegisteredClient(clients.findById(client))
+                .principalName(subject)
                 .authorizationGrantType(AuthorizationGrantType.CLIENT_CREDENTIALS)
-                .token(accessToken, metadata -> metadata.put(OAuth2Authorization.Token.CLAIMS_METADATA_NAME, claims))
+                .token(token, metadata -> metadata.put(OAuth2Authorization.Token.CLAIMS_METADATA_NAME, claims))
                 .build();
     }
 

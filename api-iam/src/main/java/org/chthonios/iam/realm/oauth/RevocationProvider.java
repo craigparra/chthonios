@@ -1,5 +1,7 @@
 package org.chthonios.iam.realm.oauth;
 
+import org.chthonios.iam.realm.RealmContext;
+import org.chthonios.iam.realm.pat.PatService;
 import org.springframework.security.authentication.AuthenticationProvider;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
@@ -8,22 +10,27 @@ import org.springframework.security.oauth2.server.authorization.authentication.O
 
 /**
  * Refuses to revoke an access token: services check one without asking IAM, so the caller would wrongly believe it had
- * stopped working. A token that is not valid needs no revoking, which RFC 7009 counts as success.
+ * stopped working. A personal access token is refused too, even while its owner holds none of its
+ * grants, because only revoking it at {@code /tokens} stops it for good. A token that is not valid needs no revoking, which RFC 7009 counts as success.
  *
  * @since 1.0.0
  */
 class RevocationProvider implements AuthenticationProvider {
 
     private final OAuth2AuthorizationService authorizations;
+    private final PatService pats;
 
-    RevocationProvider(OAuth2AuthorizationService authorizations) {
+    RevocationProvider(OAuth2AuthorizationService authorizations, PatService pats) {
         this.authorizations = authorizations;
+        this.pats = pats;
     }
 
     @Override
     public Authentication authenticate(Authentication authentication) {
         OAuth2TokenRevocationAuthenticationToken request = (OAuth2TokenRevocationAuthenticationToken) authentication;
-        if (authorizations.findByToken(request.getToken(), null) != null) {
+        String token = request.getToken();
+        if (PatService.isPat(token) ? pats.isRevocable(RealmContext.current(), token)
+                : authorizations.findByToken(token, null) != null) {
             throw OAuthErrors.refused(OAuth2ErrorCodes.UNSUPPORTED_TOKEN_TYPE);
         }
         return request;

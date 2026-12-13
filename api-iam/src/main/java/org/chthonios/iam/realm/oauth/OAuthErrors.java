@@ -31,9 +31,9 @@ public final class OAuthErrors {
 
     private static final Reply OTHER = new Reply(400, "The request was refused.");
     private static final Map<String, Reply> REPLIES = Map.ofEntries(
-            entry(OAuth2ErrorCodes.INVALID_REQUEST, new Reply(400, "The request is malformed, repeats a field that may "
-                    + "be sent once, has parameters in the URL instead of the form, or asks for something that is not "
-                    + "offered.")),
+            entry(OAuth2ErrorCodes.INVALID_REQUEST, new Reply(400, "The request is malformed, has a value that is "
+                    + "missing or cannot be used, repeats a field that may be sent once, has parameters in the "
+                    + "URL instead of the form, or asks for something that is not offered.")),
             entry(OAuth2ErrorCodes.INVALID_CLIENT, new Reply(401,
                     "Unknown client, wrong secret, or this account may not swap a password for a token.")),
             entry(OAuth2ErrorCodes.UNAUTHORIZED_CLIENT, new Reply(400, "This client may not act for users.")),
@@ -42,11 +42,14 @@ public final class OAuthErrors {
                     "The bearer token is missing, is not valid here, or has expired.")),
             entry(OAuth2ErrorCodes.INSUFFICIENT_SCOPE, new Reply(403,
                     "The token is not for IAM, or does not hold the scope this needs.")),
+            entry(OAuth2ErrorCodes.ACCESS_DENIED, new Reply(403, "The token belongs to a client or to a service acting "
+                    + "for a user, or the request asks for more than the token allows.")),
             entry(OAuth2ErrorCodes.INVALID_SCOPE, new Reply(400, "None of the scopes asked for is granted.")),
             entry(INVALID_TARGET, new Reply(400, "None of the resources asked for is granted.")),
             entry(OAuth2ErrorCodes.UNSUPPORTED_GRANT_TYPE, new Reply(400, "This grant_type is not supported.")),
             entry(OAuth2ErrorCodes.UNSUPPORTED_TOKEN_TYPE, new Reply(400, "Access tokens cannot be revoked, because "
-                    + "services check them without asking IAM. They stop working when they expire.")),
+                    + "services check them without asking IAM. They stop working when they expire. The owner of a "
+                    + "personal access token revokes it with DELETE at the realm's /tokens/{id}.")),
             entry(OAuth2ErrorCodes.TEMPORARILY_UNAVAILABLE, new Reply(503,
                     "Something IAM depends on is unavailable. Try again later.")),
             entry(OAuth2ErrorCodes.SERVER_ERROR, new Reply(500, "Something went wrong in IAM.")),
