@@ -1,13 +1,21 @@
 package org.chthonios.jwt.service;
 
-import io.jsonwebtoken.Claims;
-import io.jsonwebtoken.Jws;
 import io.jsonwebtoken.JwtBuilder;
 import io.jsonwebtoken.Jwts;
+import io.jsonwebtoken.MalformedJwtException;
+import io.jsonwebtoken.UnsupportedJwtException;
+import io.jsonwebtoken.io.DecodingException;
+import io.jsonwebtoken.security.SecureDigestAlgorithm;
 import org.apache.commons.lang3.StringUtils;
+import org.chthonios.core.lang.BadRequestException;
+import org.chthonios.core.lang.InvalidCredentialException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 import javax.crypto.SecretKey;
 import java.security.Key;
@@ -19,8 +27,8 @@ import java.util.*;
  *
  * <p>Provides factory methods that accept either standard JWT claims or raw opaque content,
  * produce a {@link JwtBuilder}, and sign it with a key obtained from {@link KeyService}.
- * Verification methods parse and verify both claims-based and content-based signed tokens,
- * returning the JWT header, payload, and digest in a linked map. A configurable clock-skew
+ * Verification checks that a token uses the algorithm the caller names, then returns its
+ * header, claims and digest in a linked map. A configurable clock-skew
  * tolerance (default 30 seconds) is applied during verification to accommodate minor time
  * differences between issuer and verifier.</p>
  *
@@ -29,44 +37,26 @@ import java.util.*;
 @Component ()
 public class TokenService {
 
+    private static final ObjectMapper JSON = JsonMapper.builder().build();
+    private static final String MALFORMED_TOKEN = "The token is not a valid JWT.";
+
     @Autowired KeyService keyService;
     @Value("${chthonios.service.jwt.default.clock.skew.seconds:30}") private int clockSkewSeconds;
 
     /**
-     * Signs a {@link JwtBuilder} using the default {@code RS256} algorithm.
+     * Signs a token with the named algorithm.
      *
      * @param jwtBuilder the builder containing the token claims or content
      * @param secret     the issuer passphrase used to derive the signing key
-     * @return the signed compact JWT string
-     * @throws Exception if key generation or signing fails
+     * @param algorithm  the JWT algorithm name
+     * @return the compact JWT string
+     * @throws Exception if the algorithm is not supported, or key generation or signing fails
      */
-    public String getSignedToken (JwtBuilder jwtBuilder, String secret) throws Exception {
-        return getSignedToken(jwtBuilder,secret,"RS256");
-    }
-
-    /**
-     * Signs a {@link JwtBuilder} using the specified algorithm.
-     *
-     * @param jwtBuilder the builder containing the token claims or content
-     * @param secret     the issuer passphrase used to derive the signing key
-     * @param algorithm  the JWT signing algorithm identifier
-     * @return the signed compact JWT string
-     * @throws Exception if key generation or signing fails
-     */
-    public String getSignedToken (JwtBuilder jwtBuilder, String secret, String algorithm) throws Exception {
-        return getSignedToken(jwtBuilder,this.keyService.getSigningKey(secret,algorithm));
-    }
-
-    /**
-     * Signs a {@link JwtBuilder} with an already-resolved {@link Key}.
-     *
-     * @param jwtBuilder the builder containing the token claims or content
-     * @param key        the signing key
-     * @return the signed compact JWT string
-     */
-    public String getSignedToken (JwtBuilder jwtBuilder, Key key) {
-        jwtBuilder.signWith(key);
-        return jwtBuilder.compact();
+    public String encode(JwtBuilder jwtBuilder, String secret, String algorithm) throws Exception {
+        @SuppressWarnings("unchecked")
+        var signature = (SecureDigestAlgorithm<Key, ?>) this.keyService.getAlgorithm(algorithm);
+        // Name the algorithm: signWith(key) alone would guess it from the key.
+        return jwtBuilder.signWith(this.keyService.getSigningKey(secret, algorithm), signature).compact();
     }
 
     /**
@@ -119,103 +109,47 @@ public class TokenService {
     }
 
     /**
-     * Verifies a signed JWT and returns its standard claims using the default {@code RS256} algorithm.
-     *
-     * @param token  the compact JWT string to verify
-     * @param secret the issuer passphrase used to derive the verifying key
-     * @return a map containing the JWT header, claims payload, and digest
-     * @throws Exception if the signature is invalid, the token has expired, or parsing fails
-     */
-    public Map<String,Object> verifySignedTokenClaims (String token, String secret) throws Exception {
-     return this.verifySignedTokenClaims(token,secret, "RS256");
-    }
-
-    /**
-     * Verifies a signed JWT and returns its standard claims using the specified algorithm.
+     * Verifies a token with the named algorithm and returns its claims.
      *
      * @param token     the compact JWT string to verify
      * @param secret    the issuer passphrase used to derive the verifying key
-     * @param algorithm the JWT signing algorithm identifier
-     * @return a map containing the JWT header, claims payload, and digest
-     * @throws Exception if the signature is invalid, the token has expired, or parsing fails
+     * @param algorithm the JWT algorithm name the token must use
+     * @return a map containing the JWT {@code header}, claims {@code payload}, and {@code digest}
+     * @throws BadRequestException if the algorithm is not supported, or the token is malformed or has no claims
+     * @throws InvalidCredentialException if the token uses a different algorithm
+     * @throws Exception if the signature, expiry or not-before check fails
      */
-    public Map<String,Object> verifySignedTokenClaims (String token, String secret, String algorithm ) throws Exception {
-        return verifySignedTokenClaims(token,this.keyService.getVerifyingKey(secret,algorithm));
+    public Map<String,Object> verifyClaims(String token, String secret, String algorithm) throws Exception {
+        var key = this.keyService.getVerifyingKey(secret, algorithm);
+        requireAlgorithm(token, algorithm);
+        var parser = Jwts.parser().clockSkewSeconds(this.clockSkewSeconds);
+        if (key instanceof PublicKey publicKey) parser.verifyWith(publicKey);
+        else parser.verifyWith((SecretKey) key);
+        try {
+            var jws = parser.build().parseSignedClaims(token);
+            Map<String,Object> result = new LinkedHashMap<>();
+            result.put("header", jws.getHeader());
+            result.put("payload", jws.getPayload());
+            result.put("digest", Base64.getUrlEncoder().encodeToString(jws.getDigest()));
+            return result;
+        } catch (MalformedJwtException | DecodingException e) {
+            throw new BadRequestException(MALFORMED_TOKEN);
+        } catch (UnsupportedJwtException e) {
+            throw new BadRequestException("The token has no claims.");
+        }
     }
 
-    /**
-     * Verifies a signed JWT and returns its standard claims using an already-resolved {@link Key}.
-     *
-     * <p>Applies the configured clock-skew tolerance. Returns a map with keys
-     * {@code header}, {@code payload}, and {@code digest}.</p>
-     *
-     * @param token the compact JWT string to verify
-     * @param key   the verifying key ({@link PublicKey} for RSA/EC, {@link SecretKey} for HMAC)
-     * @return a map containing the JWT header, claims payload, and digest
-     * @throws Exception if the signature is invalid, the token has expired, or parsing fails
-     */
-    public Map<String,Object> verifySignedTokenClaims (String token, Key key) throws Exception {
-        Jws<Claims> jws;
-        if (key instanceof PublicKey)
-            jws = Jwts.parser().clockSkewSeconds(this.clockSkewSeconds).verifyWith((PublicKey) key).build().parseSignedClaims(token);
-        else
-            jws = Jwts.parser().clockSkewSeconds(this.clockSkewSeconds).verifyWith((SecretKey) key).build().parseSignedClaims(token);
-        Map <String,Object> result = new LinkedHashMap<>();
-        result.put("header", jws.getHeader());
-        result.put("payload", jws.getPayload());
-        result.put("digest", Base64.getUrlEncoder().encodeToString(jws.getDigest()));
-        return  result;
-    }
-
-    /**
-     * Verifies a signed JWT with opaque content and returns its content payload
-     * using the default {@code RS256} algorithm.
-     *
-     * @param token  the compact JWT string to verify
-     * @param secret the issuer passphrase used to derive the verifying key
-     * @return a map containing the JWT header, payload bytes, and digest
-     * @throws Exception if the signature is invalid, the token has expired, or parsing fails
-     */
-    public Map<String,Object> verifySignedTokenContent (String token, String secret) throws Exception {
-        return verifySignedTokenContent (token, secret, "RS256");
-    }
-
-    /**
-     * Verifies a signed JWT with opaque content and returns its content payload
-     * using the specified algorithm.
-     *
-     * @param token     the compact JWT string to verify
-     * @param secret    the issuer passphrase used to derive the verifying key
-     * @param algorithm the JWT signing algorithm identifier
-     * @return a map containing the JWT header, payload bytes, and digest
-     * @throws Exception if the signature is invalid, the token has expired, or parsing fails
-     */
-    public Map<String,Object> verifySignedTokenContent (String token, String secret, String algorithm) throws Exception {
-        return verifySignedTokenContent(token,this.keyService.getVerifyingKey(secret,algorithm));
-    }
-
-    /**
-     * Verifies a signed JWT with opaque content and returns its content payload
-     * using an already-resolved {@link Key}.
-     *
-     * <p>Applies the configured clock-skew tolerance. Returns a map with keys
-     * {@code header}, {@code payload} (raw bytes), and {@code digest}.</p>
-     *
-     * @param token the compact JWT string to verify
-     * @param key   the verifying key ({@link PublicKey} for RSA/EC, {@link SecretKey} for HMAC)
-     * @return a map containing the JWT header, raw payload bytes, and digest
-     * @throws Exception if the signature is invalid, the token has expired, or parsing fails
-     */
-    public Map<String,Object> verifySignedTokenContent (String token, Key key) throws Exception {
-        Jws<byte[]> jws;
-        if (key instanceof PublicKey)
-            jws = Jwts.parser().clockSkewSeconds(this.clockSkewSeconds).verifyWith((PublicKey)key).build().parseSignedContent(token);
-        else
-            jws = Jwts.parser().clockSkewSeconds(this.clockSkewSeconds).verifyWith((SecretKey)key).build().parseSignedContent(token);
-        Map <String,Object> result = new LinkedHashMap<>();
-        result.put("header", jws.getHeader());
-        result.put("payload", jws.getPayload());
-        result.put("digest", Base64.getUrlEncoder().encodeToString(jws.getDigest()));
-        return result;
+    // The parser accepts any algorithm that fits the key, so check the one the token names first.
+    private void requireAlgorithm(String token, String algorithm) throws Exception {
+        Object actual;
+        try {
+            var header = Base64.getUrlDecoder().decode(StringUtils.substringBefore(StringUtils.defaultString(token), "."));
+            actual = JSON.readValue(header, new TypeReference<Map<String,Object>>(){}).get("alg");
+        } catch (IllegalArgumentException | JacksonException e) {
+            throw new BadRequestException(MALFORMED_TOKEN);
+        }
+        if (!algorithm.equals(actual)) {
+            throw new InvalidCredentialException("The token uses " + actual + ", not " + algorithm + ".");
+        }
     }
 }

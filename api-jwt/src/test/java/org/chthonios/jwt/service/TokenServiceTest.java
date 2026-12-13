@@ -1,0 +1,61 @@
+package org.chthonios.jwt.service;
+
+import io.jsonwebtoken.Jwts;
+import org.chthonios.core.lang.BadRequestException;
+import org.chthonios.core.lang.InvalidCredentialException;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+import javax.crypto.SecretKey;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * Checks that tokens are signed and verified with the algorithm the caller names.
+ *
+ * @since 1.0.0
+ */
+class TokenServiceTest {
+
+    private final TokenService tokens = new TokenService();
+
+    @BeforeEach
+    void setKeys() {
+        tokens.keyService = new KeyService();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"HS256", "HS384", "HS512", "RS256", "RS384", "RS512",
+            "PS256", "PS384", "PS512", "ES256", "ES384", "ES512"})
+    void signsAndVerifiesWithTheNamedAlgorithm(String algorithm) throws Exception {
+        var token = tokens.encode(Jwts.builder().subject("reader"), "secret", algorithm);
+        var verified = tokens.verifyClaims(token, "secret", algorithm);
+        assertEquals(algorithm, ((Map<?, ?>) verified.get("header")).get("alg"));
+        assertEquals("reader", ((Map<?, ?>) verified.get("payload")).get("sub"));
+    }
+
+    @Test
+    void refusesAWeakerAlgorithmOnTheSameKey() throws Exception {
+        var key = (SecretKey) new KeyService().getSigningKey("secret", "HS512");
+        var token = Jwts.builder().subject("reader").signWith(key, Jwts.SIG.HS256).compact();
+        var error = assertThrows(InvalidCredentialException.class, () -> tokens.verifyClaims(token, "secret", "HS512"));
+        assertEquals("The token uses HS256, not HS512.", error.getMessage());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "nonsense", "a.b.c", "eyJhbGciOiJIUzI1NiJ9", "eyJhbGciOiJIUzI1NiJ9.e30"})
+    void refusesAMalformedToken(String token) {
+        var error = assertThrows(BadRequestException.class, () -> tokens.verifyClaims(token, "secret", "HS256"));
+        assertEquals("The token is not a valid JWT.", error.getMessage());
+    }
+
+    @Test
+    void refusesATokenThatCarriesContentInsteadOfClaims() throws Exception {
+        var token = tokens.encode(Jwts.builder().content("hello", "text/plain"), "secret", "HS256");
+        var error = assertThrows(BadRequestException.class, () -> tokens.verifyClaims(token, "secret", "HS256"));
+        assertEquals("The token has no claims.", error.getMessage());
+    }
+}

@@ -71,7 +71,7 @@ public class JwtTests {
         String token = jwt.issueSignedToken(
                 reservedIssuerName1,
                 reservedIssuerSecret1,
-                "RSA256",
+                "RS256",
                 null,
                 null,
                 "root",
@@ -80,7 +80,7 @@ public class JwtTests {
         Object parsed = jwt.getSignedClaims(
                 reservedIssuerName1,
                 reservedIssuerSecret1,
-                "RSA256",
+                "RS256",
                 token
         ).getBody();
 
@@ -97,7 +97,7 @@ public class JwtTests {
         String token = jwt.issueSignedToken(
                 reservedIssuerName1,
                 reservedIssuerSecret1,
-                "RSA256",
+                "RS256",
                 null,
                 null,
                 "root",
@@ -106,7 +106,7 @@ public class JwtTests {
         Object parsed = jwt.getSignedClaims(
                 reservedIssuerName1,
                 reservedIssuerSecret1,
-                "RSA256",
+                "RS256",
                 token
         ).getBody();
 
@@ -263,7 +263,7 @@ public class JwtTests {
         mvc.perform(MockMvcRequestBuilders.get("/issuer/keys")
                         .param("issuer", reservedIssuerName1)
                         .param("passphrase", reservedIssuerSecret1)
-                        .param("algorithm", "RSA256")
+                        .param("algorithm", "RS256")
                         .accept("application/json", "text/plain"))
                 .andExpect(status().isOk())
                 .andExpect(result -> {

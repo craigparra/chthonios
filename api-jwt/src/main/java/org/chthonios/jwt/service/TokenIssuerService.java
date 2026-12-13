@@ -180,7 +180,7 @@ public class TokenIssuerService {
     public Map<String,Object> issueToken (String issuer, String secret, String algorithm, String subject, List<String> audience, String id, Long issuedAt, Long expiration, Long notBefore, Map<String,Object> claims) throws Exception {
         var signing = authenticateIssuer(issuer, secret, algorithm);
         JwtBuilder jwtBuilder = this.tokenService.buildToken(signing.issuer(),subject,audience,id,issuedAt,expiration,notBefore,claims);
-        String token = this.tokenService.getSignedToken(jwtBuilder, signing.passphrase(), signing.algorithm());
+        String token = this.tokenService.encode(jwtBuilder, signing.passphrase(), signing.algorithm());
         Map <String,Object> result = new LinkedHashMap<>();
         result.put("token",token);
         result.put("jwtBuilder",jwtBuilder);
@@ -205,28 +205,11 @@ public class TokenIssuerService {
     public Map<String,Object> issueToken (String issuer, String secret, String algorithm, String content, String contentType) throws Exception {
         var signing = authenticateIssuer(issuer, secret, algorithm);
         JwtBuilder jwtBuilder = this.tokenService.buildToken(StringUtils.defaultString(content),contentType);
-        String token = this.tokenService.getSignedToken(jwtBuilder, signing.passphrase(), signing.algorithm());
+        String token = this.tokenService.encode(jwtBuilder, signing.passphrase(), signing.algorithm());
         Map <String,Object> result = new LinkedHashMap<>();
         result.put("token",token);
         result.put("jwtBuilder",jwtBuilder);
         return result;
-    }
-
-    /**
-     * Verifies a signed JWT and returns its raw content payload.
-     *
-     * <p>Authenticates the issuer before verifying the token signature and extracting content.</p>
-     *
-     * @param issuer    the issuer name
-     * @param secret    the issuer passphrase
-     * @param algorithm the signing algorithm used when the token was issued
-     * @param token     the compact JWT string to verify
-     * @return a map containing the verified JWT header, payload bytes, and digest
-     * @throws Exception if issuer authentication fails or token verification fails
-     */
-    public Object getIssuedContent(String issuer, String secret, String algorithm, String token) throws Exception {
-        var signing = authenticateIssuer(issuer, secret, algorithm);
-        return this.tokenService.verifySignedTokenContent(token,signing.passphrase(),signing.algorithm());
     }
 
     /**
@@ -243,7 +226,7 @@ public class TokenIssuerService {
      */
     public Object getIssuedClaims(String issuer, String secret, String algorithm, String token) throws Exception {
         var signing = authenticateIssuer(issuer, secret, algorithm);
-        return this.tokenService.verifySignedTokenClaims(token,signing.passphrase(),signing.algorithm());
+        return this.tokenService.verifyClaims(token,signing.passphrase(),signing.algorithm());
     }
 
     /**
