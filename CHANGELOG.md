@@ -229,6 +229,16 @@ ends that branch because `boundedObject` is false.
   - `chthonios.gateway.policy.queue.uri.fwd.iac` is added for the IAC forward to the policy gateway.
   - `chthonios.gateway.policy.queue.uri.fwd.iam` is added for the IAM forward to the policy gateway,
     which used the gateway's consumer URI.
+- Each upload to a file or MinIO store is stored under its own key, the old location plus `.content-` and a
+  UUID. The Document records it in `spec.contentId`, and the content's SHA-256 in `spec.sha256`. The content
+  an upload replaces is deleted after `chthonios.service.iac.document.replaced.retention` (default `60s`), unless
+  the document points to it again. Documents already stored stay where they are. When a download finds its
+  content just replaced, it reads the document again, and returns 404 if the content is still missing.
+
+  Before uploading to a file or MinIO store, upgrade every node of a cluster: a server older than this change
+  can't read documents written by a newer one. A document whose own name ends in `.content-` and a UUID, uploaded to a
+  file or MinIO store before this change, can't be read: rename such documents first. In MinIO, a hand-written
+  `spec.path` without a trailing `/` now means a folder, as it already did in a file store.
 
 ### Removed
 
@@ -294,6 +304,10 @@ ends that branch because `boundedObject` is false.
 - The secure IAM queue URI reads `chthonios.service.iam.queue.secure.uri` instead of sharing
   `chthonios.service.iam.queue.trusted.uri` with the trusted queue, so overriding one no longer points
   both IAM routes at the same queue.
+- A refused or failed upload to a file or MinIO store no longer destroys or hides the existing document.
+  Re-applying a document's YAML keeps its content: only an upload, or YAML that holds the content inline,
+  changes it. Re-indexing no longer overwrites changes made while it runs. A YAML path or name can no longer
+  reach another document's stored content.
 
 ### Security
 

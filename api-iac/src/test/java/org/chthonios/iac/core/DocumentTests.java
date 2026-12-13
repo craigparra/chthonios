@@ -515,4 +515,19 @@ public class DocumentTests extends AbstractIacServiceTest {
                 .andExpect(header().doesNotExist("Content-Length"))
                 .andExpect(content().string("content"));
     }
+
+    @Test
+    public void missingBytesAreNotFound() throws Exception {
+        upload("test-store", "missing-bytes.txt", "one").andExpect(status().isOk());
+        // Only this name's files: other tests keep documents in the same folder.
+        try (var paths = Files.walk(Path.of("./build/test-store"))) {
+            for (var file : paths.filter(Files::isRegularFile)
+                    .filter(f -> f.getFileName().toString().startsWith("missing-bytes.txt.content-")).toList()) {
+                Files.delete(file);
+            }
+        }
+        mvc.perform(MockMvcRequestBuilders.get("/documents/test-store/missing-bytes.txt")
+                        .header(IAM_PASSPHRASE, "changeit"))
+                .andExpect(status().isNotFound());
+    }
 }

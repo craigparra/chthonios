@@ -1,6 +1,7 @@
 package org.chthonios.iac.api;
 
 import org.chthonios.core.lang.MimeUtils;
+import org.chthonios.core.lang.ResourceNotFoundException;
 import org.chthonios.iac.model.core.Document;
 import org.chthonios.iac.service.document.DocumentStore;
 import org.chthonios.iac.service.document.DocumentWriter;
@@ -21,6 +22,7 @@ import org.springframework.http.*;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.nio.file.NoSuchFileException;
 import java.util.*;
 
 import static org.chthonios.core.bus.Headers.*;
@@ -186,15 +188,29 @@ public class DocumentsApi extends AbstractResourceApi {
      * @param namespace the document namespace
      * @param name      the document name (filename)
      * @param download  if non-null, sets the Content-Disposition header to attachment mode
-     * @return a {@link ResponseEntity} streaming the document content
-     * @throws Exception if the document cannot be found or streamed
+     * @return a {@link ResponseEntity} streaming the document content; if the content was just replaced, the
+     *         resource is read again and its content type, name and size are used
+     * @throws ResourceNotFoundException if the document's content is not in its store, even after reading the resource again
+     * @throws Exception                 if the document cannot be found or streamed
      */
     public ResponseEntity<InputStreamResource> getDocument(HttpServletRequest request, HttpServletResponse response,
                                               @PathVariable(name = "namespace") String namespace,
                                               @PathVariable(name = "name") String name,
                                               @RequestParam(name = "download", required = false) String download
     ) throws Exception {
-        return formatResponseDocumentContent(request, response, this.getResource(request, response, "iac.chthonios.org/v1", namespace, "document", name),download);
+        try {
+            return formatResponseDocumentContent(request, response, this.getResource(request, response, "iac.chthonios.org/v1", namespace, "document", name), download);
+        } catch (NoSuchFileException e) {
+            // An upload may have replaced the content after the resource was read, and the replaced content is
+            // deleted after a delay. The resource now points to the new content, so read it again, once.
+            try {
+                return formatResponseDocumentContent(request, response, this.getResource(request, response, "iac.chthonios.org/v1", namespace, "document", name), download);
+            } catch (NoSuchFileException again) {
+                var notFound = new ResourceNotFoundException(String.format("The content of document %s/%s was not found", namespace, name));
+                notFound.initCause(again);
+                throw notFound;
+            }
+        }
     }
 
     /**
