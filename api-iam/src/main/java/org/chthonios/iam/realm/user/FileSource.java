@@ -8,8 +8,6 @@ import org.chthonios.iam.realm.RealmProperties.UserSettings;
 import org.chthonios.iam.realm.access.Grant;
 import org.chthonios.iam.realm.access.RealmClient;
 import org.chthonios.iam.realm.access.RealmStore;
-import org.springframework.security.crypto.factory.PasswordEncoderFactories;
-import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -33,8 +31,6 @@ public final class FileSource implements UserSource, RealmStore {
 
     /** The name realms list this source under. */
     public static final String NAME = "file";
-
-    private static final PasswordEncoder ENCODER = PasswordEncoderFactories.createDelegatingPasswordEncoder();
 
     private final Map<String, Entry> users = new LinkedHashMap<>();
     private final Map<String, Set<String>> groupsByMember = new HashMap<>();
@@ -69,7 +65,7 @@ public final class FileSource implements UserSource, RealmStore {
     @Override
     public boolean passwordMatches(RealmUser user, String password) {
         Entry entry = users.get(key(user.username()));
-        return entry != null && ENCODER.matches(password, entry.hash());
+        return entry != null && PasswordHashes.matches(password, entry.hash(), "user '" + user.username() + "'");
     }
 
     @Override

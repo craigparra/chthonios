@@ -94,7 +94,12 @@ class DbSourceTest {
         user("default", "ldap", "{ldap}hunter2", false);
         user("default", "broken", "{bcrypt}hunter2", false);
         user("default", "unknown", "{nope}hunter2", false);
-        for (String name : List.of("plain", "noop", "ldap", "broken", "unknown")) {
+        String salt = "yZrpcI+NtpYtkoUurD64UQ$ZxEsCSsU+LNX+9qkikpwJorDdRWoKQ6qecTIWj2A254";
+        user("default", "noiterations", "{argon2}$argon2id$v=19$m=16,t=0,p=1$" + salt, false);
+        user("default", "nolanes", "{argon2}$argon2id$v=19$m=16,t=1,p=0$" + salt, false);
+        user("default", "oldversion", "{argon2}$argon2id$v=7$m=16,t=1,p=1$" + salt, false);
+        for (String name : List.of("plain", "noop", "ldap", "broken", "unknown", "noiterations", "nolanes",
+                "oldversion")) {
             assertFalse(source.passwordMatches(source.find(name).orElseThrow(), "hunter2"), name);
         }
     }

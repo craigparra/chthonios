@@ -7,8 +7,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.security.crypto.factory.PasswordEncoderFactories;
-import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -34,7 +32,6 @@ public final class DbSource implements UserSource, RealmStore {
     public static final String NAME = "db";
 
     private static final Logger LOG = LoggerFactory.getLogger(DbSource.class);
-    private static final PasswordEncoder ENCODER = PasswordEncoderFactories.createDelegatingPasswordEncoder();
 
     private final JdbcTemplate jdbc;
     private final String realm;
@@ -76,19 +73,12 @@ public final class DbSource implements UserSource, RealmStore {
         if (hash == null) {
             return false;
         }
-        // Spring would compare {noop} and {ldap} values as plain text, so only real hashes may reach it.
         if (!PasswordHashes.isHash(hash)) {
             LOG.warn("The password stored for user '{}' in realm '{}' is not a valid hash, so it cannot match",
                     user.username(), realm);
             return false;
         }
-        try {
-            return ENCODER.matches(password, hash);
-        } catch (IllegalArgumentException e) {
-            LOG.warn("The password stored for user '{}' in realm '{}' cannot be checked: {}", user.username(), realm,
-                    e.getClass().getSimpleName());
-            return false;
-        }
+        return PasswordHashes.matches(password, hash, "user '" + user.username() + "' in realm '" + realm + "'");
     }
 
     /** Database users hold no groups of their own: the groups that list them are in the store. */

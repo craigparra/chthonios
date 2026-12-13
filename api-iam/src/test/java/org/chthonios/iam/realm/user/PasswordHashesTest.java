@@ -3,7 +3,14 @@ package org.chthonios.iam.realm.user;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.MethodSource;
+
+import java.util.stream.Stream;
+import org.springframework.security.crypto.argon2.Argon2PasswordEncoder;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.factory.PasswordEncoderFactories;
+import org.springframework.security.crypto.password.Pbkdf2PasswordEncoder;
+import org.springframework.security.crypto.scrypt.SCryptPasswordEncoder;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -50,5 +57,47 @@ class PasswordHashesTest {
     @Test
     void refusesNothing() {
         assertThrows(IllegalStateException.class, () -> PasswordHashes.require("p", "user 'u'", null));
+    }
+
+    static Stream<String> unusableValues() {
+        String salt = "yZrpcI+NtpYtkoUurD64UQ$ZxEsCSsU+LNX+9qkikpwJorDdRWoKQ6qecTIWj2A254";
+        return Stream.of("{noop}x", "{ldap}x", "{bcrypt}x", "plain", "", "  ", "{nope}x",
+                "{argon2}$argon2id$v=19$m=16,t=0,p=1$" + salt,
+                "{argon2}$argon2id$v=19$m=16,t=1,p=0$" + salt,
+                "{argon2}$argon2id$v=7$m=16,t=1,p=1$" + salt);
+    }
+
+    @ParameterizedTest
+    @MethodSource("unusableValues")
+    void anUnusableStoredValueNeverMatchesAndNeverThrows(String stored) {
+        assertFalse(PasswordHashes.matches("x", stored));
+        assertFalse(PasswordHashes.matches("hunter2", stored));
+    }
+
+    @Test
+    void nothingMatchesANullStoredValueOrABlankPassword() {
+        String stored = new BCryptPasswordEncoder().encode("pw");
+        assertFalse(PasswordHashes.matches("pw", null));
+        assertFalse(PasswordHashes.matches(null, "{bcrypt}" + stored));
+        assertFalse(PasswordHashes.matches("", "{bcrypt}" + stored));
+        assertFalse(PasswordHashes.matches("  ", "{bcrypt}" + stored));
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"bcrypt", "argon2", "argon2@SpringSecurity_v5_8", "scrypt",
+            "scrypt@SpringSecurity_v5_8", "pbkdf2", "pbkdf2@SpringSecurity_v5_8"})
+    void aRealHashForEachAllowedEncodingMatchesOnlyItsPassword(String id) {
+        String encoded = switch (id) {
+            case "bcrypt" -> new BCryptPasswordEncoder().encode("pw");
+            case "argon2" -> Argon2PasswordEncoder.defaultsForSpringSecurity_v5_2().encode("pw");
+            case "argon2@SpringSecurity_v5_8" -> Argon2PasswordEncoder.defaultsForSpringSecurity_v5_8().encode("pw");
+            case "scrypt" -> SCryptPasswordEncoder.defaultsForSpringSecurity_v4_1().encode("pw");
+            case "scrypt@SpringSecurity_v5_8" -> SCryptPasswordEncoder.defaultsForSpringSecurity_v5_8().encode("pw");
+            case "pbkdf2" -> Pbkdf2PasswordEncoder.defaultsForSpringSecurity_v5_5().encode("pw");
+            default -> Pbkdf2PasswordEncoder.defaultsForSpringSecurity_v5_8().encode("pw");
+        };
+        String stored = "{" + id + "}" + encoded;
+        assertTrue(PasswordHashes.matches("pw", stored));
+        assertFalse(PasswordHashes.matches("other", stored));
     }
 }

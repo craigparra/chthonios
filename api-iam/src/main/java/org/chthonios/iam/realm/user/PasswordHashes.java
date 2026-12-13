@@ -1,5 +1,10 @@
 package org.chthonios.iam.realm.user;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.security.crypto.factory.PasswordEncoderFactories;
+import org.springframework.security.crypto.password.PasswordEncoder;
+
 import java.util.Map;
 import java.util.regex.Pattern;
 
@@ -30,6 +35,9 @@ public final class PasswordHashes {
             "pbkdf2", PBKDF2,
             "pbkdf2@SpringSecurity_v5_8", PBKDF2);
 
+    private static final Logger LOG = LoggerFactory.getLogger(PasswordHashes.class);
+    private static final PasswordEncoder ENCODER = PasswordEncoderFactories.createDelegatingPasswordEncoder();
+
     private PasswordHashes() {
     }
 
@@ -54,5 +62,39 @@ public final class PasswordHashes {
         var matcher = stored == null ? null : ENCODED.matcher(stored);
         Pattern shape = matcher != null && matcher.matches() ? SHAPES.get(matcher.group(1)) : null;
         return shape != null && shape.matcher(matcher.group(2)).matches();
+    }
+
+    /**
+     * Compares a password or secret with a stored hash. Anything that cannot be a match is false rather than an
+     * error: a blank or null raw value, a stored value that is not an allowed hash (so {@code {noop}} and
+     * {@code {ldap}} values never match), and a hash the encoder cannot read, which the cryptography library may
+     * reject with any runtime exception.
+     *
+     * @param raw    what the caller supplied
+     * @param stored the stored value, or null
+     * @return true only when the stored value is an allowed hash of {@code raw}
+     */
+    public static boolean matches(String raw, String stored) {
+        return matches(raw, stored, "a stored value");
+    }
+
+    /**
+     * As {@link #matches(String, String)}, naming the owner in the warning logged when the encoder fails.
+     *
+     * @param raw    what the caller supplied
+     * @param stored the stored value, or null
+     * @param owner  who the stored value belongs to, such as {@code user 'bob' in realm 'default'}; never the value
+     * @return true only when the stored value is an allowed hash of {@code raw}
+     */
+    public static boolean matches(String raw, String stored, String owner) {
+        if (raw == null || raw.isBlank() || !isHash(stored)) {
+            return false;
+        }
+        try {
+            return ENCODER.matches(raw, stored);
+        } catch (RuntimeException e) {
+            LOG.warn("The hash stored for {} cannot be checked: {}", owner, e.getClass().getSimpleName());
+            return false;
+        }
     }
 }
