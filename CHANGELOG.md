@@ -244,10 +244,11 @@ ends that branch because `boundedObject` is false.
 
   To repair such a document, first upgrade every node. Find its stored file, which is named
   `<namespace>/<path><name>.content-<uuid>` in the store's folder or bucket; if there are several, the newest is
-  normally the last upload. Then apply YAML for the document with that UUID in `spec.contentId`, and with
-  `spec.store`, `spec.path` and `spec.contentType` if the document has lost those too. Other fields that the YAML
-  leaves out are kept. If the document still has content at its old location, the YAML doesn't change it: upload the
-  stored file again instead.
+  normally the last upload. Export the document's current YAML, add that UUID to it as `spec.contentId`, and add
+  `spec.store`, `spec.path` and `spec.contentType` if they are gone. Then apply the whole document: labels and the size
+  that the YAML leaves out are lost. The older version also dropped `spec.sha256`, which the repair doesn't restore
+  unless you add it, as the SHA-256 of the stored file in lower-case hex. If the document still has content at its old
+  location, the YAML doesn't change it: upload the stored file again instead.
 
   A document whose own name ends in `.content-` and a UUID, uploaded to a file or MinIO store before this change,
   can't be read. Before upgrading, download it and upload it again under another name. Renaming it isn't enough, as
@@ -262,7 +263,8 @@ ends that branch because `boundedObject` is false.
   (the log gives the document, store and path), when uploads of one document overlap, and when YAML that holds its
   content inline replaces stored content. An unused file has a name ending in `.content-<uuid>`, is older than an
   hour, and has a UUID that is in no Document's `spec.contentId`, in any namespace. Repair documents that an older
-  version saved, as described above, before deleting such files.
+  version saved, as described above, before deleting such files. A document from before this change whose own name
+  ends in `.content-<uuid>` looks like an unused file too, so handle those documents first, also as described above.
 
 ### Removed
 
