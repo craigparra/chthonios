@@ -124,11 +124,11 @@ public class FileStore {
         return !isMissing(old) && !isMissing(owned) && Files.isSameFile(old, owned);
     }
 
-    /** Returns the document's own location, or the one Camel used for it if only that one holds a file. */
+    /** Returns the document's own location, or the one Camel used for it if only that one may hold a file. */
     private Path locate(DocumentStore store, Document document) throws BadRequestException {
         var location = DocumentLocation.ofOldFile(document);
         var old = location == null ? null : resolve(DocumentLocation.decodeFolder(store.getFolder()), location);
-        if (old == null || !Files.exists(old)) {
+        if (old == null || isMissing(old)) {
             return resolve(store, document);
         }
         try {

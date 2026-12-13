@@ -20,15 +20,19 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.util.Set;
 
 import static org.chthonios.iac.service.document.DocumentLocationTest.document;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 /**
  * Tests for {@link FileStore}.
@@ -218,6 +222,18 @@ class FileStoreTest {
         var name = "%E4%BD%A0".repeat(40) + ".txt";
         writeTheOldWay(dir.toString(), "docs", "", name, "old");
         assertEquals("old", text(files.readFile(store, document("docs", "", name, null))));
+    }
+
+    @Test
+    void anOldLocationThatCannotBeCheckedIsNotMissing() throws Exception {
+        var old = put("docs/su b/x.md", "old").getParent();
+        Files.setPosixFilePermissions(old, Set.of());
+        try {
+            assumeFalse(Files.isExecutable(old), "this user can read every folder");
+            assertThrows(AccessDeniedException.class, () -> files.readFile(store, document("docs", "su%20b/", "x.md", null)));
+        } finally {
+            Files.setPosixFilePermissions(old, PosixFilePermissions.fromString("rwx------"));
+        }
     }
 
     @Test

@@ -144,11 +144,13 @@ public class DocumentStore {
      * @throws Exception if the check fails
      */
     boolean readsFileOf (Document document, Document owner) throws Exception {
-        var store = getDocumentStore(document);
-        var ownersStore = getDocumentStore(owner);
-        return "file".equalsIgnoreCase(store.getType()) && "file".equalsIgnoreCase(ownersStore.getType())
-                && hasOwnLocation(owner)
-                && fileStore.readsFileOf(store, document, ownersStore, owner);
+        return isInFileStore(document) && isInFileStore(owner) && hasOwnLocation(owner)
+                && fileStore.readsFileOf(getDocumentStore(document), document, getDocumentStore(owner), owner);
+    }
+
+    /** Tells whether the content of a document is kept in a file store. */
+    boolean isInFileStore(Document document) {
+        return "file".equalsIgnoreCase(getDocumentStore(document).getType());
     }
 
     /** Tells whether a document's location is one where content can be written and deleted, and not only read. */

@@ -24,6 +24,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
 import java.util.Map;
@@ -39,6 +40,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
@@ -61,6 +63,7 @@ class DocumentWriterTest {
     Path dir;
 
     org.chthonios.iac.service.document.DocumentStore documents;
+    final MinioStore minio = mock(MinioStore.class);
     ResourceRepository repository;
     DocumentWriter writer;
 
@@ -71,6 +74,8 @@ class DocumentWriterTest {
 
     /** The document the repository holds. */
     Document current;
+    /** Other documents that the repository holds. */
+    final List<Document> others = new ArrayList<>();
     final DocumentWriter.Save accept = d -> current = d;
 
     @BeforeEach
@@ -83,19 +88,28 @@ class DocumentWriterTest {
         var inline = new DocumentStore("default");
         inline.setType("crdb");
         inline.setMaxSize(1000);
+        var bucket = new DocumentStore("bucket");
+        bucket.setType("minio");
         var registry = mock(ResourceRegistry.class);
         when(registry.convertResourceType((Object) any())).thenAnswer(i -> i.getArgument(0));
         documents = spy(new org.chthonios.iac.service.document.DocumentStore(
-                Map.of("file", file, "default", inline), mock(MinioStore.class), new FileStore(), registry));
+                Map.of("file", file, "bucket", bucket, "default", inline), minio, new FileStore(), registry));
         repository = mock(ResourceRepository.class);
         // Like the database, the repository ignores case, and tells an empty namespace from "default".
         when(repository.queryResource(eq("iac.chthonios.org/v1"), eq("Document"), anyString(), anyString())).thenAnswer(i -> {
+            for (var other : others) {
+                if (other.getMetadata().getNamespace().equals(i.getArgument(2)) && other.getMetadata().getName().equals(i.getArgument(3))) {
+                    return other;
+                }
+            }
             if (current == null || !current.getMetadata().getNamespace().equalsIgnoreCase(i.getArgument(2))
                     || !current.getMetadata().getName().equalsIgnoreCase(i.getArgument(3))) {
                 throw new ResourceNotFoundException("none");
             }
             return current;
         });
+        when(repository.queryResourceNames(eq("iac.chthonios.org/v1"), eq("Document"), any())).thenAnswer(i ->
+                others.stream().map(Document::getMetadata).filter(m -> i.<List<String>>getArgument(2).contains(m.getNamespace())).toList());
         scheduler = mock(ScheduledExecutorService.class);
         when(scheduler.schedule(any(Runnable.class), eq(60_000L), eq(TimeUnit.MILLISECONDS))).thenAnswer(i -> {
             pending.add(i.getArgument(0));
@@ -418,8 +432,9 @@ class DocumentWriterTest {
         current = legacyDocument("stored", "one");
         var legacy = current;
         var other = decodedToTheSameFile("stored", "file");
-        when(repository.queryNamespaceResources(eq("iac.chthonios.org/v1"), eq("Document"), eq("stored"), any()))
-                .thenReturn(List.of(decodedToTheSameFile("stored", "default"), other));
+        var inline = decodedToTheSameFile("stored", "default");
+        inline.getMetadata().setName("x%2Emd");
+        others.addAll(List.of(inline, other));
         writer.write(file("two"), "stored", TEXT, null, accept);
         endRetention();
         assertEquals("one", text(documents.get(other)));
@@ -434,17 +449,38 @@ class DocumentWriterTest {
         var own = decodedToTheSameFile("stored", "file");
         own.getMetadata().setName("y+z.md");
         Files.writeString(dir.resolve("stored/y z.md"), "own");
-        when(repository.queryNamespaceResources(any(), any(), eq("stored"), any())).thenReturn(List.of(other, own));
+        others.add(own);
         writer.removeDeleted(legacy);
         endRetention();
         assertFalse(documents.exists(legacy));
+        // Only a document whose name can be decoded to the file's is loaded.
+        verify(repository, never()).queryResource(any(), any(), any(), eq("y+z.md"));
+    }
+
+    @Test
+    void onlyOldContentInAFileStoreIsLookedForInOtherDocuments() throws Exception {
+        writer.write(file("one"), "stored", TEXT, null, accept);
+        writer.write(file("two"), "stored", TEXT, null, accept);
+        endRetention();
+        assertEquals(1, storedFiles());
+
+        // A MinIO store never decoded names.
+        var spec = new DocumentSpec();
+        spec.setStore("bucket");
+        writer.removeDeleted(new Document(new ResourceMetadata("old.md", "stored"), spec));
+        writer.removeDeleted(new Document(new ResourceMetadata("shared.md", ""), spec));
+        others.add(new Document(new ResourceMetadata("shared.md", "default"), spec));
+        endRetention();
+        verify(minio, times(1)).removeDocument(any(), any());
+        verify(minio).removeDocument(any(), argThat(d -> d.getMetadata().getName().equals("old.md")));
+        verify(repository, never()).queryResourceNames(any(), any(), any());
     }
 
     @Test
     void oldBytesAreKeptWhenTheOtherDocumentsCannotBeRead() throws Exception {
         current = legacyDocument("stored", "one");
         var legacy = current;
-        when(repository.queryNamespaceResources(any(), any(), any(), any())).thenThrow(new IOException("down"));
+        doThrow(new IOException("down")).when(repository).queryResourceNames(any(), any(), any());
         writer.write(file("two"), "stored", TEXT, null, accept);
         endRetention();
         assertEquals("one", text(documents.get(legacy)));
@@ -454,7 +490,7 @@ class DocumentWriterTest {
     void oldBytesThatANameInTheOtherDefaultNamespaceIsDecodedToAreKept() throws Exception {
         var deleted = legacyDocument("", "one");
         var other = decodedToTheSameFile("default", "file");
-        when(repository.queryNamespaceResources(any(), any(), eq("default"), any())).thenReturn(List.of(other));
+        others.add(other);
         writer.removeDeleted(deleted);
         endRetention();
         assertEquals("one", text(documents.get(other)));

@@ -148,6 +148,21 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
         throw new ResourceNotFoundException(String.format("No resource found for %s/%s with name %s", apiVersion, kind, name));
     }
 
+    @Override
+    public List<ResourceMetadata> queryResourceNames(String apiVersion, String kind, List<String> namespaces) throws Exception {
+        var params = new ArrayList<Object>(List.of(apiVersion, kind.toLowerCase()));
+        namespaces.forEach(n -> params.add(n.toLowerCase()));
+        return jdbcTemplate.query(String.format("""
+                        select namespace_val, name_val
+                        from resources
+                        where api_version = ?
+                        and kind = ?
+                        and namespace in (%s)
+                        """, String.join(",", namespaces.stream().map(n -> "?").toList())),
+                (row, i) -> new ResourceMetadata(row.getString("name_val"), row.getString("namespace_val")),
+                params.toArray());
+    }
+
     public Resource mapRowToResource(Map<String, Object> row) throws Exception {
         Resource resource = new Resource();
         resource.setApiVersion(row.get("api_version") != null ? row.get("api_version").toString() : "iac.chthonios.org/v1");

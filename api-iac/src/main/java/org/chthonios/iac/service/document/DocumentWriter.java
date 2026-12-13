@@ -5,7 +5,6 @@ import org.chthonios.iac.model.core.Document;
 import org.chthonios.iac.model.core.DocumentSpec;
 import org.chthonios.iac.model.core.Namespace;
 import org.chthonios.iac.model.core.ResourceMetadata;
-import org.chthonios.iac.model.core.ResourceSelectors;
 import org.chthonios.iac.service.ResourceRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -228,12 +227,14 @@ public class DocumentWriter implements DisposableBean {
                 return true;
             }
         }
-        if (contentId(document) != null) {
+        if (contentId(document) != null || !documentStore.isInFileStore(document)) {
             return false;
         }
-        for (var namespace : namespaces) {
-            for (var other : resourceRepository.queryNamespaceResources(API_VERSION, KIND, namespace, ResourceSelectors.emptySet())) {
-                if (documentStore.readsFileOf((Document) other, document)) {
+        // All names are read at once: with pages, a delete between two of them could hide a document.
+        for (var name : resourceRepository.queryResourceNames(API_VERSION, KIND, namespaces)) {
+            if (DocumentLocation.mayBeDecodedTo(name.getName(), metadata.getName())) {
+                var other = stored(name);
+                if (other != null && documentStore.readsFileOf(other, document)) {
                     return true;
                 }
             }

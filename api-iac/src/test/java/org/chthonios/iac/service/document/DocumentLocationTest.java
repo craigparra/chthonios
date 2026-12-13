@@ -6,10 +6,13 @@ import org.chthonios.iac.model.core.DocumentSpec;
 import org.chthonios.iac.model.core.ResourceMetadata;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Tests for {@link DocumentLocation}.
@@ -39,6 +42,13 @@ class DocumentLocationTest {
     @ValueSource(strings = {"../", "..", "a/..", "/etc", "a/../../", "/etc/", "./", "a/./b/"})
     void aPathCannotLeaveTheNamespace(String path) {
         assertThrows(BadRequestException.class, () -> DocumentLocation.of(document("docs", path, "x.md", null)));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"a+b.txt,a b.txt", "a%2Bb.txt,a b.txt", "a%20b.txt,A B.TXT", "%C3%A9.txt,e\u0301.txt", "x.md,x.md"})
+    void aNameMayBeDecodedToAnother(String name, String fileName) {
+        assertTrue(DocumentLocation.mayBeDecodedTo(name, fileName));
+        assertFalse(DocumentLocation.mayBeDecodedTo(name, "z" + fileName));
     }
 
     @Test

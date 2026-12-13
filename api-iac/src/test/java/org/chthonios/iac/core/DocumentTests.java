@@ -6,14 +6,19 @@ import tools.jackson.dataformat.yaml.YAMLFactory;
 import org.chthonios.iac.AbstractIacServiceTest;
 import org.chthonios.iac.model.core.Document;
 import org.chthonios.iac.model.core.DocumentSpec;
+import org.chthonios.iac.model.core.ResourceMetadata;
 import org.chthonios.iac.service.ResourceRegistry;
 import org.chthonios.iac.service.ResourceRepository;
 import org.chthonios.iac.service.ResourceService;
+import org.chthonios.iac.service.document.DocumentStore;
+import org.chthonios.iac.service.document.DocumentWriter;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
@@ -22,6 +27,7 @@ import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 
 import static org.chthonios.core.bus.Headers.IAM_PASSPHRASE;
 import static org.chthonios.core.conf.Components.IAC_RESOURCE_SERVICE;
+import static org.chthonios.core.conf.Components.JDBC_TEMPLATE_IAC;
 import static org.springframework.boot.test.context.SpringBootTest.WebEnvironment.MOCK;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -37,7 +43,10 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.Base64;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.TimeUnit;
@@ -53,15 +62,20 @@ public class DocumentTests extends AbstractIacServiceTest {
     private final ResourceService resourceService;
     private final ResourceRegistry resourceRegistry;
     private final ResourceRepository resourceRepository;
+    private final DocumentStore documentStore;
+    private final JdbcTemplate jdbcTemplate;
 
     public DocumentTests(@Autowired ObjectMapper objectMapper, @Autowired YAMLFactory yamlFactory, @Autowired MockMvc mvc,
                          @Autowired @Qualifier(IAC_RESOURCE_SERVICE) ResourceService resourceService,
-                         @Autowired ResourceRegistry resourceRegistry, @Autowired ResourceRepository resourceRepository) {
+                         @Autowired ResourceRegistry resourceRegistry, @Autowired ResourceRepository resourceRepository,
+                         @Autowired DocumentStore documentStore, @Autowired @Qualifier(JDBC_TEMPLATE_IAC) JdbcTemplate jdbcTemplate) {
         super(objectMapper, yamlFactory);
         this.mvc = mvc;
         this.resourceService = resourceService;
         this.resourceRegistry = resourceRegistry;
         this.resourceRepository = resourceRepository;
+        this.documentStore = documentStore;
+        this.jdbcTemplate = jdbcTemplate;
     }
 
     @Test
@@ -680,22 +694,71 @@ public class DocumentTests extends AbstractIacServiceTest {
         // An older version ignores the fields it doesn't know, so it saves the document without them.
         document.getSpec().setContentId(null);
         document.getSpec().setSha256(null);
+        document.getMetadata().setLabels(new HashMap<>(Map.of("reviewed", "yes")));
         resourceRepository.storeResource(document, false);
         mvc.perform(MockMvcRequestBuilders.get("/documents/test-store/unlinked.txt").header(IAM_PASSPHRASE, "changeit"))
                 .andExpect(status().isNotFound());
 
-        applyDocument("unlinked.txt", "{contentId: " + id + "}").andExpect(status().isOk());
+        // The current document, exported as it is, with the content ID added.
+        var exported = (ObjectNode) objectMapper.readTree(documentJson("test-store", "unlinked.txt"));
+        ((ObjectNode) exported.get("spec")).put("contentId", id);
+        apply("application/json", exported.toString()).andExpect(status().isOk());
         expectDownload("test-store", "unlinked.txt", "one");
-        var spec = objectMapper.readTree(documentJson("test-store", "unlinked.txt")).get("spec");
-        assertEquals("some/folder/", spec.get("path").asString());
-        assertEquals("text/plain", spec.get("contentType").asString());
+        var repaired = objectMapper.readTree(documentJson("test-store", "unlinked.txt"));
+        assertEquals("yes", repaired.at("/metadata/labels/reviewed").asString());
+        assertEquals(3, repaired.at("/spec/size").asInt());
+        assertEquals("some/folder/", repaired.at("/spec/path").asString());
+        assertEquals("text/plain", repaired.at("/spec/contentType").asString());
+        assertEquals("", repaired.at("/spec/sha256").asString(""), "the hash isn't restored");
 
         // YAML that an older version applied may have left out the rest too.
         document = (Document) resourceRepository.queryResource("iac.chthonios.org/v1", "Document", "test-store", "unlinked.txt");
         document.setSpec(new DocumentSpec());
         resourceRepository.storeResource(document, false);
-        applyDocument("unlinked.txt", "{contentId: " + id + ", store: file, path: some/folder/, contentType: text/plain}")
-                .andExpect(status().isOk());
+        exported = (ObjectNode) objectMapper.readTree(documentJson("test-store", "unlinked.txt"));
+        ((ObjectNode) exported.get("spec")).put("contentId", id).put("store", "file").put("path", "some/folder/").put("contentType", "text/plain");
+        apply("application/json", exported.toString()).andExpect(status().isOk());
         expectDownload("test-store", "unlinked.txt", "one");
+        assertEquals("yes", objectMapper.readTree(documentJson("test-store", "unlinked.txt")).at("/metadata/labels/reviewed").asString());
+    }
+
+    private void insertDocuments(String namespace, String name, String spec, int count) {
+        jdbcTemplate.update("""
+                insert into resources (id, api_version, kind, kind_val, namespace, namespace_val, name, name_val, spec)
+                select concat(cast(? as varchar), x), 'iac.chthonios.org/v1', 'document', 'Document', cast(? as varchar), cast(? as varchar),
+                       concat(cast(? as varchar), x), concat(cast(? as varchar), x), ?
+                from system_range(1, ?)
+                """, namespace + name, namespace, namespace, name.toLowerCase(), name, spec.getBytes(StandardCharsets.UTF_8), count);
+    }
+
+    @Test
+    @Timeout(60)
+    public void oldContentIsRemovedOrKeptInANamespaceWithManyDocuments() throws Exception {
+        // More than a page of documents, and a last one that reads the file of "z old-1".
+        insertDocuments("many-documents", "document-", "{}", 1100);
+        insertDocuments("many-documents", "z%20old-", "{\"store\": \"file\", \"path\": \"\"}", 1);
+        var folder = Files.createDirectories(Path.of("./build/test-store/many-documents"));
+        var shared = Files.writeString(folder.resolve("z old-1"), "shared");
+        var unshared = Files.writeString(folder.resolve("unshared"), "unshared");
+        // A writer of its own, so that a removal that never ends doesn't hold up the other tests.
+        var writer = new DocumentWriter(documentStore, resourceRepository, Duration.ZERO);
+        try {
+            var spec = new DocumentSpec();
+            spec.setStore("file");
+            writer.removeDeleted(new Document(new ResourceMetadata("z old-1", "many-documents"), spec));
+            writer.removeDeleted(new Document(new ResourceMetadata("unshared", "many-documents"), spec));
+            // There is one thread, so the first removal is done when the second one is.
+            await("the unshared file is removed", () -> Files.notExists(unshared));
+            assertTrue(Files.exists(shared), "another document reads the file");
+
+            jdbcTemplate.update("delete from resources where namespace = 'many-documents' and name = 'z%20old-1'");
+            writer.removeDeleted(new Document(new ResourceMetadata("z old-1", "many-documents"), spec));
+            await("the file is removed once no document reads it", () -> Files.notExists(shared));
+        } finally {
+            writer.destroy();
+            jdbcTemplate.update("delete from resources where namespace = 'many-documents'");
+            Files.deleteIfExists(shared);
+            Files.deleteIfExists(unshared);
+        }
     }
 }

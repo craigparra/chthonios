@@ -111,6 +111,14 @@ public class AggregatingResourceRepository implements ResourceRepository {
      * {@inheritDoc}
      */
     @Override
+    public List<ResourceMetadata> queryResourceNames(String apiVersion, String kind, List<String> namespaces) throws Exception {
+        return selectRepository(kind).queryResourceNames(apiVersion, kind, namespaces);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
     public Resource queryResource(String apiVersion, String kind, String namespace, String name) throws Exception {
         return selectRepository(kind).queryResource(apiVersion, kind, namespace, name);
     }

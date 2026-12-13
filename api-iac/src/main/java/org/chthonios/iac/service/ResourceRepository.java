@@ -79,6 +79,20 @@ public interface ResourceRepository {
         throw new UnsupportedOperationException("queryResource by name is not supported by this implementation");
     }
 
+    /**
+     * Reads the names of all resources of a kind in some namespaces, in one query and without loading the resources.
+     * No name is missed because another resource is deleted at the same time, as with pages.
+     *
+     * @param apiVersion the API version of the kind
+     * @param kind       the resource kind
+     * @param namespaces the namespaces as they are stored: the empty one and {@code default} are different
+     * @return metadata that holds only the namespace and name of each resource
+     * @throws Exception if the query fails
+     */
+    default List<ResourceMetadata> queryResourceNames(String apiVersion, String kind, List<String> namespaces) throws Exception {
+        throw new UnsupportedOperationException("queryResourceNames is not supported by this implementation");
+    }
+
     default ResourceList queryKindredResourcesWithName(String kind, String name, ResourceSelectors selectors, int offset, int limit) throws Exception {
         throw new UnsupportedOperationException("queryKindredResourcesWithName is not supported by this implementation");
     }

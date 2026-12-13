@@ -7,7 +7,9 @@ import org.chthonios.iac.model.core.Namespace;
 import org.chthonios.iac.model.core.ResourceMetadata;
 
 import java.nio.charset.StandardCharsets;
+import java.text.Normalizer;
 import java.util.HexFormat;
+import java.util.Locale;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -104,8 +106,7 @@ final class DocumentLocation {
         if (name == null || !decodeFolder(namespace).equals(namespace)) {
             return null;
         }
-        // Camel also turned an escaped plus sign into a space.
-        name = decode(name).replace('+', ' ');
+        name = decodeName(name);
         var path = decodeFolder(pathOf(document));
         // Camel took a backslash for a separator. It wrote a name with a separator to a folder, but couldn't read it.
         return name.contains("\\") || (path + name).contains("\0") ? null : old(document, path, name);
@@ -132,6 +133,28 @@ final class DocumentLocation {
         var decoded = decode(decode(folder));
         var end = decoded.indexOf('?');
         return (end < 0 ? decoded : decoded.substring(0, end)).replace('\\', '/');
+    }
+
+    /**
+     * Tells whether a file store before content IDs may have used a file name for a document with the given name.
+     * Case and the form of accented letters are ignored, as they are by some file systems.
+     *
+     * @param name     the name of the document
+     * @param fileName the name of the file
+     * @return {@code false} if the document can't have used such a file, whatever its path
+     */
+    static boolean mayBeDecodedTo(String name, String fileName) {
+        return fold(decodeName(name)).equals(fold(fileName));
+    }
+
+    private static String fold(String name) {
+        var folded = Normalizer.normalize(name, Normalizer.Form.NFD).toUpperCase(Locale.ROOT).toLowerCase(Locale.ROOT);
+        return Normalizer.normalize(folded, Normalizer.Form.NFD);
+    }
+
+    /** Decodes a name the way a Camel file URI did: once, also turning an escaped plus sign into a space. */
+    private static String decodeName(String name) {
+        return decode(name).replace('+', ' ');
     }
 
     /** Checks an old location in the same way as a current one, without the separators and dots that were dropped. */
