@@ -9,7 +9,6 @@ import org.chthonios.iam.realm.access.Grant;
 import org.chthonios.iam.realm.access.RealmClient;
 import org.chthonios.iam.realm.access.RealmStore;
 import org.springframework.security.crypto.factory.PasswordEncoderFactories;
-import org.springframework.security.crypto.password.DelegatingPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.util.ArrayList;
@@ -21,8 +20,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
  * The users, groups, grants and clients written in a realm's configuration. As a store it applies to users of every
@@ -37,14 +34,11 @@ public final class FileSource implements UserSource, RealmStore {
     /** The name realms list this source under. */
     public static final String NAME = "file";
 
-    private static final Pattern ENCODED = Pattern.compile("^\\{([^{}]+)}.+$");
     private static final PasswordEncoder ENCODER = PasswordEncoderFactories.createDelegatingPasswordEncoder();
-    // Spring answers false for an id it has no encoder for, which would pass as a wrong password. This copy
-    // throws instead, so an unusable hash is found when IAM starts.
-    private static final PasswordEncoder PROBE = unmappedIdThrows();
 
     private final Map<String, Entry> users = new LinkedHashMap<>();
     private final Map<String, Set<String>> groupsByMember = new HashMap<>();
+    private final Map<String, Set<String>> listings;
     private final List<Grant> grants = new ArrayList<>();
     private final Map<String, RealmClient> clients = new LinkedHashMap<>();
 
@@ -58,6 +52,8 @@ public final class FileSource implements UserSource, RealmStore {
         addGroups(property, settings.groups());
         addGrants(property, settings.grants());
         addClients(property, settings.clients());
+        listings = Map.copyOf(groupsByMember.entrySet().stream()
+                .collect(java.util.stream.Collectors.toMap(Map.Entry::getKey, e -> Set.copyOf(e.getValue()))));
     }
 
     @Override
@@ -76,6 +72,11 @@ public final class FileSource implements UserSource, RealmStore {
         return entry != null && ENCODER.matches(password, entry.hash());
     }
 
+    @Override
+    public String toString() {
+        return "FileSource[users=" + users.size() + ", clients=" + clients.size() + "]";
+    }
+
     /** File users hold no groups of their own: the groups that list them are in the store. */
     @Override
     public Set<String> groups(RealmUser user) {
@@ -84,14 +85,14 @@ public final class FileSource implements UserSource, RealmStore {
 
     @Override
     public Set<String> groupsListing(String username) {
-        return groupsByMember.getOrDefault(key(username), Set.of());
+        return listings.getOrDefault(key(username), Set.of());
     }
 
     @Override
     public List<Grant> grants(String username, Set<String> groups) {
         String key = key(username);
         return grants.stream()
-                .filter(g -> g.user() != null ? g.user().toLowerCase(Locale.ROOT).equals(key)
+                .filter(g -> g.user() != null ? !key.isEmpty() && g.user().toLowerCase(Locale.ROOT).equals(key)
                         : groups != null && groups.contains(g.group()))
                 .toList();
     }
@@ -106,7 +107,7 @@ public final class FileSource implements UserSource, RealmStore {
             UserSettings user = settings.get(i);
             String path = property + ".users[" + i + "]";
             requireName(path + ".username", user.username(), "user");
-            requireEncoded(path + ".password", "user '" + user.username() + "'", user.password());
+            PasswordHashes.require(path + ".password", "user '" + user.username() + "'", user.password());
             Entry previous = users.putIfAbsent(key(user.username()), new Entry(new RealmUser(user.username(), NAME,
                     user.serviceAccount(), user.displayName(), user.email()), user.password()));
             if (previous != null) {
@@ -138,7 +139,7 @@ public final class FileSource implements UserSource, RealmStore {
             if (grant.audience() == null || grant.audience().isBlank()) {
                 throw new IllegalStateException(path + ".audience: a grant needs an audience");
             }
-            grants.add(new Grant(grant.user(), grant.group(), grant.audience(), grant.scopes()));
+            grants.add(new Grant(blankToNull(grant.user()), blankToNull(grant.group()), grant.audience(), grant.scopes()));
         }
     }
 
@@ -147,7 +148,7 @@ public final class FileSource implements UserSource, RealmStore {
             ClientSettings client = settings.get(i);
             String path = property + ".clients[" + i + "]";
             requireName(path + ".id", client.id(), "client");
-            requireEncoded(path + ".secret", "client '" + client.id() + "'", client.secret());
+            PasswordHashes.require(path + ".secret", "client '" + client.id() + "'", client.secret());
             RealmClient added = new RealmClient(client.id(), client.secret(), client.audiences(), client.scopes(),
                     client.actsForUsers());
             if (clients.putIfAbsent(client.id(), added) != null) {
@@ -165,37 +166,8 @@ public final class FileSource implements UserSource, RealmStore {
         }
     }
 
-    private static void requireEncoded(String path, String owner, String stored) {
-        Matcher matcher = stored == null ? null : ENCODED.matcher(stored);
-        if (matcher == null || !matcher.matches()) {
-            throw new IllegalStateException(path + ": the value for " + owner
-                    + " must be encoded as {id}hash, such as {bcrypt}...; plain text is refused");
-        }
-        if (matcher.group(1).equals("noop")) {
-            throw new IllegalStateException(path + ": the value for " + owner + " must not use {noop}");
-        }
-        try {
-            PROBE.matches("probe", stored);
-        } catch (IllegalArgumentException e) {
-            throw new IllegalStateException(path + ": the value for " + owner + " uses an unknown encoding {"
-                    + matcher.group(1) + "}", e);
-        }
-    }
-
-    private static PasswordEncoder unmappedIdThrows() {
-        DelegatingPasswordEncoder probe = (DelegatingPasswordEncoder) PasswordEncoderFactories.createDelegatingPasswordEncoder();
-        probe.setDefaultPasswordEncoderForMatches(new PasswordEncoder() {
-            @Override
-            public String encode(CharSequence rawPassword) {
-                throw new IllegalArgumentException("Nothing is encoded here");
-            }
-
-            @Override
-            public boolean matches(CharSequence rawPassword, String encodedPassword) {
-                throw new IllegalArgumentException("No encoder for this id");
-            }
-        });
-        return probe;
+    private static String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value;
     }
 
     private static String key(String username) {
@@ -203,5 +175,9 @@ public final class FileSource implements UserSource, RealmStore {
     }
 
     private record Entry(RealmUser user, String hash) {
+        @Override
+        public String toString() {
+            return "Entry[user=" + user + "]";
+        }
     }
 }

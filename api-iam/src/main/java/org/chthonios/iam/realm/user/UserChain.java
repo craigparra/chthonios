@@ -70,16 +70,23 @@ public class UserChain {
     }
 
     private Optional<Found> lookup(String username) {
-        if (username == null || username.isBlank()) {
+        if (!unambiguous(username)) {
             return Optional.empty();
         }
         for (UserSource source : sources) {
-            Optional<RealmUser> user = source.find(username);
+            Optional<RealmUser> user = source.find(username).filter(u -> unambiguous(u.username()));
             if (user.isPresent()) {
                 return Optional.of(new Found(user.get(), source));
             }
         }
         return Optional.empty();
+    }
+
+    // A name with ':' could collide with a client's token subject, and sources differ in how they treat
+    // whitespace and control characters, so such a name must not reach any of them.
+    private static boolean unambiguous(String username) {
+        return username != null && !username.isEmpty() && username.equals(username.strip())
+                && username.indexOf(':') < 0 && username.chars().noneMatch(Character::isISOControl);
     }
 
     private record Found(RealmUser user, UserSource source) {

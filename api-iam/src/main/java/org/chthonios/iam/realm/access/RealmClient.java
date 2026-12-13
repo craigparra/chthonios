@@ -20,4 +20,11 @@ public record RealmClient(String clientId, String secretHash, Set<String> audien
         audiences = Set.copyOf(audiences);
         scopes = Set.copyOf(scopes);
     }
+
+    /** Leaves the secret hash out, so logging a client cannot leak it. */
+    @Override
+    public String toString() {
+        return "RealmClient[clientId=" + clientId + ", audiences=" + audiences + ", scopes=" + scopes
+                + ", actsForUsers=" + actsForUsers + "]";
+    }
 }

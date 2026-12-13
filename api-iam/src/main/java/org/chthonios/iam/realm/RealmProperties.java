@@ -90,6 +90,12 @@ public record RealmProperties(
      */
     public record UserSettings(String username, String password, boolean serviceAccount, String displayName,
                                String email) {
+
+        /** Leaves the password hash out, so logging the settings cannot leak it. */
+        @Override
+        public String toString() {
+            return "UserSettings[username=" + username + ", serviceAccount=" + serviceAccount + "]";
+        }
     }
 
     /**
@@ -138,6 +144,13 @@ public record RealmProperties(
         public ClientSettings {
             audiences = audiences == null ? Set.of() : Set.copyOf(audiences);
             scopes = scopes == null ? Set.of() : Set.copyOf(scopes);
+        }
+
+        /** Leaves the secret hash out, so logging the settings cannot leak it. */
+        @Override
+        public String toString() {
+            return "ClientSettings[id=" + id + ", audiences=" + audiences + ", scopes=" + scopes
+                    + ", actsForUsers=" + actsForUsers + "]";
         }
     }
 }

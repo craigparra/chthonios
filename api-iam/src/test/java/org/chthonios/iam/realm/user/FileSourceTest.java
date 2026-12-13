@@ -70,6 +70,35 @@ class FileSourceTest {
     }
 
     @Test
+    void aBlankUserOnAGrantMeansTheGrantIsForTheGroupOnly() {
+        FileSource blank = new FileSource(PREFIX, new RealmSettings(null, null, null, null, null,
+                List.of(new GrantSettings("", "admins", "aud", Set.of("a:b"))), null));
+
+        assertEquals(1, blank.grants("anyone", Set.of("admins")).size());
+        assertEquals(null, blank.grants("anyone", Set.of("admins")).getFirst().user());
+        assertTrue(blank.grants(null, Set.of()).isEmpty());
+        assertTrue(blank.grants("", Set.of()).isEmpty());
+        assertTrue(blank.grants("anyone", Set.of()).isEmpty());
+    }
+
+    @Test
+    void theGroupsReturnedCannotBeUsedToChangeMembership() {
+        Set<String> listing = source.groupsListing("filebob");
+        assertThrows(UnsupportedOperationException.class, () -> listing.add("root"));
+        assertEquals(Set.of("other"), source.groupsListing("filebob"));
+    }
+
+    @Test
+    void aPasswordHashIsNeverPrintedWithAnObject() {
+        String hash = encoder.encode("filepass");
+        assertFalse(new UserSettings("u", hash, false, null, null).toString().contains(hash));
+        assertFalse(new ClientSettings("c", hash, Set.of(), Set.of(), false).toString().contains(hash));
+        assertFalse(new org.chthonios.iam.realm.access.RealmClient("c", hash, Set.of(), Set.of(), false)
+                .toString().contains(hash));
+        assertFalse(source.toString().contains(hash));
+    }
+
+    @Test
     void findsClientsByExactId() {
         assertTrue(source.client("iac").orElseThrow().actsForUsers());
         assertTrue(source.client("IAC").isEmpty());

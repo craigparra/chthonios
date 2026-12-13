@@ -105,12 +105,39 @@ class UserChainTest {
         assertEquals(0, source.checks.size());
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"", "  ", " bob", "bob ", "\tbob", "client:iac", "bo\tb", "bo\u0000b", "bob\n"})
+    void aNameThatIsAmbiguousIsUnknownAndNoSourceIsAsked(String username) {
+        StubSource source = new StubSource("first").user(username, "pw").user("bob", "pw");
+        UserChain chain = new UserChain(List.of(source));
+
+        assertTrue(chain.find(username).isEmpty());
+        assertTrue(chain.authenticate(username, List.of("pw")).isEmpty());
+        assertTrue(chain.sourceGroups(username).isEmpty());
+        assertEquals(0, source.finds);
+        assertEquals(0, source.checks.size());
+    }
+
+    @Test
+    void aSourceThatReturnsANameWithAColonIsTreatedAsUnknown() {
+        StubSource first = new StubSource("first").answerAs("client:iac");
+        StubSource second = new StubSource("second").user("bob", "pw");
+        UserChain chain = new UserChain(List.of(first, second));
+
+        assertTrue(chain.find("bob").isPresent());
+        assertEquals("second", chain.find("bob").orElseThrow().source());
+        assertTrue(new UserChain(List.of(first)).authenticate("bob", List.of("pw")).isEmpty());
+        assertEquals(0, first.checks.size());
+    }
+
     /** Knows users by exact name and records every password it is asked to check. */
     private static final class StubSource implements UserSource {
         private final String name;
         private final Map<String, String> passwords = new java.util.HashMap<>();
         final List<String> checks = new ArrayList<>();
         boolean available = true;
+        int finds;
+        private String answerAs;
 
         StubSource(String name) {
             this.name = name;
@@ -121,6 +148,11 @@ class UserChainTest {
             return this;
         }
 
+        StubSource answerAs(String username) {
+            answerAs = username;
+            return this;
+        }
+
         @Override
         public String name() {
             return name;
@@ -128,8 +160,12 @@ class UserChainTest {
 
         @Override
         public Optional<RealmUser> find(String username) {
+            finds++;
             if (!available) {
                 throw new SourceUnavailableException(name + " is down");
+            }
+            if (answerAs != null) {
+                return Optional.of(new RealmUser(answerAs, name, false, null, null));
             }
             return passwords.containsKey(username)
                     ? Optional.of(new RealmUser(username, name, false, null, null))
@@ -139,7 +175,7 @@ class UserChainTest {
         @Override
         public boolean passwordMatches(RealmUser user, String password) {
             checks.add(password);
-            return passwords.get(user.username()).equals(password);
+            return password.equals(passwords.get(user.username()));
         }
 
         @Override

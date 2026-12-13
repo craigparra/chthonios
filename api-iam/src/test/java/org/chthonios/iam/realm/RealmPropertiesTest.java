@@ -55,6 +55,8 @@ class RealmPropertiesTest {
         return Stream.of(
                 refusal("plain text password", d + "users[0].password", d + "users[0].username=bob", d + "users[0].password=plain"),
                 refusal("noop password", d + "users[0].password", d + "users[0].username=bob", d + "users[0].password={noop}plain"),
+                refusal("plain text behind ldap", d + "users[0].password", d + "users[0].username=bob", d + "users[0].password={ldap}hunter2"),
+                refusal("plain text behind bcrypt", d + "clients[0].secret", d + "clients[0].id=c", d + "clients[0].secret={bcrypt}hunter2"),
                 refusal("unknown hash id", d + "users[0].password", d + "users[0].username=bob", d + "users[0].password={nope}abc"),
                 refusal("plain text secret", d + "clients[0].secret", d + "clients[0].id=c", d + "clients[0].secret=plain"),
                 refusal("noop secret", d + "clients[0].secret", d + "clients[0].id=c", d + "clients[0].secret={noop}plain"),
