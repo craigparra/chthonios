@@ -2,7 +2,9 @@ package org.chthonios.iam.realm;
 
 import org.chthonios.iam.conf.SwitchableSource;
 import org.chthonios.iam.realm.access.Grant;
+import org.chthonios.iam.realm.user.RealmUser;
 import org.chthonios.iam.realm.user.SourceUnavailableException;
+import org.chthonios.iam.realm.user.UserChain;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -57,10 +59,20 @@ class RealmsProfileTest {
     }
 
     @Test
+    void theDefaultRealmAlsoHasTheDirectorysUsersAndTheirGroups() {
+        UserChain users = realms.find("default").orElseThrow().users();
+        RealmUser bob = users.authenticate("BOB", List.of("bobspassword")).orElseThrow();
+        assertEquals(new RealmUser("bob", "ldap", false, "Bob Hamilton", null), bob);
+        assertTrue(users.authenticate("bob", List.of("wrong")).isEmpty());
+        assertEquals(Set.of("DG-Developers", "DG-Admins", "DG-Users"), users.sourceGroups("bob"));
+    }
+
+    @Test
     void thePartnersAndFlakyRealmsKeepTheirOwnUsers() {
         Realm partners = realms.find("partners").orElseThrow();
         assertTrue(partners.users().authenticate("bob", List.of("partnerpass")).isPresent());
-        assertTrue(realms.find("default").orElseThrow().users().find("bob").isEmpty());
+        assertTrue(partners.users().authenticate("bob", List.of("bobspassword")).isEmpty());
+        assertTrue(realms.find("default").orElseThrow().users().authenticate("bob", List.of("partnerpass")).isEmpty());
 
         Realm flaky = realms.find("flaky").orElseThrow();
         assertTrue(flaky.users().authenticate("safe", List.of("safepass")).isPresent());

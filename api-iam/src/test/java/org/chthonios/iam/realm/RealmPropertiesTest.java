@@ -44,11 +44,46 @@ class RealmPropertiesTest {
     private final ApplicationContextRunner runner = new ApplicationContextRunner()
             .withUserConfiguration(RealmsConfiguration.class)
             .withBean("db", UserSourceFactory.class, RealmPropertiesTest::databaseFactory)
+            .withBean("ldap", UserSourceFactory.class, () -> emptySource("ldap"))
             .withPropertyValues(BASE);
 
     // A subclass, because the real factory waits for a migration bean that these small contexts do not have.
     private static UserSourceFactory databaseFactory() {
         return new DbSourceFactory(new JdbcTemplate(DATABASE)) {
+        };
+    }
+
+    private static UserSourceFactory emptySource(String name) {
+        return new UserSourceFactory() {
+            @Override
+            public String name() {
+                return name;
+            }
+
+            @Override
+            public UserSource create(String realm) {
+                return new UserSource() {
+                    @Override
+                    public String name() {
+                        return name;
+                    }
+
+                    @Override
+                    public Optional<RealmUser> find(String username) {
+                        return Optional.empty();
+                    }
+
+                    @Override
+                    public boolean passwordMatches(RealmUser user, String password) {
+                        return false;
+                    }
+
+                    @Override
+                    public Set<String> groups(RealmUser user) {
+                        return Set.of();
+                    }
+                };
+            }
         };
     }
 
@@ -183,7 +218,7 @@ class RealmPropertiesTest {
 
     @Test
     void aRealmThatOmitsSourcesUsesTheDefaultList() {
-        assertEquals(List.of("file", "db"), RealmProperties.DEFAULT_SOURCES);
+        assertEquals(List.of("file", "db", "ldap"), RealmProperties.DEFAULT_SOURCES);
         runner.withPropertyValues(P + "realms.default.users[0].username=Bob",
                         P + "realms.default.users[0].password=" + HASH)
                 .run(context -> {
@@ -230,6 +265,7 @@ class RealmPropertiesTest {
         };
         new ApplicationContextRunner().withUserConfiguration(RealmsConfiguration.class)
                 .withBean("db", UserSourceFactory.class, () -> counting)
+                .withBean("ldap", UserSourceFactory.class, () -> emptySource("ldap"))
                 .withPropertyValues(BASE, P + "realms.partners.sources=file", P + "realms.other.sources=file,db")
                 .run(context -> {
                     assertEquals(3, context.getBean(Realms.class).all().size());

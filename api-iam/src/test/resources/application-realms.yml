@@ -5,7 +5,7 @@ chthonios:
     iam:
       realms:
         default:
-          sources: [file]
+          sources: [file, ldap]
           users:
             - username: filebob
               password: "{bcrypt}$2a$10$7hVuolZ56ZSJdRPRJEbrxeblduB/K9r/L7r.dl.XvNsKA6Fj/.XD6"   # filepass
