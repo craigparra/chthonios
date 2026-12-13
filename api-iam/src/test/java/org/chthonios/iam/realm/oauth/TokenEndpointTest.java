@@ -1,5 +1,6 @@
 package org.chthonios.iam.realm.oauth;
 
+import ch.qos.logback.classic.Level;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.JWSHeader;
 import com.nimbusds.jose.crypto.RSASSASigner;
@@ -372,7 +373,7 @@ class TokenEndpointTest {
         String unknownKey = calls.token("partners", "bob", "partnerpass").token();
         jdbc.execute("alter table realm_clients rename to realm_clients_away");
         jdbc.execute("alter table realm_keys rename to realm_keys_away");
-        try {
+        try (CapturedLog log = new CapturedLog(OutageLog.class)) {
             for (Reply reply : List.of(
                     calls.token("default", "someone", "wrong"),
                     calls.form(INTROSPECT, basic("someone", "wrong"), "token", "x"),
@@ -384,6 +385,11 @@ class TokenEndpointTest {
                 reply.refused(503, "temporarily_unavailable");
                 assertFalse(reply.body().toString().contains("realm"), reply.body()::toString);
             }
+            // Six refusals, but only one cause in each of the two realms.
+            assertEquals(2, log.at(Level.WARN).size(), () -> log.at(Level.WARN).toString());
+            assertTrue(log.at(Level.WARN).getFirst().contains("'default'"));
+            assertTrue(log.at(Level.WARN).getFirst().contains("JdbcSQLSyntaxErrorException"));
+            assertTrue(log.at(Level.WARN).getFirst().contains("Table \"REALM_CLIENTS\" not found"));
         } finally {
             jdbc.execute("alter table realm_clients_away rename to realm_clients");
             jdbc.execute("alter table realm_keys_away rename to realm_keys");

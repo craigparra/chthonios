@@ -1,6 +1,7 @@
 package org.chthonios.iam.realm.oauth;
 
 import jakarta.servlet.http.HttpServletRequest;
+import org.chthonios.iam.realm.access.RealmClient;
 import org.springframework.security.authentication.AbstractAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
@@ -12,6 +13,7 @@ import org.springframework.security.web.util.matcher.RequestMatcher;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -67,9 +69,11 @@ class DirectoryCredentials extends AbstractAuthenticationToken {
             if (sent == null) {
                 return null;
             }
-            Optional<String> client = sent.ids().stream().filter(id -> clients.find(id).isPresent()).findFirst();
+            Optional<RealmClient> client = sent.ids().stream().map(clients::find).flatMap(Optional::stream)
+                    .findFirst();
             if (client.isPresent()) {
-                return new OAuth2ClientAuthenticationToken(client.get(), sent.method(), sent, null);
+                return new OAuth2ClientAuthenticationToken(client.get().clientId(), sent.method(), sent,
+                        Map.of(ClientSecretProvider.CLIENT, client.get()));
             }
             if (tokenEndpoint.matches(request) && asksForClientCredentials(request)) {
                 return new DirectoryCredentials(sent);

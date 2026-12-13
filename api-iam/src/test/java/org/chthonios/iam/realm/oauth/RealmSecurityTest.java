@@ -1,6 +1,8 @@
 package org.chthonios.iam.realm.oauth;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
@@ -63,6 +65,13 @@ class RealmSecurityTest {
         var discovery = send("/iam/realms/default/.well-known/openid-configuration", null, null);
         assertEquals("http://localhost:8080/iam/realms/default/oauth2/token",
                 json.readTree(discovery.body()).get("token_endpoint").asString());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"'',/realms", "' ',/realms", "/,/realms", "//,/realms", "iam,/iam/realms", "/iam,/iam/realms",
+            "iam/,/iam/realms", "/iam/,/iam/realms", "' /a/b/ ',/a/b/realms"})
+    void theApiPathMayBeWrittenWithOrWithoutSlashes(String apiPath, String root) {
+        assertEquals(root, RealmSecurity.root(apiPath));
     }
 
     @Test

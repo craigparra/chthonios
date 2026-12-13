@@ -29,13 +29,11 @@ class ClientCredentialsProvider implements AuthenticationProvider {
     private static final String RESOURCE = "resource";
 
     private final AccessService access;
-    private final RealmClients clients;
     private final OAuth2ClientCredentialsAuthenticationProvider spring;
 
-    ClientCredentialsProvider(AccessService access, RealmClients clients, OAuth2AuthorizationService authorizations,
+    ClientCredentialsProvider(AccessService access, OAuth2AuthorizationService authorizations,
                               OAuth2TokenGenerator<? extends OAuth2Token> tokens) {
         this.access = access;
-        this.clients = clients;
         this.spring = new OAuth2ClientCredentialsAuthenticationProvider(authorizations, tokens);
         // Spring would compare the scopes with the registered client's, which are not where grants are kept.
         this.spring.setAuthenticationValidator(context -> { });
@@ -54,11 +52,9 @@ class ClientCredentialsProvider implements AuthenticationProvider {
     }
 
     private Access access(RegisteredClient client, Set<String> scopes, Set<String> audiences) {
-        if (RealmClients.isAccount(client)) {
-            return access.forUser(RealmContext.current(), client.getClientId(), scopes, audiences);
-        }
-        return access.forClient(clients.find(client.getClientId())
-                .orElseThrow(() -> OAuthErrors.refused(OAuth2ErrorCodes.INVALID_CLIENT)), scopes, audiences);
+        return RealmClients.registration(client)
+                .map(registered -> access.forClient(registered, scopes, audiences))
+                .orElseGet(() -> access.forUser(RealmContext.current(), client.getClientId(), scopes, audiences));
     }
 
     private static Set<String> resources(OAuth2ClientCredentialsAuthenticationToken request) {

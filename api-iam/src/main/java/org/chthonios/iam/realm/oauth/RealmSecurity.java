@@ -26,7 +26,6 @@ import org.springframework.security.oauth2.server.authorization.web.authenticati
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.header.HeaderWriterFilter;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
-import org.springframework.util.StringUtils;
 
 import java.util.List;
 
@@ -57,8 +56,7 @@ public class RealmSecurity {
     SecurityFilterChain realmSecurityFilterChain(HttpSecurity http, Realms realms, RealmKeys keys,
                                                  AccessService access, RealmProperties properties,
                                                  @Value(IAM_API_PATH) String apiPath) {
-        String root = (apiPath.isBlank() ? "" : "/" + StringUtils.trimLeadingCharacter(
-                StringUtils.trimTrailingCharacter(apiPath.strip(), '/'), '/')) + "/realms";
+        String root = root(apiPath);
         AuthorizationServerSettings settings = AuthorizationServerSettings.builder().multipleIssuersAllowed(true)
                 .build();
         PathPatternRequestMatcher.Builder realm = PathPatternRequestMatcher.withDefaults().basePath(root + "/{realm}");
@@ -103,7 +101,7 @@ public class RealmSecurity {
                                 .accessTokenRequestConverters(all -> replace(all,
                                         new OAuth2ClientCredentialsAuthenticationConverter()))
                                 .authenticationProviders(all -> replace(all,
-                                        new ClientCredentialsProvider(access, clients, authorizations, tokens)))
+                                        new ClientCredentialsProvider(access, authorizations, tokens)))
                                 .errorResponseHandler(OAuthErrors::write))
                         .tokenIntrospectionEndpoint(endpoint -> endpoint.errorResponseHandler(OAuthErrors::write))
                         .tokenRevocationEndpoint(endpoint -> endpoint
@@ -114,6 +112,15 @@ public class RealmSecurity {
                 .oauth2ResourceServer(bearer -> bearer.authenticationEntryPoint(OAuthErrors::write)
                         .jwt(jwt -> jwt.authenticationManager(noBearerTokens())));
         return http.build();
+    }
+
+    /**
+     * @param apiPath the path IAM's API is served under, with or without slashes around it, or blank
+     * @return the path the realms are served under
+     */
+    static String root(String apiPath) {
+        String path = apiPath.strip().replaceAll("^/+|/+$", "");
+        return (path.isEmpty() ? "" : "/" + path) + "/realms";
     }
 
     // Spring's OpenID Connect support insists on checking bearer tokens, but no endpoint here takes one.

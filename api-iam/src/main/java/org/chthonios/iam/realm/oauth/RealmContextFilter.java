@@ -1,5 +1,6 @@
 package org.chthonios.iam.realm.oauth;
 
+import com.github.benmanes.caffeine.cache.Ticker;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -8,8 +9,6 @@ import org.chthonios.iam.realm.Realm;
 import org.chthonios.iam.realm.RealmContext;
 import org.chthonios.iam.realm.Realms;
 import org.chthonios.iam.realm.user.SourceUnavailableException;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
 import org.springframework.security.oauth2.server.authorization.context.AuthorizationServerContext;
 import org.springframework.security.oauth2.server.authorization.context.AuthorizationServerContextHolder;
@@ -30,11 +29,10 @@ import java.util.Optional;
  */
 class RealmContextFilter extends OncePerRequestFilter {
 
-    private static final Logger LOG = LoggerFactory.getLogger(RealmContextFilter.class);
-
     private final Realms realms;
     private final List<? extends RequestMatcher> endpoints;
     private final AuthorizationServerSettings settings;
+    private final OutageLog outages = new OutageLog(Ticker.systemTicker());
 
     /**
      * @param realms    the realms served
@@ -67,7 +65,7 @@ class RealmContextFilter extends OncePerRequestFilter {
             if (unavailable == null || response.isCommitted()) {
                 throw e;
             }
-            LOG.info("Answered 503 for realm '{}': {}", realm.get().name(), unavailable.getMessage());
+            outages.unavailable(realm.get().name(), unavailable);
             OAuthErrors.write(response, OAuthErrors.refused(OAuth2ErrorCodes.TEMPORARILY_UNAVAILABLE));
         } finally {
             AuthorizationServerContextHolder.setContext(previous);

@@ -33,7 +33,8 @@ record SentCredentials(ClientAuthenticationMethod method, List<String> ids, List
      * @param request the request
      * @return the credentials, or empty when there are none
      * @throws org.springframework.security.oauth2.core.OAuth2AuthenticationException {@code invalid_request} when
-     *                                                     they cannot be read, or the URL has a query string
+     *                                                     they cannot be read, or the URL has a query string;
+     *                                                     {@code invalid_client} when an ID holds a control character
      */
     static Optional<SentCredentials> read(HttpServletRequest request) {
         // The servlet API mixes the query string into the form, and Spring ignores a form field whose name appears
@@ -41,9 +42,18 @@ record SentCredentials(ClientAuthenticationMethod method, List<String> ids, List
         if (StringUtils.hasLength(request.getQueryString())) {
             throw OAuthErrors.refused(OAuth2ErrorCodes.INVALID_REQUEST);
         }
-        if (usesBasic(request)) {
-            return Optional.of(basic(request.getHeader(HttpHeaders.AUTHORIZATION).substring(BASIC.length())));
+        Optional<SentCredentials> sent = usesBasic(request)
+                ? Optional.of(basic(request.getHeader(HttpHeaders.AUTHORIZATION).substring(BASIC.length())))
+                : form(request);
+        // A database that refuses such a character looks like one that is down, and anyone can send one.
+        if (sent.stream().flatMap(found -> found.ids().stream())
+                .anyMatch(id -> id.chars().anyMatch(Character::isISOControl))) {
+            throw OAuthErrors.refused(OAuth2ErrorCodes.INVALID_CLIENT);
         }
+        return sent;
+    }
+
+    private static Optional<SentCredentials> form(HttpServletRequest request) {
         String id = field(request, OAuth2ParameterNames.CLIENT_ID);
         String secret = field(request, OAuth2ParameterNames.CLIENT_SECRET);
         return id == null || secret == null ? Optional.empty() : Optional.of(new SentCredentials(

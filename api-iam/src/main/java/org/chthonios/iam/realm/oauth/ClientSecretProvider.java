@@ -1,6 +1,7 @@
 package org.chthonios.iam.realm.oauth;
 
 import org.chthonios.iam.realm.RealmContext;
+import org.chthonios.iam.realm.access.RealmClient;
 import org.chthonios.iam.realm.user.PasswordHashes;
 import org.springframework.security.authentication.AuthenticationProvider;
 import org.springframework.security.core.Authentication;
@@ -15,6 +16,9 @@ import org.springframework.security.oauth2.server.authorization.authentication.O
  */
 class ClientSecretProvider implements AuthenticationProvider {
 
+    /** The parameter that holds the client, as it was read from its store. */
+    static final String CLIENT = "realm-client";
+
     private final RealmClients clients;
 
     ClientSecretProvider(RealmClients clients) {
@@ -24,13 +28,14 @@ class ClientSecretProvider implements AuthenticationProvider {
     @Override
     public Authentication authenticate(Authentication authentication) {
         OAuth2ClientAuthenticationToken claimed = (OAuth2ClientAuthenticationToken) authentication;
+        RealmClient client = (RealmClient) claimed.getAdditionalParameters().get(CLIENT);
         String owner = "client '" + claimed.getName() + "' in realm '" + RealmContext.current().name() + "'";
-        return clients.find(claimed.getName())
-                .filter(client -> ((SentCredentials) claimed.getCredentials()).secrets().stream()
-                        .anyMatch(secret -> PasswordHashes.matches(secret, client.secretHash(), owner)))
-                .map(client -> new OAuth2ClientAuthenticationToken(clients.findByClientId(client.clientId()),
-                        claimed.getClientAuthenticationMethod(), null))
-                .orElseThrow(() -> OAuthErrors.refused(OAuth2ErrorCodes.INVALID_CLIENT));
+        if (((SentCredentials) claimed.getCredentials()).secrets().stream()
+                .noneMatch(secret -> PasswordHashes.matches(secret, client.secretHash(), owner))) {
+            throw OAuthErrors.refused(OAuth2ErrorCodes.INVALID_CLIENT);
+        }
+        return new OAuth2ClientAuthenticationToken(clients.registered(client),
+                claimed.getClientAuthenticationMethod(), null);
     }
 
     @Override

@@ -35,6 +35,7 @@ import static org.chthonios.iam.realm.oauth.OAuthCalls.basic;
 import static org.chthonios.iam.realm.oauth.OAuthCalls.claims;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 @SpringBootTest
@@ -114,9 +115,12 @@ class DirectoryCredentialsTest {
         jdbc.update("insert into realm_clients (realm, client_id, secret_hash) values ('flaky', 'a b', ?)",
                 "{bcrypt}" + new BCryptPasswordEncoder(4).encode("right"));
         switchable.available(false);
-        calls.token("flaky", "a b", "wrong").refused(401, "invalid_client");
-        calls.token("flaky", "a%20b", "wrong").refused(401, "invalid_client");
-        calls.token("flaky", "other", "wrong").refused(503, "temporarily_unavailable");
+        try (CapturedLog log = new CapturedLog(OutageLog.class)) {
+            calls.token("flaky", "a b", "wrong").refused(401, "invalid_client");
+            calls.token("flaky", "a%20b", "wrong").refused(401, "invalid_client");
+            assertEquals(List.of(), log.all());
+            calls.token("flaky", "other", "wrong").refused(503, "temporarily_unavailable");
+        }
     }
 
     @ParameterizedTest
@@ -148,8 +152,13 @@ class DirectoryCredentialsTest {
     void anUnavailableDirectoryIsA503() throws Exception {
         assertEquals("dora", claims(calls.token("flaky", "dora", "dorapass").token()).get("sub"));
         switchable.available(false);
-        calls.token("flaky", "dora", "dorapass").refused(503, "temporarily_unavailable");
-        calls.token("flaky", "dora", "wrong").refused(503, "temporarily_unavailable");
+        try (CapturedLog log = new CapturedLog(OutageLog.class)) {
+            calls.token("flaky", "dora", "dorapass").refused(503, "temporarily_unavailable");
+            calls.token("flaky", "dora", "wrong").refused(503, "temporarily_unavailable");
+            // Another test may have used up this minute's warning, so any level will do.
+            assertTrue(log.all().getFirst().contains("The switchable source is switched off"), log.all()::toString);
+            assertFalse(log.all().toString().contains("dorapass"));
+        }
         // The file comes first and knows this user, so the directory is not needed.
         assertEquals(200, calls.token("flaky", "safe", "safepass").status());
     }
