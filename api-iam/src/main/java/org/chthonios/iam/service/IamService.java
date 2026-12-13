@@ -447,7 +447,7 @@ public class IamService extends AbstractLdapUserService {
             throw new UnauthorisedAccessException("Attempted to issue a token with an exp claim greater than the maximum (" + this.maxJwtTtl + ")");
         }
         long now = System.currentTimeMillis();
-        String token = jwtServiceAdapter.issueSignedToken(
+        String token = jwtServiceAdapter.issue(
                 reservedIssuerName,
                 reservedIssuerSecret,
                 reservedIssuerAlgorithm,

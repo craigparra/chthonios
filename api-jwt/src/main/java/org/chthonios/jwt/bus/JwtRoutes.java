@@ -30,7 +30,7 @@ import static java.lang.String.format;
  *   <li>Defaults the operation to token issuance.</li>
  *   <li>Dispatches to {@link #process(Exchange)} which switches on the
  *       {@code JWT_OPERATION} header to invoke one of three operations:
- *       {@code issue-token}, {@code get-signed-claims}, or {@code get-issuer-keys}.</li>
+ *       {@code issue} (the default), {@code verify}, or {@code keys}.</li>
  *   <li>Strips the passphrase header from the exchange before returning.</li>
  * </ol>
  * All exceptions are handled by {@code EXCEPTION_PROCESSOR} with continuation enabled.</p>
@@ -68,7 +68,7 @@ public class JwtRoutes extends AbstractProcessor {
                 .description("Chthonios JSON Web Token Service")
                 .process(CORRELATION_PROCESSOR)
                 .to(format("log:%s%s",this.getClass(), groupLoggingParameters))
-                .setHeader(JWT_OPERATION).groovy("headers['"+JWT_OPERATION+"']?:'issue-token'")
+                .setHeader(JWT_OPERATION).groovy("headers['"+JWT_OPERATION+"']?:'"+JWT_OPERATION_ISSUE+"'")
                 .process(this)
                 .removeHeader(JWT_ISSUER_PASSPHRASE);
     }
@@ -78,11 +78,11 @@ public class JwtRoutes extends AbstractProcessor {
      *
      * <p>Supported operations:
      * <ul>
-     *   <li>{@code JWT_OPERATION_ISSUE_SIGNED_TOKEN} — builds and signs a JWT, storing the
+     *   <li>{@code JWT_OPERATION_ISSUE} — builds and signs a JWT, storing the
      *       token in the exchange body and JWT header/claims in response headers.</li>
-     *   <li>{@code JWT_OPERATION_GET_SIGNED_CLAIMS} — verifies and parses a signed JWT,
+     *   <li>{@code JWT_OPERATION_VERIFY} — verifies and parses a signed JWT,
      *       storing the claims map in the exchange body.</li>
-     *   <li>{@code JWT_OPERATION_GET_ISSUER_KEYS} — exports the issuer's PEM-encoded signing
+     *   <li>{@code JWT_OPERATION_KEYS} — exports the issuer's PEM-encoded signing
      *       keys into the exchange body.</li>
      * </ul>
      * If the operation header is absent or unrecognised, an exception header and message
@@ -103,7 +103,7 @@ public class JwtRoutes extends AbstractProcessor {
             String algorithm = message.getHeader(JWT_ALGORITHM, String.class);
 
             switch ((String)exchange.getMessage().getHeader(JWT_OPERATION)) {
-                case JWT_OPERATION_ISSUE_SIGNED_TOKEN:
+                case JWT_OPERATION_ISSUE:
                     Map<String,Object> out = new LinkedHashMap<>();
                     if (StringUtils.isNotEmpty((String)exchange.getMessage().getHeader(JWT_CONTENT_TYPE))){
                         out = this.tokenIssuerService.issueToken(
@@ -137,7 +137,7 @@ public class JwtRoutes extends AbstractProcessor {
                     exchange.getMessage().setHeader(JWT_HEADER, toJSON(((JwtBuilder) out.get("jwtBuilder")).header()));
                     setBody(exchange, out.get("token"));
                     break ;
-                case JWT_OPERATION_GET_SIGNED_CLAIMS:
+                case JWT_OPERATION_VERIFY:
                     result = this.tokenIssuerService.getIssuedClaims(
                             issuer, passphrase, algorithm,
                             (String)exchange.getMessage().getHeader(JWT_TOKEN)
@@ -145,17 +145,18 @@ public class JwtRoutes extends AbstractProcessor {
                     exchange.getMessage().setHeader(JWT_CLAIMS, toJSON(result));
                     setBody(exchange, result);
                     break;
-                case JWT_OPERATION_GET_ISSUER_KEYS:
-                    result = this.tokenIssuerService.getIssuerKeys(issuer, passphrase, algorithm, false);
+                case JWT_OPERATION_KEYS:
+                    result = this.tokenIssuerService.getIssuerKeys(issuer, passphrase, algorithm,
+                            Boolean.parseBoolean(message.getHeader(JWT_INCLUDE_PRIVATE, String.class)));
                     setBody(exchange, result);
                     break;
                 default:
                     exchange.getMessage().setHeader(EXCEPTION,"JwtOperationSetIncorrectly");
                     exchange.getMessage().setHeader(EXCEPTION_MESSAGE,"Header "+JWT_OPERATION+" value ("+
                             exchange.getMessage().getHeader(JWT_OPERATION)+") not one of ["
-                            +JWT_OPERATION_ISSUE_SIGNED_TOKEN+"|"
-                            +JWT_OPERATION_GET_SIGNED_CLAIMS+"|"
-                            +JWT_OPERATION_GET_ISSUER_KEYS+"]");
+                            +JWT_OPERATION_ISSUE+"|"
+                            +JWT_OPERATION_VERIFY+"|"
+                            +JWT_OPERATION_KEYS+"]");
                     exchange.getMessage().setBody(exchange.getMessage().getHeader(EXCEPTION_MESSAGE));
                     break;
             }

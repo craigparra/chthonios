@@ -1,5 +1,8 @@
 package org.chthonios.jwt.api;
 
+import org.chthonios.jwt.model.IssueRequest;
+import org.chthonios.jwt.model.KeysRequest;
+import org.chthonios.jwt.model.VerifyRequest;
 import org.chthonios.jwt.sdk.Jwt;
 import org.chthonios.core.api.AbstractMessageApi;
 import org.chthonios.jwt.service.TokenIssuerService;
@@ -21,13 +24,13 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpHeaders;
 import org.springframework.web.bind.annotation.CrossOrigin;
-import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.util.List;
 import java.util.Map;
 
 import static org.chthonios.core.bus.Headers.*;
@@ -36,10 +39,10 @@ import static org.chthonios.core.conf.Properties.*;
 /**
  * REST controller that exposes JSON Web Token (JWT) operations over HTTP.
  *
- * <p>Provides three endpoints: issuing a signed JWT, verifying and parsing a signed JWT's
- * claims, and exporting the issuer's public/private signing keys. Each endpoint accepts
- * parameters either as query-string values or as HTTP headers; headers take precedence
- * when both are supplied. Delegates signing, verification and key export to {@link TokenIssuerService}.</p>
+ * <p>Provides three endpoints: issuing a token, verifying a token, and exporting an issuer's keys.
+ * Parameters come from a JSON body or from HTTP headers, and a header takes precedence. Query
+ * parameters are ignored, so passphrases stay out of URLs and access logs. The work is done by
+ * {@link TokenIssuerService}.</p>
  *
  * @since 1.0.0
  */
@@ -49,6 +52,8 @@ import static org.chthonios.core.conf.Properties.*;
 @RequestMapping(JWT_API_PATH)
 @CrossOrigin()
 public class JwtApi extends AbstractMessageApi {
+
+    private static final String PEM_FILE = "application/x-pem-file";
 
     private final Jwt sdk;
 
@@ -89,310 +94,146 @@ public class JwtApi extends AbstractMessageApi {
         this.tokenIssuerService = tokenIssuerService;
     }
 
-    @Operation(summary = "Get signed JSON Web Token",
-            description= "Gets a signed JSON Web Token for a nominated issuer, with the provided claims.")
-    @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Ok", content ={@Content(mediaType = "text/plain;text/plain;charset=UTF-8", schema = @Schema(example = "eyJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJ0ZXN0In0.iTXC25stFbVLdTV8RLgV2-lq6pX54f4rjrhDjRnefnY"))}),
-            @ApiResponse(responseCode = "401", description = "Issuer passphrase is invalid.", content ={@Content(mediaType = "text/plain", schema = @Schema(example = "Issuer passphrase is invalid"))}),
-    } )
+    /**
+     * Issues a token for an issuer. A {@code x-chth-jwt-*} header overrides the matching body field.
+     *
+     * @param request incoming HTTP request
+     * @param response response to receive the token's header and claims as headers
+     * @param body token to issue, or null when every value comes from headers
+     * @return the compact JWT, formatted for the response content type
+     * @throws Exception if the issuer's passphrase is wrong or the token cannot be issued
+     */
+    @Operation(summary = "Issue a JSON Web Token",
+            description = "Issues a token for an issuer with the given claims. Ask for the none algorithm to get an unsigned token.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "The compact token"),
+            @ApiResponse(responseCode = "400", description = "The algorithm is unknown or the request is malformed", content = {@Content(mediaType = "text/plain", schema = @Schema(type = "string"))}),
+            @ApiResponse(responseCode = "401", description = "The issuer passphrase is invalid", content = {@Content(mediaType = "text/plain", schema = @Schema(type = "string"))})})
     @Parameters({
-            @Parameter(name = "issuer", description = "The issuer name to use (in iss claim)", in = ParameterIn.PATH, schema = @Schema(type = "string", example ="Some Issuer Pty Ltd")),
-            @Parameter(name = "passphrase", description = "The issuer passphrase to reserve the issuer (unsecure)", in = ParameterIn.PATH, schema = @Schema(type = "string", example ="passphrase")),
-            @Parameter(name = "algorithm", description = "The JWT signing algorithm to use", in = ParameterIn.PATH, schema =@Schema(type = "string" ,allowableValues = {"password","HS256","HS384","HS512","RS256","RS384","RS512"}, defaultValue = TokenIssuerService.DEFAULT_ALGORITHM)),
-            @Parameter(name = "content", description = "Optional custom token payload content", in = ParameterIn.PATH, schema = @Schema(type = "string", example ="some content")),
-            @Parameter(name = "contentType", description = "Optional custom token payload content type", in = ParameterIn.PATH, schema = @Schema(type = "string", example ="text/plain")),
-            @Parameter(name = "subject", description = "The standard sub claim", in = ParameterIn.PATH, schema = @Schema(type = "string", example ="username")),
-            @Parameter(name = "audience", description = "The standard aud claim (a JSON list)", in = ParameterIn.PATH, schema = @Schema(type = "string", example ="{\"https://myapi.company.com\"}")),
-            @Parameter(name = "id", description = "The standard id claim", in = ParameterIn.PATH, schema = @Schema(type = "string", example ="guid")),
-            @Parameter(name = "issuedAt", description = "The standard iat claim", in = ParameterIn.PATH, schema = @Schema(type = "string", example ="1000")),
-            @Parameter(name = "expiration", description = "The standard exp claim", in = ParameterIn.PATH, schema = @Schema(type = "string", example ="4102403760000")),
-            @Parameter(name = "notBefore", description = "The standard nbf claim", in = ParameterIn.PATH, schema = @Schema(type = "string", example ="4102403760000")),
-            @Parameter(name = "claims", description = "Other custom claims (a JSON map of key value pairs)", in = ParameterIn.PATH, schema = @Schema(type = "string", example ="{\"scope\":\"read_things\"}")),
-            @Parameter(name = JWT_ISSUER, description = "The issuer name to use (in iss claim)", in = ParameterIn.HEADER, schema = @Schema(type = "string", example ="Some Issuer Pty Ltd")),
-            @Parameter(name = JWT_ISSUER_PASSPHRASE, description = "The issuer passphrase to reserve the issuer (secure)", in = ParameterIn.HEADER, schema = @Schema(type = "string", example ="passphrase")),
-            @Parameter(name = JWT_ALGORITHM, description = "The JWT signing algorithm to use", in = ParameterIn.HEADER, schema = @Schema(type = "string" ,allowableValues = {"password","HS256","HS384","HS512","RS256","RS384","RS512"}, defaultValue = TokenIssuerService.DEFAULT_ALGORITHM)),
-            @Parameter(name = JWT_CONTENT, description = "Optional custom token payload content", in = ParameterIn.HEADER, schema = @Schema(type = "string", example ="some content")),
-            @Parameter(name = JWT_CONTENT_TYPE, description = "Optional custom token payload content-type", in = ParameterIn.HEADER, schema = @Schema(type = "string", example ="text/plain")),
-            @Parameter(name = JWT_SUBJECT, description = "The standard sub claim", in = ParameterIn.HEADER, schema = @Schema(type = "string", example ="username")),
-            @Parameter(name = JWT_AUDIENCE, description = "The standard aud claim (a JSON list)", in = ParameterIn.HEADER, schema = @Schema(type = "string", example ="{\"https://myapi.company.com\"}")),
-            @Parameter(name = JWT_ID, description = "The standard id claim", in = ParameterIn.HEADER, schema = @Schema(type = "string", example ="guid")),
-            @Parameter(name = JWT_ISSUED_AT, description = "The standard iat claim", in = ParameterIn.HEADER, schema = @Schema(type = "string", example ="0")),
-            @Parameter(name = JWT_EXPIRATION, description = "The standard exp claim", in = ParameterIn.HEADER, schema = @Schema(type = "string", example ="4102403760000")),
-            @Parameter(name = JWT_NOT_BEFORE, description = "The standard nbf claim", in = ParameterIn.HEADER, schema = @Schema(type = "string", example ="4102403760000")),
-            @Parameter(name = JWT_CLAIMS, description = "Other custom claims (a JSON list of key value pairs)", in = ParameterIn.HEADER, schema = @Schema(type = "string", example ="{\"scope\":\"read_things\"}"))
-            })
-
-    @GetMapping(value = "/signed/token", produces = {"application/json","text/plain"})
-    /**
-     * Issues a signed JSON Web Token for the specified issuer and claims.
-     *
-     * <p>Header values take precedence over identically named query-string parameters. Delegates
-     * to {@link #issueSignedToken} and formats the response body via
-     * {@code formatResponseContent}.</p>
-     *
-     * @param request     the incoming HTTP request, used to read JWT headers
-     * @param response    the HTTP response, used to set JWT output headers
-     * @param content     optional raw payload content (query param; overridden by header)
-     * @param contentType MIME type of the payload content (query param; overridden by header)
-     * @param issuer      the {@code iss} claim value (query param; overridden by header)
-     * @param passphrase  the issuer passphrase used to reserve and authenticate the issuer
-     * @param algorithm   the signing algorithm, e.g. {@code RS256} (query param; overridden by header)
-     * @param subject     the {@code sub} claim value (query param; overridden by header)
-     * @param audience    the {@code aud} claim as a JSON array string (query param; overridden by header)
-     * @param id          the {@code jti} claim value (query param; overridden by header)
-     * @param issuedAt    the {@code iat} claim as epoch millis (query param; overridden by header)
-     * @param expiration  the {@code exp} claim as epoch millis (query param; overridden by header)
-     * @param notBefore   the {@code nbf} claim as epoch millis (query param; overridden by header)
-     * @param claims      additional custom claims as a JSON object string (query param; overridden by header)
-     * @return the signed compact JWT string
-     * @throws Exception if signing fails or the issuer passphrase is invalid
-     */
-    public String getIssueSignedToken(HttpServletRequest request, HttpServletResponse response,
-                            @RequestParam(required = false, name = "content") String content,
-                            @RequestParam(required = false, name = "contentType") String contentType,
-                            @RequestParam(required = false, name = "issuer") String issuer,
-                            @RequestParam(required = false, name = "passphrase") String passphrase,
-                            @RequestParam(required = false, name = "algorithm") String algorithm,
-                            @RequestParam(required = false, name = "subject") String subject,
-                            @RequestParam(required = false, name = "audience") String audience,
-                            @RequestParam(required = false, name = "id") String id,
-                            @RequestParam(required = false, name = "issuedAt") String issuedAt,
-                            @RequestParam(required = false, name = "expiration") String expiration,
-                            @RequestParam(required = false, name = "notBefore") String notBefore,
-                            @RequestParam(required = false, name = "claims") String claims
-    ) throws Exception {
-        return formatResponseContent(request,response,this.issueSignedToken(request,response, issuer, passphrase, algorithm, content, contentType, subject, audience, id, issuedAt, expiration, notBefore, claims));
-    }
-
-    @Operation(summary = "Verify, parse and return signed claims for a JSON Web Token",
-            description= "Verify, parse and return signed claims for a JSON Web Token.")
-    @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Ok", content = { @Content(mediaType = "text/plain;text/plain;charset=UTF-8", schema = @Schema(example = "eyJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJ0ZXN0In0.iTXC25stFbVLdTV8RLgV2-lq6pX54f4rjrhDjRnefnY")) }),
-            @ApiResponse(responseCode = "401", description = "JWT signature does not match locally computed signature. JWT validity cannot be asserted and should not be trusted.", content = { @Content(mediaType = "text/plain", schema = @Schema(example = "JWT signature does not match locally computed signature. JWT validity cannot be asserted and should not be trusted.")) }),
-            @ApiResponse(responseCode = "403", description = "JWT expired.", content = { @Content(mediaType = "text/plain", schema = @Schema(example = "JWT expired | JWT premature")) }),
-            } )
-    @Parameters({
-            @Parameter(name = "issuer", description = "The issuer name to use (in iss claim)", in = ParameterIn.PATH, schema = @Schema(type = "string", example ="Some Issuer Pty Ltd")),
-            @Parameter(name = "passphrase", description = "The issuer passphrase to reserve the issuer (unsecure)", in = ParameterIn.PATH, schema = @Schema(type = "string", example ="passphrase")),
-            @Parameter(name = "algorithm", description = "The JWT signing algorithm to use", in = ParameterIn.PATH, schema =@Schema(type = "string" ,allowableValues = {"password","HS256","HS384","HS512","RS256","RS384","RS512"}, defaultValue = TokenIssuerService.DEFAULT_ALGORITHM)),
-            @Parameter(name = "token", description = "The token to verify and parse (unsecure)", in = ParameterIn.PATH, schema = @Schema(type = "string", example ="eyJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJ0ZXN0In0.iTXC25stFbVLdTV8RLgV2-lq6pX54f4rjrhDjRnefnY")),
-            @Parameter(name = JWT_ISSUER, description = "The issuer name to use (in iss claim)", in = ParameterIn.HEADER, schema = @Schema(type = "string", example ="Some Issuer Pty Ltd")),
-            @Parameter(name = JWT_ISSUER_PASSPHRASE, description = "The issuer passphrase to reserve the issuer (secure)", in = ParameterIn.HEADER, schema = @Schema(type = "string", example ="passphrase")),
-            @Parameter(name = JWT_ALGORITHM, description = "The JWT signing algorithm to use", in = ParameterIn.HEADER, schema = @Schema(type = "string" ,allowableValues = {"password","HS256","HS384","HS512","RS256","RS384","RS512"}, defaultValue = TokenIssuerService.DEFAULT_ALGORITHM)),
-            @Parameter(name = JWT_TOKEN, description = "Optional custom token payload content", in = ParameterIn.HEADER, schema = @Schema(type = "string", example ="eyJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJ0ZXN0In0.iTXC25stFbVLdTV8RLgV2-lq6pX54f4rjrhDjRnefnY")),
-            })
-    @GetMapping(value = "/signed/claims", produces = {"application/json","text/plain"})
-    /**
-     * Verifies and parses the claims of a signed JSON Web Token.
-     *
-     * <p>Header values take precedence over identically named query-string parameters. Delegates
-     * to {@link #getSignedClaims}.</p>
-     *
-     * @param request    the incoming HTTP request, used to read JWT headers
-     * @param response   the HTTP response, used to set JWT output headers
-     * @param issuer     the {@code iss} claim value (query param; overridden by header)
-     * @param passphrase the issuer passphrase (query param; overridden by header)
-     * @param algorithm  the signing algorithm (query param; overridden by header)
-     * @param token      the compact JWT string to verify (query param; overridden by header)
-     * @return a map containing the JWT header, payload claims, and digest
-     * @throws Exception if the token signature is invalid, the token has expired, or parsing fails
-     */
-    public Object getGetSignedClaims(HttpServletRequest request, HttpServletResponse response,
-                           @RequestParam(required = false, name = "issuer") String issuer,
-                           @RequestParam(required = false, name = "passphrase") String passphrase,
-                           @RequestParam(required = false, name = "algorithm") String algorithm,
-                           @RequestParam(required = false, name = "token") String token
-
-    ) throws Exception {
-        return this.getSignedClaims(request,response,issuer,passphrase,algorithm,token);
-    }
-
-    @Operation(summary = "Get issuer keys (signing)",
-            description= "Gets the generated keys for the issuer.")
-    @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Ok", content = { @Content(mediaType = "text/plain;text/plain;charset=UTF-8", schema = @Schema(example = "eyJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJ0ZXN0In0.iTXC25stFbVLdTV8RLgV2-lq6pX54f4rjrhDjRnefnY")) }),
-            @ApiResponse(responseCode = "401", description = "Issuer passphrase is invalid.", content = { @Content(mediaType = "text/plain", schema = @Schema(example = "Issuer passphrase is invalid")) }),
-            } )
-    @Parameters({
-            @Parameter(name = "issuer", description = "The issuer name to use (in iss claim)", in = ParameterIn.PATH, schema = @Schema(type = "string", example ="Some Issuer Pty Ltd")),
-            @Parameter(name = "passphrase", description = "The issuer passphrase to reserve the issuer (unsecure)", in = ParameterIn.PATH, schema = @Schema(type = "string", example ="passphrase")),
-            @Parameter(name = "algorithm", description = "The JWT signing algorithm to use", in = ParameterIn.PATH, schema =@Schema(type = "string" ,allowableValues = {"password","HS256","HS384","HS512","RS256","RS384","RS512"}, defaultValue = TokenIssuerService.DEFAULT_ALGORITHM)),
-            @Parameter(name = JWT_ISSUER, description = "The issuer name to use (in iss claim)", in = ParameterIn.HEADER, schema = @Schema(type = "string", example ="Some Issuer Pty Ltd")),
-            @Parameter(name = JWT_ISSUER_PASSPHRASE, description = "The issuer passphrase to reserve the issuer (secure)", in = ParameterIn.HEADER, schema = @Schema(type = "string", example ="passphrase")),
-            @Parameter(name = JWT_ALGORITHM, description = "The JWT signing algorithm to use", in = ParameterIn.HEADER, schema = @Schema(type = "string" ,allowableValues = {"password","HS256","HS384","HS512","RS256","RS384","RS512"}, defaultValue = TokenIssuerService.DEFAULT_ALGORITHM)),
-            })
-    @GetMapping(value = "/issuer/keys", produces = {"application/json","text/plain"})
-    /**
-     * Returns the signing keys for the specified issuer as a PEM-encoded string.
-     *
-     * <p>Header values take precedence over identically named query-string parameters. Delegates
-     * to {@link #getIssuerKeys} and formats the response body via {@code formatResponseContent}.</p>
-     *
-     * @param request    the incoming HTTP request, used to read JWT headers
-     * @param response   the HTTP response, used to set JWT output headers
-     * @param issuer     the issuer name (query param; overridden by header)
-     * @param passphrase the issuer passphrase (query param; overridden by header)
-     * @param algorithm  the algorithm that was used to generate the key pair (query param; overridden by header)
-     * @return the PEM-encoded public (and private where applicable) key string
-     * @throws Exception if the issuer passphrase is invalid or key export fails
-     */
-    public String getGetIssuerKeys(HttpServletRequest request, HttpServletResponse response,
-                            @RequestParam(required = false, name = "issuer") String issuer,
-                            @RequestParam(required = false, name = "passphrase") String passphrase,
-                            @RequestParam(required = false, name = "algorithm") String algorithm
-
-    ) throws Exception {
-        return formatResponseContent(request,response,this.getIssuerKeys(request,response,issuer,passphrase,algorithm));
-    }
-
-    @Operation(summary = "Get issuer keys (signing): downloaded as pem file",
-            description= "Gets the generated keys for the issuer, downloaded as pem file.")
-    @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Ok", content = { @Content(mediaType = "text/plain;text/plain;charset=UTF-8", schema = @Schema(example = "eyJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJ0ZXN0In0.iTXC25stFbVLdTV8RLgV2-lq6pX54f4rjrhDjRnefnY")) }),
-            @ApiResponse(responseCode = "401", description = "Issuer passphrase is invalid.", content = { @Content(mediaType = "text/plain", schema = @Schema(example = "Issuer passphrase is invalid")) }),
-            } )
-    @Parameters({
-            @Parameter(name = "issuer", description = "The issuer name to use (in iss claim)", in = ParameterIn.PATH, schema = @Schema(type = "string", example ="Some Issuer Pty Ltd")),
-            @Parameter(name = "passphrase", description = "The issuer passphrase to reserve the issuer (unsecure)", in = ParameterIn.PATH, schema = @Schema(type = "string", example ="passphrase")),
-            @Parameter(name = "algorithm", description = "The JWT signing algorithm to use", in = ParameterIn.PATH, schema =@Schema(type = "string" ,allowableValues = {"password","HS256","HS384","HS512","RS256","RS384","RS512"}, defaultValue = TokenIssuerService.DEFAULT_ALGORITHM)),
-            @Parameter(name = JWT_ISSUER, description = "The issuer name to use (in iss claim)", in = ParameterIn.HEADER, schema = @Schema(type = "string", example ="Some Issuer Pty Ltd")),
-            @Parameter(name = JWT_ISSUER_PASSPHRASE, description = "The issuer passphrase to reserve the issuer (secure)", in = ParameterIn.HEADER, schema = @Schema(type = "string", example ="passphrase")),
-            @Parameter(name = JWT_ALGORITHM, description = "The JWT signing algorithm to use", in = ParameterIn.HEADER, schema = @Schema(type = "string" ,allowableValues = {"password","HS256","HS384","HS512","RS256","RS384","RS512"}, defaultValue = TokenIssuerService.DEFAULT_ALGORITHM)),
-            })
-
-    @GetMapping(value = "/issuer/keys.pem", produces = {"application/x-pem-file"})
-    /**
-     * Returns the signing keys for the specified issuer as a downloadable PEM file.
-     *
-     * <p>Identical to {@link #getGetIssuerKeys} but sets the response content-type to
-     * {@code application/x-pem-file} so browsers prompt a file download. Header values take
-     * precedence over query-string parameters.</p>
-     *
-     * @param request    the incoming HTTP request, used to read JWT headers
-     * @param response   the HTTP response, used to set JWT output headers
-     * @param issuer     the issuer name (query param; overridden by header)
-     * @param passphrase the issuer passphrase (query param; overridden by header)
-     * @param algorithm  the algorithm that was used to generate the key pair (query param; overridden by header)
-     * @return the PEM-encoded public (and private where applicable) key string
-     * @throws Exception if the issuer passphrase is invalid or key export fails
-     */
-    public String getIssuerKeysFile(HttpServletRequest request, HttpServletResponse response,
-                          @RequestParam(required = false, name = "issuer") String issuer,
-                          @RequestParam(required = false, name = "passphrase") String passphrase,
-                          @RequestParam(required = false, name = "algorithm") String algorithm
-
-    ) throws Exception {
-        return this.getIssuerKeys(request,response,issuer,passphrase,algorithm);
-    }
-
-    /**
-     * Issues a signed JWT. Request headers take precedence over query parameters.
-     *
-     * @param request     the incoming HTTP request, used to read JWT headers
-     * @param response    the HTTP response, used to set JWT output headers
-     * @param issuer      the {@code iss} claim value; header {@code JWT_ISSUER} takes precedence
-     * @param passphrase  the issuer passphrase; header {@code JWT_ISSUER_PASSPHRASE} takes precedence
-     * @param algorithm   the signing algorithm; header {@code JWT_ALGORITHM} takes precedence
-     * @param content     optional raw payload content; header {@code JWT_CONTENT} takes precedence
-     * @param contentType MIME type of the payload; header {@code JWT_CONTENT_TYPE} takes precedence
-     * @param subject     the {@code sub} claim; header {@code JWT_SUBJECT} takes precedence
-     * @param audience    the {@code aud} claim as a JSON array string; header {@code JWT_AUDIENCE} takes precedence
-     * @param id          the {@code jti} claim; header {@code JWT_ID} takes precedence
-     * @param issuedAt    the {@code iat} claim as epoch millis; header {@code JWT_ISSUED_AT} takes precedence
-     * @param expiration  the {@code exp} claim as epoch millis; header {@code JWT_EXPIRATION} takes precedence
-     * @param notBefore   the {@code nbf} claim as epoch millis; header {@code JWT_NOT_BEFORE} takes precedence
-     * @param claims      additional custom claims as a JSON object string; header {@code JWT_CLAIMS} takes precedence
-     * @return the signed compact JWT string
-     * @throws Exception if signing fails or the issuer passphrase is invalid
-     */
-    public String issueSignedToken (HttpServletRequest request, HttpServletResponse response, String issuer, String passphrase, String algorithm, String content, String contentType, String subject, String audience, String id, String issuedAt, String expiration, String notBefore, String claims) throws Exception {
-        String issuerName = headerOrParameter(request, JWT_ISSUER, issuer);
-        String issuerPassphrase = headerOrParameter(request, JWT_ISSUER_PASSPHRASE, passphrase);
-        String signingAlgorithm = headerOrParameter(request, JWT_ALGORITHM, algorithm);
-        return withRequestContext(response, getHeaders(request), () -> {
+            @Parameter(name = JWT_ISSUER, description = "Issuer name. Overrides the body", in = ParameterIn.HEADER, schema = @Schema(type = "string", example = "Some Issuer Pty Ltd")),
+            @Parameter(name = JWT_ISSUER_PASSPHRASE, description = "Issuer passphrase. Overrides the body", in = ParameterIn.HEADER, schema = @Schema(type = "string", example = "passphrase")),
+            @Parameter(name = JWT_ALGORITHM, description = "JWT algorithm. Overrides the body", in = ParameterIn.HEADER, schema = @Schema(type = "string", allowableValues = {"none", "HS256", "HS384", "HS512", "RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512"}, defaultValue = TokenIssuerService.DEFAULT_ALGORITHM)),
+            @Parameter(name = JWT_CONTENT, description = "Payload to sign in place of claims", in = ParameterIn.HEADER, schema = @Schema(type = "string", example = "some content")),
+            @Parameter(name = JWT_CONTENT_TYPE, description = "MIME type of the payload", in = ParameterIn.HEADER, schema = @Schema(type = "string", example = "text/plain")),
+            @Parameter(name = JWT_SUBJECT, description = "The sub claim", in = ParameterIn.HEADER, schema = @Schema(type = "string", example = "username")),
+            @Parameter(name = JWT_AUDIENCE, description = "The aud claim, as a JSON list", in = ParameterIn.HEADER, schema = @Schema(type = "string", example = "[\"https://myapi.company.com\"]")),
+            @Parameter(name = JWT_ID, description = "The jti claim", in = ParameterIn.HEADER, schema = @Schema(type = "string", example = "guid")),
+            @Parameter(name = JWT_ISSUED_AT, description = "The iat claim in epoch milliseconds", in = ParameterIn.HEADER, schema = @Schema(type = "string", example = "0")),
+            @Parameter(name = JWT_EXPIRATION, description = "The exp claim in epoch milliseconds", in = ParameterIn.HEADER, schema = @Schema(type = "string", example = "4102403760000")),
+            @Parameter(name = JWT_NOT_BEFORE, description = "The nbf claim in epoch milliseconds", in = ParameterIn.HEADER, schema = @Schema(type = "string", example = "0")),
+            @Parameter(name = JWT_CLAIMS, description = "Other claims, as a JSON map", in = ParameterIn.HEADER, schema = @Schema(type = "string", example = "{\"scope\":\"read_things\"}"))})
+    @PostMapping(value = "/issue", produces = {"application/json", "text/plain"})
+    public String issue(HttpServletRequest request, HttpServletResponse response,
+                        @RequestBody(required = false) IssueRequest body) throws Exception {
+        var input = body != null ? body
+                : new IssueRequest(null, null, null, null, null, null, null, null, null, null, null, null);
+        String issuer = headerOrParameter(request, JWT_ISSUER, input.issuer());
+        String passphrase = headerOrParameter(request, JWT_ISSUER_PASSPHRASE, input.passphrase());
+        String algorithm = headerOrParameter(request, JWT_ALGORITHM, input.algorithm());
+        String contentType = headerOrParameter(request, JWT_CONTENT_TYPE, input.contentType());
+        String token = withRequestContext(response, getHeaders(request), () -> {
             Map<String, Object> issued;
-            String selectedContentType = headerOrParameter(request, JWT_CONTENT_TYPE, contentType);
-            if (StringUtils.isNotEmpty(selectedContentType)) {
-                issued = tokenIssuerService.issueToken(issuerName, issuerPassphrase, signingAlgorithm,
-                        headerOrParameter(request, JWT_CONTENT, content), selectedContentType);
+            if (StringUtils.isNotEmpty(contentType)) {
+                issued = tokenIssuerService.issueToken(issuer, passphrase, algorithm,
+                        headerOrParameter(request, JWT_CONTENT, input.content()), contentType);
             } else {
-                List<String> audiences = optionalJson(headerOrParameter(request, JWT_AUDIENCE, audience), new TypeReference<>() {});
-                Map<String, Object> customClaims = optionalJson(headerOrParameter(request, JWT_CLAIMS, claims), new TypeReference<>() {});
-                issued = tokenIssuerService.issueToken(issuerName, issuerPassphrase, signingAlgorithm,
-                        headerOrParameter(request, JWT_SUBJECT, subject), audiences, headerOrParameter(request, JWT_ID, id),
-                        timestamp(headerOrParameter(request, JWT_ISSUED_AT, issuedAt)),
-                        timestamp(headerOrParameter(request, JWT_EXPIRATION, expiration)),
-                        timestamp(headerOrParameter(request, JWT_NOT_BEFORE, notBefore)), customClaims);
+                issued = tokenIssuerService.issueToken(issuer, passphrase, algorithm,
+                        headerOrParameter(request, JWT_SUBJECT, input.subject()),
+                        jsonHeader(request, JWT_AUDIENCE, input.audience(), new TypeReference<>() {}),
+                        headerOrParameter(request, JWT_ID, input.id()),
+                        timestampHeader(request, JWT_ISSUED_AT, input.issuedAt()),
+                        timestampHeader(request, JWT_EXPIRATION, input.expiration()),
+                        timestampHeader(request, JWT_NOT_BEFORE, input.notBefore()),
+                        jsonHeader(request, JWT_CLAIMS, input.claims(), new TypeReference<>() {}));
                 response.setHeader(JWT_CLAIMS, toJson(((JwtBuilder) issued.get("jwtBuilder")).claims()));
             }
             response.setHeader(JWT_HEADER, toJson(((JwtBuilder) issued.get("jwtBuilder")).header()));
             return (String) issued.get("token");
         });
+        return formatResponseContent(request, response, token);
     }
 
     /**
-     * Verifies and parses a signed JWT's claims. Request headers take precedence over query parameters.
+     * Verifies a token and returns its contents. A {@code x-chth-jwt-*} header overrides the
+     * matching body field.
      *
-     * @param request    the incoming HTTP request, used to read JWT headers
-     * @param response   the HTTP response, used to set JWT output headers
-     * @param issuer     the {@code iss} claim value; header {@code JWT_ISSUER} takes precedence
-     * @param passphrase the issuer passphrase; header {@code JWT_ISSUER_PASSPHRASE} takes precedence
-     * @param algorithm  the signing algorithm; header {@code JWT_ALGORITHM} takes precedence
-     * @param token      the compact JWT string to verify; header {@code JWT_TOKEN} takes precedence
-     * @return a map containing the verified JWT header, payload claims, and digest
-     * @throws Exception if verification fails, the token is expired, or parsing fails
+     * @param request incoming HTTP request
+     * @param response response to receive the verified token as a header
+     * @param body token to verify, or null when every value comes from headers
+     * @return the token's header, claims and digest
+     * @throws Exception if the token is malformed, expired, or fails verification
      */
-    public Object getSignedClaims (HttpServletRequest request, HttpServletResponse response, String issuer, String passphrase, String algorithm, String token) throws Exception {
-        String issuerName = headerOrParameter(request, JWT_ISSUER, issuer);
-        String issuerPassphrase = headerOrParameter(request, JWT_ISSUER_PASSPHRASE, passphrase);
-        String signingAlgorithm = headerOrParameter(request, JWT_ALGORITHM, algorithm);
-        String compactToken = headerOrParameter(request, JWT_TOKEN, token);
+    @Operation(summary = "Verify a JSON Web Token",
+            description = "Verifies a token with the named algorithm and returns its header, claims and digest.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "The verified header, claims and digest"),
+            @ApiResponse(responseCode = "400", description = "The algorithm is unknown, or the token is malformed or has no claims", content = {@Content(mediaType = "text/plain", schema = @Schema(type = "string"))}),
+            @ApiResponse(responseCode = "401", description = "The issuer passphrase or signature is invalid, or the token uses another algorithm", content = {@Content(mediaType = "text/plain", schema = @Schema(type = "string"))}),
+            @ApiResponse(responseCode = "403", description = "The token has expired or is not yet valid", content = {@Content(mediaType = "text/plain", schema = @Schema(type = "string"))})})
+    @Parameters({
+            @Parameter(name = JWT_ISSUER, description = "Issuer name. Overrides the body", in = ParameterIn.HEADER, schema = @Schema(type = "string", example = "Some Issuer Pty Ltd")),
+            @Parameter(name = JWT_ISSUER_PASSPHRASE, description = "Issuer passphrase. Overrides the body", in = ParameterIn.HEADER, schema = @Schema(type = "string", example = "passphrase")),
+            @Parameter(name = JWT_ALGORITHM, description = "JWT algorithm. Overrides the body", in = ParameterIn.HEADER, schema = @Schema(type = "string", allowableValues = {"none", "HS256", "HS384", "HS512", "RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512"}, defaultValue = TokenIssuerService.DEFAULT_ALGORITHM)),
+            @Parameter(name = JWT_TOKEN, description = "Token to verify. Overrides the body", in = ParameterIn.HEADER, schema = @Schema(type = "string"))})
+    @PostMapping(value = "/verify", produces = {"application/json", "text/plain"})
+    public Object verify(HttpServletRequest request, HttpServletResponse response,
+                         @RequestBody(required = false) VerifyRequest body) throws Exception {
+        var input = body != null ? body : new VerifyRequest(null, null, null, null);
         return withRequestContext(response, getHeaders(request), () -> {
-            Object verified = tokenIssuerService.getIssuedClaims(issuerName, issuerPassphrase, signingAlgorithm, compactToken);
+            Object verified = tokenIssuerService.getIssuedClaims(
+                    headerOrParameter(request, JWT_ISSUER, input.issuer()),
+                    headerOrParameter(request, JWT_ISSUER_PASSPHRASE, input.passphrase()),
+                    headerOrParameter(request, JWT_ALGORITHM, input.algorithm()),
+                    headerOrParameter(request, JWT_TOKEN, input.token()));
             response.setHeader(JWT_CLAIMS, toJson(verified));
             return verified;
         });
     }
 
     /**
-     * Retrieves the issuer's signing keys. Request headers take precedence over query parameters.
+     * Exports an issuer's keys as PEM: the public key, and the private key only when asked for.
+     * A {@code x-chth-jwt-*} header overrides the matching body field.
      *
-     * @param request    the incoming HTTP request, used to read JWT headers
-     * @param response   the HTTP response, used to set JWT output headers
-     * @param issuer     the issuer name; header {@code JWT_ISSUER} takes precedence
-     * @param passphrase the issuer passphrase; header {@code JWT_ISSUER_PASSPHRASE} takes precedence
-     * @param algorithm  the algorithm identifying which key pair to export; header {@code JWT_ALGORITHM} takes precedence
-     * @return the PEM-encoded public (and private where applicable) key string
-     * @throws Exception if the issuer passphrase is invalid or key export fails
+     * @param request incoming HTTP request
+     * @param response response to receive the content type
+     * @param body keys to export, or null when every value comes from headers
+     * @return the PEM-encoded keys, as a PEM file or formatted for the response content type
+     * @throws Exception if the issuer's passphrase is wrong or the algorithm has no key to export
      */
-    public String getIssuerKeys (HttpServletRequest request, HttpServletResponse response, String issuer, String passphrase, String algorithm) throws Exception {
-        String issuerName = headerOrParameter(request, JWT_ISSUER, issuer);
-        String issuerPassphrase = headerOrParameter(request, JWT_ISSUER_PASSPHRASE, passphrase);
-        String signingAlgorithm = headerOrParameter(request, JWT_ALGORITHM, algorithm);
-        return withRequestContext(response, getHeaders(request),
-                () -> tokenIssuerService.getIssuerKeys(issuerName, issuerPassphrase, signingAlgorithm, false));
+    @Operation(summary = "Export an issuer's keys",
+            description = "Exports the issuer's public key as PEM. The private key, or an HMAC secret, is included only when asked for.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "The PEM-encoded keys"),
+            @ApiResponse(responseCode = "400", description = "The algorithm is unknown or has no public key", content = {@Content(mediaType = "text/plain", schema = @Schema(type = "string"))}),
+            @ApiResponse(responseCode = "401", description = "The issuer passphrase is invalid", content = {@Content(mediaType = "text/plain", schema = @Schema(type = "string"))})})
+    @Parameters({
+            @Parameter(name = JWT_ISSUER, description = "Issuer name. Overrides the body", in = ParameterIn.HEADER, schema = @Schema(type = "string", example = "Some Issuer Pty Ltd")),
+            @Parameter(name = JWT_ISSUER_PASSPHRASE, description = "Issuer passphrase. Overrides the body", in = ParameterIn.HEADER, schema = @Schema(type = "string", example = "passphrase")),
+            @Parameter(name = JWT_ALGORITHM, description = "JWT algorithm. Overrides the body", in = ParameterIn.HEADER, schema = @Schema(type = "string", allowableValues = {"none", "HS256", "HS384", "HS512", "RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512"}, defaultValue = TokenIssuerService.DEFAULT_ALGORITHM)),
+            @Parameter(name = JWT_INCLUDE_PRIVATE, description = "Whether to include the private key. Overrides the body", in = ParameterIn.HEADER, schema = @Schema(type = "string", example = "false"))})
+    @PostMapping(value = "/keys", produces = {"application/json", "text/plain", PEM_FILE})
+    public String keys(HttpServletRequest request, HttpServletResponse response,
+                       @RequestBody(required = false) KeysRequest body) throws Exception {
+        var input = body != null ? body : new KeysRequest(null, null, null, false);
+        String pem = withRequestContext(response, getHeaders(request), () -> tokenIssuerService.getIssuerKeys(
+                headerOrParameter(request, JWT_ISSUER, input.issuer()),
+                headerOrParameter(request, JWT_ISSUER_PASSPHRASE, input.passphrase()),
+                headerOrParameter(request, JWT_ALGORITHM, input.algorithm()),
+                Boolean.parseBoolean(headerOrParameter(request, JWT_INCLUDE_PRIVATE, String.valueOf(input.includePrivate())))));
+        if (StringUtils.contains(request.getHeader(HttpHeaders.ACCEPT), PEM_FILE)) {
+            response.setHeader(HttpHeaders.CONTENT_TYPE, PEM_FILE);
+        }
+        return formatResponseContent(request, response, pem);
     }
 
-    /**
-     * Deserialises optional JSON using the supplied Jackson type, including its generic arguments.
-     *
-     * @param <T> decoded value type
-     * @param json JSON text, possibly null or empty
-     * @param type target type
-     * @return the decoded value, or null for missing input
-     */
-    private <T> T optionalJson(String json, TypeReference<T> type) {
-        return StringUtils.isEmpty(json) ? null : objectMapper.readValue(json, type);
+    private <T> T jsonHeader(HttpServletRequest request, String header, T bodyValue, TypeReference<T> type) {
+        String json = request.getHeader(header);
+        if (json == null) return bodyValue;
+        return json.isEmpty() ? null : objectMapper.readValue(json, type);
     }
 
-    /**
-     * Parses a JWT timestamp supplied as a decimal number.
-     *
-     * @param value timestamp text or null
-     * @return the parsed timestamp, or null for absent input
-     * @throws NumberFormatException if the supplied text cannot be parsed as a long
-     */
-    private Long timestamp(String value) {
-        return value == null ? null : Long.valueOf(value);
+    private Long timestampHeader(HttpServletRequest request, String header, Long bodyValue) {
+        String value = request.getHeader(header);
+        return value == null ? bodyValue : Long.valueOf(value);
     }
 }

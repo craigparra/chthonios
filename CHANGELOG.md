@@ -13,6 +13,9 @@ and every push to `main` publishes an `unstable` Docker image.
 
 ### Added
 
+- The JWT service can issue and verify unsigned tokens with the `none` algorithm, only when a request
+  asks for it by name. IAM never issues an unsigned token or accepts one as a credential.
+
 - The `http` Spring profile lets SDK clients send request/reply messages over HTTP. Cache,
   datastore, encryption, IAC, IAM and JWT accept peer POSTs at their service base paths.
   Set `chthonios.service.http.url` for a shared host (default `http://localhost:8080`) or
@@ -131,6 +134,22 @@ ends that branch because `boundedObject` is false.
   run after SQL pagination. [Policy examples and list semantics](docs/list-expansion.md)
 
 ### Changed
+
+- **Breaking JWT API change.** Parameters move from the query string to a JSON body, and query
+  parameters are now ignored. `x-chth-jwt-*` headers still work and override the body.
+
+  | Before | Now |
+  | --- | --- |
+  | `GET /signed/token` | `POST /issue` |
+  | `GET /signed/claims` | `POST /verify` |
+  | `GET /issuer/keys`, `GET /issuer/keys.pem` | `POST /keys`, with `Accept: application/x-pem-file` for a PEM file |
+
+  `audience` is now a JSON list, `claims` a JSON object, and times are numbers in epoch milliseconds.
+  Message clients must send `x-chth-jwt-operation: issue`, `verify` or `keys`. Java callers of the
+  `Jwt` SDK use `issue`, `verify` and `keys`. Deploy the JWT, IAM and policy services together.
+- JWT key export returns only the public key. To include the private key, set `includePrivate` and
+  give the issuer's passphrase. HMAC algorithms have no public key, so exporting one without
+  `includePrivate` returns HTTP 400.
 
 - **Breaking IAC API change.** Replace `POST /apply` with `POST /resources` under the configured
   IAC base path. For children, replace `/-/apply` with `/-/resources` under the parent resource.
@@ -273,6 +292,13 @@ ends that branch because `boundedObject` is false.
 
 ### Fixed
 
+- JWT algorithms now use the key and signature they name. RS256, RS384, RS512, PS256, PS384, PS512,
+  ES256, ES384, ES512 and HS512 were all signed with HS256. **Tokens issued under those names no
+  longer verify and must be issued again.** HS256 and HS384 tokens are unaffected. Unknown algorithm
+  names return HTTP 400 in place of a token signed with RSA, and so does a malformed token.
+- IAM returns HTTP 400 when a caller asks for a signing algorithm other than its configured one.
+  It used to accept any name.
+
 - A resource created, changed or deleted through IAC now takes effect on that instance before the request returns.
   Using a new CustomResourceDefinition straight away could fail with `Could not find Resource subclass or CRD` or a
   `NullPointerException`, and a new ResourceIndexPolicy could index with the version it replaced. Other instances
@@ -338,6 +364,9 @@ ends that branch because `boundedObject` is false.
   reach another document's stored content.
 
 ### Security
+
+- The JWT key export labelled `PUBLIC KEY` contained the private key. If an RS, PS or ES export was
+  given to anyone, treat that issuer's keys as exposed and change its passphrase.
 
 - Role and RoleBinding changes now reach every instance. The operators that refresh the RBAC cache listened for the
   wrong API version, so other instances kept the old permissions, including deleted bindings, until they restarted.

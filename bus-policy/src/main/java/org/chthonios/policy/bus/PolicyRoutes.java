@@ -177,7 +177,7 @@ public class PolicyRoutes extends AbstractProcessor {
                 jwtValidationService.validateToken(rawToken);
                 exchange.getMessage().setHeader(IAM_TOKEN, rawToken);
             } else {
-                this.jwt.getSignedClaims(reservedIssuerName, reservedIssuerSecret, reservedIssuerAlgorithm, rawToken).getBody();
+                this.jwt.verify(reservedIssuerName, reservedIssuerSecret, reservedIssuerAlgorithm, rawToken).getBody();
             }
         }
     }

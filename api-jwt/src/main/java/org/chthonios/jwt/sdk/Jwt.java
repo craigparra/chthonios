@@ -12,8 +12,8 @@ import static org.chthonios.core.conf.Properties.JWT_QUEUE_URI_SDK;
 /**
  * SDK client for the Chthonios JSON Web Token (JWT) service.
  *
- * <p>Provides programmatic access to three JWT bus operations: issuing a signed token,
- * retrieving the verified claims of a signed token, and exporting an issuer's signing keys.
+ * <p>Provides programmatic access to three JWT bus operations: issuing a token,
+ * verifying a token and returning its claims, and exporting an issuer's keys.
  * Each method constructs a {@link RemoteExchange}, populates the appropriate JWT headers,
  * and dispatches over JMS via the inherited {@code request} method. Responses are returned
  * as typed {@link RemoteExchange} wrappers so callers can inspect both the body and
@@ -42,7 +42,7 @@ public class Jwt extends AbstractClient {
      *
      * @param issuer      the {@code iss} claim value
      * @param passphrase  the issuer passphrase used to authenticate and reserve the issuer
-     * @param algorithm   the signing algorithm (e.g. {@code RS256}, {@code HS256})
+     * @param algorithm   the signing algorithm (e.g. {@code RS256}, {@code HS256}), or {@code none} for an unsigned token
      * @param content     optional raw payload content used when {@code contentType} is set
      * @param contentType MIME type of the raw payload; when set, standard claims are not used
      * @param subject     the {@code sub} claim value
@@ -55,7 +55,7 @@ public class Jwt extends AbstractClient {
      * @return a {@link RemoteExchange} whose body contains the signed compact JWT string
      * @throws Exception if the issuer passphrase is invalid or signing fails
      */
-    public RemoteExchange<String> issueSignedToken (String issuer, String passphrase, String algorithm, String content, String contentType, String subject, String audience, String id, String issuedAt, String expiration, String notBefore, String claims) throws Exception {
+    public RemoteExchange<String> issue(String issuer, String passphrase, String algorithm, String content, String contentType, String subject, String audience, String id, String issuedAt, String expiration, String notBefore, String claims) throws Exception {
         RemoteExchange<String> remoteExchange = new RemoteExchange<String>();
         remoteExchange.setHeader(JWT_ALGORITHM, algorithm);
         remoteExchange.setHeader(JWT_AUDIENCE, audience);
@@ -67,7 +67,7 @@ public class Jwt extends AbstractClient {
         remoteExchange.setHeader(JWT_ISSUED_AT, issuedAt);
         remoteExchange.setHeader(JWT_ISSUER, issuer);
         remoteExchange.setHeader(JWT_ISSUER_PASSPHRASE, passphrase);
-        remoteExchange.setHeader(JWT_OPERATION, JWT_OPERATION_ISSUE_SIGNED_TOKEN);
+        remoteExchange.setHeader(JWT_OPERATION, JWT_OPERATION_ISSUE);
         remoteExchange.setHeader(JWT_NOT_BEFORE, notBefore);
         remoteExchange.setHeader(JWT_SUBJECT, subject);
         return request(remoteExchange, new RemoteExchange<String>(), new TypeReference<String>() {});
@@ -83,9 +83,9 @@ public class Jwt extends AbstractClient {
      * @return a {@link RemoteExchange} whose body is a map containing the JWT header, payload claims, and digest
      * @throws Exception if the token signature is invalid, the token has expired, or parsing fails
      */
-    public RemoteExchange<Object> getSignedClaims (String issuer, String passphrase, String algorithm, String token) throws Exception {
+    public RemoteExchange<Object> verify(String issuer, String passphrase, String algorithm, String token) throws Exception {
         RemoteExchange<Object> remoteExchange = new RemoteExchange<Object>();
-        remoteExchange.setHeader(JWT_OPERATION, JWT_OPERATION_GET_SIGNED_CLAIMS);
+        remoteExchange.setHeader(JWT_OPERATION, JWT_OPERATION_VERIFY);
         remoteExchange.setHeader(JWT_ISSUER, issuer);
         remoteExchange.setHeader(JWT_ISSUER_PASSPHRASE, passphrase);
         remoteExchange.setHeader(JWT_ALGORITHM, algorithm);
@@ -94,20 +94,22 @@ public class Jwt extends AbstractClient {
     }
 
     /**
-     * Retrieves the PEM-encoded signing keys for the specified issuer and algorithm.
+     * Exports an issuer's keys as PEM: the public key, and the private key only when asked for.
      *
      * @param issuer     the issuer name
-     * @param passphrase the issuer passphrase
+     * @param passphrase the issuer passphrase; required to export the private key
      * @param algorithm  the algorithm identifying which key pair to export
+     * @param includePrivate whether to include the private key or shared secret
      * @return a {@link RemoteExchange} whose body contains the PEM-encoded key string
      * @throws Exception if the issuer passphrase is invalid or key export fails
      */
-    public RemoteExchange<String> getIssuerKeys (String issuer, String passphrase, String algorithm) throws Exception {
+    public RemoteExchange<String> keys(String issuer, String passphrase, String algorithm, boolean includePrivate) throws Exception {
         RemoteExchange<String> remoteExchange = new RemoteExchange<String>();
-        remoteExchange.setHeader(JWT_OPERATION, JWT_OPERATION_GET_ISSUER_KEYS);
+        remoteExchange.setHeader(JWT_OPERATION, JWT_OPERATION_KEYS);
         remoteExchange.setHeader(JWT_ISSUER, issuer);
         remoteExchange.setHeader(JWT_ISSUER_PASSPHRASE, passphrase);
         remoteExchange.setHeader(JWT_ALGORITHM, algorithm);
+        remoteExchange.setHeader(JWT_INCLUDE_PRIVATE, String.valueOf(includePrivate));
         return request(remoteExchange, new RemoteExchange<String>(), new TypeReference<String>(){});
     }
 

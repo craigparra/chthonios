@@ -1,12 +1,19 @@
 package org.chthonios.jwt;
 
 import tools.jackson.databind.ObjectMapper;
+import org.chthonios.core.lang.BadRequestException;
 import org.chthonios.core.lang.InvalidCredentialException;
+import org.chthonios.core.lang.RemoteException;
+import org.chthonios.jwt.model.IssueRequest;
+import org.chthonios.jwt.model.KeysRequest;
+import org.chthonios.jwt.model.VerifyRequest;
 import org.chthonios.jwt.sdk.Jwt;
 import org.chthonios.jwt.service.TokenIssuerService;
 import org.apache.commons.lang3.StringUtils;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -14,10 +21,13 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
+import java.util.List;
+import java.util.Map;
 
 import static org.chthonios.core.bus.Headers.*;
 import static org.chthonios.core.conf.Properties.*;
@@ -49,12 +59,10 @@ public class JwtTests {
      */
     @Test
     public void routeAndHttpUseTheSameSigningDefaults() throws Exception {
-        var issued = jwt.issueSignedToken("", "", "", null, null, null, null, null, null, null, null, null);
+        var issued = jwt.issue("", "", "", null, null, null, null, null, null, null, null, null);
         Assertions.assertEquals("", issued.getHeader(JWT_ISSUER));
         Assertions.assertEquals("", issued.getHeader(JWT_ALGORITHM));
-        mvc.perform(MockMvcRequestBuilders.get("/signed/claims")
-                        .param("token", issued.getBody())
-                        .param("passphrase", "default"))
+        mvc.perform(post("/verify", new VerifyRequest(null, "default", null, issued.getBody())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.payload.iss").value("default"))
                 .andExpect(jsonPath("$.header.alg").value("HS256"));
@@ -62,7 +70,7 @@ public class JwtTests {
 
     @Test
     public void simpleIssueToken () throws Exception {
-        mvc.perform(MockMvcRequestBuilders.get("/signed/token?issuer="+ISSUER)
+        mvc.perform(post("/issue", Map.of("issuer", ISSUER))
                         .accept("text/plain"))
                 .andExpect(status().isOk())
                 .andExpect(content().string("eyJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJ0ZXN0In0.iTXC25stFbVLdTV8RLgV2-lq6pX54f4rjrhDjRnefnY"));
@@ -71,7 +79,7 @@ public class JwtTests {
     @Test
     public void issueReservedToken () throws Exception {
 
-        String token = jwt.issueSignedToken(
+        String token = jwt.issue(
                 reservedIssuerName1,
                 reservedIssuerSecret1,
                 "RS256",
@@ -80,7 +88,7 @@ public class JwtTests {
                 "root",
                 "[\"service-iac-v1.dev.chthonios.org\"]",null,"0","4102403760000","0","{\"scope\":\"root\"}").getBody();//${System.currentTimeMillis()+86400000} //4102403760000 year 2100
 
-        Object parsed = jwt.getSignedClaims(
+        Object parsed = jwt.verify(
                 reservedIssuerName1,
                 reservedIssuerSecret1,
                 "RS256",
@@ -97,7 +105,7 @@ public class JwtTests {
     @Test
     public void issueReservedTokenWithComplexClaim () throws Exception {
 
-        String token = jwt.issueSignedToken(
+        String token = jwt.issue(
                 reservedIssuerName1,
                 reservedIssuerSecret1,
                 "RS256",
@@ -106,7 +114,7 @@ public class JwtTests {
                 "root",
                 "[\"service-iac-v1.dev.chthonios.org\"]",null,"0","4102403760000","0","{\"complex\": {\"nested\":\"value\"}}").getBody();//${System.currentTimeMillis()+86400000} //4102403760000 year 2100
 
-        Object parsed = jwt.getSignedClaims(
+        Object parsed = jwt.verify(
                 reservedIssuerName1,
                 reservedIssuerSecret1,
                 "RS256",
@@ -123,7 +131,7 @@ public class JwtTests {
     @Test
     public void issueAndParseExpiredToken () throws Exception {
 
-        String token = jwt.issueSignedToken(
+        String token = jwt.issue(
                 reservedIssuerName1,
                 reservedIssuerSecret1,
                 ALGORITHM,
@@ -133,7 +141,7 @@ public class JwtTests {
                 null,null,null,"0",null,null).getBody();
 
         Assertions.assertThrows( Exception.class, () ->
-                jwt.getSignedClaims(
+                jwt.verify(
                         reservedIssuerName1,
                         reservedIssuerSecret1,
                         ALGORITHM,
@@ -146,7 +154,7 @@ public class JwtTests {
     @Test
     public void issueAndParsePrematureToken () throws Exception {
 
-        String token = jwt.issueSignedToken(
+        String token = jwt.issue(
                 reservedIssuerName1,
                 reservedIssuerSecret1,
                 ALGORITHM,
@@ -156,7 +164,7 @@ public class JwtTests {
                 null,null,null, null,"4102403760000",null).getBody();
 
         Assertions.assertThrows( Exception.class, () ->
-                jwt.getSignedClaims(
+                jwt.verify(
                         reservedIssuerName1,
                         reservedIssuerSecret1,
                         ALGORITHM,
@@ -169,7 +177,7 @@ public class JwtTests {
     @Test
     public void issueAndParseTokenAtFutureIAT () throws Exception {
 
-        String token = jwt.issueSignedToken(
+        String token = jwt.issue(
                 reservedIssuerName1,
                 reservedIssuerSecret1,
                 ALGORITHM,
@@ -178,7 +186,7 @@ public class JwtTests {
                 "test",
                 null,null,"4102403760000", null,null,null).getBody();
 
-        Object parsed =  jwt.getSignedClaims(
+        Object parsed =  jwt.verify(
                         reservedIssuerName1,
                         reservedIssuerSecret1,
                         ALGORITHM,
@@ -191,11 +199,11 @@ public class JwtTests {
     @Test
     public void issueAndVerifyTokenViaMockMvc () throws Exception {
         // Issue a token via the HTTP endpoint
-        MvcResult issueResult = mvc.perform(MockMvcRequestBuilders.get("/signed/token")
-                        .param("issuer", ISSUER)
-                        .param("audience", "[\"example\"]")
-                        .param("claims", "{\"scope\":\"read\"}")
-                        .param("subject", "ignored")
+        MvcResult issueResult = mvc.perform(post("/issue", Map.of(
+                                "issuer", ISSUER,
+                                "audience", List.of("example"),
+                                "claims", Map.of("scope", "read"),
+                                "subject", "ignored"))
                         .header(JWT_SUBJECT, "reader")
                         .accept("text/plain"))
                 .andExpect(status().isOk())
@@ -205,9 +213,7 @@ public class JwtTests {
         Assertions.assertTrue(StringUtils.isNotEmpty(token), "Issued token must be non-empty");
 
         // Verify the token via the HTTP endpoint and assert the iss claim is present
-        MvcResult claimsResult = mvc.perform(MockMvcRequestBuilders.get("/signed/claims")
-                        .param("issuer", ISSUER)
-                        .param("token", token)
+        MvcResult claimsResult = mvc.perform(post("/verify", new VerifyRequest(ISSUER, null, null, token))
                         .accept("application/json"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.payload.sub").value("reader"))
@@ -230,11 +236,9 @@ public class JwtTests {
     @Test
     public void issueRawContentViaHttp() throws Exception {
         String payload = "raw content for the signed token";
-        var response = mvc.perform(MockMvcRequestBuilders.get("/signed/token")
-                        .param("content", "overridden")
+        var response = mvc.perform(post("/issue", Map.of("content", "overridden", "contentType", "text/plain"))
                         .header(JWT_CONTENT, payload)
                         .header("x-chth-test-trace", "jwt-issue")
-                        .param("contentType", "text/plain")
                         .accept("text/plain"))
                 .andExpect(status().isOk())
                 .andExpect(header().string("x-chth-test-trace", "jwt-issue"))
@@ -253,27 +257,91 @@ public class JwtTests {
      */
     @Test
     public void issuerPassphraseRequiredForKeyExport() throws Exception {
-        mvc.perform(MockMvcRequestBuilders.get("/issuer/keys.pem")
-                        .param("issuer", reservedIssuerName1)
-                        .param("passphrase", reservedIssuerSecret1)
-                        .param("algorithm", "RS256")
+        mvc.perform(post("/keys", new KeysRequest(reservedIssuerName1, reservedIssuerSecret1, "RS256", false))
                         .header(JWT_ISSUER_PASSPHRASE, "incorrect"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(header().doesNotExist(JWT_ISSUER_PASSPHRASE));
     }
 
+    /**
+     * Checks that both transports export only the public key unless the private key is asked for.
+     *
+     * @throws Exception if the key-export request cannot be processed
+     */
     @Test
-    public void getIssuerKeys () throws Exception {
-        mvc.perform(MockMvcRequestBuilders.get("/issuer/keys")
-                        .param("issuer", reservedIssuerName1)
-                        .param("passphrase", reservedIssuerSecret1)
-                        .param("algorithm", "RS256")
-                        .accept("application/json", "text/plain"))
+    public void exportsPublicKeysAsPemOrJson() throws Exception {
+        var keys = Map.of("issuer", reservedIssuerName1, "passphrase", reservedIssuerSecret1, "algorithm", "RS256");
+        String pem = mvc.perform(post("/keys", keys).accept("application/x-pem-file"))
                 .andExpect(status().isOk())
-                .andExpect(result -> {
-                    String body = result.getResponse().getContentAsString();
-                    Assertions.assertTrue(StringUtils.isNotEmpty(body), "Keys response must be non-empty");
-                });
+                .andExpect(content().contentTypeCompatibleWith("application/x-pem-file"))
+                .andReturn().getResponse().getContentAsString();
+        Assertions.assertTrue(pem.startsWith("-----BEGIN PUBLIC KEY-----"));
+        Assertions.assertFalse(pem.contains("PRIVATE"));
+        Assertions.assertEquals(pem, jwt.keys(reservedIssuerName1, reservedIssuerSecret1, "RS256", false).getBody());
+        mvc.perform(post("/keys", keys).accept("application/json"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").value(pem));
+    }
+
+    @Test
+    public void exportsThePrivateKeyOnlyWhenAskedFor() throws Exception {
+        String pem = jwt.keys(reservedIssuerName1, reservedIssuerSecret1, "RS256", true).getBody();
+        Assertions.assertTrue(pem.startsWith("-----BEGIN PRIVATE KEY-----"));
+        mvc.perform(post("/keys", new KeysRequest(reservedIssuerName1, reservedIssuerSecret1, "RS256", true))
+                        .accept("application/x-pem-file"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(pem));
+    }
+
+    @Test
+    public void ignoresAPassphraseInTheQueryString() throws Exception {
+        mvc.perform(post("/issue", Map.of("issuer", reservedIssuerName1)).queryParam("passphrase", reservedIssuerSecret1))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    public void issuesFromHeadersAlone() throws Exception {
+        mvc.perform(MockMvcRequestBuilders.post("/issue").header(JWT_ISSUER, ISSUER).accept("text/plain"))
+                .andExpect(status().isOk())
+                .andExpect(content().string("eyJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJ0ZXN0In0.iTXC25stFbVLdTV8RLgV2-lq6pX54f4rjrhDjRnefnY"));
+    }
+
+    @Test
+    public void refusesAnUnknownAlgorithmOverHttpAndBus() throws Exception {
+        mvc.perform(post("/issue", Map.of("algorithm", "RSA256")))
+                .andExpect(status().isBadRequest());
+        var error = Assertions.assertThrows(RemoteException.class,
+                () -> jwt.issue(ISSUER, null, "RSA256", null, null, null, null, null, null, null, null, null));
+        Assertions.assertEquals(BadRequestException.class.getName(), error.getRemoteExceptionName());
+    }
+
+    @Test
+    public void refusesAnUnsignedTokenUnlessNoneIsAskedFor() throws Exception {
+        String token = jwt.issue(ISSUER, null, "none", null, null, "reader", null, null, null, null, null, null).getBody();
+        mvc.perform(post("/verify", new VerifyRequest(ISSUER, null, null, token)))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(post("/verify", new VerifyRequest(ISSUER, null, "none", token)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.payload.sub").value("reader"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/signed/token", "/signed/claims", "/issuer/keys", "/issuer/keys.pem"})
+    public void oldPathsAreGone(String path) throws Exception {
+        mvc.perform(MockMvcRequestBuilders.get(path)).andExpect(status().isNotFound());
+    }
+
+    /**
+     * Checks that a logged request does not reveal its credentials.
+     */
+    @Test
+    public void requestsDoNotPrintCredentials() {
+        for (var request : List.of(
+                new IssueRequest(ISSUER, "hidden", null, null, null, null, null, null, null, null, null, null),
+                new VerifyRequest(ISSUER, "hidden", null, "hidden"),
+                new KeysRequest(ISSUER, "hidden", null, false))) {
+            Assertions.assertFalse(request.toString().contains("hidden"));
+        }
     }
 
     @Test
@@ -282,7 +350,7 @@ public class JwtTests {
         String customIssuer = "custom-issuer";
 
         // Issue token with custom HS256 passphrase via SDK
-        String token = jwt.issueSignedToken(
+        String token = jwt.issue(
                 customIssuer,
                 customPassphrase,
                 "HS256",
@@ -292,7 +360,7 @@ public class JwtTests {
         Assertions.assertTrue(StringUtils.isNotEmpty(token), "Token with custom passphrase must be non-empty");
 
         // Verify the token using the same custom passphrase
-        Object parsed = jwt.getSignedClaims(
+        Object parsed = jwt.verify(
                 customIssuer,
                 customPassphrase,
                 "HS256",
@@ -312,5 +380,11 @@ public class JwtTests {
         var error = Assertions.assertThrows(InvalidCredentialException.class,
                 () -> tokenIssuerService.getIssuerKeys("unreserved", "", "RS256", true));
         Assertions.assertEquals("Give the issuer's passphrase to export its private key.", error.getMessage());
+    }
+
+    private MockHttpServletRequestBuilder post(String path, Object body) {
+        return MockMvcRequestBuilders.post(path)
+                .contentType("application/json")
+                .content(new ObjectMapper().writeValueAsString(body));
     }
 }
