@@ -21,9 +21,6 @@ import java.util.Set;
  */
 public class AccessService {
 
-    /** The group every user is in as far as grants go. It is never listed as one of a user's groups. */
-    static final String AUTHENTICATED = "system:authenticated";
-
     private static final String INVALID_TARGET = "invalid_target";
 
     private final GroupService groups;
@@ -37,6 +34,7 @@ public class AccessService {
 
     /**
      * Everything granted to the user, to their groups and to {@code system:authenticated}.
+     * It does not check that the user exists: the caller must find the user in the realm's chain first.
      *
      * @param realm    the realm
      * @param username the user, whatever the capitals
@@ -45,7 +43,7 @@ public class AccessService {
      */
     public List<Grant> granted(Realm realm, String username) {
         Set<String> all = new HashSet<>(groups.groups(realm, username));
-        all.add(AUTHENTICATED);
+        all.add(GroupService.AUTHENTICATED);
         Set<String> immutable = Set.copyOf(all);
         List<Grant> result = new ArrayList<>();
         for (RealmStore store : realm.stores()) {
@@ -56,6 +54,7 @@ public class AccessService {
 
     /**
      * What was both asked for and granted to the user.
+     * It does not check that the user exists: the caller must find the user in the realm's chain first.
      *
      * @param realm     the realm
      * @param username  the user
@@ -72,6 +71,7 @@ public class AccessService {
     /**
      * What a client may get for a user: the user's grants, kept only for the client's audiences and cut to the
      * client's scopes, then the request applied. A client with no audiences or scopes gets nothing for them.
+     * It does not check that the user exists: the caller must find the user in the realm's chain first.
      *
      * @param realm     the realm
      * @param username  the user

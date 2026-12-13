@@ -9,6 +9,7 @@ import org.chthonios.iam.realm.access.RealmStore;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
@@ -149,6 +150,102 @@ class GroupServiceTest {
         assertFalse(small.groups(realm, "a").isEmpty());
     }
 
+    @Test
+    void concurrentCallersOfAFailingSourceShareOneLookupAndAllFail() throws Exception {
+        CountDownLatch started = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        source.fail = true;
+        source.started = started;
+        source.release = release;
+        Realm realm = realm("r", source);
+
+        List<CompletableFuture<Object>> callers = new ArrayList<>();
+        callers.add(attempt(realm, "bob"));
+        assertTrue(started.await(5, TimeUnit.SECONDS));
+        for (int i = 0; i < 4; i++) {
+            callers.add(attempt(realm, "bob"));
+        }
+        Thread.sleep(300);
+        release.countDown();
+
+        Set<Throwable> seen = new HashSet<>();
+        for (CompletableFuture<Object> caller : callers) {
+            Object result = caller.get(5, TimeUnit.SECONDS);
+            assertTrue(result instanceof SourceUnavailableException, String.valueOf(result));
+            seen.add((Throwable) result);
+        }
+        assertEquals(1, source.calls.get());
+        assertEquals(5, seen.size(), "each caller gets its own exception");
+    }
+
+    @Test
+    void concurrentCallersOfASlowSourceShareOneLookupAndTheAnswer() throws Exception {
+        CountDownLatch started = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        source.groups = Set.of("staff");
+        source.started = started;
+        source.release = release;
+        Realm realm = realm("r", source);
+
+        List<CompletableFuture<Object>> callers = new ArrayList<>();
+        callers.add(attempt(realm, "bob"));
+        assertTrue(started.await(5, TimeUnit.SECONDS));
+        for (int i = 0; i < 4; i++) {
+            callers.add(attempt(realm, "bob"));
+        }
+        Thread.sleep(300);
+        release.countDown();
+
+        for (CompletableFuture<Object> caller : callers) {
+            assertEquals(Set.of("staff"), caller.get(5, TimeUnit.SECONDS));
+        }
+        assertEquals(1, source.calls.get());
+    }
+
+    @Test
+    void aCallAfterASharedFailureAsksAgain() {
+        Realm realm = realm("r", source);
+        source.fail = true;
+        assertThrows(SourceUnavailableException.class, () -> service.groups(realm, "bob"));
+        assertThrows(SourceUnavailableException.class, () -> service.groups(realm, "bob"));
+        assertEquals(2, source.calls.get());
+    }
+
+    @Test
+    void aSlowLookupForOneUserDoesNotBlockAnotherUser() throws Exception {
+        CountDownLatch started = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        source.blockUser = "bob";
+        source.started = started;
+        source.release = release;
+        Realm realm = realm("r", source);
+
+        CompletableFuture<Object> slow = attempt(realm, "bob");
+        assertTrue(started.await(5, TimeUnit.SECONDS));
+        CompletableFuture<Object> other = attempt(realm, "alice");
+        assertEquals(Set.of(), other.get(2, TimeUnit.SECONDS));
+        release.countDown();
+        slow.get(5, TimeUnit.SECONDS);
+    }
+
+    @Test
+    void neverReturnsSystemAuthenticatedEvenWhenASourceOrStoreHoldsAGroupOfThatName() {
+        source.groups = Set.of("system:authenticated", "staff");
+        Realm realm = realm("r", source, store("system:authenticated", "ops"));
+
+        assertEquals(Set.of("staff", "ops"), service.groups(realm, "bob"));
+    }
+
+    private CompletableFuture<Object> attempt(Realm realm, String user) {
+        return CompletableFuture.supplyAsync(() -> {
+            try {
+                return service.groups(realm, user);
+            } catch (RuntimeException e) {
+                return e;
+            }
+        });
+    }
+
     private static Realm realm(String name, UserSource source, RealmStore... stores) {
         return new Realm(name, "https://iam.test/realms/" + name, "RS256", PasswordForToken.EVERYONE,
                 new UserChain(List.of(source)), List.of(stores));
@@ -187,6 +284,7 @@ class GroupServiceTest {
         volatile boolean fail;
         volatile CountDownLatch started;
         volatile CountDownLatch release;
+        volatile String blockUser;
 
         @Override
         public String name() {
@@ -206,20 +304,21 @@ class GroupServiceTest {
         @Override
         public Set<String> groups(RealmUser user) {
             calls.incrementAndGet();
-            if (fail) {
-                throw new SourceUnavailableException("down");
-            }
             Set<String> answer = groups;
-            if (started != null) {
+            boolean gated = blockUser == null || blockUser.equals(user.username());
+            if (started != null && gated) {
                 started.countDown();
             }
-            CountDownLatch gate = release;
+            CountDownLatch gate = gated ? release : null;
             if (gate != null) {
                 try {
                     gate.await(5, TimeUnit.SECONDS);
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                 }
+            }
+            if (fail) {
+                throw new SourceUnavailableException("down");
             }
             return answer;
         }

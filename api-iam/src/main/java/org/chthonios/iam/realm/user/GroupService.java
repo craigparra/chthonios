@@ -10,8 +10,10 @@ import java.time.Duration;
 import java.util.HashSet;
 import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
@@ -25,7 +27,11 @@ public class GroupService {
     /** The most group names the cache holds in all, so a few users with thousands of groups cannot fill memory. */
     public static final long DEFAULT_MAX_GROUP_NAMES = 500_000;
 
+    /** The group every user is in as far as grants go. It is added for grants only and never listed. */
+    public static final String AUTHENTICATED = "system:authenticated";
+
     private final Cache<Key, Set<String>> cache;
+    private final ConcurrentMap<Key, CompletableFuture<Set<String>>> inFlight = new ConcurrentHashMap<>();
     private final ConcurrentMap<String, AtomicLong> generations = new ConcurrentHashMap<>();
 
     /**
@@ -64,7 +70,44 @@ public class GroupService {
     public Set<String> groups(Realm realm, String username) {
         long generation = generation(realm.name()).get();
         Key key = new Key(realm.name(), generation, username.toLowerCase(Locale.ROOT));
-        return cache.get(key, k -> load(realm, username));
+        Set<String> known = cache.getIfPresent(key);
+        if (known != null) {
+            return known;
+        }
+        CompletableFuture<Set<String>> mine = new CompletableFuture<>();
+        CompletableFuture<Set<String>> running = inFlight.putIfAbsent(key, mine);
+        if (running != null) {
+            return await(running, realm);
+        }
+        // The lookup runs here, outside any cache lock: a slow or failing source must not hold up other users,
+        // and callers that arrived meanwhile share this one outcome instead of repeating the lookup in turn.
+        try {
+            known = cache.getIfPresent(key);
+            if (known == null) {
+                known = load(realm, username);
+                cache.put(key, known);
+            }
+            mine.complete(known);
+            return known;
+        } catch (Throwable e) {
+            mine.completeExceptionally(e);
+            throw e;
+        } finally {
+            inFlight.remove(key, mine);
+        }
+    }
+
+    // Each waiter gets an exception of its own, with the shared failure as the cause.
+    private static Set<String> await(CompletableFuture<Set<String>> running, Realm realm) {
+        try {
+            return running.get();
+        } catch (ExecutionException e) {
+            throw new SourceUnavailableException("Groups of a user in realm " + realm.name() + " could not be read",
+                    e.getCause());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new SourceUnavailableException("Interrupted while reading groups in realm " + realm.name(), e);
+        }
     }
 
     /**
@@ -88,6 +131,7 @@ public class GroupService {
             for (RealmStore store : realm.stores()) {
                 all.addAll(store.groupsListing(username));
             }
+            all.remove(AUTHENTICATED);
             return Set.copyOf(all);
         } catch (SourceUnavailableException e) {
             throw e;
