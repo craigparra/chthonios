@@ -10,6 +10,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import javax.crypto.SecretKey;
+import java.security.Key;
 import java.util.Date;
 import java.util.Map;
 
@@ -89,5 +90,17 @@ class TokenServiceTest {
     void refusesAnExpiredUnsignedToken() throws Exception {
         var token = tokens.encode(Jwts.builder().subject("reader").expiration(new Date(0)), "secret", "none");
         assertThrows(ExpiredJwtException.class, () -> tokens.verifyClaims(token, "secret", "none"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"nonsense", "eyJhbGciOiJIUzI1NiJ9.e30.x"})
+    void refusesATokenBeforeBuildingAKeyForIt(String token) {
+        tokens.keyService = new KeyService() {
+            @Override
+            public Key getVerifyingKey(String secret, String algorithm) {
+                throw new AssertionError("A key was built for a token that could be refused without one.");
+            }
+        };
+        assertThrows(Exception.class, () -> tokens.verifyClaims(token, "secret", "RS512"));
     }
 }

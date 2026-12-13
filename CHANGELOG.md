@@ -147,6 +147,8 @@ ends that branch because `boundedObject` is false.
   `audience` is now a JSON list, `claims` a JSON object, and times are numbers in epoch milliseconds.
   Message clients must send `x-chth-jwt-operation: issue`, `verify` or `keys`. Java callers of the
   `Jwt` SDK use `issue`, `verify` and `keys`. Deploy the JWT, IAM and policy services together.
+- The JWT service keeps the 100 most recently used RSA and elliptic curve key pairs in memory, in place
+  of building them again for every request. An RS512 key took about half a second to build.
 - JWT key export returns only the public key. To include the private key, set `includePrivate` and
   give the issuer's passphrase. HMAC algorithms have no public key, so exporting one without
   `includePrivate` returns HTTP 400.

@@ -8,6 +8,7 @@ import org.bouncycastle.util.io.pem.PemObject;
 import org.bouncycastle.util.io.pem.PemWriter;
 import org.chthonios.core.lang.BadRequestException;
 import org.springframework.stereotype.Component;
+import org.springframework.util.ConcurrentLruCache;
 
 import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
@@ -31,6 +32,8 @@ public class KeyService {
     /** Name of the JWT algorithm for tokens without a signature. */
     public static final String NONE = "none";
 
+    private static final int MAX_KEY_PAIRS = 100;
+
     // Listed here because the library's registry also holds algorithms this service does not offer.
     private static final List<String> ALGORITHMS = List.of(
             NONE,
@@ -38,6 +41,10 @@ public class KeyService {
             "RS256", "RS384", "RS512",
             "PS256", "PS384", "PS512",
             "ES256", "ES384", "ES512");
+
+    // An RSA key pair can take half a second to build, so keep the recently used ones.
+    private final ConcurrentLruCache<KeyPairId, KeyPair> keyPairs =
+            new ConcurrentLruCache<>(MAX_KEY_PAIRS, this::buildKeyPair);
 
     /**
      * Finds a signing algorithm by its exact JWT name.
@@ -128,8 +135,25 @@ public class KeyService {
     }
 
     private KeyPair getKeyPair(String secret, String algorithm) throws Exception {
-        var signature = (io.jsonwebtoken.security.SignatureAlgorithm) getAlgorithm(algorithm);
-        return signature.keyPair().random(seededRandom(secret)).build();
+        getAlgorithm(algorithm); // Refuses an unknown name before the cache sees it.
+        return keyPairs.get(new KeyPairId(secret, algorithm));
+    }
+
+    private KeyPair buildKeyPair(KeyPairId id) {
+        try {
+            var signature = (io.jsonwebtoken.security.SignatureAlgorithm) getAlgorithm(id.algorithm());
+            return signature.keyPair().random(seededRandom(id.secret())).build();
+        } catch (Exception e) {
+            throw new IllegalStateException("Cannot build a key pair for " + id.algorithm() + ".", e);
+        }
+    }
+
+    private record KeyPairId(String secret, String algorithm) {
+        /** Leaves out the passphrase. */
+        @Override
+        public String toString() {
+            return "KeyPairId[algorithm=" + algorithm + "]";
+        }
     }
 
     private SecureRandom seededRandom(String secret) throws Exception {

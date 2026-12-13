@@ -130,8 +130,9 @@ public class TokenService {
      */
     public Map<String,Object> verifyClaims(String token, String secret, String algorithm) throws Exception {
         boolean unsigned = KeyService.NONE.equals(algorithm);
-        var key = unsigned ? null : this.keyService.getVerifyingKey(secret, algorithm);
+        if (!unsigned) this.keyService.getAlgorithm(algorithm);
         requireAlgorithm(token, algorithm);
+        var key = unsigned ? null : this.keyService.getVerifyingKey(secret, algorithm);
         var parser = Jwts.parser().clockSkewSeconds(this.clockSkewSeconds);
         if (unsigned) parser.unsecured();
         else if (key instanceof PublicKey publicKey) parser.verifyWith(publicKey);

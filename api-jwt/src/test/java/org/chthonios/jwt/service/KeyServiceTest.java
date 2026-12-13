@@ -97,4 +97,12 @@ class KeyServiceTest {
         assertTrue(error.getMessage().startsWith(
                 "Set some.property to a signing algorithm, not '" + algorithm + "'. Use one of: HS256, "));
     }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"RS256", "PS256", "ES256"})
+    void buildsAKeyPairOnlyOnce(String algorithm) throws Exception {
+        assertSame(keys.getSigningKey("secret", algorithm), keys.getSigningKey("secret", algorithm));
+        assertSame(keys.getVerifyingKey("secret", algorithm), keys.getVerifyingKey("secret", algorithm));
+        assertNotEquals(keys.getVerifyingKey("secret", algorithm), keys.getVerifyingKey("other", algorithm));
+    }
 }
