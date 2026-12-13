@@ -29,8 +29,8 @@ public record RealmProperties(
         @DefaultValue("5m") Duration groupsCacheTtl,
         Map<String, RealmSettings> realms) {
 
-    /** The sources a realm gets when it names none. Later stages add {@code db} and {@code ldap} here. */
-    public static final List<String> DEFAULT_SOURCES = List.of("file");
+    /** The sources a realm gets when it names none. Later stages add {@code ldap} here. */
+    public static final List<String> DEFAULT_SOURCES = List.of("file", "db");
 
     /** The signing algorithm a realm gets when it names none. */
     public static final String DEFAULT_ALGORITHM = "RS256";

@@ -40,11 +40,19 @@ public final class PasswordHashes {
      * @throws IllegalStateException when it is not a hash in one of those encodings
      */
     public static void require(String property, String owner, String stored) {
-        var matcher = stored == null ? null : ENCODED.matcher(stored);
-        Pattern shape = matcher != null && matcher.matches() ? SHAPES.get(matcher.group(1)) : null;
-        if (shape == null || !shape.matcher(matcher.group(2)).matches()) {
+        if (!isHash(stored)) {
             throw new IllegalStateException(property + ": the value for " + owner + " must be a hash written as "
                     + "{id}hash with bcrypt, argon2, scrypt or pbkdf2; plain text and other encodings are refused");
         }
+    }
+
+    /**
+     * @param stored a stored password or secret, or null
+     * @return true when it is {@code {id}hash} with bcrypt, argon2, scrypt or pbkdf2 in a shape that encoding writes
+     */
+    public static boolean isHash(String stored) {
+        var matcher = stored == null ? null : ENCODED.matcher(stored);
+        Pattern shape = matcher != null && matcher.matches() ? SHAPES.get(matcher.group(1)) : null;
+        return shape != null && shape.matcher(matcher.group(2)).matches();
     }
 }

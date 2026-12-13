@@ -3,6 +3,7 @@ package org.chthonios.iam.realm;
 import org.chthonios.iam.realm.RealmProperties.GrantSettings;
 import org.chthonios.iam.realm.RealmProperties.RealmSettings;
 import org.chthonios.iam.realm.access.RealmStore;
+import org.chthonios.iam.realm.user.DbSource;
 import org.chthonios.iam.realm.user.FileSource;
 import org.chthonios.iam.realm.user.UserChain;
 import org.chthonios.iam.realm.user.UserSource;
@@ -26,6 +27,7 @@ import java.util.regex.Pattern;
 final class RealmFactory {
 
     static final String DEFAULT_REALM = "default";
+    private static final String DB_NAME = DbSource.NAME;
     private static final String PREFIX = "chthonios.service.iam";
     private static final Pattern REALM_NAME = Pattern.compile("[a-z0-9-]+");
     private static final Set<String> ALGORITHMS = Set.of("RS256", "RS384", "RS512", "PS256", "PS384", "PS512",
@@ -67,10 +69,13 @@ final class RealmFactory {
             settings = settings.withGrants(shippedGrants());
         }
         FileSource file = new FileSource(property, settings);
+        UserSource db = database(property, name);
         List<UserSource> sources = new ArrayList<>();
         for (String source : settings.sources()) {
             if (source.equals(FileSource.NAME)) {
                 sources.add(file);
+            } else if (source.equals(DB_NAME)) {
+                sources.add(db);
             } else if (factories.containsKey(source)) {
                 sources.add(factories.get(source).create(name));
             } else {
@@ -81,7 +86,18 @@ final class RealmFactory {
         PasswordForToken passwordForToken = settings.passwordForToken() != null ? settings.passwordForToken()
                 : properties.passwordForToken();
         return new Realm(name, baseUrl + "/realms/" + name, settings.algorithm(), passwordForToken,
-                new UserChain(sources), List.<RealmStore>of(file));
+                new UserChain(sources), List.of(file, (RealmStore) db));
+    }
+
+    // The database holds groups, grants and clients for every realm whatever its sources, so the one instance built
+    // here serves both as a source and, after the file, as a store.
+    private UserSource database(String property, String realm) {
+        UserSourceFactory factory = factories.get(DB_NAME);
+        UserSource db = factory == null ? null : factory.create(realm);
+        if (!(db instanceof RealmStore)) {
+            throw new IllegalStateException(property + ": the '" + DB_NAME + "' source is missing or cannot act as a store");
+        }
+        return db;
     }
 
     private List<String> known() {

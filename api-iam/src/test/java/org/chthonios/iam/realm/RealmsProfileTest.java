@@ -5,7 +5,10 @@ import org.chthonios.iam.realm.access.Grant;
 import org.chthonios.iam.realm.user.SourceUnavailableException;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
@@ -13,8 +16,11 @@ import org.springframework.test.context.ActiveProfiles;
 import java.util.List;
 import java.util.Set;
 
+import static org.chthonios.core.conf.Components.IAM_FLYWAY_MIGRATIONS;
+import static org.chthonios.core.conf.Components.JDBC_TEMPLATE_IAM;
 import static org.chthonios.core.conf.Properties.PROFILE_IN_MEMORY;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -28,6 +34,11 @@ class RealmsProfileTest {
     private Realms realms;
     @Autowired
     private SwitchableSource switchable;
+    @Autowired
+    @Qualifier(JDBC_TEMPLATE_IAM)
+    private JdbcTemplate iamJdbc;
+    @Autowired
+    private ConfigurableApplicationContext context;
     @Value("${chthonios.service.iam.audience}")
     private String iamAudience;
 
@@ -68,5 +79,19 @@ class RealmsProfileTest {
             switchable.available(true);
         }
         assertTrue(flaky.users().find("dora").isPresent());
+    }
+
+    @Test
+    void theDatabaseStoreOfEveryRealmReadsTheMigratedTables() {
+        iamJdbc.update("insert into realm_group_members (realm, group_name, username_key) values "
+                + "('partners','db-staff','pat')");
+        assertEquals(Set.of("db-staff"), realms.find("partners").orElseThrow().stores().get(1).groupsListing("PAT"));
+        assertTrue(realms.find("default").orElseThrow().stores().get(1).groupsListing("pat").isEmpty());
+    }
+
+    @Test
+    void theDatabaseSourceIsNotBuiltBeforeTheMigrationHasRun() {
+        String[] dependsOn = context.getBeanFactory().getBeanDefinition("dbSourceFactory").getDependsOn();
+        assertArrayEquals(new String[]{IAM_FLYWAY_MIGRATIONS}, dependsOn);
     }
 }

@@ -1,6 +1,9 @@
 package org.chthonios.iam.realm;
 
+import com.zaxxer.hikari.HikariDataSource;
 import org.chthonios.iam.realm.access.Grant;
+import org.chthonios.iam.realm.user.DbSourceFactory;
+import org.chthonios.iam.realm.user.IamTestDatabase;
 import org.chthonios.iam.realm.user.RealmUser;
 import org.chthonios.iam.realm.user.UserSource;
 import org.chthonios.iam.realm.user.UserSourceFactory;
@@ -13,10 +16,12 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.boot.logging.LogLevel;
 import org.springframework.boot.logging.LoggingSystem;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.factory.PasswordEncoderFactories;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.Set;
 import java.util.stream.Stream;
 
@@ -34,9 +39,18 @@ class RealmPropertiesTest {
     private static final String REFRESH_LOGGER = "org.springframework.context.annotation.AnnotationConfigApplicationContext";
     private static final LoggingSystem LOGGING = LoggingSystem.get(RealmPropertiesTest.class.getClassLoader());
 
+    private static final HikariDataSource DATABASE = IamTestDatabase.migrated();
+
     private final ApplicationContextRunner runner = new ApplicationContextRunner()
             .withUserConfiguration(RealmsConfiguration.class)
+            .withBean("db", UserSourceFactory.class, RealmPropertiesTest::databaseFactory)
             .withPropertyValues(BASE);
+
+    // A subclass, because the real factory waits for a migration bean that these small contexts do not have.
+    private static UserSourceFactory databaseFactory() {
+        return new DbSourceFactory(new JdbcTemplate(DATABASE)) {
+        };
+    }
 
     // Every refusal below makes Spring log the failed start-up; the assertions read it from the context instead.
     @BeforeAll
@@ -47,6 +61,7 @@ class RealmPropertiesTest {
     @AfterAll
     static void restoreRefreshLogging() {
         LOGGING.setLogLevel(REFRESH_LOGGER, null);
+        DATABASE.close();
     }
 
     static Stream<Arguments> refusals() {
@@ -167,13 +182,58 @@ class RealmPropertiesTest {
     }
 
     @Test
-    void aRealmThatOmitsSourcesUsesTheDefaultListAndOnlyTheFileSourceIsInIt() {
-        assertEquals(List.of("file"), RealmProperties.DEFAULT_SOURCES);
+    void aRealmThatOmitsSourcesUsesTheDefaultList() {
+        assertEquals(List.of("file", "db"), RealmProperties.DEFAULT_SOURCES);
         runner.withPropertyValues(P + "realms.default.users[0].username=Bob",
                         P + "realms.default.users[0].password=" + HASH)
                 .run(context -> {
                     Realm realm = context.getBean(Realms.class).find("default").orElseThrow();
                     assertEquals("Bob", realm.users().find("bob").orElseThrow().username());
+                });
+    }
+
+    @Test
+    void theDatabaseStoreFollowsTheFileStoreInEveryRealmWhetherOrNotDbIsASource() {
+        new JdbcTemplate(DATABASE).update(
+                "insert into realm_group_members (realm, group_name, username_key) values ('default','dbgroup','zed')");
+        runner.withPropertyValues(P + "realms.default.sources=file", P + "realms.partners.sources=file,db")
+                .run(context -> {
+                    Realms realms = context.getBean(Realms.class);
+                    for (String name : List.of("default", "partners")) {
+                        Realm realm = realms.find(name).orElseThrow();
+                        assertEquals(2, realm.stores().size(), name);
+                        assertEquals("FileSource", realm.stores().get(0).getClass().getSimpleName());
+                        assertEquals("DbSource", realm.stores().get(1).getClass().getSimpleName());
+                    }
+                    assertEquals(Set.of("dbgroup"),
+                            realms.find("default").orElseThrow().stores().get(1).groupsListing("ZED"));
+                    assertTrue(realms.find("partners").orElseThrow().stores().get(1).groupsListing("zed").isEmpty());
+                    assertTrue(realms.find("default").orElseThrow().users().find("zed").isEmpty());
+                });
+    }
+
+    @Test
+    void oneDatabaseSourceServesEachRealmInBothRoles() {
+        AtomicInteger created = new AtomicInteger();
+        DbSourceFactory real = new DbSourceFactory(new JdbcTemplate(DATABASE));
+        UserSourceFactory counting = new UserSourceFactory() {
+            @Override
+            public String name() {
+                return real.name();
+            }
+
+            @Override
+            public UserSource create(String realm) {
+                created.incrementAndGet();
+                return real.create(realm);
+            }
+        };
+        new ApplicationContextRunner().withUserConfiguration(RealmsConfiguration.class)
+                .withBean("db", UserSourceFactory.class, () -> counting)
+                .withPropertyValues(BASE, P + "realms.partners.sources=file", P + "realms.other.sources=file,db")
+                .run(context -> {
+                    assertEquals(3, context.getBean(Realms.class).all().size());
+                    assertEquals(3, created.get());
                 });
     }
 
