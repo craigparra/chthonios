@@ -9,15 +9,21 @@ import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.web.servlet.mvc.support.DefaultHandlerExceptionResolver;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
+import java.net.Socket;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpRequest.BodyPublishers;
 import java.net.http.HttpResponse;
 import java.net.http.HttpResponse.BodyHandlers;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Set;
 
 import static org.chthonios.core.conf.Properties.PROFILE_IN_MEMORY;
 import static org.chthonios.iam.realm.oauth.OAuthCalls.basic;
@@ -36,8 +42,12 @@ class RealmSecurityTest {
     @Autowired
     private ObjectMapper json;
 
-    private HttpResponse<String> send(String path, String authorization, String form) throws Exception {
+    private HttpResponse<String> send(String path, String authorization, String form, String... headers)
+            throws Exception {
         HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path));
+        if (headers.length > 0) {
+            request.headers(headers);
+        }
         if (authorization != null) {
             request.header("Authorization", authorization);
         }
@@ -67,6 +77,55 @@ class RealmSecurityTest {
                 json.readTree(discovery.body()).get("token_endpoint").asString());
     }
 
+    @Test
+    void answersAboutTheBearerOfAToken() throws Exception {
+        var token = send("/iam/realms/default/oauth2/token", basic("bob", "bobspassword"),
+                "grant_type=client_credentials");
+        String bearer = "Bearer " + json.readTree(token.body()).get("access_token").asString();
+
+        var groups = send("/iam/realms/default/groups?subject=Bob", bearer, null);
+        assertEquals(200, groups.statusCode(), groups::body);
+        assertEquals("bob", json.readTree(groups.body()).get("subject").asString());
+        assertEquals("bob", json.readTree(send("/iam/realms/default/userinfo", bearer, null).body()).get("sub")
+                .asString());
+
+        for (String path : List.of("/iam/realms/default/groups", "/iam/realms/default/userinfo")) {
+            for (String authorization : Arrays.asList(null, "Bearer junk")) {
+                var refused = send(path, authorization, null);
+                assertEquals(401, refused.statusCode());
+                assertEquals(List.of("Bearer"), refused.headers().allValues("WWW-Authenticate"));
+                assertEquals("invalid_token", json.readTree(refused.body()).get("error").asString());
+            }
+        }
+    }
+
+    @Test
+    void aRefusalBySpringMvcIsOursToWrite() throws Exception {
+        var token = send("/iam/realms/default/oauth2/token", basic("bob", "bobspassword"),
+                "grant_type=client_credentials");
+        String bearer = "Bearer " + json.readTree(token.body()).get("access_token").asString();
+        try (CapturedLog ignored = new CapturedLog(DefaultHandlerExceptionResolver.class)) {
+            var refused = send("/iam/realms/default/groups", bearer, null, "Accept", "application/xml");
+            assertEquals(406, refused.statusCode());
+            assertEquals(Set.of("error", "error_description"),
+                    Set.copyOf(json.readTree(refused.body()).propertyNames()));
+            assertEquals("invalid_request", json.readTree(refused.body()).get("error").asString());
+        }
+    }
+
+    @Test
+    void aQueryTheServerCannotReadIsA400() throws Exception {
+        try (CapturedLog log = CapturedLog.ofFailures(); Socket socket = new Socket("localhost", port)) {
+            // Java's client refuses to send this address.
+            socket.getOutputStream().write(("GET /iam/realms/default/groups?subject=%ZZ HTTP/1.1\r\n"
+                    + "Host: localhost\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+            String reply = new String(socket.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            assertTrue(reply.startsWith("HTTP/1.1 400"), reply);
+            assertTrue(reply.contains("\"error\":\"invalid_request\""), reply);
+            assertEquals(List.of(), log.all());
+        }
+    }
+
     @ParameterizedTest
     @CsvSource({"'',/realms", "' ',/realms", "/,/realms", "//,/realms", "iam,/iam/realms", "/iam,/iam/realms",
             "iam/,/iam/realms", "/iam/,/iam/realms", "' /a/b/ ',/a/b/realms"})
@@ -77,7 +136,7 @@ class RealmSecurityTest {
     @Test
     void anythingElseUnderTheRealmsIsNotFoundWithoutAPrompt() throws Exception {
         for (String path : new String[]{"/iam/realms", "/iam/realms/default/oauth2/authorize", "/iam/realms/nope/x",
-                "/iam/realms/default/userinfo", "/iam/realms/default/oauth2/token"}) {
+                "/iam/realms/default/groups/x", "/iam/realms/default/oauth2/token"}) {
             var reply = send(path, null, null);
             assertEquals(404, reply.statusCode(), path);
             assertEquals("not_found", json.readTree(reply.body()).get("error").asString());

@@ -9,14 +9,14 @@ import org.slf4j.LoggerFactory;
 import java.util.List;
 
 /** Keeps what one class logs, at every level, and keeps it out of the test output. */
-class CapturedLog implements AutoCloseable {
+public class CapturedLog implements AutoCloseable {
 
     private final Logger logger;
     private final Level level;
     private final boolean additive;
     private final ListAppender<ILoggingEvent> events = new ListAppender<>();
 
-    CapturedLog(Class<?> source) {
+    public CapturedLog(Class<?> source) {
         logger = (Logger) LoggerFactory.getLogger(source);
         level = logger.getLevel();
         additive = logger.isAdditive();
@@ -26,11 +26,16 @@ class CapturedLog implements AutoCloseable {
         logger.addAppender(events);
     }
 
-    List<String> all() {
+    /** Keeps what the realms log when they answer 503 or 500. */
+    public static CapturedLog ofFailures() {
+        return new CapturedLog(OutageLog.class);
+    }
+
+    public List<String> all() {
         return List.copyOf(events.list).stream().map(ILoggingEvent::getFormattedMessage).toList();
     }
 
-    List<String> at(Level wanted) {
+    public List<String> at(Level wanted) {
         return List.copyOf(events.list).stream().filter(e -> e.getLevel().equals(wanted))
                 .map(ILoggingEvent::getFormattedMessage).toList();
     }

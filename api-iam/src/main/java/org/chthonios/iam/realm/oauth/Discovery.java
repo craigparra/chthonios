@@ -23,7 +23,6 @@ final class Discovery {
             ClientAuthenticationMethod.CLIENT_SECRET_POST.getValue());
 
     private static final Set<String> NOT_OFFERED = Set.of(
-            OidcProviderMetadataClaimNames.USER_INFO_ENDPOINT,
             OidcProviderMetadataClaimNames.END_SESSION_ENDPOINT,
             OidcProviderMetadataClaimNames.SCOPES_SUPPORTED,
             OidcProviderMetadataClaimNames.CODE_CHALLENGE_METHODS_SUPPORTED,
@@ -44,7 +43,8 @@ final class Discovery {
                     OidcProviderMetadataClaimNames.INTROSPECTION_ENDPOINT_AUTH_METHODS_SUPPORTED, CLIENT_AUTHENTICATION,
                     OidcProviderMetadataClaimNames.REVOCATION_ENDPOINT_AUTH_METHODS_SUPPORTED, CLIENT_AUTHENTICATION,
                     OidcProviderMetadataClaimNames.GRANT_TYPES_SUPPORTED,
-                    List.of(AuthorizationGrantType.CLIENT_CREDENTIALS.getValue()),
+                    List.of(AuthorizationGrantType.CLIENT_CREDENTIALS.getValue(),
+                            AuthorizationGrantType.TOKEN_EXCHANGE.getValue()),
                     OidcProviderMetadataClaimNames.ID_TOKEN_SIGNING_ALG_VALUES_SUPPORTED,
                     List.of(RealmContext.current().algorithm())));
         });

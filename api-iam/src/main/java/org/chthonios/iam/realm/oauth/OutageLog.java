@@ -16,7 +16,8 @@ import java.util.stream.Stream;
 
 /**
  * Says why a realm could not answer. Anyone can send requests during an outage, so the same kind of cause in the same
- * realm is a warning at most once a minute. Every outage, with its stack trace, is logged at debug level.
+ * realm is a warning at most once a minute. Every outage, with its stack trace, is logged at debug level. A fault that
+ * is not an outage is always an error.
  *
  * @since 1.0.0
  */
@@ -54,8 +55,7 @@ class OutageLog {
      * @param outage what stopped it from answering
      */
     void unavailable(String realm, SourceUnavailableException outage) {
-        List<Throwable> causes = Stream.<Throwable>iterate(outage, Objects::nonNull, Throwable::getCause)
-                .limit(MAX_CAUSES).toList();
+        List<Throwable> causes = causes(outage);
         Throwable root = causes.getLast();
         if (warned.asMap().putIfAbsent(new Key(realm, root.getClass().getName()), true) == null) {
             LOG.warn("Answered 503 for realm '{}': {}. Cause: {}", realm, safe(outage.getMessage()), describe(root));
@@ -63,6 +63,18 @@ class OutageLog {
         if (LOG.isDebugEnabled()) {
             LOG.debug("Answered 503 for realm '{}': {}", realm, trace(causes));
         }
+    }
+
+    /**
+     * @param realm the realm's name
+     * @param fault what went wrong that nothing expected
+     */
+    void failed(String realm, Throwable fault) {
+        LOG.error("Answered 500 for realm '{}': {}", realm, trace(causes(fault)));
+    }
+
+    private static List<Throwable> causes(Throwable thrown) {
+        return Stream.iterate(thrown, Objects::nonNull, Throwable::getCause).limit(MAX_CAUSES).toList();
     }
 
     // The logger would print every message in the chain as it is.

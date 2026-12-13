@@ -95,7 +95,14 @@ record SentCredentials(ClientAuthenticationMethod method, List<String> ids, List
         }
     }
 
-    private static String field(HttpServletRequest request, String name) {
+    /**
+     * @param request the request
+     * @param name    the name of a form field
+     * @return its value, or null when it was not sent
+     * @throws org.springframework.security.oauth2.core.OAuth2AuthenticationException {@code invalid_request} when it
+     *                                                                                was sent more than once
+     */
+    static String field(HttpServletRequest request, String name) {
         String[] values = request.getParameterValues(name);
         if (values != null && values.length > 1) {
             throw OAuthErrors.refused(OAuth2ErrorCodes.INVALID_REQUEST);

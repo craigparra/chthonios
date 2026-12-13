@@ -21,12 +21,20 @@ import java.util.Set;
 public class SwitchableSource implements UserSource, UserSourceFactory {
 
     private volatile boolean available = true;
+    private volatile RuntimeException fault;
 
     /**
      * @param available false to make every call fail, true to make them work again
      */
     public void available(boolean available) {
         this.available = available;
+    }
+
+    /**
+     * @param fault thrown by every call as if the source had a bug, or null to make them work again
+     */
+    public void fault(RuntimeException fault) {
+        this.fault = fault;
     }
 
     @Override
@@ -60,6 +68,9 @@ public class SwitchableSource implements UserSource, UserSourceFactory {
     }
 
     private void check() {
+        if (fault != null) {
+            throw fault;
+        }
         if (!available) {
             throw new SourceUnavailableException("The switchable source is switched off");
         }

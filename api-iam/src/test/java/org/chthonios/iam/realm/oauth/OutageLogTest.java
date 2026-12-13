@@ -90,6 +90,17 @@ class OutageLogTest {
     }
 
     @Test
+    void reportsAFaultWithItsStackTraceButNoSecret() {
+        outages.failed("default", new IllegalStateException("Broken", new SQLException("password=hunter2")));
+
+        String error = log.at(Level.ERROR).getFirst();
+        assertTrue(error.contains("'default'"), error);
+        assertTrue(error.contains("java.lang.IllegalStateException: Broken"), error);
+        assertTrue(error.contains("at " + OutageLogTest.class.getName()), error);
+        assertFalse(error.contains("hunter2"), error);
+    }
+
+    @Test
     void keepsWhatHelpsToFindTheFault() {
         outages.unavailable("default", outage(new SQLException(
                 "FATAL: password authentication failed for user \"iam_blue\"")));

@@ -15,7 +15,7 @@ import java.util.Optional;
 
 /**
  * The current realm's clients as Spring wants them. Spring also needs a client for an account that swaps its password
- * for a token, so one is made up for it. In both, the {@code id} is the subject of the tokens it gets:
+ * for a token, so one is made up for it. In each, the {@code id} is the subject of the tokens it gets:
  * {@code client:} and the client's ID, or the username. No username contains {@code :}, so the two cannot be confused.
  *
  * @since 1.0.0
@@ -24,6 +24,9 @@ class RealmClients implements RegisteredClientRepository {
 
     private static final String CLIENT_PREFIX = "client:";
     private static final String REGISTRATION = "realm-client";
+
+    // Long enough for a service to pass on at once, and too short to be worth keeping.
+    private static final Duration ACTING_TTL = Duration.ofSeconds(10);
 
     private final TokenSettings tokens;
 
@@ -63,6 +66,24 @@ class RealmClients implements RegisteredClientRepository {
     }
 
     /**
+     * @param client a client that may act for users
+     * @param user   the user it acts for
+     * @return a client whose tokens are the user's, name the client as their authorized party and last 10 seconds
+     */
+    RegisteredClient actingFor(RealmClient client, RealmUser user) {
+        return client(user.username(), client.clientId())
+                .tokenSettings(TokenSettings.builder().accessTokenTimeToLive(ACTING_TTL).build()).build();
+    }
+
+    /**
+     * @param subject the subject of a token
+     * @return whether it is a registered client rather than a user
+     */
+    static boolean isClient(String subject) {
+        return subject.startsWith(CLIENT_PREFIX);
+    }
+
+    /**
      * @param client a client that has signed in
      * @return the client as it was read from its store, or empty when it stands for an account
      */
@@ -78,7 +99,7 @@ class RealmClients implements RegisteredClientRepository {
     /** Answers for accounts too, because introspection asks for the client of any valid token. */
     @Override
     public RegisteredClient findById(String id) {
-        return client(id, id.startsWith(CLIENT_PREFIX) ? id.substring(CLIENT_PREFIX.length()) : id).build();
+        return client(id, isClient(id) ? id.substring(CLIENT_PREFIX.length()) : id).build();
     }
 
     /** Does nothing: clients are changed in their stores. */

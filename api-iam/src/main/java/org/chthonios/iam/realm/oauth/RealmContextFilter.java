@@ -5,6 +5,7 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpServletResponseWrapper;
 import org.chthonios.iam.realm.Realm;
 import org.chthonios.iam.realm.RealmContext;
 import org.chthonios.iam.realm.Realms;
@@ -13,6 +14,7 @@ import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
 import org.springframework.security.oauth2.server.authorization.context.AuthorizationServerContext;
 import org.springframework.security.oauth2.server.authorization.context.AuthorizationServerContextHolder;
 import org.springframework.security.oauth2.server.authorization.settings.AuthorizationServerSettings;
+import org.springframework.security.web.firewall.RequestRejectedException;
 import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher.MatchResult;
 import org.springframework.web.filter.OncePerRequestFilter;
@@ -23,7 +25,8 @@ import java.util.Optional;
 
 /**
  * Finds the realm a request is for and lets only the listed endpoints through: Spring adds others that are not
- * offered. It also turns "a source could not answer", from any endpoint, into a 503.
+ * offered. It also gives every failure the reply {@link OAuthErrors} writes, whether Spring MVC, a source that could not
+ * answer or a fault in IAM caused it. Otherwise the server's own error page would describe it.
  *
  * @since 1.0.0
  */
@@ -55,30 +58,77 @@ class RealmContextFilter extends OncePerRequestFilter {
             OAuthErrors.write(response, OAuthErrors.refused(OAuthErrors.NOT_FOUND));
             return;
         }
+        if (!readable(request)) {
+            OAuthErrors.write(response, OAuthErrors.refused(OAuth2ErrorCodes.INVALID_REQUEST));
+            return;
+        }
         // Spring has already set a context whose issuer comes from the request's address.
         AuthorizationServerContext previous = AuthorizationServerContextHolder.getContext();
         AuthorizationServerContextHolder.setContext(new RealmContext(realm.get(), settings));
         try {
-            chain.doFilter(request, response);
+            chain.doFilter(request, new JsonErrors(response));
         } catch (ServletException | RuntimeException e) {
-            SourceUnavailableException unavailable = unavailable(e);
-            if (unavailable == null || response.isCommitted()) {
+            if (response.isCommitted()) {
                 throw e;
             }
-            outages.unavailable(realm.get().name(), unavailable);
-            OAuthErrors.write(response, OAuthErrors.refused(OAuth2ErrorCodes.TEMPORARILY_UNAVAILABLE));
+            response.resetBuffer();
+            OAuthErrors.write(response, OAuthErrors.refused(code(realm.get(), e)));
         } finally {
             AuthorizationServerContextHolder.setContext(previous);
         }
     }
 
+    private String code(Realm realm, Exception thrown) {
+        SourceUnavailableException unavailable = cause(thrown, SourceUnavailableException.class);
+        if (unavailable != null) {
+            outages.unavailable(realm.name(), unavailable);
+            return OAuth2ErrorCodes.TEMPORARILY_UNAVAILABLE;
+        }
+        // Spring Security checks a header only when something reads it.
+        if (cause(thrown, RequestRejectedException.class) != null) {
+            return OAuth2ErrorCodes.INVALID_REQUEST;
+        }
+        outages.failed(realm.name(), thrown);
+        return OAuth2ErrorCodes.SERVER_ERROR;
+    }
+
+    // The server reads the parameters when first asked, and throws if it cannot. Asking here keeps that apart from a
+    // fault in IAM.
+    private static boolean readable(HttpServletRequest request) {
+        try {
+            request.getParameterMap();
+            return true;
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
     // Spring wraps what a key source throws, and the dispatcher servlet wraps what a controller throws.
-    private static SourceUnavailableException unavailable(Throwable thrown) {
+    private static <T extends Throwable> T cause(Throwable thrown, Class<T> type) {
         for (Throwable cause = thrown; cause != null; cause = cause.getCause()) {
-            if (cause instanceof SourceUnavailableException unavailable) {
-                return unavailable;
+            if (type.isInstance(cause)) {
+                return type.cast(cause);
             }
         }
         return null;
+    }
+
+    /** Writes our reply where Spring MVC would ask the server for its error page. */
+    private static class JsonErrors extends HttpServletResponseWrapper {
+
+        JsonErrors(HttpServletResponse response) {
+            super(response);
+        }
+
+        @Override
+        public void sendError(int status) throws IOException {
+            resetBuffer();
+            OAuthErrors.write((HttpServletResponse) getResponse(), status);
+        }
+
+        @Override
+        public void sendError(int status, String message) throws IOException {
+            sendError(status);
+        }
     }
 }

@@ -157,12 +157,14 @@ class TokenEndpointTest {
                 "id_token_signing_alg_values_supported", "token_endpoint", "token_endpoint_auth_methods_supported",
                 "jwks_uri", "grant_types_supported", "revocation_endpoint",
                 "revocation_endpoint_auth_methods_supported", "introspection_endpoint",
-                "introspection_endpoint_auth_methods_supported"), found.keySet());
+                "introspection_endpoint_auth_methods_supported", "userinfo_endpoint"), found.keySet());
+        assertEquals(ISSUER + "/userinfo", found.get("userinfo_endpoint"));
         List<String> methods = List.of("client_secret_basic", "client_secret_post");
         assertEquals(methods, found.get("token_endpoint_auth_methods_supported"));
         assertEquals(methods, found.get("revocation_endpoint_auth_methods_supported"));
         assertEquals(methods, found.get("introspection_endpoint_auth_methods_supported"));
-        assertEquals(List.of("client_credentials"), found.get("grant_types_supported"));
+        assertEquals(List.of("client_credentials", "urn:ietf:params:oauth:grant-type:token-exchange"),
+                found.get("grant_types_supported"));
         assertEquals(List.of("ES256"), calls.fetch("/realms/closed/.well-known/openid-configuration").body()
                 .get("id_token_signing_alg_values_supported"));
     }
@@ -236,7 +238,17 @@ class TokenEndpointTest {
                 .refused(401, "invalid_client");
         calls.form(REVOKE, basic("svc-file", "50%+off"), "token", token, "grant_type", "client_credentials")
                 .refused(401, "invalid_client");
-        calls.form(INTROSPECT, "Bearer " + token, "token", token).refused(401, "invalid_token");
+    }
+
+    @Test
+    void aBearerTokenDoesNotSignAClientIn() throws Exception {
+        String token = viewerToken();
+        for (String path : List.of(INTROSPECT, REVOKE, "/realms/default/oauth2/token")) {
+            calls.form(path, "Bearer " + token, "token", token, "grant_type", "client_credentials")
+                    .refused(401, "invalid_token");
+            calls.form(path, "Bearer " + token, "token", token, "grant_type", "client_credentials",
+                    "client_id", "viewer", "client_secret", "viewer-secret").refused(401, "invalid_token");
+        }
     }
 
     @Test
@@ -273,7 +285,8 @@ class TokenEndpointTest {
             "/realms/default/partners/oauth2/token", "/realms/default/oauth2/par",
             "/realms/default/oauth2/device_authorization", "/realms/default/oauth2/device_verification",
             "/realms/default/oauth2/register", "/realms/default/connect/register", "/realms/default/connect/logout",
-            "/realms/default/userinfo", "/realms/default/.well-known/oauth-authorization-server",
+            "/realms/default/userinfo/bob", "/realms/default/groups/bob",
+            "/realms/default/.well-known/oauth-authorization-server",
             "/realms/default/.well-known/oauth-protected-resource",
             "/realms/default/.well-known/openid-configuration/x"})
     void anythingElseIsNotFound(String path) throws Exception {
@@ -288,16 +301,18 @@ class TokenEndpointTest {
     @Test
     void anEndpointAnswersOnlyItsOwnMethod() throws Exception {
         calls.fetch("/realms/default/oauth2/token").refused(404, "not_found");
-        calls.send(post("/realms/default/oauth2/jwks")).refused(404, "not_found");
+        for (String path : List.of("/realms/default/oauth2/jwks", "/realms/default/groups",
+                "/realms/default/userinfo")) {
+            calls.send(post(path)).refused(404, "not_found");
+        }
     }
 
     @ParameterizedTest
     @CsvSource({"authorization_code,code,x", "refresh_token,refresh_token,x", "password,username,bob",
             "urn:ietf:params:oauth:grant-type:device_code,device_code,x",
-            "urn:ietf:params:oauth:grant-type:token-exchange,subject_token,x"})
-    void onlyTheClientCredentialsGrantWorks(String grant, String field, String value) throws Exception {
-        calls.form("/realms/default/oauth2/token", AS_IAC, "grant_type", grant, field, value,
-                "subject_token_type", "urn:ietf:params:oauth:token-type:access_token")
+            "urn:ietf:params:oauth:grant-type:jwt-bearer,assertion,x"})
+    void noOtherGrantWorks(String grant, String field, String value) throws Exception {
+        calls.form("/realms/default/oauth2/token", AS_IAC, "grant_type", grant, field, value)
                 .refused(400, "unsupported_grant_type");
         calls.form("/realms/default/oauth2/token", basic("svc-file", "50%+off"), "grant_type", grant, field, value)
                 .refused(401, "invalid_client");

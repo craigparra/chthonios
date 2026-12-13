@@ -9,7 +9,7 @@ import java.util.Set;
  * @param secretHash   the secret as a Spring {@code {id}hash} value, never the secret itself
  * @param audiences    the audiences the client may ask tokens for
  * @param scopes       the scopes the client may ask for
- * @param actsForUsers whether the client may exchange a user's token for one that names it as the actor
+ * @param actsForUsers whether the client may get a token for any user it names, with itself as the actor
  * @since 1.0.0
  */
 public record RealmClient(String clientId, String secretHash, Set<String> audiences, Set<String> scopes,

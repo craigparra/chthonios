@@ -4,17 +4,19 @@ import org.chthonios.iam.realm.RealmContext;
 import org.chthonios.iam.realm.access.Access;
 import org.springframework.security.oauth2.core.endpoint.OAuth2ParameterNames;
 import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
+import org.springframework.security.oauth2.jwt.JwtClaimNames;
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2AuthorizationGrantAuthenticationToken;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClient;
 import org.springframework.security.oauth2.server.authorization.token.JwtEncodingContext;
 import org.springframework.security.oauth2.server.authorization.token.OAuth2TokenCustomizer;
 
 import java.util.List;
+import java.util.Map;
 import java.util.TreeSet;
 
 /**
- * Completes the claims Spring gives an access token: who it is for, who asked for it, where it is accepted and what it
- * allows. Groups, email and display name are never among them.
+ * Completes the claims Spring gives an access token: who it is for, who asked for it, where it is accepted, what it
+ * allows and, when a service acts for a user, which service. Groups, email and display name are never among them.
  *
  * @since 1.0.0
  */
@@ -24,6 +26,7 @@ class AccessTokenClaims implements OAuth2TokenCustomizer<JwtEncodingContext> {
     static final String ACCESS = Access.class.getName();
 
     private static final String AUTHORIZED_PARTY = "azp";
+    private static final String ACTOR = "act";
 
     @Override
     public void customize(JwtEncodingContext context) {
@@ -35,6 +38,9 @@ class AccessTokenClaims implements OAuth2TokenCustomizer<JwtEncodingContext> {
                 .audience(List.copyOf(new TreeSet<>(access.audiences())));
         if (!access.scopes().isEmpty()) {
             context.getClaims().claim(OAuth2ParameterNames.SCOPE, String.join(" ", new TreeSet<>(access.scopes())));
+        }
+        if (grant instanceof ActForUser acting) {
+            context.getClaims().claim(ACTOR, Map.of(JwtClaimNames.SUB, acting.actor()));
         }
     }
 }

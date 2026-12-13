@@ -8,24 +8,30 @@ import org.chthonios.iam.realm.RealmProperties;
 import org.chthonios.iam.realm.Realms;
 import org.chthonios.iam.realm.access.AccessService;
 import org.chthonios.iam.realm.key.RealmKeys;
+import org.chthonios.iam.realm.user.GroupsApi;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpMethod;
-import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.config.annotation.authentication.builders.AuthenticationManagerBuilder;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 import org.springframework.security.oauth2.server.authorization.settings.AuthorizationServerSettings;
 import org.springframework.security.oauth2.server.authorization.token.JwtGenerator;
 import org.springframework.security.oauth2.server.authorization.web.authentication.OAuth2ClientCredentialsAuthenticationConverter;
+import org.springframework.security.oauth2.server.resource.web.BearerTokenResolver;
+import org.springframework.security.oauth2.server.resource.web.DefaultBearerTokenResolver;
+import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.header.HeaderWriterFilter;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.OrRequestMatcher;
+import org.springframework.security.web.util.matcher.RequestMatcher;
 
 import java.util.List;
 
@@ -61,12 +67,15 @@ public class RealmSecurity {
                 .build();
         PathPatternRequestMatcher.Builder realm = PathPatternRequestMatcher.withDefaults().basePath(root + "/{realm}");
         PathPatternRequestMatcher token = realm.matcher(HttpMethod.POST, settings.getTokenEndpoint());
-        List<PathPatternRequestMatcher> endpoints = List.of(
-                token,
-                realm.matcher(HttpMethod.POST, settings.getTokenIntrospectionEndpoint()),
-                realm.matcher(HttpMethod.POST, settings.getTokenRevocationEndpoint()),
+        PathPatternRequestMatcher introspect = realm.matcher(HttpMethod.POST,
+                settings.getTokenIntrospectionEndpoint());
+        PathPatternRequestMatcher revoke = realm.matcher(HttpMethod.POST, settings.getTokenRevocationEndpoint());
+        RequestMatcher forClients = new OrRequestMatcher(token, introspect, revoke);
+        List<PathPatternRequestMatcher> endpoints = List.of(token, introspect, revoke,
                 realm.matcher(HttpMethod.GET, settings.getJwkSetEndpoint()),
-                realm.matcher(HttpMethod.GET, "/.well-known/openid-configuration"));
+                realm.matcher(HttpMethod.GET, "/.well-known/openid-configuration"),
+                realm.matcher(HttpMethod.GET, settings.getOidcUserInfoEndpoint()),
+                realm.matcher(HttpMethod.GET, GroupsApi.PATH));
 
         RealmClients clients = new RealmClients(properties.accessTokenTtl());
         StatelessAuthorizations authorizations = new StatelessAuthorizations(keys, clients);
@@ -84,7 +93,7 @@ public class RealmSecurity {
                 .addFilterAfter(new RealmContextFilter(realms, endpoints, settings), HeaderWriterFilter.class)
                 .csrf(AbstractHttpConfigurer::disable)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-                .exceptionHandling(errors -> errors.authenticationEntryPoint(OAuthErrors::write))
+                .exceptionHandling(errors -> errors.authenticationEntryPoint(entryPoint(forClients)))
                 .authorizeHttpRequests(requests -> requests.anyRequest().authenticated())
                 .oauth2AuthorizationServer(server -> server
                         .authorizationServerSettings(settings)
@@ -99,18 +108,25 @@ public class RealmSecurity {
                                 .errorResponseHandler(OAuthErrors::write))
                         .tokenEndpoint(endpoint -> endpoint
                                 .accessTokenRequestConverters(all -> replace(all,
-                                        new OAuth2ClientCredentialsAuthenticationConverter()))
+                                        new OAuth2ClientCredentialsAuthenticationConverter(),
+                                        new ActForUser.Converter()))
                                 .authenticationProviders(all -> replace(all,
-                                        new ClientCredentialsProvider(access, authorizations, tokens)))
+                                        new ClientCredentialsProvider(access, authorizations, tokens),
+                                        new ActForUser.Provider(access, clients, tokens)))
                                 .errorResponseHandler(OAuthErrors::write))
                         .tokenIntrospectionEndpoint(endpoint -> endpoint.errorResponseHandler(OAuthErrors::write))
                         .tokenRevocationEndpoint(endpoint -> endpoint
                                 .authenticationProviders(all -> replace(all, new RevocationProvider(authorizations)))
                                 .errorResponseHandler(OAuthErrors::write))
-                        .oidc(oidc -> oidc.providerConfigurationEndpoint(endpoint ->
-                                endpoint.providerConfigurationCustomizer(Discovery::describe))))
+                        .oidc(oidc -> oidc
+                                .providerConfigurationEndpoint(endpoint ->
+                                        endpoint.providerConfigurationCustomizer(Discovery::describe))
+                                .userInfoEndpoint(endpoint -> endpoint
+                                        .authenticationProviders(all -> replace(all, new UserInfoProvider()))
+                                        .errorResponseHandler(UserInfoProvider::refused))))
                 .oauth2ResourceServer(bearer -> bearer.authenticationEntryPoint(OAuthErrors::write)
-                        .jwt(jwt -> jwt.authenticationManager(noBearerTokens())));
+                        .bearerTokenResolver(bearerTokens(forClients))
+                        .jwt(jwt -> jwt.authenticationManager(new RealmTokens(keys))));
         return http.build();
     }
 
@@ -123,10 +139,23 @@ public class RealmSecurity {
         return (path.isEmpty() ? "" : "/" + path) + "/realms";
     }
 
-    // Spring's OpenID Connect support insists on checking bearer tokens, but no endpoint here takes one.
-    private static AuthenticationManager noBearerTokens() {
-        return authentication -> {
-            throw OAuthErrors.refused(OAuth2ErrorCodes.INVALID_TOKEN);
+    // Spring says only that nobody has signed in. How they should depends on the endpoint.
+    private static AuthenticationEntryPoint entryPoint(RequestMatcher forClients) {
+        return (request, response, exception) -> OAuthErrors.write(request, response,
+                exception instanceof OAuth2AuthenticationException || forClients.matches(request) ? exception
+                        : OAuthErrors.refused(OAuth2ErrorCodes.INVALID_TOKEN));
+    }
+
+    // Spring's resolver reads only the Authorization header unless told otherwise. An endpoint for clients refuses any
+    // bearer token, because a valid one would otherwise take the place of the client's own credentials.
+    private static BearerTokenResolver bearerTokens(RequestMatcher forClients) {
+        BearerTokenResolver header = new DefaultBearerTokenResolver();
+        return request -> {
+            String token = header.resolve(request);
+            if (token != null && forClients.matches(request)) {
+                throw OAuthErrors.refused(OAuth2ErrorCodes.INVALID_TOKEN);
+            }
+            return token;
         };
     }
 
