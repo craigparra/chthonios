@@ -9,6 +9,7 @@ import org.springframework.ldap.NameNotFoundException;
 import org.springframework.ldap.NamingException;
 import org.springframework.ldap.NoPermissionException;
 import org.springframework.ldap.OperationNotSupportedException;
+import org.springframework.ldap.PartialResultException;
 import org.springframework.ldap.ServiceUnavailableException;
 import org.springframework.ldap.control.PagedResultsControlExchangeDirContextProcessor;
 import org.springframework.ldap.core.LdapTemplate;
@@ -36,6 +37,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -67,11 +69,14 @@ public final class LdapSource implements UserSource {
     private static final String SERVICE_BASE_PROPERTY = "chthonios.adapter.ldap.user.searchbase.service.accounts";
     private static final String GROUP_BASE_PROPERTY = "chthonios.adapter.ldap.group.searchbase";
 
+    private static final String REFERRAL_RESULT = "[LDAP: error code 10 ";
+
     private final LdapContextSource context;
     private final Settings settings;
     private final Set<LdapName> bases = new LinkedHashSet<>();
     private final LdapName serviceAccountBase;
     private final LdapName groupBase;
+    private final Set<LdapName> missingBases = ConcurrentHashMap.newKeySet();
 
     /**
      * Where and how to look in the directory. Bases are relative to the base of the context source, when it has one.
@@ -246,8 +251,6 @@ public final class LdapSource implements UserSource {
             SingleContextSource connection = new SingleContextSource(context.getReadOnlyContext());
             try {
                 LdapTemplate template = new LdapTemplate(connection);
-                // Active Directory ends a search from a domain root with referrals to its other partitions.
-                template.setIgnorePartialResultException(true);
                 template.setIgnoreSizeLimitExceededException(false);
                 return searches.apply(template);
             } finally {
@@ -256,16 +259,30 @@ public final class LdapSource implements UserSource {
         });
     }
 
-    /** Runs a search, and says what to fix when its base is missing. */
-    private static void inBase(LdapName base, String property, Runnable search) {
+    /** Runs a search, and says what to fix when the directory does not hold its base. */
+    private void inBase(LdapName base, String property, Runnable search) {
         try {
             search.run();
         } catch (NameNotFoundException e) {
-            String message = "The directory has no entry '" + base + "' that the search account can see; check "
-                    + property;
-            LOG.error(message);
-            throw new SourceUnavailableException(message, e);
+            throw missing(base, property, e);
+        } catch (PartialResultException e) {
+            // Active Directory refers a search of a base outside its own domains elsewhere, and also ends a search from
+            // a domain root with references to its other partitions. Those are ignored: the entries it holds have
+            // been read. JNDI reports both with this exception after the last entry, and only the text differs.
+            if (e.getMessage() != null && e.getMessage().startsWith(REFERRAL_RESULT)) {
+                throw missing(base, property, e);
+            }
         }
+        missingBases.remove(base);
+    }
+
+    private SourceUnavailableException missing(LdapName base, String property, NamingException cause) {
+        String message = "The directory has no entry '" + base + "' that the search account can see; check " + property;
+        // Anyone who can try to sign in gets here, so a repeat must not fill the log.
+        if (missingBases.add(base)) {
+            LOG.error(message);
+        }
+        return new SourceUnavailableException(message, cause);
     }
 
     private static <T> T asking(Supplier<T> question) {

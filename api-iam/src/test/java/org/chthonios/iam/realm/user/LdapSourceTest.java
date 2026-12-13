@@ -295,10 +295,20 @@ class LdapSourceTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"typo,services,groups,user.searchbase", "people,typo,groups,user.searchbase.service.accounts",
-            "people,services,typo,group.searchbase"})
+    @CsvSource({"typo,services,groups,user.searchbase,MISSING",
+            "people,typo,groups,user.searchbase.service.accounts,MISSING",
+            "people,services,typo,group.searchbase,MISSING",
+            "typo,services,groups,user.searchbase,FOREIGN",
+            "people,typo,groups,user.searchbase.service.accounts,FOREIGN",
+            "people,services,typo,group.searchbase,FOREIGN",
+            "typo,services,groups,user.searchbase,FOREIGN_WITH_REFERENCES",
+            "people,typo,groups,user.searchbase.service.accounts,FOREIGN_WITH_REFERENCES",
+            "people,services,typo,group.searchbase,FOREIGN_WITH_REFERENCES"})
     void aMissingBaseIsUnavailableAndTheErrorSaysWhatToFix(String people, String services, String groups,
-                                                           String property) throws Exception {
+                                                           String property, String answer) throws Exception {
+        // Active Directory answers a base outside its own domains with a referral, not with "no such object".
+        recorder.foreignBase = answer.equals("MISSING") ? null : "ou=typo," + ROOT;
+        recorder.referrals = answer.equals("FOREIGN_WITH_REFERENCES");
         person("uid=bob," + PEOPLE, "bob", "bobpass");
         LdapSource source = source(new Settings(List.of("ou=" + people + "," + ROOT), "ou=" + services + "," + ROOT,
                 "uid", "ou=" + groups + "," + ROOT, "member", false));
@@ -314,6 +324,26 @@ class LdapSourceTest {
         assertEquals(Level.ERROR, logged.getFirst().getLevel());
         assertTrue(logged.getFirst().getFormattedMessage().contains("'ou=typo," + ROOT + "'"));
         assertTrue(logged.getFirst().getFormattedMessage().contains("chthonios.adapter.ldap." + property));
+    }
+
+    @Test
+    void aMissingBaseIsLoggedOnceUntilItIsFoundAgain() throws Exception {
+        String base = "ou=late," + ROOT;
+        LdapSource source = source(settings(List.of(base), null, false));
+        Runnable threeLookups = () -> {
+            for (int i = 0; i < 3; i++) {
+                assertTrue(assertThrows(SourceUnavailableException.class, () -> source.find("bob")).getMessage()
+                        .contains("'" + base + "'"));
+            }
+        };
+        assertEquals(1, logged(threeLookups).size());
+
+        server.add("dn: " + base, "objectClass: organizationalUnit", "ou: late");
+        recorder.referrals = true;
+        assertEquals(0, logged(() -> assertTrue(source.find("bob").isEmpty())).size());
+
+        server.delete(base);
+        assertEquals(1, logged(threeLookups).size());
     }
 
     @Test
@@ -580,6 +610,7 @@ class LdapSourceTest {
         private volatile ResultCode userBindResult;
         private volatile boolean respell;
         private volatile boolean referrals;
+        private volatile String foreignBase;
         private volatile boolean activeDirectory;
         private volatile int failGroupSearch;
         private int entries;
@@ -604,6 +635,10 @@ class LdapSourceTest {
             if (referrals) {
                 request.sendSearchReference(new SearchResultReference(
                         new String[]{"ldap://elsewhere.invalid/DC=elsewhere"}, null));
+            }
+            if (request.getRequest().getBaseDN().equals(foreignBase)) {
+                throw new LDAPException(ResultCode.REFERRAL, "0000202B: RefErr: DSID-03100835, data 0, 1 access points",
+                        null, new String[]{"ldap://elsewhere.invalid/" + foreignBase});
             }
             if (activeDirectory) {
                 SearchRequest plain = request.getRequest().duplicate();
