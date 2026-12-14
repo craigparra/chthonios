@@ -12,6 +12,8 @@ import org.chthonios.iam.conf.SwitchableSource;
 import org.chthonios.iam.realm.Realm;
 import org.chthonios.iam.realm.key.RealmKeys;
 import org.chthonios.iam.realm.oauth.CapturedLog;
+import org.chthonios.iam.realm.oauth.CodeGrant.ApprovedGrant;
+import org.chthonios.iam.realm.oauth.RefreshFamilies;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -77,10 +79,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ContractTest {
 
     private static final Set<String> VARYING = Set.of("access_token", "token", "id", "iat", "nbf", "exp", "jti",
-            "secret");
+            "secret", "refresh_token");
     private static final List<String> TABLES = List.of("realm_users", "realm_groups", "realm_group_members",
             "realm_grants", "realm_grant_scopes", "realm_clients", "realm_client_access", "tokens", "token_audience",
-            "token_roles", "token_scopes");
+            "token_roles", "token_scopes", "refresh_families");
     private static final String EXCHANGE = "urn:ietf:params:oauth:grant-type:token-exchange";
     private static final String USERNAME = "urn:chthonios:params:oauth:token-type:username";
     private static final String VIEWER = basic("viewer", "viewer-secret");
@@ -124,6 +126,8 @@ class ContractTest {
     @Autowired
     private Iam bus;
     @Autowired
+    private RefreshFamilies families;
+    @Autowired
     private org.chthonios.iam.realm.Realms realms;
     @Autowired
     private RealmKeys keys;
@@ -138,6 +142,11 @@ class ContractTest {
     @Qualifier(JDBC_TEMPLATE_IAM)
     private JdbcTemplate jdbc;
     private RestClient http;
+
+    private String fresh() {
+        return families.start(new ApprovedGrant("default", "dual", "chth-cli", "https://compute.example.org",
+                Set.of("iac:read"), "approved", Instant.now()), false);
+    }
 
     @BeforeEach
     void setUp() {
@@ -198,6 +207,12 @@ class ContractTest {
         Map<String, Object> signIn = Map.of("grant_type", "client_credentials");
 
         List<Case> cases = new ArrayList<>(List.of(
+                as(null, "rotate device credential", 200, "token", TOKEN, Map.of("grant_type", "refresh_token",
+                        "client_id", "chth-cli", "refresh_token", (Lazy<String>) ContractTest::fresh)),
+                as(null, "invalid refresh", 400, "token", TOKEN, Map.of("grant_type", "refresh_token",
+                        "client_id", "chth-cli", "refresh_token", "invalid")),
+                as(null, "revoke device credential", 200, "revoke", REVOKE, Map.of("client_id", "chth-cli",
+                        "token", (Lazy<String>) ContractTest::fresh)),
                 as(BOB, "a user's password", 200, "token", TOKEN, signIn),
                 as(VIEWER, "a client's secret", 200, "token", TOKEN, signIn),
                 as(BOB, "ten seconds", 200, "token", TOKEN, Map.of("grant_type", "client_credentials",

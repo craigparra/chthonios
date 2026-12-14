@@ -31,6 +31,7 @@ import org.springframework.security.oauth2.server.authorization.settings.Authori
 import org.springframework.security.oauth2.server.authorization.token.JwtGenerator;
 import org.springframework.security.oauth2.server.authorization.web.authentication.OAuth2AuthorizationCodeAuthenticationConverter;
 import org.springframework.security.oauth2.server.authorization.web.authentication.OAuth2ClientCredentialsAuthenticationConverter;
+import org.springframework.security.oauth2.server.authorization.web.authentication.OAuth2RefreshTokenAuthenticationConverter;
 import org.springframework.security.oauth2.server.resource.web.BearerTokenResolver;
 import org.springframework.security.oauth2.server.resource.web.DefaultBearerTokenResolver;
 import org.springframework.security.web.AuthenticationEntryPoint;
@@ -68,6 +69,7 @@ public class RealmSecurity {
      * @param interactive the public clients in each realm
      * @param codes single-use authorization codes
      * @param issued interactive token signer
+     * @param families rotating refresh credentials
      * @param apiPath    the path IAM's API is served under, or blank
      * @return the chain
      */
@@ -76,7 +78,7 @@ public class RealmSecurity {
     SecurityFilterChain realmSecurityFilterChain(HttpSecurity http, Realms realms, RealmKeys keys,
                                                  AccessService access, TargetPolicy targets, PatService pats,
                                                  RealmProperties properties, InteractiveClients interactive,
-                                                 CodeGrant codes, InteractiveTokens issued,
+                                                 CodeGrant codes, InteractiveTokens issued, RefreshFamilies families,
                                                  @Value(IAM_API_PATH) String apiPath) {
         String root = root(apiPath);
         AuthorizationServerSettings settings = AuthorizationServerSettings.builder().multipleIssuersAllowed(true)
@@ -98,7 +100,7 @@ public class RealmSecurity {
         AdminApi.ENDPOINTS.forEach((method, paths) ->
                 paths.forEach(path -> endpoints.add(realm.matcher(method, path))));
 
-        var publicClient = new CodeExchange.Client(token, interactive);
+        var publicClient = new CodeExchange.Client(token, revoke, interactive);
         RealmClients clients = new RealmClients(properties.accessTokenTtl(), interactive);
         RealmTokens bearers = new RealmTokens(keys, pats, targets);
         StatelessAuthorizations authorizations = new StatelessAuthorizations(bearers, clients, pats);
@@ -134,16 +136,18 @@ public class RealmSecurity {
                         .tokenEndpoint(endpoint -> endpoint
                                 .accessTokenRequestConverters(all -> replace(all,
                                         new OAuth2ClientCredentialsAuthenticationConverter(),
-                                        new OAuth2AuthorizationCodeAuthenticationConverter(), new ActForUser.Converter()))
+                                        new OAuth2AuthorizationCodeAuthenticationConverter(),
+                                        new OAuth2RefreshTokenAuthenticationConverter(), new ActForUser.Converter()))
                                 .authenticationProviders(all -> replace(all,
                                         new ClientCredentialsProvider(access, authorizations, tokens,
                                                 properties.accessTokenTtl()),
-                                        new CodeExchange(codes, issued), new ActForUser.Provider(access, clients, tokens)))
+                                        new CodeExchange(codes, issued, families), new RefreshGrant(families, issued),
+                                        new ActForUser.Provider(access, clients, tokens)))
                                 .errorResponseHandler(OAuthErrors::write))
                         .tokenIntrospectionEndpoint(endpoint -> endpoint.errorResponseHandler(OAuthErrors::write))
                         .tokenRevocationEndpoint(endpoint -> endpoint
                                 .authenticationProviders(all -> replace(all, new RevocationProvider(authorizations,
-                                        pats)))
+                                        pats, families)))
                                 .errorResponseHandler(OAuthErrors::write))
                         .oidc(oidc -> oidc
                                 .providerConfigurationEndpoint(endpoint ->

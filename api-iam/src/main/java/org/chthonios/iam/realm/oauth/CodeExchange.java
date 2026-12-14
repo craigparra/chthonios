@@ -6,8 +6,10 @@ import org.chthonios.iam.realm.web.OAuthErrors;
 import org.springframework.security.authentication.AbstractAuthenticationToken;
 import org.springframework.security.authentication.AuthenticationProvider;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.ClientAuthenticationMethod;
 import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
+import org.springframework.security.oauth2.core.OAuth2RefreshToken;
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2AccessTokenAuthenticationToken;
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2AuthorizationCodeAuthenticationToken;
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2ClientAuthenticationToken;
@@ -19,14 +21,17 @@ import java.util.Map;
 import java.util.Set;
 
 import static org.springframework.security.oauth2.core.AuthorizationGrantType.AUTHORIZATION_CODE;
+import static org.springframework.security.oauth2.core.AuthorizationGrantType.REFRESH_TOKEN;
 
-/** Public identification is confined to a single grant at the token endpoint. PKCE proves possession. */
+/** Exchanges a public client's single-use authorization code using PKCE. */
 final class CodeExchange implements AuthenticationProvider {
 
     private final CodeGrant codes;
     private final InteractiveTokens tokens;
+    private final RefreshFamilies families;
 
-    CodeExchange(CodeGrant codes, InteractiveTokens tokens) {
+    CodeExchange(CodeGrant codes, InteractiveTokens tokens, RefreshFamilies families) {
+        this.families = families;
         this.codes = codes;
         this.tokens = tokens;
     }
@@ -48,15 +53,20 @@ final class CodeExchange implements AuthenticationProvider {
         var grant = saved.grant();
         Map<String, Object> extra = grant.scopes().contains("openid")
                 ? Map.of("id_token", tokens.identity(grant, saved.request().nonce())) : Map.of();
-        return new OAuth2AccessTokenAuthenticationToken(client.getRegisteredClient(), client, tokens.issue(grant),
-                null, extra);
+        var access = tokens.issue(grant);
+        var refresh = client.getRegisteredClient().getAuthorizationGrantTypes().contains(REFRESH_TOKEN)
+                ? new OAuth2RefreshToken(families.startCode(grant), access.getIssuedAt()) : null;
+        return new OAuth2AccessTokenAuthenticationToken(client.getRegisteredClient(), client, access, refresh, extra);
     }
 
     private static final class PublicId extends AbstractAuthenticationToken {
         private final String id;
 
-        PublicId(String id) {
+        private final AuthorizationGrantType grant;
+
+        PublicId(String id, AuthorizationGrantType grant) {
             super(List.of());
+            this.grant = grant;
             this.id = id;
         }
 
@@ -73,25 +83,40 @@ final class CodeExchange implements AuthenticationProvider {
 
     static final class Client implements AuthenticationConverter, AuthenticationProvider {
         private static final Set<String> FIELDS = Set.of("grant_type", "client_id", "redirect_uri", "code", "code_verifier");
+        private static final Set<String> REFRESH_FIELDS = Set.of("grant_type", "client_id", "refresh_token",
+                "resource", "scope");
+        private static final Set<String> REVOCATION_FIELDS = Set.of("client_id", "token", "token_type_hint");
         private final RequestMatcher endpoint;
+        private final RequestMatcher revoke;
         private final InteractiveClients clients;
 
-        Client(RequestMatcher endpoint, InteractiveClients clients) {
+        Client(RequestMatcher endpoint, RequestMatcher revoke, InteractiveClients clients) {
+            this.revoke = revoke;
             this.endpoint = endpoint;
             this.clients = clients;
         }
 
         @Override
         public Authentication convert(HttpServletRequest request) {
-            if (!endpoint.matches(request) || !AUTHORIZATION_CODE.getValue().equals(request.getParameter("grant_type"))
-                    || request.getHeader("Authorization") != null || request.getParameter("client_secret") != null) {
+            if (request.getHeader("Authorization") != null || request.getParameter("client_secret") != null) {
                 return null;
             }
-            if (request.getQueryString() != null || !FIELDS.equals(request.getParameterMap().keySet())
-                    || request.getParameterMap().values().stream().anyMatch(values -> values.length != 1)) {
+            String grant = request.getParameter("grant_type");
+            boolean code = endpoint.matches(request) && AUTHORIZATION_CODE.getValue().equals(grant);
+            boolean refresh = endpoint.matches(request) && REFRESH_TOKEN.getValue().equals(grant);
+            if (!code && !refresh && !revoke.matches(request)) {
+                return null;
+            }
+            var fields = request.getParameterMap().keySet();
+            boolean valid = code ? FIELDS.equals(fields)
+                    : refresh ? REFRESH_FIELDS.containsAll(fields) && fields.contains("refresh_token")
+                    : REVOCATION_FIELDS.containsAll(fields) && fields.contains("token");
+            if (request.getQueryString() != null || !valid || !fields.contains("client_id")
+                    || request.getParameterMap().values().stream().anyMatch(values -> values.length != 1
+                    || values[0].isBlank())) {
                 throw OAuthErrors.refused(OAuth2ErrorCodes.INVALID_REQUEST);
             }
-            return new PublicId(request.getParameter("client_id"));
+            return new PublicId(request.getParameter("client_id"), code ? AUTHORIZATION_CODE : REFRESH_TOKEN);
         }
 
         @Override
@@ -103,8 +128,9 @@ final class CodeExchange implements AuthenticationProvider {
         public Authentication authenticate(Authentication authentication) {
             String realm = RealmContext.current().name();
             String id = authentication.getName();
-            var client = clients.find(realm, id).filter(c -> !clients.builtIn(realm, id)
-                            && c.getAuthorizationGrantTypes().contains(AUTHORIZATION_CODE))
+            var grant = ((PublicId) authentication).grant;
+            var client = clients.find(realm, id).filter(c -> c.getAuthorizationGrantTypes().contains(grant)
+                            && (!AUTHORIZATION_CODE.equals(grant) || !clients.builtIn(realm, id)))
                     .orElseThrow(() -> OAuthErrors.refused(OAuth2ErrorCodes.INVALID_CLIENT));
             return new OAuth2ClientAuthenticationToken(client, ClientAuthenticationMethod.NONE, null);
         }

@@ -121,10 +121,13 @@ public record RealmProperties(
      * @param rememberMe     whether to allow persistent browser sessions
      * @param normal         limits on ordinary browser sessions
      * @param remembered     limits when the user opts in to persistence
+     * @param cliNormal      independent device refresh limits
+     * @param cliRemembered  device refresh limits when persistence is allowed and requested
      */
     public record Interactive(@DefaultValue("true") boolean enabled, @DefaultValue("true") boolean browserEnabled,
                               @DefaultValue("true") boolean deviceEnabled, List<InteractiveClient> clients,
-                              boolean rememberMe, SessionPolicy normal, SessionPolicy remembered) {
+                              boolean rememberMe, SessionPolicy normal, SessionPolicy remembered,
+                              SessionPolicy cliNormal, SessionPolicy cliRemembered) {
 
         /** Registers both built-ins. */
         public static final Interactive DEFAULT = new Interactive(true, true, true, List.of());
@@ -134,11 +137,19 @@ public record RealmProperties(
             this(enabled, browserEnabled, deviceEnabled, clients, false, null, null);
         }
 
-        /** Copies additional registrations and supplies default browser deadlines. */
+        /** Registers clients with default device refresh limits. */
+        public Interactive(boolean enabled, boolean browserEnabled, boolean deviceEnabled, List<InteractiveClient> clients,
+                           boolean rememberMe, SessionPolicy normal, SessionPolicy remembered) {
+            this(enabled, browserEnabled, deviceEnabled, clients, rememberMe, normal, remembered, null, null);
+        }
+
+        /** Copies additional registrations and supplies default browser and device deadlines. */
         @ConstructorBinding
         public Interactive {
             normal = normal == null ? SessionPolicy.NORMAL : normal;
             remembered = remembered == null ? SessionPolicy.REMEMBERED : remembered;
+            cliNormal = cliNormal == null ? SessionPolicy.NORMAL : cliNormal;
+            cliRemembered = cliRemembered == null ? SessionPolicy.REMEMBERED : cliRemembered;
             clients = clients == null ? List.of() : List.copyOf(clients);
         }
     }

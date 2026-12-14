@@ -217,9 +217,11 @@ class TokenEndpointTest {
                 .containsKey("scopes_supported"));
         assertEquals(List.of("client_secret_basic", "client_secret_post", "none"),
                 found.get("token_endpoint_auth_methods_supported"));
-        assertEquals(methods, found.get("revocation_endpoint_auth_methods_supported"));
+        assertEquals(List.of("client_secret_basic", "client_secret_post", "none"),
+                found.get("revocation_endpoint_auth_methods_supported"));
         assertEquals(methods, found.get("introspection_endpoint_auth_methods_supported"));
-        assertEquals(List.of("client_credentials", "urn:ietf:params:oauth:grant-type:token-exchange", "authorization_code"),
+        assertEquals(List.of("client_credentials", "urn:ietf:params:oauth:grant-type:token-exchange",
+                "authorization_code", "refresh_token"),
                 found.get("grant_types_supported"));
         assertEquals(List.of("ES256"), calls.fetch("/realms/closed/.well-known/openid-configuration").body()
                 .get("id_token_signing_alg_values_supported"));

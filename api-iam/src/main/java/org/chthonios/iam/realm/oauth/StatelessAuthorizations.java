@@ -78,7 +78,8 @@ class StatelessAuthorizations implements OAuth2AuthorizationService {
         String id = interactive && clients.isPublic(client) ? InteractiveClients.PUBLIC_PREFIX + client : client;
         return OAuth2Authorization.withRegisteredClient(clients.findById(id))
                 .principalName(subject)
-                .authorizationGrantType(interactive ? AuthorizationGrantType.AUTHORIZATION_CODE
+                .authorizationGrantType(interactive ? new AuthorizationGrantType(
+                        (String) claims.getOrDefault("grant_type", AuthorizationGrantType.AUTHORIZATION_CODE.getValue()))
                         : AuthorizationGrantType.CLIENT_CREDENTIALS)
                 .token(token, metadata -> metadata.put(OAuth2Authorization.Token.CLAIMS_METADATA_NAME, claims))
                 .build();

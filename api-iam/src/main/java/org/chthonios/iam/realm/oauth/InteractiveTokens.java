@@ -7,6 +7,7 @@ import org.chthonios.iam.realm.Realms;
 import org.chthonios.iam.realm.key.RealmKeys;
 import org.chthonios.iam.realm.oauth.CodeGrant.ApprovedGrant;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.OAuth2AccessToken;
 import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
 import org.springframework.security.oauth2.jwt.JwsHeader;
@@ -47,7 +48,11 @@ public final class InteractiveTokens {
      * @return an access token with the authenticated person as subject
      */
     public OAuth2AccessToken issue(ApprovedGrant grant) {
-        Jwt jwt = sign(grant, null);
+        return issue(grant, AuthorizationGrantType.AUTHORIZATION_CODE);
+    }
+
+    OAuth2AccessToken issue(ApprovedGrant grant, AuthorizationGrantType type) {
+        Jwt jwt = sign(grant, null, type);
         return new OAuth2AccessToken(OAuth2AccessToken.TokenType.BEARER, jwt.getTokenValue(),
                 jwt.getIssuedAt(), jwt.getExpiresAt(), grant.scopes());
     }
@@ -56,17 +61,18 @@ public final class InteractiveTokens {
         if (!grant.scopes().contains("openid") || nonce == null || nonce.isBlank()) {
             throw new IllegalArgumentException("Missing OpenID authorization");
         }
-        return sign(grant, nonce).getTokenValue();
+        return sign(grant, nonce, AuthorizationGrantType.AUTHORIZATION_CODE).getTokenValue();
     }
 
-    private Jwt sign(ApprovedGrant grant, String nonce) {
+    private Jwt sign(ApprovedGrant grant, String nonce, AuthorizationGrantType type) {
         Realm realm = realms.find(grant.realm()).orElseThrow();
         Instant now = clock.instant();
         var claims = JwtClaimsSet.builder().issuer(realm.issuer()).subject(grant.subject())
                 .claim(AccessTokenClaims.AUTHORIZED_PARTY, grant.clientId()).issuedAt(now).notBefore(now)
                 .expiresAt(now.plus(properties.accessTokenTtl())).id(UUID.randomUUID().toString());
         if (nonce == null) {
-            claims.audience(List.of(grant.resource())).claim("token_use", "access");
+            claims.audience(List.of(grant.resource())).claim("token_use", "access")
+                    .claim("grant_type", type.getValue());
             if (!grant.scopes().isEmpty()) {
                 claims.claim("scope", String.join(" ", new TreeSet<>(grant.scopes())));
             }

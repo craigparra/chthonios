@@ -5,8 +5,10 @@ import org.chthonios.iam.realm.pat.PatService;
 import org.chthonios.iam.realm.web.OAuthErrors;
 import org.springframework.security.authentication.AuthenticationProvider;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.oauth2.core.ClientAuthenticationMethod;
 import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
 import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationService;
+import org.springframework.security.oauth2.server.authorization.authentication.OAuth2ClientAuthenticationToken;
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2TokenRevocationAuthenticationToken;
 
 /**
@@ -20,8 +22,10 @@ class RevocationProvider implements AuthenticationProvider {
 
     private final OAuth2AuthorizationService authorizations;
     private final PatService pats;
+    private final RefreshFamilies families;
 
-    RevocationProvider(OAuth2AuthorizationService authorizations, PatService pats) {
+    RevocationProvider(OAuth2AuthorizationService authorizations, PatService pats, RefreshFamilies families) {
+        this.families = families;
         this.authorizations = authorizations;
         this.pats = pats;
     }
@@ -33,6 +37,10 @@ class RevocationProvider implements AuthenticationProvider {
         if (PatService.isPat(token) ? pats.isRevocable(RealmContext.current(), token)
                 : authorizations.findByToken(token, null) != null) {
             throw OAuthErrors.refused(OAuth2ErrorCodes.UNSUPPORTED_TOKEN_TYPE);
+        }
+        if (request.getPrincipal() instanceof OAuth2ClientAuthenticationToken client
+                && ClientAuthenticationMethod.NONE.equals(client.getClientAuthenticationMethod())) {
+            families.revoke(RealmContext.current().name(), client.getRegisteredClient().getClientId(), token);
         }
         return request;
     }
