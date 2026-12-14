@@ -135,6 +135,7 @@ IAM asks a realm's sources in order. **The first source that knows a name wins.*
 - **Whoever can add a user to a source that comes before LDAP can take over a directory username.** The default order puts `db` first, so this includes everyone with `iam:admin`. The new user's password counts instead of the directory's, and the directory's groups no longer do.
 - **`sources: [file, ldap, db]` stops a database password from replacing an account that the directory finds, and nothing more.** Database users then need the directory to be up. If the directory account is deleted, or is disabled in Active Directory, the directory does not know the name and IAM goes on to the database. A database user of that name then becomes that person, with the grants and groups that list the name. The order also does not limit `iam:admin`, which [can act as any user](#grants-and-scopes).
 - A source that cannot answer gives a 503, not "unknown user". Users in an earlier source are unaffected, so a `file` account still works while the directory is down.
+- **A directory username that is used again inherits what IAM keeps for the earlier person**: the grants that name the user, the memberships of file and database groups, and the PATs that have not expired. IAM is not told when a directory account is deleted. Before you give a username to someone else, remove those grants and memberships and [revoke the PATs](#find-and-revoke-pats).
 - Usernames ignore capitals. Tokens use the source's own spelling.
 - A name with `:`, a control character, or a space at either end is never found.
 - **A name that several directory entries have stops there**: nobody can use it, and IAM does not go on to a later source. Signing in is a 401, the owner's PATs are inactive, a group lookup is a 404, and the log has a warning with the entries. An earlier source that knows the name still wins.
@@ -220,6 +221,8 @@ These are under `{base-url}/realms/{realm}`. The operation is the name to use [o
 
 Send client IDs and secrets in a Basic header or in the form. The token, introspect and revoke endpoints refuse a request with a query string, so a secret cannot end up in an access log.
 
+A request body may have up to 1 MiB, over HTTP and over the bus. That is enough for a group with 5,000 members.
+
 Look up another user's groups as a service:
 
 ```sh
@@ -233,7 +236,7 @@ A refusal is JSON with `error` and `error_description`.
 
 | Status | `error` | Usual cause |
 | --- | --- | --- |
-| 400 | `invalid_request` | A missing, repeated or misspelt field, or something not offered |
+| 400 | `invalid_request` | A missing, repeated or misspelt field, something not offered, or a body over 1 MiB |
 | 400 | `invalid_scope`, `invalid_target` | None of the scopes, or none of the resources, is granted |
 | 400 | `invalid_grant`, `unauthorized_client` | No such user to act for, or the client may not act for users |
 | 400 | `unsupported_grant_type`, `unsupported_token_type` | Another grant, or revoking a token that still works |
@@ -370,7 +373,7 @@ The new key is published at once and signs after 2 minutes, when every instance 
 
 - **After a leak, delete the realm's keys** with the statement below. Rotating is too slow: IAM accepts the leaked key for `access-token-ttl` plus 5 minutes afterwards, which is long enough to make `iam:admin` tokens. Deleting needs no restart. Every instance drops the old key within about a minute, and a new one is made when it is next needed. It ends every access token of the realm, and for that minute one instance can refuse a token from another. PATs are not affected.
 - **If the passphrase leaked too, change it** as described for a lost one.
-- After any leak, look for users, grants, clients and PATs you do not know. They outlive the key. A service that remembers the keys from `/oauth2/jwks` accepts the leaked one until it reads them again.
+- After any leak, look for users, grants, clients and PATs you do not know. They outlive the key. IAM has no operation to list or revoke someone else's PATs yet, so [use SQL](#find-and-revoke-pats). A service that remembers the keys from `/oauth2/jwks` accepts the leaked one until it reads them again.
 - **If you lower `access-token-ttl` and then rotate, the old key can be withdrawn early.** IAM uses the present setting to decide how long to keep it, so longer tokens it signed before stop working. Wait for the old `access-token-ttl` to pass before you rotate, unless stopping those tokens is what you want.
 - **If you lose the passphrase, or change it after the first key exists**, the token endpoint answers 500 and rotation is refused too. No new key is made while any key of the realm cannot be read, also after you change `algorithm`. The only way back is to delete the keys of each realm, which ends every access token the realm issued. PATs are not affected. Stop every instance, run the statement below on IAM's database for each realm, set the new passphrase and start again.
 
@@ -379,6 +382,29 @@ Replace `default` with the name of the realm:
 ```sql
 delete from realm_keys where realm = 'default';
 ```
+
+### Find and revoke PATs
+
+Run these on IAM's database, with the name of the realm in place of `default`. The first lists every PAT that still works, with what it may do. One made before realms has `scopes_from_audience` true and no scopes of its own.
+
+```sql
+select t.id, t.subject, t.name, t.expires, t.scopes_from_audience, a.url, s.scope
+from tokens t
+  left join token_audience a on a.id = t.id
+  left join token_scopes s on s.id = t.id
+where t.realm = 'default' and t.revoked = false and t.expires >= extract(epoch from current_timestamp) * 1000
+order by t.subject, t.name, t.id, a.url, s.scope;
+```
+
+`expires` is in epoch milliseconds. The table does not say when a PAT was made. Revoke one PAT, or all of a user's, or all of the realm's:
+
+```sql
+update tokens set revoked = true where id = 'the ID from the list';
+update tokens set revoked = true where realm = 'default' and lower(subject) = lower('bob');
+update tokens set revoked = true where realm = 'default';
+```
+
+The realm refuses a revoked PAT from its next use. In `default`, the last two statements also revoke the PATs that people made at `/auth/token/issue`. `lower` may leave letters such as `É` as they are, so check the list again afterwards.
 
 ## Use the bus
 
@@ -421,8 +447,9 @@ For operators:
 
 - Keep the logger `org.apache.camel.component.jms` at `INFO`, as in [Before the first start](#before-the-first-start).
 - **Requests carry credentials.** A broker that keeps expired messages, such as in an `ExpiryQueue`, keeps expired requests with them. Limit who can read those queues.
+- **Replies can carry tokens and secrets**, so IAM sends them as non-persistent messages, which a broker does not write to its journal. Requests are persistent.
 - Bus calls are not in the `http.server.requests` metrics.
-- Change the queue with `chthonios.service.iam.queue.realms.uri` in IAM and `chthonios.service.iam.queue.realms.uri.sdk` in its callers.
+- Change the queue with `chthonios.service.iam.queue.realms.uri` in IAM and `chthonios.service.iam.queue.realms.uri.sdk` in its callers. Keep `?explicitQosEnabled=true&replyToDeliveryPersistent=false` at the end of IAM's: without both options, replies are persistent.
 
 ## Upgrade
 
