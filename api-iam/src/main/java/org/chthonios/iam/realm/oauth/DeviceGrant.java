@@ -167,8 +167,18 @@ public final class DeviceGrant {
      * @param approved whether the person explicitly allowed the request
      */
     public void decide(String userCode, String session, boolean approved) {
+        decideAndReport(userCode, session, approved);
+    }
+
+    /**
+     * @param userCode reviewed code recovered from the single-use form
+     * @param session signed-in realm handle bound to that form
+     * @param approved whether the person explicitly allowed the request
+     * @return the authenticated subject and resource of the committed decision
+     */
+    public Decision decideAndReport(String userCode, String session, boolean approved) {
         var current = sessions.resolve(RealmContext.current().name(), session, true).orElseThrow(DeviceGrant::invalid);
-        transaction.executeWithoutResult(status -> {
+        return transaction.execute(status -> {
             var row = pending(userCode);
             var saved = row.saved();
             var request = saved.request();
@@ -182,8 +192,15 @@ public final class DeviceGrant {
             var decision = new Saved(saved.realm(), saved.issuer(), request, true, grant);
             jdbc.update("update device_grants set payload = ? where device_digest = ?",
                     protect(row.digest(), decision), row.digest());
+            return new Decision(current.subject(), request.resource());
         });
     }
+
+    /**
+     * @param subject local account that made the decision
+     * @param resource approved or denied target
+     */
+    public record Decision(String subject, String resource) {}
 
     /**
      * @param clientId public client that initiated the request

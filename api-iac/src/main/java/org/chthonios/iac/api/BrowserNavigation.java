@@ -1,5 +1,8 @@
 package org.chthonios.iac.api;
 
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Metrics;
+import io.micrometer.core.instrument.Timer;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.chthonios.core.auth.TokenChecker;
@@ -8,7 +11,11 @@ import org.chthonios.core.lang.InteractiveLoginRequiredException;
 import org.chthonios.core.lang.RemoteException;
 import org.chthonios.core.lang.UnauthorisedAccessException;
 import org.chthonios.core.sdk.BrowserIam;
+import org.chthonios.core.sdk.Iam;
 import org.chthonios.iac.conf.IacApplication;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseCookie;
@@ -44,10 +51,13 @@ import static org.chthonios.core.conf.Properties.*;
  */
 @Component
 public final class BrowserNavigation implements HandlerInterceptor {
+    private static final Logger LOG = LoggerFactory.getLogger(BrowserNavigation.class);
     private static final Pattern RESOURCE = Pattern.compile(
             "/(?:namespaces/[^/]+/[^/]+(?:/[^/]+(?:/(?:[^/]+|-/revisions|-/parent))?)?"
                     + "|documents/[^/]+/[^/]+|kinds/[^/]+(?:/[^/]+)?|json-schemas/[^/]+)");
     private static final SecureRandom RANDOM = new SecureRandom();
+    @Autowired(required = false)
+    private MeterRegistry metrics = Metrics.globalRegistry;
     private final boolean enabled;
     private final boolean secure;
     private final String application;
@@ -150,7 +160,7 @@ public final class BrowserNavigation implements HandlerInterceptor {
         String handle = value.substring(delimiter + 1);
         try {
             if (realms.names().contains(realm) && opaque(handle)) {
-                var reply = iam.resolve(realm, handle);
+                var reply = resolve(realm, handle);
                 if (reply.status() == 200) {
                     String token = reply.body().get("access_token").asString();
                     if (token.startsWith("pat-")) return fail(response, 503);
@@ -170,6 +180,27 @@ public final class BrowserNavigation implements HandlerInterceptor {
             return fail(response, 403);
         } catch (Exception unavailable) {
             return fail(response, 503);
+        }
+    }
+
+    private Iam.Reply resolve(String realm, String handle) throws Exception {
+        var sample = Timer.start(metrics);
+        String status = "unavailable";
+        try {
+            var reply = iam.resolve(realm, handle);
+            status = switch (reply.status()) {
+                case 200 -> "success";
+                case 401 -> "expired";
+                case 403 -> "denied";
+                default -> "unavailable";
+            };
+            return reply;
+        } catch (java.net.SocketTimeoutException timeout) {
+            status = "timeout";
+            throw timeout;
+        } finally {
+            sample.stop(metrics.timer("iac.interactive.iam", "operation", "resolve", "application", application,
+                    "status", status));
         }
     }
 
@@ -221,6 +252,10 @@ public final class BrowserNavigation implements HandlerInterceptor {
                     || !url.startsWith(issuer(realm) + "/oauth2/authorize?")) {
                 response.setStatus(503);
                 return;
+            }
+            if (realms.names().size() > 1) {
+                LOG.info("event=realm-selection realm={} subject=- application={} outcome=success correlation={}",
+                        realm, application, java.util.UUID.randomUUID());
             }
             cookie(response, session + "-" + state, realm + "." + binding, 300);
             redirect(response, url);

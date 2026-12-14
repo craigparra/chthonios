@@ -9,6 +9,7 @@ import org.chthonios.iam.realm.Realms;
 import org.chthonios.iam.realm.access.AccessService;
 import org.chthonios.iam.realm.access.TargetPolicy;
 import org.chthonios.iam.realm.admin.AdminApi;
+import org.chthonios.iam.realm.browser.InteractiveAudit;
 import org.chthonios.iam.realm.key.RealmKeys;
 import org.chthonios.iam.realm.pat.PatApi;
 import org.chthonios.iam.realm.pat.PatService;
@@ -76,6 +77,7 @@ public class RealmSecurity {
      * @param devices explicit browser device approvals
      * @param issued interactive token signer
      * @param families rotating refresh credentials
+     * @param audit interactive outcomes
      * @param clock time source for exclusive membership deadlines
      * @param apiPath    the path IAM's API is served under, or blank
      * @return the chain
@@ -86,7 +88,7 @@ public class RealmSecurity {
                                                  AccessService access, TargetPolicy targets, PatService pats,
                                                  RealmProperties properties, InteractiveClients interactive,
                                                  CodeGrant codes, DeviceGrant devices, InteractiveTokens issued,
-                                                 RefreshFamilies families,
+                                                 RefreshFamilies families, InteractiveAudit audit,
                                                  @Qualifier("iamBrowserClock") Clock clock,
                                                  @Value(IAM_API_PATH) String apiPath) {
         String root = root(apiPath);
@@ -165,7 +167,7 @@ public class RealmSecurity {
                                         new ClientCredentialsProvider(access, authorizations, tokens,
                                                 properties.accessTokenTtl()),
                                         new DeviceExchange(devices, issued, families),
-                                        new CodeExchange(codes, issued, families), new RefreshGrant(families, issued),
+                                        new CodeExchange(codes, issued, families), new RefreshGrant(families, issued, audit),
                                         new ActForUser.Provider(access, clients, tokens)))
                                 .errorResponseHandler(OAuthErrors::write))
                         .tokenIntrospectionEndpoint(endpoint -> endpoint.errorResponseHandler(OAuthErrors::write))

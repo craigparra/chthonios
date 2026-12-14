@@ -5,6 +5,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.chthonios.iam.realm.Realm;
 import org.chthonios.iam.realm.RealmContext;
 import org.chthonios.iam.realm.user.ProviderAdmission;
+import org.chthonios.iam.realm.user.RealmUser;
 import org.chthonios.iam.realm.user.SourceUnavailableException;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.io.ClassPathResource;
@@ -40,6 +41,7 @@ import static org.chthonios.core.conf.Properties.IAM_API_PATH;
 @RequestMapping(IAM_API_PATH + "/realms/{realm}")
 class LoginPages {
 
+    private final InteractiveAudit audit;
     private final ExternalLogin external;
     private final ProviderLogout providerLogout;
     private final BrowserCookies cookies;
@@ -50,7 +52,8 @@ class LoginPages {
 
     LoginPages(ExternalLogin external, ProviderLogout providerLogout, BrowserCookies cookies, SessionStore sessions,
                AuthorizationPages authorization, @Qualifier(JDBC_TEMPLATE_IAM) JdbcTemplate jdbc,
-               @Qualifier("iamBrowserClock") Clock clock) {
+               @Qualifier("iamBrowserClock") Clock clock, InteractiveAudit audit) {
+        this.audit = audit;
         this.external = external;
         this.providerLogout = providerLogout;
         this.cookies = cookies;
@@ -70,7 +73,9 @@ class LoginPages {
     String login(HttpServletRequest request, HttpServletResponse response, Model model) {
         Realm realm = RealmContext.current();
         boolean switching = "true".equals(request.getParameter("switch"));
-        if (!switching) {
+        if (switching) {
+            audit.record("switch", realm.name(), null, null, "requested", null);
+        } else {
             var session = sessions.resolve(realm.name(), cookies.handle(request), true);
             if (session.isPresent()) {
                 model.addAttribute("subject", session.get().subject());
@@ -93,6 +98,8 @@ class LoginPages {
     @ExceptionHandler({ProviderAdmission.Denied.class, SourceUnavailableException.class})
     String failure(RuntimeException error, Model model, HttpServletResponse response) {
         page(model);
+        audit.record("admission", RealmContext.current().name(), null, null,
+                error instanceof SourceUnavailableException ? "unavailable" : "denied", null);
         return providerFailure(error, model, response);
     }
 
@@ -118,22 +125,29 @@ class LoginPages {
         }
         String account = BrowserSecrets.digest(realm.name() + ":" + username.toLowerCase(Locale.ROOT));
         if (!reserve(account)) {
+            audit.record("login", realm.name(), null, null, "limited", null);
             return denied(model, response, 429, "Too many sign-in attempts. Wait a minute and try again.");
         }
-        String subject;
+        RealmUser authenticated;
         try {
-            subject = realm.users().authenticate(username, List.of(password))
-                    .filter(user -> !user.serviceAccount()).map(user -> user.username()).orElse(null);
+            authenticated = realm.users().authenticate(username, List.of(password))
+                    .filter(user -> !user.serviceAccount()).orElse(null);
         } catch (SourceUnavailableException e) {
+            audit.record("login", realm.name(), null, null, "unavailable", null);
             return denied(model, response, 503, "The account directory is unavailable. Please try again later.");
         }
-        if (subject == null) {
+        if (authenticated == null) {
+            audit.record("login", realm.name(), null, null, "denied", null);
             return denied(model, response, 401, "Check your username and password and try again.");
         }
+        String subject = authenticated.username();
         jdbc.update("delete from browser_login_limits where account_digest = ?", account);
-        sessions.revoke(realm.name(), cookies.handle(request), false);
+        if (sessions.revoke(realm.name(), cookies.handle(request), false) > 0) {
+            audit.record("switch", realm.name(), subject, null, "success", null);
+        }
         boolean remember = cookies.policy(realm).rememberMe() && "true".equals(request.getParameter("remember"));
         String handle = sessions.open(realm.name(), subject, remember);
+        audit.login(realm.name(), subject, authenticated.source());
         cookies.session(response, handle, remember);
         if (cookies.continuation(request) != null) {
             return redirect(response, authorization.resume(cookies.continuation(request), handle));
@@ -160,11 +174,15 @@ class LoginPages {
         if (!valid(request, "all", "_csrf") || !flag(request, "all")) {
             return denied(model, response, 400, "Check the sign-out form and try again.");
         }
-        String registration = sessions.logout(RealmContext.current().name(), cookies.handle(request),
+        var logout = sessions.logout(RealmContext.current().name(), cookies.handle(request),
                 "true".equals(request.getParameter("all")));
+        if (logout != null) {
+            audit.record("true".equals(request.getParameter("all")) ? "logout-all" : "logout",
+                    RealmContext.current().name(), logout.subject(), null, "success", null);
+        }
         cookies.session(response, null, false);
         response.setStatus(303);
-        response.setHeader("Location", providerLogout.afterRevocation(response, registration));
+        response.setHeader("Location", providerLogout.afterRevocation(response, logout == null ? null : logout.provider()));
         return null;
     }
 

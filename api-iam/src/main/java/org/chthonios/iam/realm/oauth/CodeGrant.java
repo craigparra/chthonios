@@ -3,8 +3,9 @@ package org.chthonios.iam.realm.oauth;
 import org.chthonios.iam.realm.RealmContext;
 import org.chthonios.iam.realm.access.AccessService;
 import org.chthonios.iam.realm.browser.BrowserSecrets;
-import org.chthonios.iam.realm.browser.SessionStore;
+import org.chthonios.iam.realm.browser.InteractiveAudit;
 import org.chthonios.iam.realm.browser.SessionStore.Session;
+import org.chthonios.iam.realm.browser.SessionStore;
 import org.chthonios.iam.realm.web.OAuthErrors;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -35,6 +36,7 @@ import static org.springframework.security.oauth2.core.OAuth2ErrorCodes.INVALID_
 public final class CodeGrant {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
+    private final InteractiveAudit audit;
     private final JdbcTemplate jdbc;
     private final TransactionTemplate transaction;
     private final Clock clock;
@@ -46,7 +48,8 @@ public final class CodeGrant {
 
     CodeGrant(@Qualifier(JDBC_TEMPLATE_IAM) JdbcTemplate jdbc, @Qualifier("iamBrowserClock") Clock clock,
               BrowserSecrets secrets, SessionStore sessions, InteractiveClients clients, AccessService access,
-              ConsentStore consent) {
+              ConsentStore consent, InteractiveAudit audit) {
+        this.audit = audit;
         this.jdbc = jdbc;
         transaction = new TransactionTemplate(new JdbcTransactionManager(Objects.requireNonNull(jdbc.getDataSource())));
         this.clock = clock;
@@ -100,6 +103,7 @@ public final class CodeGrant {
         jdbc.update("delete from browser_codes where expires_at <= ?", clock.millis());
         jdbc.update("insert into browser_codes(code_digest, expires_at, payload) values (?, ?, ?)",
                 digest, grant.approvedAt().plusSeconds(60).toEpochMilli(), payload);
+        audit.record("approval", realm.name(), grant.subject(), audit.application(grant.resource()), "success", null);
         return code;
     }
 
@@ -158,6 +162,18 @@ public final class CodeGrant {
     }
 
     private Saved exchange(String code, String clientId, String redirect, String verifier, Predicate<Saved> flow) {
+        try {
+            var saved = consume(code, clientId, redirect, verifier, flow);
+            var grant = saved.grant();
+            audit.record("redemption", grant.realm(), grant.subject(), audit.application(grant.resource()), "success", null);
+            return saved;
+        } catch (OAuth2AuthenticationException denied) {
+            audit.record("redemption", RealmContext.current().name(), null, audit.application(clientId), "denied", null);
+            throw denied;
+        }
+    }
+
+    private Saved consume(String code, String clientId, String redirect, String verifier, Predicate<Saved> flow) {
         if (code == null || !code.matches("[A-Za-z0-9_-]{43}") || verifier == null
                 || !verifier.matches("[A-Za-z0-9._~-]{43,128}")) {
             throw invalid();

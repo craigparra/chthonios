@@ -33,6 +33,7 @@ import static org.springframework.security.oauth2.core.OAuth2ErrorCodes.INVALID_
 final class ApplicationSessions {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
+    private final InteractiveAudit audit;
     private final JdbcTemplate jdbc;
     private final TransactionTemplate transaction;
     private final ApplicationCatalog catalog;
@@ -45,7 +46,8 @@ final class ApplicationSessions {
 
     ApplicationSessions(@Qualifier(JDBC_TEMPLATE_IAM) JdbcTemplate jdbc, ApplicationCatalog catalog,
                         InteractiveClients clients, AttemptStore attempts, CodeGrant codes, SessionStore sessions,
-                        AccessService access, InteractiveTokens tokens) {
+                        AccessService access, InteractiveTokens tokens, InteractiveAudit audit) {
+        this.audit = audit;
         this.jdbc = jdbc;
         transaction = new TransactionTemplate(new JdbcTransactionManager(Objects.requireNonNull(jdbc.getDataSource())));
         this.catalog = catalog;
@@ -79,6 +81,15 @@ final class ApplicationSessions {
     }
 
     Map<String, Object> complete(String machine, String state, String code, String binding) {
+        try {
+            return redeem(machine, state, code, binding);
+        } catch (OAuth2AuthenticationException denied) {
+            audit.record("callback", RealmContext.current().name(), null, audit.application(machine), "denied", null);
+            throw denied;
+        }
+    }
+
+    private Map<String, Object> redeem(String machine, String state, String code, String binding) {
         if (!opaque(state) || !opaque(code) || !opaque(binding)) {
             throw refused(INVALID_REQUEST);
         }
@@ -115,6 +126,18 @@ final class ApplicationSessions {
     }
 
     String resolve(String machine, String handle) {
+        try {
+            return resolveHandle(machine, handle);
+        } catch (OAuth2AuthenticationException denied) {
+            audit.record("resolve", RealmContext.current().name(), null, audit.application(machine), "denied", null);
+            throw denied;
+        } catch (RuntimeException failure) {
+            audit.record("resolve", RealmContext.current().name(), null, audit.application(machine), "unavailable", null);
+            throw failure;
+        }
+    }
+
+    private String resolveHandle(String machine, String handle) {
         if (!opaque(handle)) {
             throw refused(INVALID_TOKEN);
         }

@@ -23,6 +23,7 @@ public abstract class AbstractLeaderElectedResourceEventWatcher extends Abstract
     @Value(IAC_QUEUE_URI_EVENT) protected String eventQueueUri;
     @Value(IAC_QUEUE_URI_EVENT_PARAMS) protected String eventQueueUriParams;
     @Value(IAC_QUEUE_URI_EVENT_SDK_PARAMS) protected String eventQueueUriSdkParams;
+    @Value(IAC_APPLICATION_ID) private String application = "iac";
     @Value(CAMEL_MASTER_ENABLED) protected boolean masterEnabled = true;
 
     /**
@@ -46,7 +47,8 @@ public abstract class AbstractLeaderElectedResourceEventWatcher extends Abstract
      * @return the master-wrapped or plain URI
      */
     protected String masterUri(String group, String uri) {
-        return masterEnabled ? "master:" + group + ":" + uri : uri;
+        String prefix = "iac".equals(application) ? "" : application + "/";
+        return masterEnabled ? "master:" + prefix + group + ":" + uri : uri;
     }
 
     /**

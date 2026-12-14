@@ -219,13 +219,17 @@ public final class SessionStore {
     record Identity(String id, String provider) {}
 
     // Logout must work without a live upstream connection, even when the directory is down.
-    String logout(String realm, String handle, boolean all) {
+    record Logout(String provider, String subject) {}
+
+    Logout logout(String realm, String handle, boolean all) {
         if (handle == null) {
             return null;
         }
         return transaction.execute(status -> {
             var provider = identity(realm, handle).map(Identity::provider);
-            return revoke(realm, handle, all) == 0 ? null : provider.orElse(null);
+            String subject = jdbc.query("select subject from browser_sessions where realm = ? and handle_digest = ?",
+                    (rs, n) -> rs.getString(1), realm, BrowserSecrets.digest(handle)).stream().findFirst().orElse(null);
+            return revoke(realm, handle, all) == 0 ? null : new Logout(provider.orElse(null), subject);
         });
     }
 

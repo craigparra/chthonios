@@ -103,6 +103,8 @@ public class Iam extends AbstractClient {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new InterruptedException("IAM request interrupted");
+        } catch (org.apache.camel.ExchangeTimedOutException | java.net.SocketTimeoutException timeout) {
+            throw new java.net.SocketTimeoutException("IAM request timed out");
         } catch (Exception e) {
             throw new IOException("IAM request failed");
         }

@@ -26,6 +26,7 @@ class DevicePages {
 
     // A fixed marker, distinct from serialized authorization parameters. Never accept a return URL.
     static final String CONTINUATION = "device";
+    private final InteractiveAudit audit;
     private final DeviceGrant devices;
     private final ExternalLogin external;
     private final BrowserCookies cookies;
@@ -33,7 +34,8 @@ class DevicePages {
     private final AttemptStore attempts;
 
     DevicePages(DeviceGrant devices, ExternalLogin external, BrowserCookies cookies,
-                SessionStore sessions, AttemptStore attempts) {
+                SessionStore sessions, AttemptStore attempts, InteractiveAudit audit) {
+        this.audit = audit;
         this.devices = devices;
         this.external = external;
         this.cookies = cookies;
@@ -111,7 +113,9 @@ class DevicePages {
         if (!LoginPages.valid(request, "_csrf", "decision") || !("allow".equals(decision) || "deny".equals(decision))) {
             return invalid(response, model);
         }
-        devices.decide(code, handle, "allow".equals(decision));
+        var reviewed = devices.decideAndReport(code, handle, "allow".equals(decision));
+        audit.record("device-approval", realm.name(), reviewed.subject(),
+                audit.application(reviewed.resource()), "allow".equals(decision) ? "success" : "denied", null);
         model.addAttribute("decision", decision);
         return "iam/device";
     }

@@ -36,9 +36,11 @@ class AuthorizationPages {
     private final AttemptStore attempts;
     private final SessionStore sessions;
     private final CodeGrant codes;
+    private final InteractiveAudit audit;
 
     AuthorizationPages(ExternalLogin external, BrowserCookies cookies, AttemptStore attempts,
-                       SessionStore sessions, CodeGrant codes) {
+                       SessionStore sessions, CodeGrant codes, InteractiveAudit audit) {
+        this.audit = audit;
         this.external = external;
         this.cookies = cookies;
         this.attempts = attempts;
@@ -160,15 +162,25 @@ class AuthorizationPages {
         if (session.isEmpty() || !codes.allowed(parameters)) {
             return invalid(response, model);
         }
-        return redirect(response, parameters, "allow".equals(decision) ? issue(parameters, session.get(), true) : "");
+        if ("deny".equals(decision)) {
+            denied(parameters, session.get());
+            return redirect(response, parameters, "");
+        }
+        return redirect(response, parameters, issue(parameters, session.get(), true));
     }
 
     private String issue(Request parameters, SessionStore.Session session, boolean approved) {
         try {
             return codes.issue(parameters, session, approved);
         } catch (OAuth2AuthenticationException e) {
+            denied(parameters, session);
             return "";
         }
+    }
+
+    private void denied(Request parameters, SessionStore.Session session) {
+        audit.record("approval", session.realm(), session.subject(), audit.application(parameters.resource()),
+                "denied", null);
     }
 
     private String redirect(HttpServletResponse response, Request request, String code) {

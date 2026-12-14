@@ -22,6 +22,7 @@ import static org.chthonios.iam.realm.browser.OidcProvider.encode;
 @Component
 @RequestScope
 class ExternalLogin {
+    private final InteractiveAudit audit;
     private final RealmProperties properties;
     private final BrowserCookies cookies;
     private final SessionStore sessions;
@@ -36,7 +37,8 @@ class ExternalLogin {
 
     ExternalLogin(RealmProperties properties, BrowserCookies cookies, SessionStore sessions,
                   ExternalIdentities identities, ProviderAdmission admission, OidcProvider oidc,
-                  HttpServletRequest request, HttpServletResponse response) {
+                  HttpServletRequest request, HttpServletResponse response, InteractiveAudit audit) {
+        this.audit = audit;
         this.properties = properties;
         this.cookies = cookies;
         this.sessions = sessions;
@@ -158,8 +160,12 @@ class ExternalLogin {
                 user.getSubject(), user.getIdToken().getClaims());
         var evidence = admission.check(linked);
         identityId = linked.id();
-        sessions.revoke(realm, cookies.handle(request), false);
-        return sessions.open(realm, linked.subject(), remember(), evidence);
+        if (sessions.revoke(realm, cookies.handle(request), false) > 0) {
+            audit.record("switch", realm, linked.subject(), null, "success", null);
+        }
+        String handle = sessions.open(realm, linked.subject(), remember(), evidence);
+        audit.login(realm, linked.subject(), registration);
+        return handle;
     }
 
     record Option(String name, String url) {}

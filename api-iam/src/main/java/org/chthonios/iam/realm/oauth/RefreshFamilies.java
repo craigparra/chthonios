@@ -5,11 +5,13 @@ import org.chthonios.iam.realm.RealmProperties;
 import org.chthonios.iam.realm.Realms;
 import org.chthonios.iam.realm.access.AccessService;
 import org.chthonios.iam.realm.browser.BrowserSecrets;
+import org.chthonios.iam.realm.browser.InteractiveAudit;
 import org.chthonios.iam.realm.browser.SessionPolicy;
 import org.chthonios.iam.realm.oauth.CodeGrant.ApprovedGrant;
 import org.chthonios.iam.realm.user.MembershipEvidence;
 import org.chthonios.iam.realm.user.ProviderAdmission;
 import org.chthonios.iam.realm.web.OAuthErrors;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.JdbcTransactionManager;
@@ -42,6 +44,8 @@ import static org.springframework.security.oauth2.core.AuthorizationGrantType.RE
 public final class RefreshFamilies {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
+    @Autowired
+    private InteractiveAudit audit;
     private final JdbcTemplate jdbc;
     private final TransactionTemplate transaction;
     private final Clock clock;
@@ -162,7 +166,7 @@ public final class RefreshFamilies {
                 return null;
             }
             if (!digest.equals(family.current())) {
-                revoke(family.id());
+                revoke(family);
                 return null;
             }
             var saved = family.saved();
@@ -173,7 +177,7 @@ public final class RefreshFamilies {
             try {
                 admitted(approved);
             } catch (ProviderAdmission.Denied denied) {
-                revoke(family.id());
+                revoke(family);
                 return null;
             }
             var grant = narrow(issuer, saved, requested);
@@ -242,14 +246,18 @@ public final class RefreshFamilies {
             transaction.executeWithoutResult(status -> {
                 var family = locked(BrowserSecrets.digest(token));
                 if (family != null && realms.find(realm).filter(r -> family.matches(r, clientId)).isPresent()) {
-                    revoke(family.id());
+                    revoke(family);
                 }
             });
         }
     }
 
-    private void revoke(String id) {
-        jdbc.update("update refresh_families set current_digest = null where id = ?", id);
+    private void revoke(Family family) {
+        if (jdbc.update("update refresh_families set current_digest = null where id = ? and current_digest is not null",
+                family.id()) == 1 && audit != null) {
+            var grant = family.saved().grant();
+            audit.record("revocation", grant.realm(), grant.subject(), audit.application(grant.resource()), "success", null);
+        }
     }
 
     private String protect(String id, Saved saved) {

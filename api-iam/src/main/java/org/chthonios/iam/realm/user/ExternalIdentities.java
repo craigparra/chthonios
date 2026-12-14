@@ -6,6 +6,7 @@ import org.chthonios.iam.realm.RealmProperties.GroupsFrom;
 import org.chthonios.iam.realm.RealmProperties.Provider;
 import org.chthonios.iam.realm.Realms;
 import org.chthonios.iam.realm.browser.BrowserSecrets;
+import org.chthonios.iam.realm.browser.InteractiveAudit;
 import org.chthonios.iam.realm.user.ProviderAdmission.Denied;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -44,6 +45,8 @@ public final class ExternalIdentities implements ExternalGroups {
     private final Realms realms;
     private final BrowserSecrets secrets;
     private final Function<String, LdapSource> directory;
+    @Autowired
+    private InteractiveAudit audit;
     private final GraphGroups graph = new GraphGroups();
 
     /**
@@ -118,6 +121,7 @@ public final class ExternalIdentities implements ExternalGroups {
                             values (?, ?, ?, ?, ?, ?, ?)
                             """, id, realm, registration.getKey(), issuer.toString(), key, local,
                             secrets.encrypt("link/" + id + "/" + key, JSON.writeValueAsBytes(binding)));
+                    if (audit != null) audit.record("link", realm, local, null, "success", null);
                 } catch (DuplicateKeyException concurrent) {
                     // Another replica won the insert. Verify its link exactly like a subsequent login.
                 }
