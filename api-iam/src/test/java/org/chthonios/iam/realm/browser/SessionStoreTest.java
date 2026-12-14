@@ -5,11 +5,14 @@ import org.chthonios.iam.realm.RealmProperties;
 import org.chthonios.iam.realm.RealmProperties.Interactive;
 import org.chthonios.iam.realm.RealmProperties.RealmSettings;
 import org.chthonios.iam.realm.user.IamTestDatabase;
+import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.support.JdbcTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -18,16 +21,34 @@ import java.time.ZoneOffset;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class SessionStoreTest {
 
-    private final HikariDataSource db = IamTestDatabase.migrated();
+    private final HikariDataSource db = database();
     private final JdbcTemplate jdbc = new JdbcTemplate(db);
     private final Instant start = Instant.parse("2026-01-01T00:00:00Z");
+
+    // Optional disposable local PostgreSQL instance, with a private schema for every test.
+    private static HikariDataSource database() {
+        String port = System.getenv("IAM_TEST_POSTGRES_PORT");
+        if (port == null) {
+            return IamTestDatabase.migrated();
+        }
+        String schema = "sessions_" + UUID.randomUUID().toString().replace("-", "");
+        var source = new HikariDataSource();
+        source.setJdbcUrl("jdbc:postgresql://127.0.0.1:" + Integer.parseInt(port) + "/postgres?currentSchema=" + schema);
+        source.setUsername("postgres");
+        source.setPassword(System.getenv("IAM_TEST_POSTGRES_PASSWORD"));
+        Flyway.configure().dataSource(source).locations("classpath:db/migration/iam/postgres")
+                .schemas(schema).load().migrate();
+        return source;
+    }
 
     @AfterEach
     void close() {
@@ -66,6 +87,28 @@ class SessionStoreTest {
             });
             barrier.await();
             assertEquals(2, at(1).revoke("default", second, true) + logout.get());
+        }
+    }
+
+    @Test
+    void cleanupSkipsTheExpiredSessionAlreadyLockedBySignOutEverywhere() {
+        at(0).open("default", "alice", false);
+        at(0).open("default", "alice", false);
+        String live = at(1).open("default", "alice", false);
+        var sessions = at(1800);
+        try (var pool = Executors.newSingleThreadExecutor()) {
+            // Pause logout after it locks the first expired ID. Cleanup must finish before logout continues.
+            new TransactionTemplate(new JdbcTransactionManager(db)).executeWithoutResult(status -> {
+                jdbc.queryForObject("""
+                        select id from browser_sessions where id = (
+                            select min(id) from browser_sessions where idle_expires <= ?
+                        ) for update
+                        """, String.class, start.plusSeconds(1800).toEpochMilli());
+                var cleanup = pool.submit(sessions::cleanup);
+                assertEquals(1, assertDoesNotThrow(() -> cleanup.get(5, TimeUnit.SECONDS)));
+                assertEquals(2, sessions.revoke("default", live, true));
+            });
+            assertTrue(sessions.resolve("default", live, false).isEmpty());
         }
     }
 

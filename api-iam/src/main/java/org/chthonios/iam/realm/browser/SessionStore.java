@@ -168,9 +168,17 @@ public final class SessionStore {
                 .filter(session -> clock.instant().isBefore(session.idleExpiresAt()));
     }
 
-    /** @return how many sessions expired through inactivity or absolute age */
+    /**
+     * Leave rows locked by a concurrent logout or touch for the next cleanup.
+     *
+     * @return how many expired sessions were removed
+     */
     public int cleanup() {
-        return jdbc.update("delete from browser_sessions where idle_expires <= ?", clock.millis());
+        return jdbc.update("""
+                delete from browser_sessions where id in (
+                    select id from browser_sessions where idle_expires <= ? for update skip locked
+                )
+                """, clock.millis());
     }
 
     private Interactive settings(String realm) {
