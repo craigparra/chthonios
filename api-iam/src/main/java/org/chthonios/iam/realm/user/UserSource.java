@@ -21,6 +21,7 @@ public interface UserSource {
      * @param username the name to look for
      * @return the user, or empty when this source does not know them
      * @throws SourceUnavailableException when the source cannot say
+     * @throws DuplicateUserException     when several of its users have this name
      */
     Optional<RealmUser> find(String username);
 

@@ -62,6 +62,9 @@ public final class LdapSource implements UserSource {
 
     // Spring's EqualsFilter refuses the matching rule in these attribute descriptions.
     private static final Filter ENABLED = new HardcodedFilter("(!(userAccountControl:1.2.840.113556.1.4.803:=2))");
+    // Computers and managed service accounts are users too by their class, and contacts are people by their category.
+    private static final Filter CATEGORY = new EqualsFilter("objectCategory", "person");
+    private static final Filter CLASS = new EqualsFilter("objectClass", "user");
     private static final String MEMBER_IN_CHAIN = "(member:1.2.840.113556.1.4.1941:={0})";
 
     private static final String USER_BASE_PROPERTIES =
@@ -70,6 +73,7 @@ public final class LdapSource implements UserSource {
     private static final String GROUP_BASE_PROPERTY = "chthonios.adapter.ldap.group.searchbase";
 
     private static final String REFERRAL_RESULT = "[LDAP: error code 10 ";
+    private static final String REFERENCES_LEFT = "Unprocessed Continuation Reference(s)";
 
     private final LdapContextSource context;
     private final Settings settings;
@@ -115,7 +119,11 @@ public final class LdapSource implements UserSource {
 
     @Override
     public Optional<RealmUser> find(String username) {
-        return lookup(username).map(Found::user);
+        Map<LdapName, Found> matches = lookup(username);
+        if (matches.size() > 1) {
+            throw new DuplicateUserException("The directory has several entries for one username");
+        }
+        return theOnly(matches).map(Found::user);
     }
 
     @Override
@@ -124,12 +132,12 @@ public final class LdapSource implements UserSource {
         if (password == null || password.isBlank()) {
             return false;
         }
-        return lookup(user.username()).map(found -> binds(found.dn(), password)).orElse(false);
+        return theOnly(lookup(user.username())).map(found -> binds(found.dn(), password)).orElse(false);
     }
 
     @Override
     public Set<String> groups(RealmUser user) {
-        return lookup(user.username()).map(found -> search(template -> settings.activeDirectory()
+        return theOnly(lookup(user.username())).map(found -> search(template -> settings.activeDirectory()
                 ? groupsInChain(template, found.dn()) : groupsStepByStep(template, found.dn()))).orElse(Set.of());
     }
 
@@ -138,12 +146,17 @@ public final class LdapSource implements UserSource {
         return "LdapSource[settings=" + settings + "]";
     }
 
-    private Optional<Found> lookup(String username) {
+    private static Optional<Found> theOnly(Map<LdapName, Found> matches) {
+        return matches.size() == 1 ? Optional.of(matches.values().iterator().next()) : Optional.empty();
+    }
+
+    private Map<LdapName, Found> lookup(String username) {
         if (username == null || username.isBlank()) {
-            return Optional.empty();
+            return Map.of();
         }
         Filter named = new EqualsFilter(settings.userField(), username);
-        String filter = (settings.activeDirectory() ? new AndFilter().and(named).and(ENABLED) : named).encode();
+        String filter = (settings.activeDirectory() ? new AndFilter().and(named).and(CATEGORY).and(CLASS).and(ENABLED)
+                : named).encode();
         SearchControls controls = controls(settings.userField(), "displayName", "cn", "mail");
         Map<LdapName, Found> matches = new LinkedHashMap<>();
         search(template -> {
@@ -162,9 +175,8 @@ public final class LdapSource implements UserSource {
         if (matches.size() > 1) {
             LOG.warn("The directory has {} entries for user '{}', so none of them can be used: {}", matches.size(),
                     username, matches.keySet());
-            return Optional.empty();
         }
-        return matches.values().stream().findFirst();
+        return matches;
     }
 
     // Directories may match more loosely than case, for example on spaces or accents. Only a value that is the
@@ -268,9 +280,13 @@ public final class LdapSource implements UserSource {
         } catch (PartialResultException e) {
             // Active Directory refers a search of a base outside its own domains elsewhere, and also ends a search from
             // a domain root with references to its other partitions. Those are ignored: the entries it holds have
-            // been read. JNDI reports both with this exception after the last entry, and only the text differs.
+            // been read. JNDI reports both with this exception after the last entry, and only the text differs. Any
+            // other text may mean that entries are missing.
             if (e.getMessage() != null && e.getMessage().startsWith(REFERRAL_RESULT)) {
                 throw missing(base, property, e);
+            }
+            if (!REFERENCES_LEFT.equals(e.getMessage())) {
+                throw e;
             }
         }
         missingBases.remove(base);

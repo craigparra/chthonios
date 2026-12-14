@@ -25,7 +25,7 @@ public class UserChain {
      * Finds a user in the first source that knows them.
      *
      * @param username the name, whatever the capitals
-     * @return the user, or empty when no source knows them
+     * @return the user, or empty when no source knows them, or the first that does has several users of this name
      * @throws SourceUnavailableException when a source that had to be asked could not answer
      */
     public Optional<RealmUser> find(String username) {
@@ -74,7 +74,12 @@ public class UserChain {
             return Optional.empty();
         }
         for (UserSource source : sources) {
-            Optional<RealmUser> user = source.find(username).filter(u -> unambiguous(u.username()));
+            Optional<RealmUser> user;
+            try {
+                user = source.find(username).filter(u -> unambiguous(u.username()));
+            } catch (DuplicateUserException e) {
+                return Optional.empty();
+            }
             if (user.isPresent()) {
                 return Optional.of(new Found(user.get(), source));
             }

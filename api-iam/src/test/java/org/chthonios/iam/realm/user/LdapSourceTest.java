@@ -18,6 +18,7 @@ import com.unboundid.ldap.sdk.LDAPException;
 import com.unboundid.ldap.sdk.ResultCode;
 import com.unboundid.ldap.sdk.SearchRequest;
 import com.unboundid.ldap.sdk.SearchResultReference;
+import com.unboundid.ldap.sdk.schema.Schema;
 import com.unboundid.ldif.LDIFException;
 import org.chthonios.iam.conf.LdapRepositories;
 import org.chthonios.iam.realm.user.LdapSource.Settings;
@@ -31,6 +32,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.autoconfigure.context.ConfigurationPropertiesAutoConfiguration;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.ldap.PartialResultException;
 import org.springframework.ldap.core.ContextSource;
 import org.springframework.ldap.core.support.LdapContextSource;
 
@@ -49,11 +51,13 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.stream.Stream;
 
 import static org.chthonios.core.conf.Components.IAM_LDAP_CONTEXT_SOURCE_ALT;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -77,10 +81,17 @@ class LdapSourceTest {
 
     @BeforeEach
     void startDirectory() throws Exception {
+        startDirectory(Schema.getDefaultStandardSchema());
+    }
+
+    private void startDirectory(Schema schema) throws Exception {
         InMemoryDirectoryServerConfig config = new InMemoryDirectoryServerConfig(ROOT);
+        config.setSchema(schema);
         config.addAdditionalBindCredentials(SEARCHER, SEARCHER_PASSWORD);
         config.setMaxSizeLimit(1000);
-        config.setEqualityIndexAttributes("member", "uid");
+        if (schema != null) {
+            config.setEqualityIndexAttributes("member", "uid");
+        }
         config.setListenerConfigs(new InMemoryListenerConfig("ldap", InetAddress.getLoopbackAddress(), 0, connections,
                 null, null));
         config.addInMemoryOperationInterceptor(recorder);
@@ -183,7 +194,7 @@ class LdapSourceTest {
         person("uid=bob," + ADMINS, "Bob", "adminpass");
 
         List<ILoggingEvent> logged = logged(() -> {
-            assertTrue(source().find("bob").isEmpty());
+            assertThrows(DuplicateUserException.class, () -> source().find("bob"));
             assertFalse(source().passwordMatches(user("bob"), "peoplepass"));
         });
         assertEquals(2, logged.size());
@@ -413,6 +424,21 @@ class LdapSourceTest {
     }
 
     @Test
+    void aPartialAnswerForAnyOtherReasonThanReferencesIsUnavailable() throws Exception {
+        person("uid=bob," + PEOPLE, "bob", "bobpass");
+        LdapSource source = source();
+        recorder.partialResults = true;
+        for (String name : List.of("bob", "nobody")) {
+            SourceUnavailableException thrown =
+                    assertThrows(SourceUnavailableException.class, () -> source.find(name));
+            assertInstanceOf(PartialResultException.class, thrown.getCause());
+            assertFalse(thrown.getMessage().contains("chthonios.adapter.ldap"), thrown.getMessage());
+        }
+        assertThrows(SourceUnavailableException.class, () -> source.groups(user("bob")));
+        connections.awaitAllClosed();
+    }
+
+    @Test
     void neverReturnsOnlyPartOfTheGroups() throws Exception {
         person("uid=bob," + PEOPLE, "bob", "bobpass");
         for (int i = 0; i < 600; i++) {
@@ -456,18 +482,22 @@ class LdapSourceTest {
 
     @Test
     void buildsTheActiveDirectorySearches() throws Exception {
+        server.shutDown(true);
+        startDirectory(null);
         recorder.activeDirectory = true;
-        person("cn=Smith\\, Bob (x)," + PEOPLE, "bob", "bobpass");
+        person("cn=Smith\\, Bob (x)," + PEOPLE, "bob", "bobpass", "objectClass: user", "objectCategory: person");
         server.add(groupEntry("cn=a," + GROUPS, "a", "cn=Smith\\, Bob (x)," + PEOPLE));
         LdapSource source = source(settings(List.of(PEOPLE), null, true));
 
         RealmUser bob = source.find("b*b").orElse(null);
         assertNull(bob);
-        assertEquals(List.of("(&(uid=b\\2ab)(!(" + DISABLED_RULE + "=2)))"), recorder.texts());
+        assertEquals(List.of("(&(uid=b\\2ab)(objectCategory=person)(objectClass=user)(!(" + DISABLED_RULE + "=2)))"),
+                recorder.texts());
 
         recorder.searches.clear();
         assertTrue(source.passwordMatches(user("bob"), "bobpass"));
-        assertEquals(List.of("(&(uid=bob)(!(" + DISABLED_RULE + "=2)))"), recorder.texts());
+        assertEquals(List.of("(&(uid=bob)(objectCategory=person)(objectClass=user)(!(" + DISABLED_RULE + "=2)))"),
+                recorder.texts());
 
         recorder.searches.clear();
         assertEquals(Set.of("a"), source.groups(user("bob")));
@@ -476,9 +506,30 @@ class LdapSourceTest {
                 recorder.texts().getLast());
     }
 
+    /** The attributes are those Active Directory gives each kind of entry. Its schema is not in the test server. */
+    @ParameterizedTest
+    @CsvSource({"person,user,true", "computer,user computer,false",
+            "msDS-Group-Managed-Service-Account,user computer msDS-GroupManagedServiceAccount,false",
+            "person,contact,false"})
+    void onlyPeopleInActiveDirectoryAreUsers(String category, String classes, boolean user) throws Exception {
+        server.shutDown(true);
+        startDirectory(null);
+        server.add(new Entry("cn=pc1," + PEOPLE, new Attribute("objectClass", classes.split(" ")),
+                new Attribute("objectCategory", category), new Attribute("uid", "pc1"),
+                new Attribute("userPassword", "pw")));
+        assertTrue(source().find("pc1").isPresent(), "another directory has no such rule");
+
+        recorder.activeDirectory = true;
+        LdapSource source = source(settings(List.of(PEOPLE), null, true));
+        assertEquals(user, source.find("pc1").isPresent());
+        assertEquals(user, source.passwordMatches(user("pc1"), "pw"));
+    }
+
     @Test
     void configuresActiveDirectoryFromTheProfileUnlessAPropertySaysOtherwise() throws Exception {
-        person("uid=bob," + PEOPLE, "bob", "bobpass");
+        server.shutDown(true);
+        startDirectory(null);
+        person("uid=bob," + PEOPLE, "bob", "bobpass", "objectClass: user", "objectCategory: person");
         recorder.activeDirectory = true;
 
         assertTrue(asksAsActiveDirectory(runner()));
@@ -610,6 +661,7 @@ class LdapSourceTest {
         private volatile ResultCode userBindResult;
         private volatile boolean respell;
         private volatile boolean referrals;
+        private volatile boolean partialResults;
         private volatile String foreignBase;
         private volatile boolean activeDirectory;
         private volatile int failGroupSearch;
@@ -636,6 +688,9 @@ class LdapSourceTest {
                 request.sendSearchReference(new SearchResultReference(
                         new String[]{"ldap://elsewhere.invalid/DC=elsewhere"}, null));
             }
+            if (partialResults) {
+                throw new LDAPException(ResultCode.valueOf(9), "partial results");
+            }
             if (request.getRequest().getBaseDN().equals(foreignBase)) {
                 throw new LDAPException(ResultCode.REFERRAL, "0000202B: RefErr: DSID-03100835, data 0, 1 access points",
                         null, new String[]{"ldap://elsewhere.invalid/" + foreignBase});
@@ -658,7 +713,8 @@ class LdapSourceTest {
 
         private static Filter withoutActiveDirectoryRules(Filter filter) {
             if (filter.getFilterType() == Filter.FILTER_TYPE_AND) {
-                return filter.getComponents()[0];
+                return Filter.createANDFilter(Stream.of(filter.getComponents())
+                        .filter(part -> part.getFilterType() != Filter.FILTER_TYPE_NOT).toList());
             }
             return filter.getFilterType() == Filter.FILTER_TYPE_EXTENSIBLE_MATCH
                     ? Filter.createEqualityFilter(filter.getAttributeName(), filter.getAssertionValue()) : filter;

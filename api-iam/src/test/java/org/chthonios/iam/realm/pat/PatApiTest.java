@@ -6,6 +6,7 @@ import org.chthonios.iam.realm.Realms;
 import org.chthonios.iam.realm.oauth.CapturedLog;
 import org.chthonios.iam.realm.oauth.OAuthCalls;
 import org.chthonios.iam.realm.oauth.OAuthCalls.Reply;
+import org.chthonios.iam.realm.user.DuplicateUserException;
 import org.chthonios.iam.realm.user.GroupService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -570,6 +571,29 @@ class PatApiTest {
             calls.asBearer("/realms/flaky/" + path, token).refused(401, "invalid_token");
         }
         issue("flaky", jwt, "audience", List.of(IAM)).refused(401, "invalid_token");
+    }
+
+    @Test
+    void anOwnerWhoseNameSeveralDirectoryEntriesHaveIsNobody() throws Exception {
+        String jwt = dora();
+        String token = pat("flaky", jwt, "audience", List.of(IAM));
+        jdbc.update("insert into realm_client_access (realm, client_id, kind, name) "
+                + "values ('flaky', 'pat-service', 'scope', 'iam:groups')");
+        String service = calls.token("flaky", "pat-service", "secret").token();
+        assertEquals(200, calls.asBearer("/realms/flaky/groups?subject=dora", service).status());
+
+        switchable.fault(new DuplicateUserException("two entries"));
+        try {
+            calls.token("flaky", "dora", "dorapass").refused(401, "invalid_client");
+            assertEquals(INACTIVE, introspect("flaky", token));
+            calls.asBearer("/realms/flaky/groups", token).refused(401, "invalid_token");
+            calls.asBearer("/realms/flaky/groups?subject=dora", service).refused(404, "not_found");
+            calls.form("/realms/flaky/oauth2/token", basic("pat-service", "secret"), "grant_type", EXCHANGE,
+                    "subject_token_type", USERNAME, "subject_token", "dora").refused(400, "invalid_grant");
+            assertEquals(200, calls.token("flaky", "safe", "safepass").status());
+        } finally {
+            switchable.fault(null);
+        }
     }
 
     @Test

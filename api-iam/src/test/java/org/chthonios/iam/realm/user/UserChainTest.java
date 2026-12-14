@@ -63,6 +63,23 @@ class UserChainTest {
         assertEquals(Set.of("first-group"), chain.sourceGroups("bob"));
     }
 
+    @Test
+    void aNameThatSeveralEntriesOfASourceHaveStopsTheChain() {
+        StubSource duplicate = new StubSource("duplicate");
+        duplicate.duplicated = true;
+        StubSource later = new StubSource("later").user("bob", "pw");
+        UserChain chain = new UserChain(List.of(duplicate, later));
+
+        assertTrue(chain.find("bob").isEmpty());
+        assertTrue(chain.authenticate("bob", List.of("pw")).isEmpty());
+        assertTrue(chain.sourceGroups("bob").isEmpty());
+        assertEquals(0, later.finds);
+
+        UserChain earlierWins = new UserChain(List.of(new StubSource("file").user("bob", "pw"), duplicate));
+        assertEquals("file", earlierWins.authenticate("bob", List.of("pw")).orElseThrow().source());
+        assertEquals(Set.of("file-group"), earlierWins.sourceGroups("bob"));
+    }
+
     @ParameterizedTest
     @NullAndEmptySource
     @ValueSource(strings = "  ")
@@ -136,6 +153,7 @@ class UserChainTest {
         private final Map<String, String> passwords = new java.util.HashMap<>();
         final List<String> checks = new ArrayList<>();
         boolean available = true;
+        boolean duplicated;
         int finds;
         private String answerAs;
 
@@ -163,6 +181,9 @@ class UserChainTest {
             finds++;
             if (!available) {
                 throw new SourceUnavailableException(name + " is down");
+            }
+            if (duplicated) {
+                throw new DuplicateUserException(name + " has several");
             }
             if (answerAs != null) {
                 return Optional.of(new RealmUser(answerAs, name, false, null, null));

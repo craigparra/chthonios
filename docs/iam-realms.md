@@ -130,13 +130,14 @@ IAM asks a realm's sources in order. **The first source that knows a name wins.*
 | --- | --- |
 | `file` | The realm's `users` setting |
 | `db` | Users made with the administration endpoints |
-| `ldap` | The directory. Accounts disabled in Active Directory are unknown |
+| `ldap` | The directory. In Active Directory only people count: computers, contacts, managed service accounts and disabled accounts are unknown |
 
 - **Whoever can add a user to a source that comes before LDAP can take over a directory username.** The default order puts `db` first, so this includes everyone with `iam:admin`. The new user's password counts instead of the directory's, and the directory's groups no longer do.
-- **`sources: [file, ldap, db]` stops a database password from replacing an account that the directory finds, and nothing more.** Database users then need the directory to be up. If the directory account is deleted, is disabled in Active Directory, or shares its name with another entry, the directory does not know the name and IAM goes on to the database. A database user of that name then becomes that person, with the grants and groups that list the name. The order also does not limit `iam:admin`, which [can act as any user](#grants-and-scopes).
+- **`sources: [file, ldap, db]` stops a database password from replacing an account that the directory finds, and nothing more.** Database users then need the directory to be up. If the directory account is deleted, or is disabled in Active Directory, the directory does not know the name and IAM goes on to the database. A database user of that name then becomes that person, with the grants and groups that list the name. The order also does not limit `iam:admin`, which [can act as any user](#grants-and-scopes).
 - A source that cannot answer gives a 503, not "unknown user". Users in an earlier source are unaffected, so a `file` account still works while the directory is down.
 - Usernames ignore capitals. Tokens use the source's own spelling.
-- A name with `:`, a control character, or a space at either end is never found. If a name matches two directory entries, the directory does not know it and the log has a warning.
+- A name with `:`, a control character, or a space at either end is never found.
+- **A name that several directory entries have stops there**: nobody can use it, and IAM does not go on to a later source. Signing in is a 401, the owner's PATs are inactive, a group lookup is a 404, and the log has a warning with the entries. An earlier source that knows the name still wins.
 
 A service account is a user marked `service-account` in the file or database. In the directory it is one whose closest search base is `user.searchbase.service.accounts`. If that base is also a base for people, nobody in the directory is a service account.
 
