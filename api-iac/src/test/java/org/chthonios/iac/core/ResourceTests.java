@@ -1,5 +1,6 @@
 package org.chthonios.iac.core;
 
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.dataformat.yaml.YAMLFactory;
 import org.chthonios.iac.AbstractIacServiceTest;
@@ -7,10 +8,13 @@ import org.chthonios.core.lang.BadRequestException;
 import org.chthonios.core.lang.ThreadLocalState;
 import org.chthonios.iac.model.core.Resource;
 import org.chthonios.iac.model.core.ResourceList;
+import org.chthonios.iac.model.core.ResourceSelectors;
 import org.chthonios.iac.service.ResourceRegistry;
 import org.chthonios.iac.service.ResourceService;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -312,6 +316,53 @@ public class ResourceTests extends AbstractIacServiceTest {
 
         var resource = (ResourceList)resourceRegistry.convertResourceType(fromJson(result));
         Assertions.assertNotNull(resource.getSpec().getItems().getFirst().getMetadata().getName());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"annotations,true", "annotations,false", "labels,true", "labels,false"})
+    void metadataPreviewsLeaveStoredMetadataUnchanged(String field, boolean singleKey) throws Exception {
+        String name = "preview-" + field + "-" + singleKey;
+        String path = "/namespaces/test-ns/resources/" + name;
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
+                        .content("""
+                                apiVersion: iac.chthonios.org/v1
+                                kind: Resource
+                                metadata:
+                                  namespace: test-ns
+                                  name: %s
+                                  labels: {stage: original}
+                                  annotations: {stage: original}
+                                spec: {width: 100}
+                                """.formatted(name))
+                        .contentType("application/yaml")
+                        .header(IAM_PASSPHRASE, "changeit"))
+                .andExpect(status().isOk());
+
+        var before = storedMetadata(path);
+        // Use the service directly. HTTP sets a second dry-run flag in the repository's thread-local state.
+        String key = singleKey ? "stage" : null;
+        Object value = singleKey ? "preview" : Map.of("stage", "preview", "another", "value");
+        JsonNode preview;
+        try {
+            ThreadLocalState.headers.get().put(IAM_PASSPHRASE, "changeit");
+            var selectors = ResourceSelectors.emptySet();
+            Object result = field.equals("annotations")
+                    ? resourceService.annotate("iac.chthonios.org/v1", "test-ns", "Resource", name, key, value, true, selectors)
+                    : resourceService.label("iac.chthonios.org/v1", "test-ns", "Resource", name, key, value, true, selectors);
+            preview = objectMapper.valueToTree(result).get("metadata").get(field);
+        } finally {
+            ThreadLocalState.clear();
+        }
+        Assertions.assertEquals("preview", preview.get("stage").asString());
+        if (!singleKey) Assertions.assertEquals("value", preview.get("another").asString());
+        Assertions.assertEquals(before, storedMetadata(path));
+    }
+
+    private JsonNode storedMetadata(String path) throws Exception {
+        var reply = mvc.perform(MockMvcRequestBuilders.get(path)
+                        .header(IAM_PASSPHRASE, "changeit").accept("application/json"))
+                .andExpect(status().isOk()).andReturn().getResponse();
+        return objectMapper.readTree(reply.getContentAsString()).get("metadata");
     }
 
     @Test

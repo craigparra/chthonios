@@ -136,8 +136,7 @@ public class ResourceServiceTransactions extends ResourceService {
         annotations = annotations == null ? new HashMap<>() : annotations;
         annotations.putAll(source);
         resource.getMetadata().setAnnotations(annotations);
-        var result =  transform(selectors, update(resource), "update");
-        return result;
+        return transform(selectors, update(resource, dryRun), "update");
     }
 
     @Override

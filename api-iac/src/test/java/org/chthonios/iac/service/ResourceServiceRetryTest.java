@@ -68,7 +68,7 @@ class ResourceServiceRetryTest {
                 return "ok";
             }
         };
-        ResourceService service = new ResourceService(null, null, null, null, null, null, null, transactions);
+        ResourceService service = new ResourceService(null, null, null, null, null, mock(ResourceAuthenticator.class), null, transactions);
         ReflectionTestUtils.setField(service, "maxRetries", 5);
 
         Object result = service.annotate("v1", "ns", "kind", "name", Map.of("k", "v"), false, ResourceSelectors.emptySet());
@@ -87,7 +87,7 @@ class ResourceServiceRetryTest {
                 throw new CannotAcquireLockException("simulated contention");
             }
         };
-        ResourceService service = new ResourceService(null, null, null, null, null, null, null, transactions);
+        ResourceService service = new ResourceService(null, null, null, null, null, mock(ResourceAuthenticator.class), null, transactions);
         ReflectionTestUtils.setField(service, "maxRetries", 3);
 
         RuntimeException ex = assertThrows(RuntimeException.class, () ->
@@ -109,7 +109,7 @@ class ResourceServiceRetryTest {
                 return "ok";
             }
         };
-        ResourceService service = new ResourceService(null, null, null, null, null, null, null, transactions);
+        ResourceService service = new ResourceService(null, null, null, null, null, mock(ResourceAuthenticator.class), null, transactions);
         ReflectionTestUtils.setField(service, "maxRetries", 5);
 
         service.annotate("v1", "ns", "kind", "name", Map.of("k", "v"), false, ResourceSelectors.emptySet());
@@ -134,7 +134,7 @@ class ResourceServiceRetryTest {
                 throw new CannotAcquireLockException("simulated contention");
             }
         };
-        ResourceService service = new ResourceService(null, null, null, null, null, null, null, transactions);
+        ResourceService service = new ResourceService(null, null, null, null, null, mock(ResourceAuthenticator.class), null, transactions);
         ReflectionTestUtils.setField(service, "maxRetries", 5);
 
         CannotAcquireLockException ex = assertThrows(CannotAcquireLockException.class, () ->

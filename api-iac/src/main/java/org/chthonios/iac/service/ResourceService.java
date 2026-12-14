@@ -158,12 +158,13 @@ public class ResourceService {
     public Object annotate(String apiVersion, String namespace, String kind, String name, String annotation, Object value, boolean dryRun, ResourceSelectors selectors) throws Exception {
         if (StringUtils.isEmpty(annotation)) {
             if (!(value instanceof Map<?, ?>)) throw new BadRequestException("Invalid annotation map.");
-            return this.annotate(apiVersion, namespace,kind,name, (Map<String,Object>)value,false, new ResourceSelectors());
+            return this.annotate(apiVersion, namespace,kind,name, (Map<String,Object>)value, dryRun, new ResourceSelectors());
         }
-        return this.annotate(apiVersion, namespace,kind,name,Map.of(annotation,value),false, new ResourceSelectors());
+        return this.annotate(apiVersion, namespace,kind,name,Map.of(annotation,value), dryRun, new ResourceSelectors());
     }
 
     public Object annotate(String apiVersion, String namespace, String kind, String name, Map<String, Object> source, boolean dryRun, ResourceSelectors selectors) throws Exception {
+        resourceAuthenticator.requireScope("annotate");
         return retryOnContention("annotating resource", () -> this.resourceServiceTransactions.annotate(apiVersion, namespace, kind, name, source, dryRun, selectors));
     }
 
@@ -491,16 +492,18 @@ public class ResourceService {
                     strings.put(key, text);
                 }
             }
-            return this.label(apiVersion, namespace,kind,name, strings,false, new ResourceSelectors());
+            return this.label(apiVersion, namespace,kind,name, strings, dryRun, new ResourceSelectors());
         }
-        return this.label("", namespace,kind,name,Map.of(label, value.toString()),false, new ResourceSelectors());
+        return this.label("", namespace,kind,name,Map.of(label, value.toString()), dryRun, new ResourceSelectors());
     }
 
     public Object label(String apiVersion, String namespace, String kind, String name, Map<String, String> source, boolean dryRun, ResourceSelectors selectors) throws Exception {
+        resourceAuthenticator.requireScope("label");
         return retryOnContention("labelling resource", () -> this.resourceServiceTransactions.label(apiVersion, namespace, kind, name, source, dryRun, selectors));
     }
 
     public Object link (String apiVersionA, String namespaceA, String kindA, String nameA, String apiVersionB, String namespaceB, String kindB, String nameB, String relationAB, String relationBA, boolean dryRun, ResourceSelectors selectors) throws Exception {
+        resourceAuthenticator.requireScope("link");
         return retryOnContention("linking resources", () -> this.resourceServiceTransactions.link(apiVersionA, namespaceA, kindA, nameA, apiVersionB, namespaceB, kindB, nameB, relationAB, relationBA, dryRun, selectors));
     }
 
@@ -778,6 +781,7 @@ public class ResourceService {
     }
 
     public Object transform(String apiVersion, String namespace, String kind, String name, boolean dryRun, ResourceSelectors selectors) throws Exception {
+        resourceAuthenticator.requireScope("transform");
         return retryOnContention("transforming resource", () -> this.resourceServiceTransactions.transform(apiVersion, namespace, kind, name, dryRun, selectors));
     }
 

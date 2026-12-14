@@ -164,6 +164,25 @@ class ResourceAuthenticatorTest {
         verifyNoInteractions(transactions);
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void readOnlyTokensNeverDispatchWritesOrPreviews(boolean dryRun) {
+        signIn("default", "alice", "iac:read");
+        var selectors = ResourceSelectors.emptySet();
+        String version = "context.chthonios.org/v1";
+        assertAll(
+                () -> assertThrows(UnauthorisedAccessException.class,
+                        () -> service.annotate(version, "topic", "Statement", "x", Map.of("key", "value"), dryRun, selectors)),
+                () -> assertThrows(UnauthorisedAccessException.class,
+                        () -> service.label(version, "topic", "Statement", "x", Map.of("key", "value"), dryRun, selectors)),
+                () -> assertThrows(UnauthorisedAccessException.class,
+                        () -> service.transform(version, "topic", "Statement", "x", dryRun, selectors)),
+                () -> assertThrows(UnauthorisedAccessException.class,
+                        () -> service.link(version, "topic", "Statement", "x", version, "topic", "Statement", "y",
+                                "parent", "child", dryRun, selectors)));
+        verifyNoInteractions(transactions, groups);
+    }
+
     @Test
     void annotationAndLabelMapsPreserveAccessFailures() throws Exception {
         when(transactions.annotate(anyString(), anyString(), anyString(), anyString(), any(), anyBoolean(), any()))
