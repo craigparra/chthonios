@@ -57,6 +57,10 @@ public final class InteractiveClients {
                 continue;
             }
             var machines = new HashSet<String>();
+            // Disabling a built-in must not let a custom callback claim its trusted ID.
+            String cli = catalog.cliClient(realm.name());
+            var builtIns = new HashSet<String>();
+            builtIns.add(cli);
             var resources = new HashSet<String>();
             var clients = new HashMap<String, RegisteredClient>();
             Set<String> ids = properties.applications().isEmpty()
@@ -74,6 +78,7 @@ public final class InteractiveClients {
                 }
                 var app = catalog.require(realm.name(), id);
                 machines.add(app.machineClient());
+                builtIns.add(app.browserClient());
                 resources.add(app.audience());
                 if (config.browserEnabled()) {
                     register(realm, clients, new InteractiveClient(app.browserClient(),
@@ -83,12 +88,15 @@ public final class InteractiveClients {
             }
             if (config.deviceEnabled()) {
                 resources.add(shipped.iamAudience());
-                register(realm, clients, new InteractiveClient(catalog.cliClient(realm.name()),
+                register(realm, clients, new InteractiveClient(cli,
                         Set.of(DEVICE_CODE.getValue(), REFRESH_TOKEN.getValue()), Set.of(), resources,
                         resources.size() == 1 ? Set.of("iam:tokens") : Set.of("iam:tokens", "iac:read", "iac:write"),
                         true), targets);
             }
             for (InteractiveClient client : config.clients()) {
+                if (builtIns.contains(client.id())) {
+                    throw invalid(realm, "public ID conflicts with a built-in client");
+                }
                 register(realm, clients, client, targets);
             }
             if (clients.keySet().stream().anyMatch(machines::contains)) {

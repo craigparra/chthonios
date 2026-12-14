@@ -101,6 +101,12 @@ class ClientLookupTest {
         assertTrue(clients.find("watched", "chth-cli").isEmpty());
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"iac-browser-compute", "chth-cli"})
+    void disabledBuiltInsCannotBeReplacedWithCustomCallbacks(String id) {
+        assertThrows(IllegalStateException.class, () -> register(id, "https://client.example/login"));
+    }
+
     @Test
     void springLookupByInternalIdKeepsThePublicRegistration() {
         var clients = new RealmClients(Duration.ofMinutes(30), register("other", "https://client.example/login"));
@@ -119,9 +125,10 @@ class ClientLookupTest {
                 Set.of("iac:read"), true);
         var settings = new RealmSettings(null, null, null, null, null, null, null,
                 new Interactive(true, false, false, List.of(client)));
+        var compute = new ApplicationSettings("https://compute.example/iac", IAC, "compute", Set.of("watched"), true);
         var disabled = new ApplicationSettings(null, null, "offline", Set.of("watched"), false);
         var properties = new RealmProperties(null, null, null, null, Map.of("watched", settings),
-                Map.of("offline", disabled));
+                Map.of("offline", disabled, "compute", compute));
         return new InteractiveClients(properties, realms, new ApplicationCatalog(properties.applications(),
                 Set.of("watched")), shipped, targets);
     }
