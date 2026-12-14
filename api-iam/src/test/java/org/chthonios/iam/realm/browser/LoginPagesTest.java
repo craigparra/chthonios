@@ -7,6 +7,9 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.util.TestSocketUtils;
 
 import java.net.CookieManager;
 import java.net.URI;
@@ -23,7 +26,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "chthonios.service.iam.api.path=",
-        "chthonios.service.iam.base-url=http://localhost:8080",
         "chthonios.service.iam.realms.closed.interactive.remember-me=true",
         "chthonios.service.iam.realms.staff.interactive.enabled=false",
         "chthonios.service.iam.realms.default.users[0].username=bob",
@@ -38,6 +40,13 @@ class LoginPagesTest {
     private static final String CREDENTIALS = "&username=filebob&password=filepass";
     private final CookieManager cookies = new CookieManager();
     private final HttpClient browser = HttpClient.newBuilder().cookieHandler(cookies).build();
+
+    @DynamicPropertySource
+    static void localIssuer(DynamicPropertyRegistry properties) {
+        int port = TestSocketUtils.findAvailableTcpPort();
+        properties.add("server.port", () -> port);
+        properties.add("chthonios.service.iam.base-url", () -> "http://localhost:" + port);
+    }
 
     @LocalServerPort
     int port;

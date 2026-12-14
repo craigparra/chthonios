@@ -127,8 +127,9 @@ public class RealmContextFilter extends OncePerRequestFilter {
 
     private static boolean browserRequest(HttpServletRequest request, Realm realm) {
         URI issuer = URI.create(realm.issuer());
+        int httpPort = issuer.getPort() == -1 ? 80 : issuer.getPort();
         if (!request.isSecure() && !("http".equalsIgnoreCase(issuer.getScheme())
-                && issuer.getHost().equalsIgnoreCase(request.getServerName()))) {
+                && issuer.getHost().equalsIgnoreCase(request.getServerName()) && request.getServerPort() == httpPort)) {
             return false;
         }
         // Never merge password or CSRF fields from the URL into a form.

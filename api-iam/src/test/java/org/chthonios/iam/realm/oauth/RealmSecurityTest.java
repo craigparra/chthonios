@@ -12,6 +12,9 @@ import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.ClientAuthenticationMethod;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.util.TestSocketUtils;
 import org.springframework.web.servlet.mvc.support.DefaultHandlerExceptionResolver;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -106,6 +109,13 @@ class RealmSecurityTest {
                 "grant_type=urn:ietf:params:oauth:grant-type:token-exchange").statusCode());
     }
 
+    @DynamicPropertySource
+    static void localIssuer(DynamicPropertyRegistry properties) {
+        int port = TestSocketUtils.findAvailableTcpPort();
+        properties.add("server.port", () -> port);
+        properties.add("chthonios.service.iam.base-url", () -> "http://localhost:" + port + "/iam");
+    }
+
     @LocalServerPort
     private int port;
     @Autowired
@@ -142,7 +152,7 @@ class RealmSecurityTest {
         assertEquals(200, form.statusCode(), form::body);
 
         var discovery = send("/iam/realms/default/.well-known/openid-configuration", null, null);
-        assertEquals("http://localhost:8080/iam/realms/default/oauth2/token",
+        assertEquals("http://localhost:" + port + "/iam/realms/default/oauth2/token",
                 json.readTree(discovery.body()).get("token_endpoint").asString());
     }
 
@@ -188,6 +198,19 @@ class RealmSecurityTest {
             assertEquals(Set.of("error", "error_description"),
                     Set.copyOf(json.readTree(refused.body()).propertyNames()));
             assertEquals("invalid_request", json.readTree(refused.body()).get("error").asString());
+        }
+    }
+
+    @Test
+    void browserRejectsOtherPortsOnTheSameDevelopmentHost() throws Exception {
+        for (String host : List.of("localhost", "localhost:1")) {
+            try (Socket socket = new Socket("localhost", port)) {
+                socket.getOutputStream().write(("GET /iam/realms/default/login HTTP/1.1\r\n"
+                        + "Host: " + host + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+                String reply = new String(socket.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+                assertTrue(reply.startsWith("HTTP/1.1 400"));
+                assertFalse(reply.contains("Set-Cookie"));
+            }
         }
     }
 

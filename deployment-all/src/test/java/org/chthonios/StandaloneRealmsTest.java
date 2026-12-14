@@ -61,6 +61,9 @@ class StandaloneRealmsTest {
     static void freePort(DynamicPropertyRegistry properties) {
         int port = TestSocketUtils.findAvailableTcpPort();
         properties.add("spring.ldap.embedded.port", () -> port);
+        int http = TestSocketUtils.findAvailableTcpPort();
+        properties.add("server.port", () -> http);
+        properties.add("chthonios.service.iam.base-url", () -> "http://localhost:" + http + "/iam");
     }
 
     @Test
@@ -96,7 +99,7 @@ class StandaloneRealmsTest {
                     assertEquals("200", response.getHeaders().getFirst(IAM_STATUS));
                     return new String(response.getBody().readAllBytes());
                 });
-        assertTrue(body.contains("\"issuer\":\"http://localhost:8080/iam/realms/default\""), body);
+        assertTrue(body.contains("\"issuer\":\"http://localhost:" + port + "/iam/realms/default\""), body);
     }
 
     @Test
