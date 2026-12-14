@@ -88,7 +88,8 @@ public class EncryptionTests {
                         .header("X-Other", "http-only"))
                 .andExpect(status().isOk())
                 .andExpect(header().string(EXCEPTION, "EncryptionOperationSetIncorrectly"))
-                .andExpect(header().string(IAM_AUTH_SUBJECT, "message-subject"))
+                // Even a cluster peer cannot supply a caller identity.
+                .andExpect(header().doesNotExist(IAM_AUTH_SUBJECT))
                 .andExpect(header().doesNotExist(IAM_TOKEN))
                 .andExpect(header().doesNotExist("X-Other"))
                 .andExpect(header().doesNotExist(CLUSTER_PASSPHRASE))

@@ -1,5 +1,6 @@
 package org.chthonios.core.api;
 
+import org.chthonios.core.auth.CallerContext;
 import org.chthonios.core.sdk.Policy;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.JsonParser;
@@ -21,6 +22,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import tools.jackson.dataformat.yaml.YAMLFactory;
@@ -146,6 +149,18 @@ public abstract class AbstractApi {
      * @return the configured audience, or null when the controller uses no audience
      */
     protected abstract String getAudience();
+
+    /** Returns whether clients may sign in with Basic credentials at this service. */
+    protected boolean offersBasic() {
+        return false;
+    }
+
+    private void challenge(HttpServletResponse response) {
+        response.addHeader(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
+        if (offersBasic()) {
+            response.addHeader(HttpHeaders.WWW_AUTHENTICATE, "Basic realm=\"" + realm + "\"");
+        }
+    }
 
     /**
      * Builds a serialised error response for the given exception, sets the appropriate HTTP
@@ -458,18 +473,18 @@ public abstract class AbstractApi {
             case "org.springframework.security.oauth2.jwt.JwtException":
             case "org.springframework.security.oauth2.jwt.JwtValidationException":
                 code = HttpStatus.UNAUTHORIZED.value();
-                response.addHeader("WWW-Authenticate", "Bearer");
-                response.addHeader("WWW-Authenticate", "Basic realm=\""+realm+"\"");
+                challenge(response);
                 break;
+            case "org.springframework.security.authentication.AuthenticationServiceException":
             case "org.chthonios.core.lang.ServiceUnavailableException" :
                 code = HttpStatus.SERVICE_UNAVAILABLE.value();
                 break;
+            case "org.springframework.security.access.AccessDeniedException":
             case "org.chthonios.core.lang.UnauthorisedAccessException" :
             case "io.jsonwebtoken.ExpiredJwtException":
             case "io.jsonwebtoken.PrematureJwtException":
                 code = HttpStatus.FORBIDDEN.value();
                 response.addHeader(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
-                response.addHeader(HttpHeaders.WWW_AUTHENTICATE, "Basic realm=\""+realm+"\"");
                 break;
             case "org.springframework.web.bind.MissingServletRequestParameterException":
             case "org.springframework.web.bind.MethodArgumentNotValidException":
@@ -566,8 +581,8 @@ public abstract class AbstractApi {
     }
 
     /**
-     * Builds REST operation headers and assigns a correlation ID. A supplied IAM token takes
-     * precedence over credentials derived from the HTTP Authorization header.
+     * Builds REST operation headers and assigns a correlation ID. Services with a security chain
+     * use its checked caller. Other services can still request a policy check or Basic exchange.
      *
      * @param request incoming HTTP request
      * @param allowBasicAuth whether to exchange Basic credentials for a use-once token
@@ -580,13 +595,28 @@ public abstract class AbstractApi {
         clear();
 
         var headers = readMessageHeaders(request);
+        headers.remove(IAM_AUTHORIZATION);
 
         String correlationId = headers.get(CORRELATION_ID);
         String auth = request.getHeader(HttpHeaders.AUTHORIZATION);
+        if (auth != null && auth.regionMatches(true, 0, "Bearer ", 0, 7)) {
+            headers.putIfAbsent(IAM_TOKEN, auth.substring(7));
+        }
+        var authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication != null) {
+            CallerContext.apply(objectMapper);
+            // An open proxy can forward credentials even under a shared anonymous security context.
+            if (!(authentication instanceof AnonymousAuthenticationToken)) {
+                headers.remove(IAM_TOKEN);
+            }
+            if (StringUtils.isBlank(correlationId)) {
+                correlationId = (String) request.getAttribute(CORRELATION_ID);
+            }
+            headers.put(CORRELATION_ID, StringUtils.isBlank(correlationId) ? UUID.randomUUID().toString() : correlationId);
+            return headers;
+        }
         try {
-            if (auth != null && auth.startsWith("Bearer ")) {
-                headers.putIfAbsent(IAM_TOKEN, auth.substring("Bearer ".length()));
-            } else if (allowBasicAuth && auth != null && auth.startsWith("Basic ")) {
+            if (allowBasicAuth && auth != null && auth.startsWith("Basic ")) {
                 if (StringUtils.isNotBlank(correlationId)) {
                     ThreadLocalState.putCorrelationId(correlationId);
                 }
@@ -606,7 +636,7 @@ public abstract class AbstractApi {
                 }
             }
         } catch (Exception e) {
-            ThreadLocalState.clear();
+            CallerContext.clear();
             throw e;
         }
         headers.put(CORRELATION_ID, StringUtils.isBlank(correlationId) ? UUID.randomUUID().toString() : correlationId);
@@ -615,7 +645,7 @@ public abstract class AbstractApi {
 
     /**
      * Collects the first value of each Chthonios message header under its lowercase name. The cluster
-     * passphrase is consumed at the HTTP boundary and omitted from the map.
+     * passphrase and caller-supplied identity are omitted. Realm messages carry their own authorization.
      *
      * @param request incoming HTTP request
      * @return mutable message headers in request enumeration order
@@ -624,7 +654,7 @@ public abstract class AbstractApi {
         var headers = new LinkedHashMap<String, String>();
         request.getHeaderNames().asIterator().forEachRemaining(name -> {
             String key = name.toLowerCase(Locale.ROOT);
-            if (key.startsWith("x-chth-") && !CLUSTER_PASSPHRASE.equals(key)) {
+            if (key.startsWith("x-chth-") && !key.startsWith("x-chth-iam-auth-") && !CLUSTER_PASSPHRASE.equals(key)) {
                 headers.put(key, request.getHeader(name));
             }
         });
@@ -632,8 +662,7 @@ public abstract class AbstractApi {
     }
 
     /**
-     * Copies single-line Chthonios reply headers to the HTTP response. Null values, the cluster
-     * passphrase and values containing CR or LF are omitted.
+     * Copies single-line Chthonios reply headers, omitting credentials and caller identity.
      *
      * @param response response to update
      * @param headers reply headers supplied by the SDK
@@ -641,7 +670,7 @@ public abstract class AbstractApi {
     protected void writeMessageHeaders(HttpServletResponse response, Map<String, Object> headers) {
         headers.forEach((name, value) -> {
             if (value != null && name.toLowerCase(Locale.ROOT).startsWith("x-chth-")
-                    && !CLUSTER_PASSPHRASE.equalsIgnoreCase(name)) {
+                    && !sensitive(name)) {
                 String text = value.toString();
                 if (!text.contains("\r") && !text.contains("\n")) {
                     response.setHeader(name, text);
@@ -650,8 +679,14 @@ public abstract class AbstractApi {
         });
     }
 
+    private static boolean sensitive(String name) {
+        String key = name.toLowerCase(Locale.ROOT);
+        return key.contains("secret") || key.contains("password") || key.contains("passphrase")
+                || key.contains("authorization") || key.endsWith("-token") || key.startsWith("x-chth-iam-auth-");
+    }
+
     /**
-     * Copies all headers from a {@link RemoteExchange} onto the HTTP response.
+     * Copies reply headers other than credentials and caller identity onto the HTTP response.
      *
      * @param <T>            the type of the exchange body
      * @param response       the current HTTP servlet response
@@ -659,7 +694,11 @@ public abstract class AbstractApi {
      * @return the same {@code remoteExchange} for fluent chaining
      */
     protected <T> RemoteExchange<T> withRequestContext(HttpServletResponse response, RemoteExchange<T> remoteExchange) {
-        remoteExchange.getHeaders().forEach(response::setHeader);
+        remoteExchange.getHeaders().forEach((key, value) -> {
+            if (!sensitive(key)) {
+                response.setHeader(key, value);
+            }
+        });
         return remoteExchange;
     }
 
@@ -679,15 +718,14 @@ public abstract class AbstractApi {
                                        Callable<T> operation) throws Exception {
         try {
 
-            headers.keySet().removeIf(key -> key.contains("secret") || key.contains("password") || key.contains("passphrase")
-                    || IAM_TOKEN.equals(key) || IAM_AUTH_DETAILS.equals(key) || IAM_AUTH_SUBJECT.equals(key));
+            headers.keySet().removeIf(AbstractApi::sensitive);
 
             ThreadLocalState.putCorrelationId(headers.computeIfAbsent(CORRELATION_ID, key -> UUID.randomUUID().toString()));
 
             headers.forEach(response::setHeader);
             return operation.call();
         } finally {
-            ThreadLocalState.clear();
+            CallerContext.clear();
         }
     }
 
@@ -731,8 +769,7 @@ public abstract class AbstractApi {
                 request.getHeader(IAM_USERNAME),
                 request.getHeader(IAM_PASSWORD))){
             response.setStatus(HttpStatus.UNAUTHORIZED.value());
-            response.addHeader(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
-            response.addHeader(HttpHeaders.WWW_AUTHENTICATE, "Basic realm=\""+realm+"\"");
+            challenge(response);
             return true;
         }
         return false;
@@ -761,6 +798,6 @@ public abstract class AbstractApi {
      * @throws Exception if the state-clear operation fails
      */
     protected void clear () throws Exception {
-        ThreadLocalState.clear();
+        CallerContext.clear();
     }
 }
