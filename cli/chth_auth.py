@@ -139,8 +139,9 @@ def _clear(ctx, store):
 
 def access(context: Context) -> bytes:
     with _locked(context) as ctx:
-        if not ctx.account:
-            return contexts.automation(ctx) or b""
+        automation = contexts.automation(ctx)
+        if automation or not ctx.account:
+            return automation or b""
         store = CredentialStore(ctx.home, ctx.file_store)
         record = _record(ctx, store)
         if record["expires_at"] > time.time() + 30:
@@ -196,8 +197,6 @@ def _dispatch(ctx, argv):
             options.extend(["--data-binary", "@" + filename])
     bearer = access(ctx)
     if bearer:
-        if re.fullmatch(rb"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", bearer):
-            raise AuthError("Legacy UUID credentials are unsupported. " + SIGN_IN)
         headers.append("authorization: Bearer " + bearer.decode())
     if any("\r" in h or "\n" in h or "\0" in h for h in headers):
         raise AuthError("Invalid header value.")

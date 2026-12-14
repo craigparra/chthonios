@@ -8,7 +8,7 @@ from pathlib import Path
 import re
 from urllib.parse import urlsplit
 
-from chth_store import CredentialStore, _check
+from chth_store import CredentialStore, StorageError, _check
 
 
 def home_dir(env):
@@ -152,10 +152,14 @@ def command(home, argv, env):
 
 
 def automation(context):
-    """Read the legacy single bearer only for an unsigned default context."""
-    if context.name != "default" or context.account:
-        return None
+    """An explicit automation file takes precedence only on the default target."""
     explicit = os.environ.get("X_CHTH_CREDENTIAL_FILE")
+    if context.name != "default":
+        if explicit:
+            raise StorageError("X_CHTH_CREDENTIAL_FILE requires the default context.")
+        return None
+    if context.account and not explicit:
+        return None
     name = explicit or "credential"
     files = CredentialStore(context.home, True)
     data = _load(files)
@@ -175,6 +179,11 @@ def automation(context):
         token = f.read().rstrip(b"\r\n")
     if not re.fullmatch(rb"[A-Za-z0-9._~+/-]+=*", token):
         raise ValueError("Invalid automation credential")
+    if re.fullmatch(rb"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", token):
+        raise StorageError("Legacy UUID credentials are unsupported.")
+    # An implicit legacy file has no provenance. Never infer trust from an override.
+    if not explicit and context.binding != _resolve(context.home, "default", {}, data).binding:
+        return None
     # Serialize first use across different targets as their grant locks are independent.
     with files.locked("contexts"):
         data = _load(files)

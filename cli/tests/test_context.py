@@ -192,3 +192,12 @@ with store.locked('same'):
         self.assertEqual(b"first", CredentialStore(self.home.resolve()).read(key))
         second.delete(key)
         self.assertEqual(b"first", first.read(key))
+
+    def test_legacy_credential_only_trusts_the_builtin_default_implicitly(self):
+        path = self.home / "credential"
+        path.write_text("private-robot")
+        path.chmod(0o600)
+        with patch.dict(os.environ, {}, clear=True):
+            for key in ["X_CHTH_BASE_URL", "X_CHTH_BASE_AUTH_URL"]:
+                self.assertIsNone(contexts.automation(self.select(**{key: "https://other.example"})))
+            self.assertEqual(b"private-robot", contexts.automation(self.select()))

@@ -206,7 +206,7 @@ class DeviceTests(unittest.TestCase):
         path = self.home / "credential"
         path.write_text("private-robot")
         path.chmod(0o600)
-        self.run_cli("ctl")
+        self.run_cli("ctl", X_CHTH_CREDENTIAL_FILE="credential")
         self.assertEqual("Bearer private-robot", self.requests[-1][1]["Authorization"])
         self.run_cli("ctl", X_CHTH_BASE_URL=self.base + "/other")
         self.assertIsNone(self.requests[-1][1]["Authorization"])
@@ -219,3 +219,33 @@ class DeviceTests(unittest.TestCase):
         err = self.run_cli("ctl", X_CHTH_BASE_URL=self.base.replace("http:", "https:"), ok=False)
         self.assertIn(b"TLS", err)
         self.assertFalse(self.requests)
+
+    def test_explicit_automation_precedes_interactive_and_never_uses_named_account(self):
+        self.seed()
+        robot = self.home / "robot"
+        robot.write_text("private-robot")
+        robot.chmod(0o600)
+        self.run_cli("ctl", X_CHTH_CREDENTIAL_FILE="robot")
+        self.assertEqual(["Bearer private-robot"], [h["Authorization"] for _, h, _ in self.requests])
+        self.run_cli("ctl", ok=False, X_CHTH_CREDENTIAL_FILE="missing")
+        self.run_cli("ctl", ok=False, X_CHTH_CREDENTIAL_FILE="robot", X_CHTH_BASE_URL=self.base + "/other")
+        self.run_cli("context", "set", "work", "--iam", self.base + "/iam", "--realm", "demo",
+                     "--app", "iam", "--audience", "urn:iam", "--cli", self.base + "/work")
+        work = contexts.select(self.home, "work", self.env)
+        work.remember("alice", True)
+        self.files.replace(work.key("alice"), json.dumps(dict(
+            subject="alice", access_token="private-work", refresh_token="private-original",
+            expires_at=time.time() + 300, binding=work.binding)).encode())
+        err = self.run_cli("--context", "work", "ctl", ok=False, X_CHTH_CREDENTIAL_FILE="robot")
+        self.assertIn(b"default context", err)
+        self.assertEqual(1, len(self.requests))
+        self.assertIn(b"private-original", self.files.read(self.ctx.key("alice")))
+
+    def test_first_invocation_with_override_cannot_claim_legacy_bearer(self):
+        path = self.home / "credential"
+        path.write_text("private-robot")
+        path.chmod(0o600)
+        self.run_cli("ctl", X_CHTH_BASE_URL=self.base + "/other")
+        self.assertIsNone(self.requests[-1][1]["Authorization"])
+        self.run_cli("ctl", X_CHTH_CREDENTIAL_FILE="credential")
+        self.assertEqual("Bearer private-robot", self.requests[-1][1]["Authorization"])
