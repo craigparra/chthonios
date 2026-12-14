@@ -14,6 +14,7 @@ import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class OutageLogTest {
@@ -77,6 +78,8 @@ class OutageLogTest {
             "No suitable driver found for jdbc:postgresql://db/iam?user=iam&password=hunter2&ssl=true",
             "Cannot open jdbc:h2:mem:iam;PASSWORD=hunter2;MODE=PostgreSQL",
             "Cannot reach ldaps://admin:hunter2@directory:636",
+            "Cannot reach ldaps://admin:my hunter2 pass@directory:636",
+            "Cannot reach ldaps://admin:my hunter2/p@ss word@directory:636",
             "Bad property {\"client_secret\": \"hunter2\"}",
             "Bad value for passphrase: hunter2",
             "Refused token pat-hunter2",
@@ -105,6 +108,27 @@ class OutageLogTest {
         outages.unavailable("default", outage(new SQLException(
                 "FATAL: password authentication failed for user \"iam_blue\"")));
         assertTrue(log.at(Level.WARN).getFirst().contains("password authentication failed for user \"iam_blue\""));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"://", "secret", "secret ", "pat-", "a=b://c", "eyJ."})
+    void aLongMessageTakesLittleTime(String repeated) {
+        SourceUnavailableException outage = outage(new SQLException(repeated.repeat(500_000)));
+
+        assertTimeoutPreemptively(Duration.ofSeconds(20), () -> outages.unavailable("default", outage));
+        assertTrue(log.at(Level.WARN).getFirst().length() < 600);
+    }
+
+    /** What is cut off may be what shows that the text before it is a secret. */
+    @ParameterizedTest
+    @ValueSource(strings = {"ldaps://admin:hunter2 and more", "hunter2hunter2"})
+    void aMessageCutInTheMiddleOfASecretShowsNoneOfIt(String secret) {
+        for (int before = 3_900; before <= 4_100; before++) {
+            OutageLog each = new OutageLog(nanos::get);
+            each.unavailable("default", outage(new SQLException("Bad " + "1".repeat(before - 4) + " " + secret
+                    + "0123456789abcdef".repeat(8) + "@directory")));
+        }
+        assertFalse(log.all().toString().contains("hunter2"), log.all()::toString);
     }
 
     @Test

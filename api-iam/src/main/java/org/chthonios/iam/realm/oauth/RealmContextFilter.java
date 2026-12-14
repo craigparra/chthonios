@@ -10,6 +10,8 @@ import org.chthonios.iam.realm.Realm;
 import org.chthonios.iam.realm.RealmContext;
 import org.chthonios.iam.realm.Realms;
 import org.chthonios.iam.realm.user.SourceUnavailableException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
 import org.springframework.security.oauth2.server.authorization.context.AuthorizationServerContext;
 import org.springframework.security.oauth2.server.authorization.context.AuthorizationServerContextHolder;
@@ -26,11 +28,14 @@ import java.util.Optional;
 /**
  * Finds the realm a request is for and lets only the listed endpoints through: Spring adds others that are not
  * offered. It also gives every failure the reply {@link OAuthErrors} writes, whether Spring MVC, a source that could not
- * answer or a fault in IAM caused it. Otherwise the server's own error page would describe it.
+ * answer or a fault in IAM caused it. Otherwise the server's own error page would describe it. Only an error of the Java
+ * machine itself, such as running out of memory, is left to the server.
  *
  * @since 1.0.0
  */
 class RealmContextFilter extends OncePerRequestFilter {
+
+    private static final Logger LOG = LoggerFactory.getLogger(RealmContextFilter.class);
 
     private final Realms realms;
     private final List<? extends RequestMatcher> endpoints;
@@ -58,7 +63,7 @@ class RealmContextFilter extends OncePerRequestFilter {
             OAuthErrors.write(response, OAuthErrors.refused(OAuthErrors.NOT_FOUND));
             return;
         }
-        if (!readable(request)) {
+        if (!readable(request, realm.get())) {
             OAuthErrors.write(response, OAuthErrors.refused(OAuth2ErrorCodes.INVALID_REQUEST));
             return;
         }
@@ -67,8 +72,8 @@ class RealmContextFilter extends OncePerRequestFilter {
         AuthorizationServerContextHolder.setContext(new RealmContext(realm.get(), settings));
         try {
             chain.doFilter(request, new JsonErrors(response));
-        } catch (ServletException | RuntimeException e) {
-            if (response.isCommitted()) {
+        } catch (ServletException | RuntimeException | Error e) {
+            if (e instanceof VirtualMachineError || response.isCommitted()) {
                 throw e;
             }
             response.resetBuffer();
@@ -78,7 +83,7 @@ class RealmContextFilter extends OncePerRequestFilter {
         }
     }
 
-    private String code(Realm realm, Exception thrown) {
+    private String code(Realm realm, Throwable thrown) {
         SourceUnavailableException unavailable = cause(thrown, SourceUnavailableException.class);
         if (unavailable != null) {
             outages.unavailable(realm.name(), unavailable);
@@ -94,11 +99,14 @@ class RealmContextFilter extends OncePerRequestFilter {
 
     // The server reads the parameters when first asked, and throws if it cannot. Asking here keeps that apart from a
     // fault in IAM.
-    private static boolean readable(HttpServletRequest request) {
+    private static boolean readable(HttpServletRequest request, Realm realm) {
         try {
             request.getParameterMap();
             return true;
         } catch (RuntimeException e) {
+            // Its message may quote what was sent.
+            LOG.debug("The parameters of a request to realm '{}' could not be read: {}", realm.name(),
+                    e.getClass().getName());
             return false;
         }
     }

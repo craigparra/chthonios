@@ -1,21 +1,26 @@
 package org.chthonios.iam.realm.key;
 
+import ch.qos.logback.classic.Level;
 import com.nimbusds.jose.JOSEObjectType;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.JWSHeader;
+import com.nimbusds.jose.crypto.MACSigner;
 import com.nimbusds.jose.crypto.factories.DefaultJWSSignerFactory;
 import com.nimbusds.jose.jwk.Curve;
 import com.nimbusds.jose.jwk.JWK;
 import com.nimbusds.jose.jwk.JWKSet;
 import com.nimbusds.jose.jwk.KeyType;
 import com.nimbusds.jose.jwk.KeyUse;
+import com.nimbusds.jose.jwk.RSAKey;
 import com.nimbusds.jose.jwk.gen.ECKeyGenerator;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.PlainJWT;
 import com.nimbusds.jwt.SignedJWT;
 import com.zaxxer.hikari.HikariDataSource;
+import org.chthonios.core.conf.Properties;
 import org.chthonios.iam.realm.PasswordForToken;
 import org.chthonios.iam.realm.Realm;
+import org.chthonios.iam.realm.oauth.CapturedLog;
 import org.chthonios.iam.realm.user.IamTestDatabase;
 import org.chthonios.iam.realm.user.SourceUnavailableException;
 import org.chthonios.iam.realm.user.UserChain;
@@ -25,6 +30,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.core.env.StandardEnvironment;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.JdbcTransactionManager;
 import org.springframework.security.oauth2.jwt.BadJwtException;
@@ -134,10 +140,10 @@ class RealmKeysTest {
 
     @Test
     void twoInstancesStartingTogetherUseTheSameKey() throws Exception {
-        // The first connection finds no key and the second inserts one, so both instances insert.
+        // The first two connections find no key and the third inserts one, so both instances insert.
         CyclicBarrier bothFoundNone = new CyclicBarrier(2);
         HookedDataSource.Hook meetBeforeInserting = connection -> {
-            if (connection == 2) {
+            if (connection == 3) {
                 bothFoundNone.await(10, TimeUnit.SECONDS);
             }
         };
@@ -394,6 +400,94 @@ class RealmKeysTest {
     }
 
     @Test
+    void theWrongPassphraseMakesNoKeyWhenTheRealmHasOnlyKeysForAnotherAlgorithm() {
+        Realm changed = realm("default", "ES384");
+        JWK key = keys.signingKey(REALM);
+        RealmKeys wrong = instance(database, "other");
+
+        for (int i = 0; i < 2; i++) {
+            assertThrows(IllegalStateException.class, () -> wrong.signingKey(changed));
+            assertThrows(IllegalStateException.class, () -> wrong.publicKeys(changed));
+            assertThrows(IllegalStateException.class, () -> wrong.rotate(changed));
+        }
+        assertEquals(1, rows());
+        assertNotEquals(key, keys.signingKey(changed));
+        assertEquals(2, rows());
+
+        // Another realm's keys say nothing about this one.
+        assertEquals("ES256", wrong.signingKey(realm("partners", "ES256")).getAlgorithm().getName());
+    }
+
+    @Test
+    void theWrongPassphraseDoesNotRotateWhenAnotherKeyOfTheRealmCannotBeRead() {
+        Realm changed = realm("default", "ES384");
+        keys.signingKey(REALM);
+        // As if the two had been made before this was checked.
+        jdbc.update("update realm_keys set realm = 'away'");
+        RealmKeys wrong = instance(database, "other");
+        wrong.signingKey(changed);
+        jdbc.update("update realm_keys set realm = 'default'");
+
+        assertThrows(IllegalStateException.class, () -> wrong.rotate(changed));
+        assertThrows(IllegalStateException.class, () -> keys.rotate(REALM));
+        assertEquals(2, rows());
+    }
+
+    @Test
+    void warnsOnceWhenARealmsFirstKeyIsMadeWithTheDefaultPassphrase() {
+        String byDefault = new StandardEnvironment().resolvePlaceholders(Properties.IAM_KEYS_PASSPHRASE);
+        try (CapturedLog log = new CapturedLog(RealmKeys.class)) {
+            RealmKeys careless = instance(database, byDefault);
+            careless.signingKey(REALM);
+            careless.signingKey(REALM);
+            careless.signingKey(realm("default", "ES384"));
+            careless.rotate(REALM);
+            instance(database, byDefault).signingKey(REALM);
+
+            assertEquals(1, log.at(Level.WARN).size(), log.all()::toString);
+            String warning = log.at(Level.WARN).getFirst();
+            assertTrue(warning.contains("chthonios.service.iam.keys.passphrase"), warning);
+            assertTrue(warning.contains("'default'"), warning);
+
+            careless.rotate(realm("partners", "ES256"));
+            assertEquals(2, log.at(Level.WARN).size(), log.all()::toString);
+            keys.signingKey(realm("careful", "ES256"));
+            assertEquals(2, log.at(Level.WARN).size(), log.all()::toString);
+            assertFalse(log.all().toString().contains(byDefault), log.all()::toString);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"RS256", "PS256"})
+    void refusesATokenSignedWithThePublicKeyAsASecret(String algorithm) throws Exception {
+        Realm realm = realm("default", algorithm);
+        JWK key = keys.signingKey(realm);
+        JwtDecoder decoder = keys.decoder(realm);
+        RSAKey published = (RSAKey) keys.publicKeys(realm).getKeys().getFirst();
+        byte[] der = published.toRSAPublicKey().getEncoded();
+        String pem = "-----BEGIN PUBLIC KEY-----\n" + Base64.getMimeEncoder(64, "\n".getBytes(StandardCharsets.UTF_8))
+                .encodeToString(der) + "\n-----END PUBLIC KEY-----";
+        for (byte[] secret : List.of(der, pem.getBytes(StandardCharsets.UTF_8), (pem + "\n")
+                .getBytes(StandardCharsets.UTF_8), published.toJSONString().getBytes(StandardCharsets.UTF_8))) {
+            SignedJWT forged = new SignedJWT(header("HS256", key.getKeyID()).build(), claims(realm).build());
+            forged.sign(new MACSigner(secret));
+            assertThrows(BadJwtException.class, () -> decoder.decode(forged.serialize()));
+        }
+        assertEquals("bob", decoder.decode(token(realm, key)).getSubject());
+    }
+
+    @Test
+    void refusesAnRs256TokenInAPs256Realm() throws Exception {
+        Realm realm = realm("default", "PS256");
+        JWK key = keys.signingKey(realm);
+        // The same numbers without a fixed algorithm, as an attacker's tool would hold them.
+        JWK free = new RSAKey.Builder(key.toRSAKey()).algorithm(null).build();
+        String token = sign(header("RS256", key.getKeyID()).build(), free, claims(realm).build());
+        assertThrows(BadJwtException.class, () -> keys.decoder(realm).decode(token));
+        assertEquals("bob", keys.decoder(realm).decode(token(realm, key)).getSubject());
+    }
+
+    @Test
     void refusesATokenFromAnotherRealmOrAlgorithm() throws Exception {
         Realm partners = realm("partners", "ES256");
         JWK key = keys.signingKey(REALM);
@@ -568,7 +662,7 @@ class RealmKeysTest {
     void aRotationRacingTheFirstKeyLeavesOneActiveKey() throws Exception {
         CyclicBarrier start = new CyclicBarrier(2);
         hooked.hook(connection -> {
-            if (connection == 2) {
+            if (connection == 3) {
                 start.await(10, TimeUnit.SECONDS);
             }
         });

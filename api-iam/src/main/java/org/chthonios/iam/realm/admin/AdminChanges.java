@@ -2,6 +2,7 @@ package org.chthonios.iam.realm.admin;
 
 import org.chthonios.iam.realm.Realm;
 import org.chthonios.iam.realm.oauth.Caller;
+import org.chthonios.iam.realm.oauth.LogText;
 import org.chthonios.iam.realm.user.GroupService;
 import org.chthonios.iam.realm.user.SourceUnavailableException;
 import org.slf4j.Logger;
@@ -94,8 +95,8 @@ class AdminChanges {
      * @param name      what was changed
      */
     void log(Caller admin, String operation, String name) {
-        LOG.info("{} '{}' in realm '{}' by '{}'", operation, printable(name), admin.realm().name(),
-                printable(admin.subject()));
+        LOG.info("{} '{}' in realm '{}' by '{}'", operation, LogText.printable(name), admin.realm().name(),
+                LogText.printable(admin.subject()));
     }
 
     /**
@@ -131,23 +132,5 @@ class AdminChanges {
     private static SourceUnavailableException unavailable(Realm realm, Exception cause) {
         return new SourceUnavailableException("The database could not be used to administer realm '" + realm.name()
                 + "'", cause);
-    }
-
-    // Names may hold quotes and characters that reorder text, which could make one line look like another.
-    private static String printable(String name) {
-        StringBuilder text = new StringBuilder();
-        name.codePoints().forEach(c -> {
-            boolean plain = switch (Character.getType(c)) {
-                case Character.CONTROL, Character.FORMAT, Character.LINE_SEPARATOR, Character.PARAGRAPH_SEPARATOR,
-                     Character.SURROGATE, Character.PRIVATE_USE, Character.UNASSIGNED -> false;
-                default -> c != '\'' && c != '\\';
-            };
-            if (plain) {
-                text.appendCodePoint(c);
-            } else {
-                text.append("\\u%04x".formatted(c));
-            }
-        });
-        return text.toString();
     }
 }

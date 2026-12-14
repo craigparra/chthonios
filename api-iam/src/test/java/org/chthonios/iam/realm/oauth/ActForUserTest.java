@@ -1,5 +1,6 @@
 package org.chthonios.iam.realm.oauth;
 
+import ch.qos.logback.classic.Level;
 import org.chthonios.iam.conf.SwitchableSource;
 import org.chthonios.iam.realm.oauth.OAuthCalls.Reply;
 import org.junit.jupiter.api.BeforeEach;
@@ -21,6 +22,7 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -99,6 +101,40 @@ class ActForUserTest {
         assertTrue(((Number) reply.body().get("expires_in")).longValue() <= 10);
         assertTrue(reply.header(HttpHeaders.CACHE_CONTROL).contains("no-store"));
         assertEquals("bob", calls.asBearer("/realms/default/groups", reply.token()).body().get("subject"));
+    }
+
+    @Test
+    void eachActingTokenIsLoggedOnceWithoutTheToken() throws Exception {
+        try (CapturedLog log = new CapturedLog(ActForUser.class)) {
+            String token = act("default", AS_IAC, "BOB").token();
+            act("default", AS_IAC, "nobody").refused(400, "invalid_grant");
+            act("default", AS_VIEWER, "bob").refused(400, "unauthorized_client");
+
+            assertEquals(List.of("Issued a token to client 'iac' that acts for user 'bob' in realm 'default', jti "
+                    + claims(token).get("jti")), log.at(Level.INFO));
+            assertEquals(1, log.all().size());
+        }
+    }
+
+    @Test
+    void aNameCannotBreakTheLogLine() throws Exception {
+        String name = "eve' in realm 'x', jti 1\u2028Issued\u202e\\";
+        register("staff", "breaker", IAM);
+        jdbc.update("insert into realm_users (realm, username_key, username) values ('staff', ?, ?)",
+                name.toLowerCase(Locale.ROOT), name);
+        jdbc.update("insert into realm_grants (realm, kind, name, audience) values ('staff', 'user', ?, ?)",
+                name.toLowerCase(Locale.ROOT), IAM);
+        try (CapturedLog log = new CapturedLog(ActForUser.class)) {
+            String token = act("staff", basic("breaker", "secret"), name).token();
+            assertEquals(List.of("Issued a token to client 'breaker' that acts for user 'eve\\u0027 in realm "
+                    + "\\u0027x\\u0027, jti 1\\u2028Issued\\u202e\\u005c' in realm 'staff', jti "
+                    + claims(token).get("jti")), log.all());
+        } finally {
+            jdbc.update("delete from realm_grants where realm = 'staff' and audience = ?", IAM);
+            jdbc.update("delete from realm_users where realm = 'staff' and username = ?", name);
+            jdbc.update("delete from realm_clients where client_id = 'breaker'");
+            jdbc.update("delete from realm_client_access where client_id = 'breaker'");
+        }
     }
 
     @Test

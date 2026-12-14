@@ -62,6 +62,14 @@ final class RealmKeyStore {
     }
 
     /**
+     * @param realm the realm
+     * @return its keys for every algorithm it has had, in no order
+     */
+    List<StoredKey> readAll(Realm realm) {
+        return available(realm, () -> ownTransaction.execute(status -> query(realm, "", realm.name())));
+    }
+
+    /**
      * Encrypts a key. This is slow on purpose, so it is done before any row is locked.
      *
      * @param key a new key, with its private part
@@ -133,8 +141,12 @@ final class RealmKeyStore {
     }
 
     private List<StoredKey> query(Realm realm, String rest) {
+        return query(realm, " and algorithm = ?" + rest, realm.name(), realm.algorithm());
+    }
+
+    private List<StoredKey> query(Realm realm, String rest, Object... parameters) {
         return jdbc.query("select kid, public_jwk, private_jwk, salt, created, retired, active from realm_keys "
-                        + "where realm = ? and algorithm = ?" + rest,
+                        + "where realm = ?" + rest,
                 (rs, row) -> {
                     OffsetDateTime retired = rs.getObject("retired", OffsetDateTime.class);
                     String kid = rs.getString("kid");
@@ -142,7 +154,7 @@ final class RealmKeyStore {
                             new Encrypted(rs.getString("private_jwk"), rs.getString("salt")),
                             rs.getObject("created", OffsetDateTime.class).toInstant(),
                             retired == null ? null : retired.toInstant(), rs.getBoolean("active"));
-                }, realm.name(), realm.algorithm());
+                }, parameters);
     }
 
     private void insertActive(Realm realm, NewKey key, Instant now) {
@@ -209,7 +221,7 @@ final class RealmKeyStore {
      * @param encrypted the whole key, encrypted
      * @param created   when it was made
      * @param retired   when another key replaced it, or null
-     * @param active    whether it is the realm's newest key
+     * @param active    whether it is the realm's newest key for its algorithm
      */
     record StoredKey(String kid, JWK publicKey, Encrypted encrypted, Instant created, Instant retired,
                      boolean active) {

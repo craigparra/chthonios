@@ -63,10 +63,13 @@ public class RealmKeys {
     private static final Duration EXTRA_PUBLICATION = Duration.ofMinutes(5);
     private static final int RSA_BITS = 3072;
     private static final int ATTEMPTS = 3;
+    // What IAM_KEYS_PASSPHRASE falls back to.
+    private static final String DEFAULT_PASSPHRASE = "changeit";
 
     private final RealmKeyStore store;
     private final Duration keepRetired;
     private final Clock clock;
+    private final boolean defaultPassphrase;
     private final ConcurrentMap<CacheKey, CachedKeys> cache = new ConcurrentHashMap<>();
 
     /**
@@ -83,6 +86,7 @@ public class RealmKeys {
         this.store = new RealmKeyStore(jdbc, passphrase, clock, iterations);
         this.keepRetired = accessTokenTtl.plus(EXTRA_PUBLICATION);
         this.clock = clock;
+        this.defaultPassphrase = DEFAULT_PASSPHRASE.equals(passphrase);
     }
 
     /**
@@ -93,7 +97,8 @@ public class RealmKeys {
      * @param realm the realm
      * @return the key to sign with
      * @throws SourceUnavailableException when the database had to be asked and could not answer
-     * @throws IllegalStateException      when the key was encrypted with another passphrase
+     * @throws IllegalStateException      when the key, or another of the realm's keys if one has to be made, was
+     *                                    encrypted with another passphrase
      */
     public JWK signingKey(Realm realm) {
         return cached(realm).signingKey();
@@ -106,6 +111,8 @@ public class RealmKeys {
      * @param realm the realm
      * @return the keys to publish
      * @throws SourceUnavailableException when the database had to be asked and could not answer
+     * @throws IllegalStateException      when a key has to be made and another of the realm's keys was encrypted with
+     *                                    another passphrase
      */
     public JWKSet publicKeys(Realm realm) {
         return cached(realm).publicKeys();
@@ -118,19 +125,19 @@ public class RealmKeys {
      *
      * @param realm the realm
      * @throws SourceUnavailableException when the database could not be changed; the old key stays in use
-     * @throws IllegalStateException      when the current key was encrypted with another passphrase
+     * @throws IllegalStateException      when one of the realm's keys was encrypted with another passphrase
      */
     public void rotate(Realm realm) {
         CachedKeys keys = cached(realm);
         JWK key = generate(realm);
         NewKey encrypted = store.encrypt(key);
         for (int attempt = 0; attempt < ATTEMPTS; attempt++) {
+            boolean first = keys.requirePassphrase();
             Optional<StoredKey> current = active(store.read(realm));
-            // An instance with the wrong passphrase must not store a key the others cannot read.
-            current.ifPresent(keys::privateKey);
             if (store.replace(realm, current.map(StoredKey::kid).orElse(null), encrypted, keepRetired)) {
                 keys.remember(key);
                 keys.forgetSnapshot();
+                warnOfDefaultPassphrase(realm, first);
                 LOG.info("Rotated the {} signing key of realm '{}'", realm.algorithm(), realm.name());
                 return;
             }
@@ -216,6 +223,14 @@ public class RealmKeys {
         }
     }
 
+    private void warnOfDefaultPassphrase(Realm realm, boolean first) {
+        if (first && defaultPassphrase) {
+            LOG.warn("The first signing key of realm '{}' is encrypted with the default passphrase, which everyone "
+                    + "knows. Set chthonios.service.iam.keys.passphrase before anyone else can reach this server, then "
+                    + "delete the realm's keys", realm.name());
+        }
+    }
+
     private static boolean within(Duration limit, Instant since, Instant now) {
         // A time in the future means the clock was set back, so nothing can be said about how long ago it was.
         return since != null && !now.isBefore(since) && now.isBefore(since.plus(limit));
@@ -255,6 +270,18 @@ public class RealmKeys {
             return privateKeys.computeIfAbsent(stored.kid(), kid -> store.decrypt(stored))
                     .orElseThrow(() -> new IllegalStateException("Set chthonios.service.iam.keys.passphrase to the "
                             + "passphrase that encrypted the keys of realm '" + realm.name() + "'."));
+        }
+
+        /**
+         * An instance with the wrong passphrase must not store a key the others cannot read. So every key of the realm
+         * must open, also those for another algorithm.
+         *
+         * @return whether the realm has no key yet
+         */
+        private boolean requirePassphrase() {
+            List<StoredKey> all = store.readAll(realm);
+            all.forEach(this::privateKey);
+            return all.isEmpty();
         }
 
         private void remember(JWK key) {
@@ -303,6 +330,7 @@ public class RealmKeys {
             List<StoredKey> stored = store.read(realm);
             JWK key = null;
             NewKey encrypted = null;
+            boolean first = active(stored).isEmpty() && requirePassphrase();
             for (int attempt = 0; attempt < ATTEMPTS && active(stored).isEmpty(); attempt++) {
                 if (key == null) {
                     key = generate(realm);
@@ -311,6 +339,7 @@ public class RealmKeys {
                 if (store.insert(realm, encrypted)) {
                     remember(key);
                     LOG.info("Made the first {} signing key of realm '{}'", realm.algorithm(), realm.name());
+                    warnOfDefaultPassphrase(realm, first);
                 }
                 // Whoever's key was stored, it is the one to use.
                 stored = store.read(realm);

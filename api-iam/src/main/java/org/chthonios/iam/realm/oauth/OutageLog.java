@@ -29,12 +29,15 @@ class OutageLog {
     private static final int MAX_REMEMBERED = 1_000;
     private static final int MAX_CAUSES = 20;
     private static final int MAX_MESSAGE = 300;
+    // The time some of the patterns take grows with the square of the length.
+    private static final int MAX_READ = 4_000;
 
     private static final String HIDDEN = "***";
     private static final Pattern LINE_END = Pattern.compile("\\R");
     private static final Pattern CONTROL = Pattern.compile("[\\p{Cntrl}\\x{80}-\\x{9F}\\x{2028}\\x{2029}]");
-    private static final Pattern LOGIN_IN_URL = Pattern.compile("://\\S*@");
-    // A password may hold any character, so nothing after its name is kept.
+    // A password may hold any character, so everything up to the last @ goes, and nothing after a password's name is
+    // kept.
+    private static final Pattern LOGIN_IN_URL = Pattern.compile("://.*@");
     private static final Pattern NAMED_SECRET = Pattern.compile("(?i)((?:passw(?:or)?d|pwd|passphrase|secret|token"
             + "|credentials?|authorization|salt|private_jwk)[\\w.-]*[\"']?\\s*[=:]).*");
     private static final Pattern TOKEN = Pattern.compile("\\b(?:eyJ|pat-)\\S+");
@@ -96,7 +99,8 @@ class OutageLog {
         if (message == null) {
             return "no message";
         }
-        String text = LINE_END.split(message.strip(), 2)[0];
+        String line = LINE_END.split(message.strip(), 2)[0];
+        String text = line.length() > MAX_READ ? line.substring(0, MAX_READ) : line;
         text = CONTROL.matcher(text).replaceAll(" ");
         text = LOGIN_IN_URL.matcher(text).replaceAll("://" + HIDDEN + "@");
         text = NAMED_SECRET.matcher(text).replaceAll("$1" + HIDDEN);
@@ -104,7 +108,20 @@ class OutageLog {
         // Keys, hashes and digests have digits; the long words in a message, such as class names, rarely do.
         text = LONG_RUN.matcher(text).replaceAll(run ->
                 run.group().chars().anyMatch(Character::isDigit) ? HIDDEN : run.group());
-        return text.length() > MAX_MESSAGE ? text.substring(0, MAX_MESSAGE) + "..." : text;
+        if (text.length() > MAX_MESSAGE) {
+            return text.substring(0, MAX_MESSAGE) + "...";
+        }
+        return line.length() > MAX_READ ? withoutItsEnd(text) : text;
+    }
+
+    /**
+     * Drops the end of a text that was cut and then got short enough to show in full, because so much of it was hidden.
+     * The cut may have taken what tells a pattern that the end is a secret, such as the {@code @} after a password.
+     */
+    private static String withoutItsEnd(String text) {
+        String kept = text.substring(0, text.lastIndexOf(HIDDEN) + HIDDEN.length());
+        int login = kept.indexOf("://", kept.lastIndexOf('@') + 1);
+        return (login < 0 ? kept : kept.substring(0, login + 3) + HIDDEN) + "...";
     }
 
     private record Key(String realm, String cause) {

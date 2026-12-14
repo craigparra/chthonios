@@ -1,5 +1,7 @@
 package org.chthonios.iam.realm.oauth;
 
+import ch.qos.logback.classic.Level;
+import org.chthonios.iam.conf.DelegatingAuthenticationManager;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -9,6 +11,7 @@ import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.web.servlet.mvc.support.DefaultHandlerExceptionResolver;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -30,6 +33,7 @@ import static org.chthonios.iam.realm.oauth.OAuthCalls.basic;
 import static org.chthonios.iam.realm.oauth.OAuthCalls.claims;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 /** Checks the endpoints on a real server, under the path prefix the monolith uses. */
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT, properties = "chthonios.service.iam.api.path=iam")
@@ -41,6 +45,8 @@ class RealmSecurityTest {
     private int port;
     @Autowired
     private ObjectMapper json;
+    @MockitoSpyBean
+    private DelegatingAuthenticationManager olderLogin;
 
     private HttpResponse<String> send(String path, String authorization, String form, String... headers)
             throws Exception {
@@ -100,6 +106,16 @@ class RealmSecurityTest {
     }
 
     @Test
+    void aRefusedCallerIsNotSentToTheOlderLogin() throws Exception {
+        for (String authorization : List.of(basic("bob", "wrong"), basic("nobody", "x"), basic("viewer", "wrong"))) {
+            assertEquals(401, send("/iam/realms/default/oauth2/token", authorization,
+                    "grant_type=client_credentials").statusCode());
+        }
+        assertEquals(401, send("/iam/realms/default/groups", "Bearer junk", null).statusCode());
+        verifyNoInteractions(olderLogin);
+    }
+
+    @Test
     void aRefusalBySpringMvcIsOursToWrite() throws Exception {
         var token = send("/iam/realms/default/oauth2/token", basic("bob", "bobspassword"),
                 "grant_type=client_credentials");
@@ -115,7 +131,8 @@ class RealmSecurityTest {
 
     @Test
     void aQueryTheServerCannotReadIsA400() throws Exception {
-        try (CapturedLog log = CapturedLog.ofFailures(); Socket socket = new Socket("localhost", port)) {
+        try (CapturedLog log = CapturedLog.ofFailures(); CapturedLog reasons = new CapturedLog(RealmContextFilter.class);
+             Socket socket = new Socket("localhost", port)) {
             // Java's client refuses to send this address.
             socket.getOutputStream().write(("GET /iam/realms/default/groups?subject=%ZZ HTTP/1.1\r\n"
                     + "Host: localhost\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
@@ -123,6 +140,9 @@ class RealmSecurityTest {
             assertTrue(reply.startsWith("HTTP/1.1 400"), reply);
             assertTrue(reply.contains("\"error\":\"invalid_request\""), reply);
             assertEquals(List.of(), log.all());
+            assertEquals(1, reasons.all().size());
+            assertEquals(1, reasons.at(Level.DEBUG).size());
+            assertTrue(reasons.all().getFirst().matches(".*'default'.*\\.[A-Za-z]+Exception"), reasons.all().getFirst());
         }
     }
 

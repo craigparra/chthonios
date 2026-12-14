@@ -32,7 +32,7 @@ The later examples use the same `REALM` and `TOKEN`. Swapping a password for a t
 Do these on every server that others can reach.
 
 1. **Set `chthonios.service.iam.base-url`** to the address callers use, including the API path, such as `https://chthonios.example.org/iam`. Every token's issuer is this address, then `/realms/` and the realm's name. The request's `Host` header never changes it. Changing it later makes every token already issued invalid.
-2. **Set `chthonios.service.iam.keys.passphrase`**, the same on every instance, and keep a copy. It encrypts the signing keys in the database. The default is `changeit`. Changing it after the first key exists has the same effect as losing it: see [Keys](#keys).
+2. **Set `chthonios.service.iam.keys.passphrase`**, the same on every instance, and keep a copy. It encrypts the signing keys in the database. The default is `changeit`, and the log has a warning when a realm's first key is made with it. Changing it after the first key exists has the same effect as losing it: see [Keys](#keys).
 3. **Set `chthonios.adapter.ldap.active-directory=false` if your directory is not Active Directory.** Outside the development and Compose profiles it is `true`, which adds a search rule that only Active Directory knows. With OpenLDAP no user is then found: every directory user gets a 401, and the log says nothing. Expect the same from any other directory. The older sign-in paths never needed this setting.
 4. **Set the search bases of your directory**, above all `chthonios.adapter.ldap.user.searchbase.service.accounts`. Its default is a base in the development directory. If a search base does not exist, every realm request that has to ask the directory gets a 503, and the log names the property to check.
 5. **Grant `iam:admin` to someone** if you want to use the [administration](#administration) endpoints. Nobody has it at first. Read [what it allows](#grants-and-scopes) before you do.
@@ -196,7 +196,7 @@ curl -s -u iac $REALM/oauth2/token \
   -d subject_token=chthonios
 ```
 
-The token lasts 10 seconds. It holds the user's grants, cut to the client's own audiences and scopes. Its `sub` is the user, its `azp` is the client, and `act` also names the client. It cannot manage PATs or administer the realm.
+The token lasts 10 seconds. It holds the user's grants, cut to the client's own audiences and scopes. Its `sub` is the user, its `azp` is the client, and `act` also names the client. It cannot manage PATs or administer the realm. The log has a line for each such token, with the realm, the client, the user and the token's `jti`.
 
 This is the only kind of token exchange. Exchanging one token for another is refused. So is the `audience` parameter: name the audience with `resource`.
 
@@ -372,7 +372,9 @@ The new key is published at once and signs after 2 minutes, when every instance 
 - **If the passphrase leaked too, change it** as described for a lost one.
 - After any leak, look for users, grants, clients and PATs you do not know. They outlive the key. A service that remembers the keys from `/oauth2/jwks` accepts the leaked one until it reads them again.
 - **If you lower `access-token-ttl` and then rotate, the old key can be withdrawn early.** IAM uses the present setting to decide how long to keep it, so longer tokens it signed before stop working. Wait for the old `access-token-ttl` to pass before you rotate, unless stopping those tokens is what you want.
-- **If you lose the passphrase, or change it after the first key exists**, the token endpoint answers 500 and rotation is refused too. The only way back is to delete the keys of each realm, which ends every access token the realm issued. PATs are not affected. Stop every instance, run the statement below on IAM's database for each realm, set the new passphrase and start again.
+- **If you lose the passphrase, or change it after the first key exists**, the token endpoint answers 500 and rotation is refused too. No new key is made while any key of the realm cannot be read, also after you change `algorithm`. The only way back is to delete the keys of each realm, which ends every access token the realm issued. PATs are not affected. Stop every instance, run the statement below on IAM's database for each realm, set the new passphrase and start again.
+
+Replace `default` with the name of the realm:
 
 ```sql
 delete from realm_keys where realm = 'default';

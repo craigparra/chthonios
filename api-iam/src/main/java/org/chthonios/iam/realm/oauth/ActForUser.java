@@ -7,6 +7,8 @@ import org.chthonios.iam.realm.access.Access;
 import org.chthonios.iam.realm.access.AccessService;
 import org.chthonios.iam.realm.access.RealmClient;
 import org.chthonios.iam.realm.user.RealmUser;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.security.authentication.AuthenticationProvider;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -102,9 +104,11 @@ class ActForUser extends OAuth2AuthorizationGrantAuthenticationToken {
 
     /**
      * Gives the token to a registered client that may act for users. It holds what the user is granted, cut to what the
-     * client may ask for.
+     * client may ask for. Each token is logged, because the user had no part in it.
      */
     static class Provider implements AuthenticationProvider {
+
+        private static final Logger LOG = LoggerFactory.getLogger(ActForUser.class);
 
         private final AccessService access;
         private final RealmClients clients;
@@ -130,16 +134,24 @@ class ActForUser extends OAuth2AuthorizationGrantAuthenticationToken {
             RealmUser user = realm.users().find(request.username)
                     .orElseThrow(() -> OAuthErrors.refused(OAuth2ErrorCodes.INVALID_GRANT));
             Access given = access.forUserThrough(realm, user.username(), client, request.scopes, request.audiences);
-            return token(request.with(given), service, clients.actingFor(client, user), given.scopes());
+            RegisteredClient acting = clients.actingFor(client, user);
+            Jwt jwt = jwt(request.with(given), service, acting, given.scopes());
+            LOG.info("Issued a token to client '{}' that acts for user '{}' in realm '{}', jti {}",
+                    LogText.printable(client.clientId()), LogText.printable(user.username()), realm.name(),
+                    jwt.getId());
+            return reply(jwt, service, acting, given.scopes());
         }
 
-        private Authentication token(ActForUser grant, Authentication service, RegisteredClient acting,
-                                     Set<String> scopes) {
-            Jwt jwt = Objects.requireNonNull(tokens.generate(DefaultOAuth2TokenContext.builder()
+        private Jwt jwt(ActForUser grant, Authentication service, RegisteredClient acting, Set<String> scopes) {
+            return Objects.requireNonNull(tokens.generate(DefaultOAuth2TokenContext.builder()
                     .registeredClient(acting).principal(service)
                     .authorizationServerContext(AuthorizationServerContextHolder.getContext())
                     .authorizedScopes(scopes).tokenType(OAuth2TokenType.ACCESS_TOKEN)
                     .authorizationGrantType(grant.getGrantType()).authorizationGrant(grant).build()));
+        }
+
+        private static Authentication reply(Jwt jwt, Authentication service, RegisteredClient acting,
+                                            Set<String> scopes) {
             OAuth2AccessToken token = new OAuth2AccessToken(OAuth2AccessToken.TokenType.BEARER, jwt.getTokenValue(),
                     jwt.getIssuedAt(), jwt.getExpiresAt(), scopes);
             return new OAuth2AccessTokenAuthenticationToken(acting, service, token, null,
