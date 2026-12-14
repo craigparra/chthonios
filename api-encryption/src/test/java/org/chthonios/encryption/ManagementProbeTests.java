@@ -14,6 +14,7 @@ import org.springframework.boot.availability.ReadinessState;
 import org.springframework.context.ConfigurableApplicationContext;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 
 class ManagementProbeTests {
@@ -34,6 +35,7 @@ class ManagementProbeTests {
     @Test
     void soloProbesUseLocalStateAndStayOnManagementPort() throws Exception {
         try (var app = start("http", "http://localhost:${local.server.port:0}/exchange/health?${chthonios.cluster.http.options}")) {
+            assertFalse(app.containsBean("springSecurityFilterChain"));
             var env = app.getEnvironment();
             int main = env.getRequiredProperty("local.server.port", Integer.class);
             int management = env.getRequiredProperty("local.management.port", Integer.class);
