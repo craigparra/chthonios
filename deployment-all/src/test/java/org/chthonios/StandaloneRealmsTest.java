@@ -100,6 +100,18 @@ class StandaloneRealmsTest {
     }
 
     @Test
+    void browserPagesUseIamTemplatesAndHaveNoBusOperations() throws Exception {
+        String html = RestClient.builder().requestFactory(new JdkClientHttpRequestFactory()).build().get()
+                .uri("http://localhost:" + port + "/iam/realms/default/login")
+                .accept(MediaType.TEXT_HTML).retrieve().body(String.class);
+        assertTrue(html.contains("action=\"/iam/realms/default/login\""));
+        assertTrue(html.contains("name=\"_csrf\""));
+        for (String operation : new String[]{"login", "logout", "signed-out", "assets/login.css", "assets/tentacles.jpeg"}) {
+            assertEquals(400, realms.call("default", operation, null, Map.of()).status());
+        }
+    }
+
+    @Test
     void basicReachesIacAsThatUser(@Autowired CamelContext camel, @Autowired ObjectMapper mapper,
                                    @Value(IAC_QUEUE_URI_PRIVILEGED_FWD_IAC) String uri) throws Exception {
         var destination = camel.getEndpoint(uri);

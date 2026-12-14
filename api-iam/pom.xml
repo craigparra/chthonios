@@ -23,7 +23,27 @@
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     </properties>
 
+    <build>
+        <resources>
+            <resource>
+                <directory>src/main/resources</directory>
+            </resource>
+            <resource>
+                <directory>${project.basedir}/../docs/images</directory>
+                <targetPath>static/iam</targetPath>
+                <includes>
+                    <include>tentacles.jpeg</include>
+                </includes>
+            </resource>
+        </resources>
+    </build>
+
     <dependencies>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-thymeleaf</artifactId>
+            <version>${spring.boot.version}</version>
+        </dependency>
         <dependency>
             <groupId>org.chthonios</groupId>
             <artifactId>api-cache</artifactId>

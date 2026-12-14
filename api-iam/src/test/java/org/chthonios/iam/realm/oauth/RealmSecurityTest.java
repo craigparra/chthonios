@@ -57,6 +57,25 @@ class RealmSecurityTest {
     private InteractiveClients clients;
 
     @Test
+    void browserPagesAreIndependentOfBasicAndScopedToTheRealm() throws Exception {
+        String root = "/iam/realms/default";
+        var form = send(root + "/login", basic("bob", "bobspassword"), null);
+        assertEquals(200, form.statusCode(), form::body);
+        assertTrue(form.body().contains("action=\"" + root + "/login\""));
+        assertTrue(form.body().contains("autocomplete=\"current-password\""));
+        assertFalse(form.body().contains("<script"));
+        assertFalse(form.headers().allValues("Set-Cookie").stream().anyMatch(c -> c.contains("JSESSIONID")));
+        assertTrue(form.headers().firstValue("Cache-Control").orElseThrow().contains("no-store"));
+        assertEquals("DENY", form.headers().firstValue("X-Frame-Options").orElseThrow());
+        assertEquals("no-referrer", form.headers().firstValue("Referrer-Policy").orElseThrow());
+        assertTrue(form.headers().firstValue("Content-Security-Policy").orElseThrow().contains("default-src 'none'"));
+        for (String asset : List.of("/assets/login.css", "/assets/tentacles.jpeg")) {
+            assertTrue(form.body().contains(root + asset));
+            assertEquals(200, send(root + asset, null, null).statusCode());
+        }
+    }
+
+    @Test
     void publicDoesNotMeanMissingSecret() throws Exception {
         var browser = clients.find("default", "iac-browser-compute").orElseThrow();
         assertTrue(browser.getClientSettings().isRequireProofKey());

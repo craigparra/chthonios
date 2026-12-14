@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{iam/login :: head('Access denied')}"></head>
+<body>
+<main>
+    <header th:replace="~{iam/login :: brand}"></header>
+    <h1>Access denied</h1>
+    <p role="alert" th:text="${message}">We couldn’t complete your request.</p>
+    <a class="button" th:href="${root + '/login'}">Return to sign in</a>
+</main>
+</body>
+</html>

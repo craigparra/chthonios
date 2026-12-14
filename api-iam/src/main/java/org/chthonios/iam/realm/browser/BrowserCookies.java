@@ -1,0 +1,133 @@
+package org.chthonios.iam.realm.browser;
+
+import jakarta.servlet.http.Cookie;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import org.chthonios.iam.realm.Realm;
+import org.chthonios.iam.realm.RealmContext;
+import org.chthonios.iam.realm.RealmProperties;
+import org.chthonios.iam.realm.RealmProperties.Interactive;
+import org.chthonios.iam.realm.oauth.RealmSecurity;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.ResponseCookie;
+import org.springframework.security.web.csrf.CsrfToken;
+import org.springframework.security.web.csrf.CsrfTokenRepository;
+import org.springframework.security.web.csrf.DefaultCsrfToken;
+import org.springframework.security.web.csrf.DeferredCsrfToken;
+import org.springframework.stereotype.Component;
+
+import java.net.URI;
+import java.time.Duration;
+
+import static org.chthonios.core.conf.Properties.IAM_API_PATH;
+
+/**
+ * Each rendered form gets an independent, single-use CSRF token backed by an encrypted SQL attempt.
+ * The tab's HttpOnly cookie and current SSO handle bind the token to the browser and account.
+ *
+ * @since 1.0.0
+ */
+@Component
+final class BrowserCookies implements CsrfTokenRepository {
+
+    private static final String BINDING = BrowserCookies.class.getName() + ".binding";
+    private final RealmProperties properties;
+    private final AttemptStore attempts;
+    private final String root;
+
+    BrowserCookies(RealmProperties properties, AttemptStore attempts, @Value(IAM_API_PATH) String apiPath) {
+        this.properties = properties;
+        this.attempts = attempts;
+        root = RealmSecurity.root(apiPath);
+    }
+
+    Interactive policy(Realm realm) {
+        var settings = properties.realms().get(realm.name());
+        return settings == null ? Interactive.DEFAULT : settings.interactive();
+    }
+
+    String path() {
+        return root + "/" + RealmContext.current().name();
+    }
+
+    String handle(HttpServletRequest request) {
+        return read(request, "iam-" + RealmContext.current().name());
+    }
+
+    void session(HttpServletResponse response, String handle, boolean remember) {
+        Realm realm = RealmContext.current();
+        var age = handle == null ? Duration.ZERO : remember ? policy(realm).remembered().maximum() : Duration.ofSeconds(-1);
+        write(response, "iam-" + realm.name(), handle, age);
+    }
+
+    @Override
+    public CsrfToken generateToken(HttpServletRequest request) {
+        // Spring asks for a fresh token even when rejecting an invalid POST. Do not persist those.
+        if (!request.getMethod().equals("GET")) {
+            return token(BrowserSecrets.random());
+        }
+        Realm realm = RealmContext.current();
+        String binding = BrowserSecrets.random();
+        request.setAttribute(BINDING, binding);
+        return token(attempts.save(new AttemptStore.Attempt(realm.name(), "csrf", null, realm.issuer(),
+                null, null, null, null, binding + ":" + handle(request))));
+    }
+
+    @Override
+    public void saveToken(CsrfToken token, HttpServletRequest request, HttpServletResponse response) {
+        if (token != null && request.getAttribute(BINDING) instanceof String binding) {
+            write(response, formCookie(token.getToken()), binding, Duration.ofMinutes(5));
+        }
+    }
+
+    private static String formCookie(String state) {
+        return "form-" + BrowserSecrets.digest(state);
+    }
+
+    @Override
+    public DeferredCsrfToken loadDeferredToken(HttpServletRequest request, HttpServletResponse response) {
+        String state = request.getParameter("_csrf");
+        if ("POST".equals(request.getMethod()) && state != null && state.matches("[A-Za-z0-9_-]{43}")) {
+            write(response, formCookie(state), null, Duration.ZERO);
+        }
+        return CsrfTokenRepository.super.loadDeferredToken(request, response);
+    }
+
+    @Override
+    public CsrfToken loadToken(HttpServletRequest request) {
+        String state = request.getParameter("_csrf");
+        if (!"POST".equals(request.getMethod()) || state == null || !state.matches("[A-Za-z0-9_-]{43}")) {
+            return null;
+        }
+        String binding = read(request, formCookie(state));
+        Realm realm = RealmContext.current();
+        return binding == null ? null : attempts.consume(state, binding + ":" + handle(request))
+                .filter(a -> "csrf".equals(a.client()) && realm.name().equals(a.realm()) && realm.issuer().equals(a.issuer()))
+                .map(a -> token(state)).orElse(null);
+    }
+
+    private static CsrfToken token(String state) {
+        return new DefaultCsrfToken("X-CSRF-TOKEN", "_csrf", state);
+    }
+
+    private static String read(HttpServletRequest request, String name) {
+        String value = null;
+        if (request.getCookies() != null) {
+            for (Cookie cookie : request.getCookies()) {
+                if (name.equals(cookie.getName())) {
+                    if (value != null) {
+                        return null;
+                    }
+                    value = cookie.getValue();
+                }
+            }
+        }
+        return value;
+    }
+
+    private void write(HttpServletResponse response, String name, String value, Duration age) {
+        boolean secure = URI.create(RealmContext.current().issuer()).getScheme().equalsIgnoreCase("https");
+        response.addHeader("Set-Cookie", ResponseCookie.from(name, value == null ? "" : value)
+                .path(path()).httpOnly(true).sameSite("Lax").secure(secure).maxAge(age).build().toString());
+    }
+}

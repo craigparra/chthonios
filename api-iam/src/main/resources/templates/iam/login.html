@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:fragment="head(title)">
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <title th:text="${title ?: 'Sign in'} + ' · Chthonios'">Sign in · Chthonios</title>
+    <link rel="stylesheet" th:href="${root + '/assets/login.css'}">
+</head>
+<body>
+<main>
+    <header th:fragment="brand">
+        <img th:src="${root + '/assets/tentacles.jpeg'}" alt="" width="72" height="72">
+        <div>Chthonios<small>Realm <strong th:text="${realmName}">default</strong></small></div>
+    </header>
+    <section th:if="${subject == null}">
+        <h1>Sign in</h1>
+        <p>Use your account for this realm.</p>
+        <form method="post" th:action="${root + '/login'}">
+            <label for="username">Username</label>
+            <input id="username" name="username" autocomplete="username" autocapitalize="none"
+                   spellcheck="false" maxlength="512" required>
+            <label for="password">Password</label>
+            <input id="password" name="password" type="password" autocomplete="current-password" required>
+            <label class="choice" th:if="${remember}">
+                <input name="remember" type="checkbox" value="true"> Remember me on this device
+            </label>
+            <button>Sign in</button>
+        </form>
+    </section>
+    <section th:if="${subject != null}">
+        <h1>Signed in</h1>
+        <p>You’re signed in as <strong th:text="${subject}"></strong>.</p>
+        <form method="post" th:action="${root + '/logout'}">
+            <button>Sign out</button>
+            <button class="secondary" name="all" value="true" aria-describedby="scope">Sign out everywhere</button>
+            <small id="scope">This signs you out of this realm in every browser.</small>
+        </form>
+    </section>
+</main>
+</body>
+</html>

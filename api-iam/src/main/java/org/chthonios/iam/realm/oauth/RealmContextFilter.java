@@ -23,24 +23,27 @@ import org.springframework.security.web.util.matcher.RequestMatcher.MatchResult;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
+import java.net.URI;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Predicate;
 
 /**
  * Finds the realm a request is for and lets only the listed endpoints through: Spring adds others that are not
- * offered. It also gives every failure the reply {@link OAuthErrors} writes, whether Spring MVC, a source that could not
+ * offered. For API requests it gives every failure the reply {@link OAuthErrors} writes, whether Spring MVC, a source that could not
  * answer or a fault in IAM caused it. Otherwise the server's own error page would describe it. Only an error of the Java
  * machine itself, such as running out of memory, is left to the server.
  *
  * @since 1.0.0
  */
-class RealmContextFilter extends OncePerRequestFilter {
+public class RealmContextFilter extends OncePerRequestFilter {
 
     private static final Logger LOG = LoggerFactory.getLogger(RealmContextFilter.class);
 
     private final Realms realms;
     private final List<? extends RequestMatcher> endpoints;
     private final AuthorizationServerSettings settings;
+    private final Predicate<Realm> browser;
     private final OutageLog outages = new OutageLog(Ticker.systemTicker());
 
     /**
@@ -49,6 +52,26 @@ class RealmContextFilter extends OncePerRequestFilter {
      * @param settings  the paths of Spring's endpoints
      */
     RealmContextFilter(Realms realms, List<? extends RequestMatcher> endpoints, AuthorizationServerSettings settings) {
+        this(realms, endpoints, settings, null);
+    }
+
+    /**
+     * Selects the same trusted issuer for browser pages without wrapping HTML replies in API error handling.
+     *
+     * @param realms the realms served
+     * @param endpoints the browser routes
+     * @param enabled whether the realm offers these pages
+     * @return the browser context filter
+     */
+    public static RealmContextFilter pages(Realms realms, List<? extends RequestMatcher> endpoints,
+                                           Predicate<Realm> enabled) {
+        return new RealmContextFilter(realms, endpoints,
+                AuthorizationServerSettings.builder().multipleIssuersAllowed(true).build(), enabled);
+    }
+
+    private RealmContextFilter(Realms realms, List<? extends RequestMatcher> endpoints,
+                               AuthorizationServerSettings settings, Predicate<Realm> browser) {
+        this.browser = browser;
         this.realms = realms;
         this.endpoints = List.copyOf(endpoints);
         this.settings = settings;
@@ -60,11 +83,23 @@ class RealmContextFilter extends OncePerRequestFilter {
         Optional<Realm> realm = endpoints.stream().map(endpoint -> endpoint.matcher(request))
                 .filter(MatchResult::isMatch).findFirst()
                 .flatMap(match -> realms.find(match.getVariables().get("realm")));
+        if (browser != null && realm.filter(browser).isEmpty()) {
+            response.setStatus(404);
+            return;
+        }
         if (realm.isEmpty()) {
             OAuthErrors.write(response, OAuthErrors.refused(OAuthErrors.NOT_FOUND));
             return;
         }
+        if (browser != null && !browserRequest(request, realm.get())) {
+            response.setStatus(400);
+            return;
+        }
         if (!readable(request, realm.get())) {
+            if (browser != null) {
+                response.setStatus(400);
+                return;
+            }
             OAuthErrors.write(response, OAuthErrors.refused(OAuth2ErrorCodes.INVALID_REQUEST));
             return;
         }
@@ -72,16 +107,34 @@ class RealmContextFilter extends OncePerRequestFilter {
         AuthorizationServerContext previous = AuthorizationServerContextHolder.getContext();
         AuthorizationServerContextHolder.setContext(new RealmContext(realm.get(), settings));
         try {
-            chain.doFilter(new LimitedBody(request), new JsonErrors(response));
+            chain.doFilter(new LimitedBody(request), browser == null ? new JsonErrors(response) : response);
         } catch (ServletException | RuntimeException | Error e) {
             if (e instanceof VirtualMachineError || response.isCommitted()) {
                 throw e;
             }
             response.resetBuffer();
-            OAuthErrors.write(response, OAuthErrors.refused(code(realm.get(), e)));
+            if (browser != null) {
+                // Exception messages may include callback parameters or credentials.
+                LOG.error("Browser request failed in realm '{}' ({})", realm.get().name(), e.getClass().getName());
+                response.setStatus(cause(e, SourceUnavailableException.class) == null ? 500 : 503);
+            } else {
+                OAuthErrors.write(response, OAuthErrors.refused(code(realm.get(), e)));
+            }
         } finally {
             AuthorizationServerContextHolder.setContext(previous);
         }
+    }
+
+    private static boolean browserRequest(HttpServletRequest request, Realm realm) {
+        URI issuer = URI.create(realm.issuer());
+        if (!request.isSecure() && !("http".equalsIgnoreCase(issuer.getScheme())
+                && issuer.getHost().equalsIgnoreCase(request.getServerName()))) {
+            return false;
+        }
+        // Never merge password or CSRF fields from the URL into a form.
+        return !"POST".equals(request.getMethod()) || request.getQueryString() == null
+                && request.getContentType() != null && "application/x-www-form-urlencoded"
+                .equalsIgnoreCase(request.getContentType().split(";", 2)[0].strip());
     }
 
     private String code(Realm realm, Throwable thrown) {
