@@ -45,8 +45,9 @@ final class RealmFactory {
 
     Realms build(String commonBase, String apiPath) {
         String configured = properties.baseUrl();
-        String baseUrl = requireBaseUrl(configured == null && !commonBase.isBlank()
-                ? serviceRoot(commonBase, apiPath) : configured);
+        String baseUrl = configured == null && !commonBase.isBlank()
+                ? requireBaseUrl(serviceRoot(commonBase, apiPath), "chthonios.base-url")
+                : requireBaseUrl(configured, PREFIX + ".base-url");
         Map<String, RealmSettings> settings = new LinkedHashMap<>(properties.realms());
         settings.computeIfAbsent(DEFAULT_REALM, name -> new RealmSettings(null, null, null, null, null, null, null));
         List<Realm> realms = new ArrayList<>();
@@ -111,8 +112,7 @@ final class RealmFactory {
         return path.isEmpty() ? root : root + "/" + path;
     }
 
-    private static String requireBaseUrl(String baseUrl) {
-        String property = PREFIX + ".base-url";
+    private static String requireBaseUrl(String baseUrl, String property) {
         if (baseUrl == null || baseUrl.isBlank()) {
             throw new IllegalStateException(property + " is required, such as http://localhost:8080/iam");
         }
@@ -122,11 +122,10 @@ final class RealmFactory {
         } catch (URISyntaxException e) {
             throw new IllegalStateException(property + " is not a URL");
         }
-        boolean web = "http".equals(uri.getScheme()) || "https".equals(uri.getScheme());
-        if (!web || uri.getHost() == null || uri.getRawUserInfo() != null || uri.getRawQuery() != null
+        if (!PublicOrigin.allows(uri) || uri.getRawUserInfo() != null || uri.getRawQuery() != null
                 || uri.getRawFragment() != null || baseUrl.endsWith("/")) {
-            throw new IllegalStateException(property
-                    + " must be an absolute http or https URL with no trailing slash, user info, query or fragment");
+            throw new IllegalStateException(property + " must be an absolute HTTPS or loopback HTTP URL "
+                    + "with no trailing slash, user info, query or fragment");
         }
         return baseUrl;
     }

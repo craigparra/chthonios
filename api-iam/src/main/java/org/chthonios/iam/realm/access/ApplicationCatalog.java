@@ -1,5 +1,6 @@
 package org.chthonios.iam.realm.access;
 
+import org.chthonios.iam.realm.PublicOrigin;
 import org.chthonios.iam.realm.RealmProperties.ApplicationSettings;
 import org.chthonios.iam.realm.user.FileSource;
 
@@ -29,7 +30,6 @@ public final class ApplicationCatalog {
     private static final String BROWSER_CLIENT = "iac-browser";
     private static final String PREFIX = "chthonios.service.iam.applications.";
     private static final Pattern APPLICATION_ID = Pattern.compile("[a-z0-9-]+");
-    private static final Set<String> LOOPBACK = Set.of("localhost", "127.0.0.1", "[::1]");
 
     private final Map<String, Application> applications;
     private final Set<String> realms;
@@ -111,11 +111,7 @@ public final class ApplicationCatalog {
         } catch (URISyntaxException e) {
             throw invalid(property, "a valid public root URL is required");
         }
-        String host = uri.getHost();
-        boolean https = "https".equalsIgnoreCase(uri.getScheme());
-        boolean localHttp = "http".equalsIgnoreCase(uri.getScheme()) && host != null
-                && LOOPBACK.contains(host.toLowerCase(Locale.ROOT));
-        if ((!https && !localHttp) || host == null || uri.getRawUserInfo() != null || uri.getRawQuery() != null
+        if (!PublicOrigin.allows(uri) || uri.getRawUserInfo() != null || uri.getRawQuery() != null
                 || uri.getRawFragment() != null || !uri.normalize().equals(uri) || uri.getRawPath().contains("%")
                 || uri.getPort() == 0 || uri.getPort() > 65535) {
             throw invalid(property, "an HTTPS public root or loopback HTTP root without user info, query or fragment is required");

@@ -92,6 +92,23 @@ class ApplicationCatalogTest {
                 });
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"chthonios.base-url", IAM + "base-url"})
+    void rejectsNonLoopbackHttpIssuersEvenWithAnHttpsIacRoot(String property) {
+        runner.withPropertyValues(property + "=http://platform.example.org",
+                        "chthonios.service.iac.base-url=https://compute.example.org/iac")
+                .run(context -> assertRefused(context.getStartupFailure(), property));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"chthonios.base-url", IAM + "base-url"})
+    void acceptsConfiguredLoopbackHttpIssuers(String property) {
+        runner.withPropertyValues(property + "=http://[::1]:18123",
+                        "chthonios.service.iac.base-url=https://compute.example.org/iac")
+                .run(context -> assertEquals("http://[::1]:18123/realms/default",
+                        context.getBean(Realms.class).find("default").orElseThrow().issuer()));
+    }
+
     @Test
     void acceptsAnExplicitLoopbackDevelopmentRoot() {
         runner.withPropertyValues(application("compute", "http://localhost:18123/iac", "iac-compute"))
