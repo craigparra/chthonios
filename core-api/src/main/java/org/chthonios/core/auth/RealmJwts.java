@@ -107,7 +107,8 @@ final class RealmJwts {
                     Thread.currentThread().interrupt();
                 }
             }
-            failed = now;
+            // A slow timeout can itself take longer than the retry delay.
+            failed = clock.instant();
         }
         if (failed != null && (!known || !within(clock.instant(), snapshot.fetched(), DURING_OUTAGE))) {
             throw new KeySourceException("IAM signing keys unavailable");

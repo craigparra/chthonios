@@ -201,6 +201,31 @@ class TokenCheckerTest {
     }
 
     @Test
+    void theRetryDelayStartsWhenASlowKeyRefreshFails() throws Exception {
+        String token = signed(claims().build());
+        tokens.check(token);
+        clock.seconds = 60;
+        iam.down = "default";
+        iam.keyLookup = new CountDownLatch(1);
+        iam.releaseKeys = new CountDownLatch(1);
+        try (var workers = Executors.newVirtualThreadPerTaskExecutor()) {
+            var refresh = workers.submit(() -> tokens.check(token));
+            try {
+                assertTrue(iam.keyLookup.await(5, TimeUnit.SECONDS));
+                clock.seconds += 6;
+            } finally {
+                iam.releaseKeys.countDown();
+            }
+            assertEquals("bob", refresh.get(5, TimeUnit.SECONDS).name());
+        }
+        assertEquals("bob", tokens.check(token).name());
+        assertEquals(2, iam.keysRequested.size());
+        clock.seconds += 5;
+        assertEquals("bob", tokens.check(token).name());
+        assertEquals(3, iam.keysRequested.size());
+    }
+
+    @Test
     void aSuccessfulRefreshForgetsDeletedKeys() throws Exception {
         String token = signed(claims().build());
         tokens.check(token);
