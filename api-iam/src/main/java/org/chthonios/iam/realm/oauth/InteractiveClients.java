@@ -39,6 +39,7 @@ public final class InteractiveClients {
     private static final String RESOURCES = "realm-resources";
     private static final Set<String> GRANTS = Set.of(AUTHORIZATION_CODE.getValue(), DEVICE_CODE.getValue(),
             REFRESH_TOKEN.getValue());
+    private final Map<String, Set<String>> applications = new HashMap<>();
     private final Map<String, Map<String, RegisteredClient>> registrations = new HashMap<>();
 
     /**
@@ -93,6 +94,7 @@ public final class InteractiveClients {
                         resources.size() == 1 ? Set.of("iam:tokens") : Set.of("iam:tokens", "iac:read", "iac:write"),
                         true), targets);
             }
+            applications.put(realm.name(), Set.copyOf(builtIns));
             for (InteractiveClient client : config.clients()) {
                 if (builtIns.contains(client.id())) {
                     throw invalid(realm, "public ID conflicts with a built-in client");
@@ -132,6 +134,15 @@ public final class InteractiveClients {
      */
     public static Set<String> resources(RegisteredClient client) {
         return client.getClientSettings().getSetting(RESOURCES);
+    }
+
+    boolean builtIn(String realm, String client) {
+        return applications.getOrDefault(realm, Set.of()).contains(client);
+    }
+
+    boolean offersCode(String realm) {
+        return registrations.getOrDefault(realm, Map.of()).values().stream()
+                .anyMatch(client -> client.getAuthorizationGrantTypes().contains(AUTHORIZATION_CODE));
     }
 
     private static void register(Realm realm, Map<String, RegisteredClient> clients, InteractiveClient client,

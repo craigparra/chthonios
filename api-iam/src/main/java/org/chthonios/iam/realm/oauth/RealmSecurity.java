@@ -29,6 +29,7 @@ import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 import org.springframework.security.oauth2.server.authorization.settings.AuthorizationServerSettings;
 import org.springframework.security.oauth2.server.authorization.token.JwtGenerator;
+import org.springframework.security.oauth2.server.authorization.web.authentication.OAuth2AuthorizationCodeAuthenticationConverter;
 import org.springframework.security.oauth2.server.authorization.web.authentication.OAuth2ClientCredentialsAuthenticationConverter;
 import org.springframework.security.oauth2.server.resource.web.BearerTokenResolver;
 import org.springframework.security.oauth2.server.resource.web.DefaultBearerTokenResolver;
@@ -65,6 +66,8 @@ public class RealmSecurity {
      * @param pats       the checker of personal access tokens
      * @param properties the realm settings, for how long an access token lasts
      * @param interactive the public clients in each realm
+     * @param codes single-use authorization codes
+     * @param issued interactive token signer
      * @param apiPath    the path IAM's API is served under, or blank
      * @return the chain
      */
@@ -73,6 +76,7 @@ public class RealmSecurity {
     SecurityFilterChain realmSecurityFilterChain(HttpSecurity http, Realms realms, RealmKeys keys,
                                                  AccessService access, TargetPolicy targets, PatService pats,
                                                  RealmProperties properties, InteractiveClients interactive,
+                                                 CodeGrant codes, InteractiveTokens issued,
                                                  @Value(IAM_API_PATH) String apiPath) {
         String root = root(apiPath);
         AuthorizationServerSettings settings = AuthorizationServerSettings.builder().multipleIssuersAllowed(true)
@@ -94,6 +98,7 @@ public class RealmSecurity {
         AdminApi.ENDPOINTS.forEach((method, paths) ->
                 paths.forEach(path -> endpoints.add(realm.matcher(method, path))));
 
+        var publicClient = new CodeExchange.Client(token, interactive);
         RealmClients clients = new RealmClients(properties.accessTokenTtl(), interactive);
         RealmTokens bearers = new RealmTokens(keys, pats, targets);
         StatelessAuthorizations authorizations = new StatelessAuthorizations(bearers, clients, pats);
@@ -122,18 +127,18 @@ public class RealmSecurity {
                         .tokenGenerator(tokens)
                         .clientAuthentication(client -> client
                                 .authenticationConverters(all -> replace(all,
-                                        new DirectoryCredentials.Converter(clients, token)))
-                                .authenticationProviders(all -> replace(all, new ClientSecretProvider(clients),
+                                        publicClient, new DirectoryCredentials.Converter(clients, token)))
+                                .authenticationProviders(all -> replace(all, publicClient, new ClientSecretProvider(clients),
                                         new DirectoryCredentialsProvider(clients)))
                                 .errorResponseHandler(OAuthErrors::write))
                         .tokenEndpoint(endpoint -> endpoint
                                 .accessTokenRequestConverters(all -> replace(all,
                                         new OAuth2ClientCredentialsAuthenticationConverter(),
-                                        new ActForUser.Converter()))
+                                        new OAuth2AuthorizationCodeAuthenticationConverter(), new ActForUser.Converter()))
                                 .authenticationProviders(all -> replace(all,
                                         new ClientCredentialsProvider(access, authorizations, tokens,
                                                 properties.accessTokenTtl()),
-                                        new ActForUser.Provider(access, clients, tokens)))
+                                        new CodeExchange(codes, issued), new ActForUser.Provider(access, clients, tokens)))
                                 .errorResponseHandler(OAuthErrors::write))
                         .tokenIntrospectionEndpoint(endpoint -> endpoint.errorResponseHandler(OAuthErrors::write))
                         .tokenRevocationEndpoint(endpoint -> endpoint
@@ -142,7 +147,7 @@ public class RealmSecurity {
                                 .errorResponseHandler(OAuthErrors::write))
                         .oidc(oidc -> oidc
                                 .providerConfigurationEndpoint(endpoint ->
-                                        endpoint.providerConfigurationCustomizer(Discovery::describe))
+                                        endpoint.providerConfigurationCustomizer(document -> Discovery.describe(document, interactive)))
                                 .userInfoEndpoint(endpoint -> endpoint
                                         .authenticationProviders(all -> replace(all, new UserInfoProvider()))
                                         .errorResponseHandler(UserInfoProvider::refused))))

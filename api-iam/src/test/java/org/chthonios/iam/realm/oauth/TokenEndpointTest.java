@@ -206,15 +206,17 @@ class TokenEndpointTest {
         // The authorization endpoint and response types are there because OpenID Connect requires them.
         assertEquals(Set.of("issuer", "authorization_endpoint", "response_types_supported", "subject_types_supported",
                 "id_token_signing_alg_values_supported", "token_endpoint", "token_endpoint_auth_methods_supported",
-                "jwks_uri", "grant_types_supported", "revocation_endpoint",
+                "code_challenge_methods_supported", "jwks_uri", "grant_types_supported", "revocation_endpoint",
                 "revocation_endpoint_auth_methods_supported", "introspection_endpoint",
                 "introspection_endpoint_auth_methods_supported", "userinfo_endpoint"), found.keySet());
         assertEquals(ISSUER + "/userinfo", found.get("userinfo_endpoint"));
         List<String> methods = List.of("client_secret_basic", "client_secret_post");
-        assertEquals(methods, found.get("token_endpoint_auth_methods_supported"));
+        assertEquals(List.of("S256"), found.get("code_challenge_methods_supported"));
+        assertEquals(List.of("client_secret_basic", "client_secret_post", "none"),
+                found.get("token_endpoint_auth_methods_supported"));
         assertEquals(methods, found.get("revocation_endpoint_auth_methods_supported"));
         assertEquals(methods, found.get("introspection_endpoint_auth_methods_supported"));
-        assertEquals(List.of("client_credentials", "urn:ietf:params:oauth:grant-type:token-exchange"),
+        assertEquals(List.of("client_credentials", "urn:ietf:params:oauth:grant-type:token-exchange", "authorization_code"),
                 found.get("grant_types_supported"));
         assertEquals(List.of("ES256"), calls.fetch("/realms/closed/.well-known/openid-configuration").body()
                 .get("id_token_signing_alg_values_supported"));
@@ -331,7 +333,7 @@ class TokenEndpointTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"/realms/nope/oauth2/token", "/realms/default/oauth2/authorize", "/realms/default/other",
+    @ValueSource(strings = {"/realms/nope/oauth2/token", "/realms/default/other",
             "/realms", "/realms/default", "/realms/DEFAULT/oauth2/token", "/realms/default/oauth2/token/",
             "/realms/default/partners/oauth2/token", "/realms/default/oauth2/par",
             "/realms/default/oauth2/device_authorization", "/realms/default/oauth2/device_verification",

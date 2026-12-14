@@ -11,8 +11,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Cuts Spring's discovery document down to what a realm offers. The authorization endpoint and the response types stay
- * although nobody can sign in there yet, because Spring does not write a document without them.
+ * Cuts Spring's discovery document down to what a realm offers.
  *
  * @since 1.0.0
  */
@@ -33,17 +32,25 @@ final class Discovery {
     }
 
     /**
+     * @param clients the enabled public registrations
      * @param document the document to change
      */
-    static void describe(OidcProviderConfiguration.Builder document) {
+    static void describe(OidcProviderConfiguration.Builder document, InteractiveClients clients) {
         document.claims(claims -> {
+            boolean code = clients.offersCode(RealmContext.current().name());
             claims.keySet().removeAll(NOT_OFFERED);
+            if (code) {
+                claims.put(OidcProviderMetadataClaimNames.CODE_CHALLENGE_METHODS_SUPPORTED, List.of("S256"));
+            }
             claims.putAll(Map.of(
-                    OidcProviderMetadataClaimNames.TOKEN_ENDPOINT_AUTH_METHODS_SUPPORTED, CLIENT_AUTHENTICATION,
+                    OidcProviderMetadataClaimNames.TOKEN_ENDPOINT_AUTH_METHODS_SUPPORTED,
+                    code ? List.of("client_secret_basic", "client_secret_post", "none") : CLIENT_AUTHENTICATION,
                     OidcProviderMetadataClaimNames.INTROSPECTION_ENDPOINT_AUTH_METHODS_SUPPORTED, CLIENT_AUTHENTICATION,
                     OidcProviderMetadataClaimNames.REVOCATION_ENDPOINT_AUTH_METHODS_SUPPORTED, CLIENT_AUTHENTICATION,
                     OidcProviderMetadataClaimNames.GRANT_TYPES_SUPPORTED,
-                    List.of(AuthorizationGrantType.CLIENT_CREDENTIALS.getValue(),
+                    code ? List.of(AuthorizationGrantType.CLIENT_CREDENTIALS.getValue(),
+                            AuthorizationGrantType.TOKEN_EXCHANGE.getValue(), AuthorizationGrantType.AUTHORIZATION_CODE.getValue())
+                            : List.of(AuthorizationGrantType.CLIENT_CREDENTIALS.getValue(),
                             AuthorizationGrantType.TOKEN_EXCHANGE.getValue()),
                     OidcProviderMetadataClaimNames.ID_TOKEN_SIGNING_ALG_VALUES_SUPPORTED,
                     List.of(RealmContext.current().algorithm())));

@@ -39,13 +39,16 @@ class LoginPages {
 
     private final BrowserCookies cookies;
     private final SessionStore sessions;
+    private final AuthorizationPages authorization;
     private final JdbcTemplate jdbc;
     private final Clock clock;
 
-    LoginPages(BrowserCookies cookies, SessionStore sessions, @Qualifier(JDBC_TEMPLATE_IAM) JdbcTemplate jdbc,
+    LoginPages(BrowserCookies cookies, SessionStore sessions, AuthorizationPages authorization,
+               @Qualifier(JDBC_TEMPLATE_IAM) JdbcTemplate jdbc,
                @Qualifier("iamBrowserClock") Clock clock) {
         this.cookies = cookies;
         this.sessions = sessions;
+        this.authorization = authorization;
         this.jdbc = jdbc;
         this.clock = clock;
     }
@@ -92,7 +95,11 @@ class LoginPages {
         jdbc.update("delete from browser_login_limits where account_digest = ?", account);
         sessions.revoke(realm.name(), cookies.handle(request), false);
         boolean remember = cookies.policy(realm).rememberMe() && "true".equals(request.getParameter("remember"));
-        cookies.session(response, sessions.open(realm.name(), subject, remember), remember);
+        String handle = sessions.open(realm.name(), subject, remember);
+        cookies.session(response, handle, remember);
+        if (cookies.continuation(request) != null) {
+            return redirect(response, authorization.resume(cookies.continuation(request), handle));
+        }
         return redirect(response, "/login");
     }
 
@@ -137,7 +144,7 @@ class LoginPages {
         return new ClassPathResource("static/iam/tentacles.jpeg");
     }
 
-    private static boolean valid(HttpServletRequest request, String... fields) {
+    static boolean valid(HttpServletRequest request, String... fields) {
         Set<String> allowed = Set.of(fields);
         return request.getParameterMap().entrySet().stream()
                 .allMatch(e -> allowed.contains(e.getKey()) && e.getValue().length == 1);

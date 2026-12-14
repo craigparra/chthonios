@@ -138,7 +138,8 @@ public class TokenChecker implements AuthenticationManager {
                 throw new InvalidCredentialException();
             }
             Jwt jwt = realm.decode(token);
-            if (!StringUtils.hasText(jwt.getSubject())) {
+            if (!StringUtils.hasText(jwt.getSubject()) || jwt.hasClaim("token_use")
+                    && !"access".equals(jwt.getClaims().get("token_use"))) {
                 throw new InvalidCredentialException();
             }
             return new AuthenticationDetails(realm.realm(), jwt.getSubject(), jwt.getAudience(),

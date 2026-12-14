@@ -69,7 +69,12 @@ public final class BrowserSecrets {
         }
     }
 
-    String encrypt(String stateDigest, byte[] payload) {
+    /**
+     * @param stateDigest record-specific authenticated context
+     * @param payload data for IAM to recover later
+     * @return the encoded encrypted record
+     */
+    public String encrypt(String stateDigest, byte[] payload) {
         byte[] iv = new byte[IV_BYTES];
         RANDOM.nextBytes(iv);
         try {
@@ -80,7 +85,12 @@ public final class BrowserSecrets {
         }
     }
 
-    Optional<byte[]> decrypt(String stateDigest, String payload) {
+    /**
+     * @param stateDigest expected authenticated context
+     * @param payload encoded encrypted record
+     * @return the original data when authentication succeeds
+     */
+    public Optional<byte[]> decrypt(String stateDigest, String payload) {
         try {
             byte[] bytes = Base64.getUrlDecoder().decode(payload);
             if (bytes.length < IV_BYTES + 16) {

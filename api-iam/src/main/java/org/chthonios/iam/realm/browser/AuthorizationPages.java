@@ -1,0 +1,143 @@
+package org.chthonios.iam.realm.browser;
+
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import org.chthonios.iam.realm.RealmContext;
+import org.chthonios.iam.realm.oauth.CodeGrant;
+import org.chthonios.iam.realm.oauth.CodeGrant.Request;
+import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
+import org.springframework.stereotype.Controller;
+import org.springframework.ui.Model;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import tools.jackson.databind.json.JsonMapper;
+
+import java.net.URLEncoder;
+import java.util.Arrays;
+import java.util.Set;
+import java.util.TreeSet;
+
+import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.chthonios.core.conf.Properties.IAM_API_PATH;
+
+/** Browser-only authorization. The entered password and the consent decision never share a form. */
+@Controller
+@RequestMapping(IAM_API_PATH + "/realms/{realm}")
+class AuthorizationPages {
+
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+    private final BrowserCookies cookies;
+    private final AttemptStore attempts;
+    private final SessionStore sessions;
+    private final CodeGrant codes;
+
+    AuthorizationPages(BrowserCookies cookies, AttemptStore attempts, SessionStore sessions, CodeGrant codes) {
+        this.cookies = cookies;
+        this.attempts = attempts;
+        this.sessions = sessions;
+        this.codes = codes;
+    }
+
+    @ModelAttribute
+    void page(Model model) {
+        model.addAttribute("root", cookies.path());
+        model.addAttribute("realmName", RealmContext.current().name());
+    }
+
+    String resume(String continuation, String handle) {
+        var realm = RealmContext.current();
+        String state = attempts.save(new AttemptStore.Attempt(realm.name(), "authorization", continuation,
+                realm.issuer(), null, null, null, null, handle));
+        return "/oauth2/authorize?resume=" + state;
+    }
+
+    @GetMapping("/oauth2/authorize")
+    String authorize(HttpServletRequest request, HttpServletResponse response, Model model) {
+        var realm = RealmContext.current();
+        String handle = cookies.handle(request);
+        Request parameters = parameters(request, handle);
+        if (parameters == null || !codes.allowed(parameters)) {
+            return invalid(response, model);
+        }
+        var session = sessions.resolve(realm.name(), handle, true);
+        model.addAttribute("client", parameters.clientId());
+        if (session.isEmpty()) {
+            if (request.getParameter("resume") != null) {
+                return invalid(response, model);
+            }
+            cookies.bind(request, "/login", JSON.writeValueAsString(parameters));
+            model.addAttribute("remember", cookies.policy(realm).rememberMe());
+            return "iam/login";
+        }
+        String code = issue(parameters, session.get(), false);
+        if (code != null) {
+            return redirect(response, parameters, code);
+        }
+        cookies.bind(request, "/consent", JSON.writeValueAsString(parameters));
+        model.addAttribute("subject", session.get().subject());
+        model.addAttribute("resource", parameters.resource());
+        model.addAttribute("scopes", new TreeSet<>(parameters.scopes()));
+        return "iam/consent";
+    }
+
+    private Request parameters(HttpServletRequest request, String handle) {
+        var realm = RealmContext.current();
+        if (request.getParameter("resume") != null && LoginPages.valid(request, "resume")) {
+            return attempts.consume(request.getParameter("resume"), handle)
+                    .filter(a -> "authorization".equals(a.client()) && realm.name().equals(a.realm())
+                            && realm.issuer().equals(a.issuer()))
+                    .map(a -> JSON.readValue(a.target(), Request.class)).orElse(null);
+        }
+        if (!LoginPages.valid(request, "client_id", "redirect_uri", "response_type", "resource", "scope",
+                "code_challenge", "code_challenge_method", "nonce", "state")
+                || !"code".equals(request.getParameter("response_type"))
+                || !"S256".equals(request.getParameter("code_challenge_method"))
+                || request.getParameter("scope") == null) {
+            return null;
+        }
+        return new Request(request.getParameter("client_id"), request.getParameter("redirect_uri"),
+                request.getParameter("resource"), Set.copyOf(Arrays.asList(request.getParameter("scope").split(" "))),
+                request.getParameter("code_challenge"), request.getParameter("nonce"), request.getParameter("state"));
+    }
+
+    @PostMapping("/consent")
+    String consent(HttpServletRequest request, HttpServletResponse response, Model model) {
+        String decision = request.getParameter("decision");
+        if (!LoginPages.valid(request, "_csrf", "decision") || cookies.continuation(request) == null
+                || !("allow".equals(decision) || "deny".equals(decision))) {
+            return invalid(response, model);
+        }
+        var parameters = JSON.readValue(cookies.continuation(request), Request.class);
+        var session = sessions.resolve(RealmContext.current().name(), cookies.handle(request), true);
+        if (session.isEmpty() || !codes.allowed(parameters)) {
+            return invalid(response, model);
+        }
+        return redirect(response, parameters, "allow".equals(decision) ? issue(parameters, session.get(), true) : "");
+    }
+
+    private String issue(Request parameters, SessionStore.Session session, boolean approved) {
+        try {
+            return codes.issue(parameters, session, approved);
+        } catch (OAuth2AuthenticationException e) {
+            return "";
+        }
+    }
+
+    private String redirect(HttpServletResponse response, Request request, String code) {
+        String target = request.redirect() + (request.redirect().contains("?") ? "&" : "?")
+                + (code.isEmpty() ? "error=access_denied" : "code=" + code)
+                + (request.state() == null ? "" : "&state=" + URLEncoder.encode(request.state(), UTF_8))
+                + "&iss=" + URLEncoder.encode(RealmContext.current().issuer(), UTF_8);
+        response.setStatus(303);
+        response.setHeader("Location", target);
+        return null;
+    }
+
+    private String invalid(HttpServletResponse response, Model model) {
+        response.setStatus(400);
+        model.addAttribute("message", "This authorization request is invalid or expired. Return to the application.");
+        return "iam/denied";
+    }
+}

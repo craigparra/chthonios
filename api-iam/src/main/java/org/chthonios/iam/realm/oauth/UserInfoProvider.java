@@ -32,6 +32,9 @@ class UserInfoProvider implements AuthenticationProvider {
     public Authentication authenticate(Authentication authentication) {
         Authentication bearer = (Authentication) authentication.getPrincipal();
         Caller caller = (Caller) bearer.getPrincipal();
+        if (bearer.getDetails() == InteractiveTokens.class && !caller.scopes().contains("openid")) {
+            throw OAuthErrors.refused(OAuth2ErrorCodes.INSUFFICIENT_SCOPE);
+        }
         try {
             return new OidcUserInfoAuthenticationToken(bearer, new OidcUserInfo(describe(caller)));
         } catch (OAuth2AuthenticationException e) {

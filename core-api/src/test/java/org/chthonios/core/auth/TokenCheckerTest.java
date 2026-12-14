@@ -81,6 +81,12 @@ class TokenCheckerTest {
     }
 
     @Test
+    void refusesIdTokensEvenWhenTheClientIsNamedAfterTheAudience() throws Exception {
+        String id = signed(claims().claim("token_use", "id").build());
+        assertThrows(InvalidCredentialException.class, () -> tokens.check(id));
+    }
+
+    @Test
     void acceptsATokenOfATrustedRealm() throws Exception {
         String token = signed(claims().issuer(BASE + "/realms/partners").build());
         var checker = checker("default", "partners");

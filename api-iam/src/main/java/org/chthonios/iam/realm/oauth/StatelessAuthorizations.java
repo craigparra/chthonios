@@ -55,7 +55,7 @@ class StatelessAuthorizations implements OAuth2AuthorizationService {
         claims.remove(JwtClaimNames.NBF);
         OAuth2AccessToken accessToken = new OAuth2AccessToken(OAuth2AccessToken.TokenType.BEARER, token,
                 jwt.getIssuedAt(), jwt.getExpiresAt());
-        return authorization(jwt.getClaimAsString("azp"), jwt.getSubject(), accessToken, claims);
+        return authorization(jwt.getClaimAsString(AccessTokenClaims.AUTHORIZED_PARTY), jwt.getSubject(), accessToken, claims);
     }
 
     private OAuth2Authorization authorization(String token, ActivePat pat) {
@@ -74,9 +74,12 @@ class StatelessAuthorizations implements OAuth2AuthorizationService {
 
     private OAuth2Authorization authorization(String client, String subject, OAuth2AccessToken token,
                                               Map<String, Object> claims) {
-        return OAuth2Authorization.withRegisteredClient(clients.findById(client))
+        boolean interactive = "access".equals(claims.get("token_use"));
+        String id = interactive && clients.isPublic(client) ? InteractiveClients.PUBLIC_PREFIX + client : client;
+        return OAuth2Authorization.withRegisteredClient(clients.findById(id))
                 .principalName(subject)
-                .authorizationGrantType(AuthorizationGrantType.CLIENT_CREDENTIALS)
+                .authorizationGrantType(interactive ? AuthorizationGrantType.AUTHORIZATION_CODE
+                        : AuthorizationGrantType.CLIENT_CREDENTIALS)
                 .token(token, metadata -> metadata.put(OAuth2Authorization.Token.CLAIMS_METADATA_NAME, claims))
                 .build();
     }

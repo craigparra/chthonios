@@ -30,6 +30,8 @@ import static org.chthonios.core.conf.Properties.IAM_API_PATH;
 @Component
 final class BrowserCookies implements CsrfTokenRepository {
 
+    private static final String ACTION = BrowserCookies.class.getName() + ".action";
+    private static final String CONTINUATION = BrowserCookies.class.getName() + ".continuation";
     private static final String BINDING = BrowserCookies.class.getName() + ".binding";
     private final RealmProperties properties;
     private final AttemptStore attempts;
@@ -60,6 +62,16 @@ final class BrowserCookies implements CsrfTokenRepository {
         write(response, "iam-" + realm.name(), handle, age);
     }
 
+    // Store the validated continuation with the single-use form. It never travels in a hidden input.
+    void bind(HttpServletRequest request, String action, String continuation) {
+        request.setAttribute(ACTION, path() + action);
+        request.setAttribute(CONTINUATION, continuation);
+    }
+
+    String continuation(HttpServletRequest request) {
+        return (String) request.getAttribute(CONTINUATION);
+    }
+
     @Override
     public CsrfToken generateToken(HttpServletRequest request) {
         // Spring asks for a fresh token even when rejecting an invalid POST. Do not persist those.
@@ -69,8 +81,8 @@ final class BrowserCookies implements CsrfTokenRepository {
         Realm realm = RealmContext.current();
         String binding = BrowserSecrets.random();
         request.setAttribute(BINDING, binding);
-        return token(attempts.save(new AttemptStore.Attempt(realm.name(), "csrf", null, realm.issuer(),
-                null, null, null, null, binding + ":" + handle(request))));
+        return token(attempts.save(new AttemptStore.Attempt(realm.name(), "csrf", continuation(request), realm.issuer(),
+                null, null, (String) request.getAttribute(ACTION), null, binding + ":" + handle(request))));
     }
 
     @Override
@@ -103,7 +115,11 @@ final class BrowserCookies implements CsrfTokenRepository {
         Realm realm = RealmContext.current();
         return binding == null ? null : attempts.consume(state, binding + ":" + handle(request))
                 .filter(a -> "csrf".equals(a.client()) && realm.name().equals(a.realm()) && realm.issuer().equals(a.issuer()))
-                .map(a -> token(state)).orElse(null);
+                .filter(a -> a.callback() == null || a.callback().equals(request.getRequestURI()))
+                .map(a -> {
+                    request.setAttribute(CONTINUATION, a.target());
+                    return token(state);
+                }).orElse(null);
     }
 
     private static CsrfToken token(String state) {

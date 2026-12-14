@@ -50,25 +50,28 @@ class RealmTokens implements AuthenticationManager {
      */
     @Override
     public Authentication authenticate(Authentication authentication) {
-        Caller caller = caller(((BearerTokenAuthenticationToken) authentication).getToken());
-        return new PreAuthenticatedAuthenticationToken(caller, null, List.of());
-    }
-
-    private Caller caller(String token) {
+        String token = ((BearerTokenAuthenticationToken) authentication).getToken();
         Realm realm = RealmContext.current();
         if (PatService.isPat(token)) {
-            return pats.check(realm, token).orElseThrow(() -> OAuthErrors.refused(OAuth2ErrorCodes.INVALID_TOKEN));
+            Caller owner = pats.check(realm, token).orElseThrow(() -> OAuthErrors.refused(OAuth2ErrorCodes.INVALID_TOKEN));
+            return new PreAuthenticatedAuthenticationToken(owner, null, List.of());
         }
         Jwt jwt = verifiedJwt(token).orElseThrow(() -> OAuthErrors.refused(OAuth2ErrorCodes.INVALID_TOKEN));
         String[] scopes = StringUtils.tokenizeToStringArray(jwt.getClaimAsString(OAuth2ParameterNames.SCOPE), " ");
-        return new Caller(realm, jwt.getSubject(), RealmClients.isClient(jwt.getSubject()),
+        Caller caller = new Caller(realm, jwt.getSubject(), RealmClients.isClient(jwt.getSubject()),
                 Set.copyOf(jwt.getAudience()), Set.copyOf(Arrays.asList(scopes)), null, null, actor(jwt));
+        var result = new PreAuthenticatedAuthenticationToken(caller, null, List.of());
+        if (jwt.hasClaim("token_use")) {
+            result.setDetails(InteractiveTokens.class);
+        }
+        return result;
     }
 
     Optional<Jwt> verifiedJwt(String token) {
         try {
             Jwt jwt = keys.decoder(RealmContext.current()).decode(token);
-            if (jwt.getAudience() == null || jwt.getAudience().isEmpty()
+            if (jwt.hasClaim("token_use") && !"access".equals(jwt.getClaims().get("token_use"))
+                    || jwt.getAudience() == null || jwt.getAudience().isEmpty()
                     || targets.ambiguous(Set.copyOf(jwt.getAudience()))) {
                 return Optional.empty();
             }

@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{iam/login :: head('Approve access')}"></head>
+<body>
+<main>
+    <header th:replace="~{iam/login :: brand}"></header>
+    <section>
+        <h1>Approve access</h1>
+        <p><strong th:text="${client}"></strong> wants to access <strong th:text="${resource}"></strong>
+            as <strong th:text="${subject}"></strong>.</p>
+        <ul><li th:each="scope : ${scopes}" th:text="${scope}"></li></ul>
+        <p>If you allow access, this realm will remember your choice for these permissions.</p>
+        <form method="post" th:action="${root + '/consent'}">
+            <button name="decision" value="allow">Allow access</button>
+            <button class="secondary" name="decision" value="deny">Deny access</button>
+        </form>
+    </section>
+</main>
+</body>
+</html>

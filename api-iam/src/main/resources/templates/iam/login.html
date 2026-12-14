@@ -15,7 +15,8 @@
     </header>
     <section th:if="${subject == null}">
         <h1>Sign in</h1>
-        <p>Use your account for this realm.</p>
+        <p th:if="${client == null}">Use your account for this realm.</p>
+        <p th:if="${client != null}">Continue to <strong th:text="${client}"></strong> using your realm account.</p>
         <form method="post" th:action="${root + '/login'}">
             <label for="username">Username</label>
             <input id="username" name="username" autocomplete="username" autocapitalize="none"

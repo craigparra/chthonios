@@ -261,7 +261,7 @@ class RealmSecurityTest {
 
     @Test
     void anythingElseUnderTheRealmsIsNotFoundWithoutAPrompt() throws Exception {
-        for (String path : new String[]{"/iam/realms", "/iam/realms/default/oauth2/authorize", "/iam/realms/nope/x",
+        for (String path : new String[]{"/iam/realms", "/iam/realms/nope/x",
                 "/iam/realms/default/groups/x", "/iam/realms/default/oauth2/token"}) {
             var reply = send(path, null, null);
             assertEquals(404, reply.statusCode(), path);
