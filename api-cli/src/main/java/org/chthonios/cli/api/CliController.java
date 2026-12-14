@@ -4,6 +4,10 @@ import org.chthonios.cli.CliUtils;
 import org.chthonios.cli.model.CliRequest;
 import org.chthonios.cli.sdk.Cli;
 import org.chthonios.core.api.AbstractApi;
+import org.chthonios.core.auth.BasicSignIn;
+import org.chthonios.core.lang.InvalidCredentialException;
+import org.chthonios.core.lang.ThreadLocalState;
+import org.chthonios.core.sdk.Iam;
 import io.swagger.v3.oas.annotations.ExternalDocumentation;
 import io.swagger.v3.oas.annotations.OpenAPIDefinition;
 import io.swagger.v3.oas.annotations.Operation;
@@ -12,22 +16,19 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.apache.commons.lang3.StringUtils;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.*;
 
-import java.net.URLEncoder;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 
 import static org.chthonios.core.bus.Headers.CLI_ARGS;
-import static org.chthonios.core.conf.Properties.AUDIENCE_CLI;
-import static org.chthonios.core.conf.Properties.CLI_API_PATH;
+import static org.chthonios.core.bus.Headers.CORRELATION_ID;
+import static org.chthonios.core.bus.Headers.IAM_TOKEN;
+import static org.chthonios.core.conf.Properties.*;
 
 @OpenAPIDefinition(info = @Info(title = "Chthonios"))
 @Tag(name = "CLI Service", description = "CLI service interface.", externalDocs = @ExternalDocumentation(description = "Source Code Repository", url = "https://github.com/craigparra/chthonios"))
@@ -46,7 +47,14 @@ import static org.chthonios.core.conf.Properties.CLI_API_PATH;
 @CrossOrigin
 public class CliController extends AbstractApi {
 
-    private static final Logger logger = (Logger) LoggerFactory.getLogger(CliController.class);
+    private final Cli cliServiceAdapter;
+    private final BasicSignIn basic;
+
+    CliController(Cli cli, Iam iam, @Value(CLI_BASIC_AUTH) boolean enabled,
+                  @Value(IAC_REALMS) List<String> realms, @Value(AUDIENCE_IAC) String iacAudience) {
+        cliServiceAdapter = cli;
+        basic = enabled ? new BasicSignIn(iam, null, realms.getFirst(), iacAudience) : null;
+    }
 
     @Value(AUDIENCE_CLI)
     private String audience;
@@ -57,8 +65,20 @@ public class CliController extends AbstractApi {
         return audience;
     }
 
-    @Autowired
-    Cli cliServiceAdapter;
+    /** Only advertise Basic sign-in when the CLI can exchange credentials. */
+    @Override
+    protected boolean offersBasic() {
+        return basic != null;
+    }
+
+    private String basicHeader(HttpServletRequest request) throws InvalidCredentialException {
+        String header = request.getHeader(HttpHeaders.AUTHORIZATION);
+        if (header == null || !("Basic".equalsIgnoreCase(header) || header.regionMatches(true, 0, "Basic ", 0, 6))) {
+            return null;
+        }
+        if (!offersBasic()) throw new InvalidCredentialException("Basic sign-in is disabled");
+        return header;
+    }
 
     @GetMapping(value = "/", produces = {"text/plain", "text/html", "application/json", "application/yaml"})
     @Operation(summary = "Executes a command on Chthonios",
@@ -93,37 +113,22 @@ public class CliController extends AbstractApi {
         return formatResponseContent(request, response, this.execute(request, response, content));
     }
 
-    @PostMapping(value = "/parse", consumes = {MediaType.APPLICATION_FORM_URLENCODED_VALUE}, produces = {"text/html", "text/plain"})
-    @Operation(summary = "Parses a command line and redirects",
-            description = "Parses a command line and redirects")
-
     /**
-     * Parses a command-line string and issues a permanent redirect to the equivalent GET URL.
+     * Executes the web form directly so that arguments, including passphrases, stay out of URLs.
      *
-     * @param request  the HTTP servlet request
-     * @param response the HTTP servlet response
-     * @param args     the raw command-line string to parse and redirect
-     * @return an empty response body (redirect is set on the response)
-     * @throws Exception if URL construction fails
+     * @param request the web console request
+     * @param response the command response
+     * @param args the command line submitted by the form
+     * @return the formatted CLI response
+     * @throws Exception if execution fails
      */
-    public Object postParse(HttpServletRequest request, HttpServletResponse response, @RequestParam String args) throws Exception {
-        String base = request.getRequestURL().toString();
-        if (!"/".equalsIgnoreCase(request.getRequestURI())) {
-            base = base.replace(request.getRequestURI(), "") + request.getContextPath() + "?";
-        }
-        var array = CliUtils.parseCommandLine(args);
-        StringBuilder result = new StringBuilder(base);
-        for (String arg : array) {
-            result.append(URLEncoder.encode(arg, StandardCharsets.UTF_8));
-            result.append("&");
-        }
-        response.setStatus(HttpStatus.PERMANENT_REDIRECT.value());
-        response.setHeader("location", result.toString());
-        response.setHeader("Content-Type", "text/html");
-
-        return formatResponseContent(request, response, "");
+    @PostMapping(value = "/parse", consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE, produces = {"text/html", "text/plain"})
+    @Operation(summary = "Parses and executes a command line")
+    public Object postParse(HttpServletRequest request, HttpServletResponse response,
+                            @RequestParam("args") String args) throws Exception {
+        var result = execute(request, response, null, CliUtils.parseCommandLine(args));
+        return formatResponseContent(request, response, result);
     }
-
 
     /**
      * Extracts CLI arguments and headers, then delegates to the CLI service adapter.
@@ -135,11 +140,24 @@ public class CliController extends AbstractApi {
      * @throws Exception if execution fails
      */
     protected Object execute(HttpServletRequest request, HttpServletResponse response, String content) throws Exception {
-        Map<String, String> headers = getHeaders(request, true);
-        var args = getArgs(request, headers);
-        return withRequestContext(
-                response,
-                cliServiceAdapter.execute(args, unmarshallRequestContent(request, content), headers)).getBody();
+        return execute(request, response, content, null);
+    }
+
+    private Object execute(HttpServletRequest request, HttpServletResponse response, String content, String[] formArgs)
+            throws Exception {
+        var headers = getHeaders(request);
+        try {
+            String authorization = basicHeader(request);
+            if (authorization != null && !headers.containsKey(IAM_TOKEN)) {
+                ThreadLocalState.putCorrelationId(headers.get(CORRELATION_ID));
+                headers.put(IAM_TOKEN, basic.token(authorization));
+            }
+            var args = formArgs == null ? getArgs(request, headers) : formArgs;
+            return withRequestContext(response,
+                    cliServiceAdapter.execute(args, unmarshallRequestContent(request, content), headers)).getBody();
+        } finally {
+            clear();
+        }
     }
 
     private String[] getArgs(HttpServletRequest request, Map<String, String> headers) {

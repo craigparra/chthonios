@@ -49,6 +49,13 @@
             <groupId>org.chthonios</groupId>
             <artifactId>api-iac</artifactId>
             <version>${revision}${changelist}${sha1}</version>
+            <!-- The CLI uses IAC's SDK. Only the IAC server needs Boot's login configuration. -->
+            <exclusions>
+                <exclusion>
+                    <groupId>org.springframework.boot</groupId>
+                    <artifactId>spring-boot-starter-security</artifactId>
+                </exclusion>
+            </exclusions>
         </dependency>
         <dependency>
             <groupId>org.chthonios</groupId>

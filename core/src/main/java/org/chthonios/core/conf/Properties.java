@@ -71,6 +71,7 @@ public class Properties {
     public static final String CACHE_TOPIC_URI_LOCAL_INVALIDATE = "${chthonios.service.cache.topic.local.uri:jms:topic:PUBLIC.TOPIC.SERVICE.CACHE.V1.LOCAL.INVALIDATE?concurrentConsumers=1&maxConcurrentConsumers=1}";
 
     public static final String CLI_API_PATH = "${chthonios.service.cli.api.path:}";
+    public static final String CLI_BASIC_AUTH = "${chthonios.service.cli.basic-auth:false}";
     public static final String CLI_QUEUE_ID = "${chthonios.service.cli.id:CLI - (Command Line Interface) Service - Public | Internal (API)}";
     public static final String CLI_QUEUE_URI = "${chthonios.service.cli.uri:jms:queue:PUBLIC.QUEUE.SERVICE.CLI.REQ.V1}";
     public static final String CLI_QUEUE_URI_SDK = "${chthonios.service.cli.uri.sdk:jms:queue:PUBLIC.QUEUE.SERVICE.CLI.REQ.V1?requestTimeout=60000}";

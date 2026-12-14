@@ -1,0 +1,152 @@
+package org.chthonios.cli.api;
+
+import org.apache.camel.ProducerTemplate;
+import org.chthonios.cli.conf.TestConf;
+import org.chthonios.core.lang.InvalidCredentialException;
+import org.chthonios.core.lang.RemoteException;
+import org.chthonios.core.lang.ServiceUnavailableException;
+import org.chthonios.core.lang.UnauthorisedAccessException;
+import org.chthonios.core.model.RemoteExchange;
+import org.chthonios.core.sdk.Iam;
+import org.chthonios.encryption.service.EncryptionService;
+import org.chthonios.iac.sdk.Resources;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.HttpHeaders;
+import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.WebApplicationContext;
+
+import java.util.Map;
+
+import static org.chthonios.core.bus.Headers.*;
+import static org.chthonios.core.conf.Properties.PROFILE_IN_MEMORY;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+
+/** Exercises the CLI-only server, where IAM and IAC are remote services. */
+@SpringBootTest(classes = TestConf.class, properties = {
+        "spring.ldap.embedded.port=0",
+        "chthonios.service.cli.basic-auth=false",
+        "chthonios.service.cli.uri=direct:cli-sign-in",
+        "chthonios.service.cli.uri.sdk=direct:cli-sign-in"
+})
+@ActiveProfiles(PROFILE_IN_MEMORY)
+class CliSignInTest {
+    @MockitoBean private Iam iam;
+    @MockitoBean private Resources resources;
+    @Autowired private EncryptionService encryption;
+    @Autowired private WebApplicationContext context;
+    private MockMvc mvc;
+
+    @BeforeEach
+    void setUp() {
+        mvc = MockMvcBuilders.webAppContextSetup(context).build();
+    }
+
+    @Test
+    void aBearerTokenIsPassedOn() throws Exception {
+        when(resources.list(anyMap(), isNull(), isNull(), eq("Namespace"), any())).thenAnswer(call -> {
+            Map<String, String> headers = call.getArgument(0);
+            assertTrue("opaque".equals(headers.get(IAM_TOKEN)));
+            assertFalse(headers.containsKey(IAM_AUTH_SUBJECT));
+            assertFalse(headers.containsKey(IAM_AUTHORIZATION));
+            return new RemoteExchange<>("result");
+        });
+        var response = mvc.perform(command("ctl", "get", "Namespace")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer opaque")
+                .header(IAM_AUTH_SUBJECT, "forged")).andReturn().getResponse();
+        assertEquals(200, response.getStatus());
+        assertEquals("result", response.getContentAsString());
+        assertFalse(response.containsHeader(IAM_TOKEN));
+        verifyNoInteractions(iam);
+    }
+
+    @Test
+    void basicIsRefusedWhenSwitchedOff() throws Exception {
+        for (var request : new MockHttpServletRequestBuilder[]{
+                command("digest", "hello"),
+                post("/").contentType("text/plain").content("hello"),
+                post("/parse").contentType("application/x-www-form-urlencoded").param("args", "help")}) {
+            var response = mvc.perform(request.header(HttpHeaders.AUTHORIZATION, "bAsIc YTpi")).andReturn().getResponse();
+            assertEquals(401, response.getStatus());
+            assertTrue(response.getHeaders(HttpHeaders.WWW_AUTHENTICATE).stream()
+                    .noneMatch(value -> value.regionMatches(true, 0, "Basic", 0, 5)));
+        }
+        verifyNoInteractions(iam, resources);
+    }
+
+    @Test
+    void commandsThatNeedNoLoginStillWorkWithout() throws Exception {
+        assertTrue(context.getBeansOfType(SecurityFilterChain.class).isEmpty());
+        var digest = mvc.perform(command("digest", "hello")).andReturn().getResponse();
+        var encrypted = mvc.perform(command("encrypt", "hello")).andReturn().getResponse();
+        assertEquals(200, digest.getStatus());
+        assertEquals(encryption.digest("default", 1, "hello"), digest.getContentAsString());
+        assertEquals(200, encrypted.getStatus());
+        assertEquals("hello", encryption.decrypt("default", encrypted.getContentAsString()));
+        verifyNoInteractions(iam, resources);
+    }
+
+    @Test
+    void theWebFormKeepsArgumentsOutOfTheLocationHeader() throws Exception {
+        var response = mvc.perform(post("/parse").contentType("application/x-www-form-urlencoded")
+                .accept("text/html").param("args", "encrypt hello -p example")).andReturn().getResponse();
+        assertEquals(200, response.getStatus());
+        assertFalse(response.containsHeader(HttpHeaders.LOCATION));
+        String html = response.getContentAsString();
+        assertTrue(html.contains("action=\"parse\""));
+        String encrypted = html.substring(html.indexOf("<pre>") + 5, html.indexOf("</pre>")).strip();
+        assertEquals("hello", encryption.decrypt("example", encrypted));
+        verifyNoInteractions(iam, resources);
+    }
+
+    @Test
+    void iacRefusalsKeepTheirStatus() throws Exception {
+        for (var refusal : Map.of(InvalidCredentialException.class, 401, UnauthorisedAccessException.class, 403,
+                ServiceUnavailableException.class, 503).entrySet()) {
+            doThrow(new RemoteException(refusal.getKey().getName(), "Refused", null, null))
+                    .when(resources).list(anyMap(), isNull(), isNull(), eq("Namespace"), any());
+            var response = mvc.perform(command("ctl", "get", "Namespace")
+                    .header(IAM_TOKEN, "opaque")).andReturn().getResponse();
+            assertEquals(refusal.getValue(), response.getStatus());
+            assertFalse(response.containsHeader(IAM_TOKEN));
+        }
+    }
+
+    @Test
+    void theBusReplyDoesNotEchoCredentials(@Autowired ProducerTemplate producer) throws Exception {
+        doThrow(new RemoteException(InvalidCredentialException.class.getName(), "Refused", null, null))
+                .when(resources).list(anyMap(), isNull(), isNull(), eq("Namespace"), any());
+        var commands = Map.of("{\"args\":[\"help\"]}", false, "{\"args\":[\"ctl\",\"get\",\"Namespace\"]}", true);
+        for (var command : commands.entrySet()) {
+            var reply = producer.request("direct:cli-sign-in", exchange -> {
+                exchange.getMessage().setHeader(IAM_TOKEN, "opaque");
+                exchange.getMessage().setHeader(IAM_AUTHORIZATION, "opaque");
+                exchange.getMessage().setHeader(CLI_ARGS + 12, "input");
+                exchange.getMessage().setHeader(CLI_COMMAND_LINE, "input");
+                exchange.getMessage().setHeader(CLI_CHANNEL, "console");
+                exchange.getMessage().setBody(command.getKey());
+            });
+            assertEquals(command.getValue(), reply.getMessage().getHeaders().containsKey(EXCEPTION));
+            for (String key : new String[]{IAM_TOKEN, IAM_AUTHORIZATION, CLI_ARGS + 12, CLI_COMMAND_LINE}) {
+                assertFalse(reply.getMessage().getHeaders().containsKey(key));
+            }
+        }
+    }
+
+    private MockHttpServletRequestBuilder command(String... args) {
+        var request = get("/").accept("text/plain").header(CLI_CHANNEL, "console");
+        for (int i = 0; i < args.length; i++) request.header(CLI_ARGS + (i + 1), args[i]);
+        return request;
+    }
+}

@@ -1,5 +1,8 @@
 package org.chthonios;
 
+import org.apache.camel.CamelContext;
+import org.apache.camel.spi.CamelEvent;
+import org.apache.camel.support.EventNotifierSupport;
 import org.chthonios.core.sdk.Iam;
 import org.chthonios.core.sdk.Iam.Reply;
 import org.chthonios.policy.service.JwtValidationService;
@@ -22,12 +25,19 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.util.TestSocketUtils;
 import org.springframework.web.client.RestClient;
+import tools.jackson.databind.ObjectMapper;
 
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
 
+import static org.chthonios.core.bus.Headers.CLI_ARGS;
+import static org.chthonios.core.bus.Headers.CLI_CHANNEL;
 import static org.chthonios.core.bus.Headers.CLUSTER_PASSPHRASE;
+import static org.chthonios.core.bus.Headers.IAM_AUTH_SUBJECT;
+import static org.chthonios.core.bus.Headers.IAM_TOKEN;
 import static org.chthonios.core.bus.Headers.IAM_OPERATION;
 import static org.chthonios.core.bus.Headers.IAM_STATUS;
+import static org.chthonios.core.conf.Properties.IAC_QUEUE_URI_PRIVILEGED_FWD_IAC;
 import static org.chthonios.core.conf.Properties.IAM_QUEUE_URI_REALMS;
 import static org.chthonios.core.conf.Properties.PROFILE_IN_MEMORY;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -92,5 +102,41 @@ class StandaloneRealmsTest {
                     return new String(response.getBody().readAllBytes());
                 });
         assertTrue(body.contains("\"issuer\":\"http://localhost:8080/iam/realms/default\""), body);
+    }
+
+    @Test
+    void basicReachesIacAsThatUser(@Autowired CamelContext camel, @Autowired ObjectMapper mapper,
+                                   @Value(IAC_QUEUE_URI_PRIVILEGED_FWD_IAC) String uri) throws Exception {
+        var destination = camel.getEndpoint(uri);
+        var subject = new AtomicReference<String>();
+        var observer = new EventNotifierSupport() {
+            @Override
+            public void notify(CamelEvent event) {
+                if (event instanceof CamelEvent.ExchangeSendingEvent sending && destination.equals(sending.getEndpoint())) {
+                    subject.set(sending.getExchange().getMessage().getHeader(IAM_AUTH_SUBJECT, String.class));
+                }
+            }
+        };
+        camel.getManagementStrategy().addEventNotifier(observer);
+        observer.start();
+        try {
+            RestClient.builder().requestFactory(new JdkClientHttpRequestFactory()).build().get()
+                    .uri("http://localhost:" + port + "/cli/")
+                    .accept(MediaType.APPLICATION_JSON)
+                    .headers(headers -> headers.setBasicAuth("chthonios", "chthonios"))
+                    .header(CLI_CHANNEL, "console").header(CLI_ARGS + 1, "ctl").header(CLI_ARGS + 2, "get")
+                    .header(CLI_ARGS + 3, "Namespace").header(CLI_ARGS + 4, "-o").header(CLI_ARGS + 5, "json")
+                    .exchange((sent, response) -> {
+                        assertEquals(200, response.getStatusCode().value());
+                        assertFalse(response.getHeaders().containsHeader(IAM_TOKEN));
+                        var result = mapper.readTree(response.getBody());
+                        assertTrue(result.path(0).path("spec").path("items").isArray());
+                        return null;
+                    });
+            assertEquals("chthonios", subject.get());
+        } finally {
+            camel.getManagementStrategy().removeEventNotifier(observer);
+            observer.stop();
+        }
     }
 }

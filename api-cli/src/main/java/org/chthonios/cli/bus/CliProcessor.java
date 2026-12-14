@@ -24,8 +24,11 @@ import picocli.CommandLine;
 
 import java.io.ByteArrayOutputStream;
 import java.io.PrintWriter;
+import java.util.Locale;
 
+import static org.chthonios.core.bus.Headers.CLI_ARGS;
 import static org.chthonios.core.bus.Headers.CLI_CHANNEL;
+import static org.chthonios.core.bus.Headers.CLI_COMMAND_LINE;
 import static org.chthonios.core.conf.Components.CLI_PROCESSOR;
 
 /**
@@ -69,10 +72,19 @@ public class CliProcessor extends AbstractCliProcessor implements Processor {
      */
     public void process(Exchange exchange) throws Exception {
 
-        var request = getBody(exchange, new TypeReference<CliRequest>() {
-        });
-        var result = this.execute(exchange, request.getArgs(), request.getContent());
-        setBody(exchange, result);
+        try {
+            var request = getBody(exchange, new TypeReference<CliRequest>() {});
+            var result = this.execute(exchange, request.getArgs(), request.getContent());
+            setBody(exchange, result);
+        } finally {
+            // Camel reuses the request message for the reply, including on a command failure.
+            exchange.getMessage().getHeaders().keySet().removeIf(name -> {
+                String key = name.toLowerCase(Locale.ROOT);
+                return key.startsWith(CLI_ARGS) || key.equals(CLI_COMMAND_LINE)
+                        || key.contains("secret") || key.contains("password") || key.contains("passphrase")
+                        || key.contains("authorization") || key.endsWith("-token") || key.startsWith("x-chth-iam-auth-");
+            });
+        }
     }
 
     /**
@@ -193,8 +205,10 @@ public class CliProcessor extends AbstractCliProcessor implements Processor {
                 case "org.springframework.security.authentication.BadCredentialsException",
                      "org.springframework.security.authentication.LockedException",
                      "org.springframework.security.authentication.DisabledException",
-                     "java.lang.IllegalAccessException", "org.chthonios.common.InvalidCredentialException",
-                     "org.chthonios.common.UnauthorisedAccessException",
+                     "java.lang.IllegalAccessException", "org.chthonios.core.lang.InvalidCredentialException",
+                     "org.chthonios.core.lang.UnauthenticatedAccessException",
+                     "org.chthonios.core.lang.UnauthorisedAccessException",
+                     "org.chthonios.core.lang.ServiceUnavailableException",
                      "io.jsonwebtoken.security.SignatureException", "io.jsonwebtoken.ExpiredJwtException",
                      "io.jsonwebtoken.PrematureJwtException" -> throw re;
                 default -> formatChannelResponse(channel, re.getMessage());

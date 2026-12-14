@@ -14,6 +14,7 @@ import java.util.Map;
 
 import static org.chthonios.core.bus.Headers.*;
 import static org.chthonios.core.bus.Headers.IAC_NAME;
+import static org.chthonios.core.conf.Properties.DATABASE_QUERY_LIMIT_DEFAULT;
 import static org.chthonios.core.conf.Properties.IAC_QUEUE_URI_SDK;
 
 @Component
@@ -48,7 +49,7 @@ public class Resources extends AbstractClient {
 
     @Value(IAC_QUEUE_URI_SDK)
     protected String uri;
-    @Value(CHTHONIOS_QUERY_LIMIT)
+    @Value(DATABASE_QUERY_LIMIT_DEFAULT)
     private String queryLimit;
 
     public RemoteExchange<ResultList> insertOrUpdate(Object request, boolean dryRun) throws Exception {
