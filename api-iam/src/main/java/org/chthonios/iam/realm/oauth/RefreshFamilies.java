@@ -28,6 +28,7 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Function;
 
 import static org.chthonios.core.conf.Components.JDBC_TEMPLATE_IAM;
 import static org.springframework.security.oauth2.core.AuthorizationGrantType.AUTHORIZATION_CODE;
@@ -150,15 +151,16 @@ public final class RefreshFamilies {
      * @return the remaining permissions and replacement credential
      */
     public Rotation rotate(String realm, String clientId, String token) {
-        return rotate(realm, clientId, token, null, Set.of());
+        return rotate(realm, clientId, token, null, Set.of(), Function.identity());
     }
 
-    Rotation rotate(String realm, String clientId, String token, String resource, Set<String> requested) {
+    <T> T rotate(String realm, String clientId, String token, String resource, Set<String> requested,
+                 Function<Rotation, T> issue) {
         if (token == null || !token.matches("[A-Za-z0-9_-]{43}")) {
             throw invalid();
         }
         String digest = BrowserSecrets.digest(token);
-        Rotation result = transaction.execute(status -> {
+        T result = transaction.execute(status -> {
             var issuer = realms.find(realm).orElseThrow(RefreshFamilies::invalid);
             var family = locked(digest);
             if (family == null || !family.matches(issuer, clientId) || family.current() == null
@@ -192,7 +194,8 @@ public final class RefreshFamilies {
                     replacement, idle, protect(family.id(), new Saved(saved.issuer(), grant, saved.device(),
                             saved.remember())), family.id());
             record(family.id(), replacement);
-            return new Rotation(grant, next);
+            // If signing fails, roll back the replacement so the holder can retry.
+            return Objects.requireNonNull(issue.apply(new Rotation(grant, next)));
         });
         // Refuse only after the transaction has committed the revocation.
         if (result == null) {

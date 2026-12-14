@@ -25,6 +25,7 @@ import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.security.oauth2.server.authorization.context.AuthorizationServerContextHolder;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import tools.jackson.databind.ObjectMapper;
 
@@ -41,8 +42,11 @@ import static org.chthonios.core.conf.Components.JDBC_TEMPLATE_IAM;
 import static org.chthonios.core.conf.Properties.PROFILE_IN_MEMORY;
 import static org.chthonios.iam.realm.oauth.OAuthCalls.claims;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 
 @SpringBootTest(properties = {
         "chthonios.service.iam.realms.default.interactive.clients[0].id=reader",
@@ -70,6 +74,7 @@ class RefreshGrantTest {
     @Autowired AccessService access;
     @Autowired ConsentStore consent;
     @Autowired RefreshFamilies families;
+    @MockitoSpyBean InteractiveTokens signer;
     @Autowired SessionStore sessions;
     @Autowired CodeGrant codes;
     @Autowired MockMvc mvc;
@@ -142,6 +147,21 @@ class RefreshGrantTest {
         var external = new ApprovedGrant("default", "dual", CLI, RESOURCE, grant.scopes(), grant.sessionId(),
                 Instant.now(), "missing", Instant.now().plusSeconds(300));
         assertThrows(OAuth2AuthenticationException.class, () -> families.start(external, false));
+    }
+
+    @Test
+    void signingFailureLeavesTheCurrentCredentialUsable() throws Exception {
+        String first = families.start(grant, false);
+        doThrow(org.chthonios.iam.realm.web.OAuthErrors.refused("invalid_token"))
+                .doCallRealMethod().when(signer).issue(any(), any());
+        calls.form(TOKEN, null, "grant_type", "refresh_token", "client_id", CLI, "refresh_token", first)
+                .refused(401, "invalid_token");
+        var retry = calls.form(TOKEN, null, "grant_type", "refresh_token", "client_id", CLI, "refresh_token", first);
+        assertEquals(200, retry.status());
+        String next = (String) retry.body().get("refresh_token");
+        assertFalse(next.isBlank());
+        assertNotEquals(first, next);
+        assertEquals("dual", rotate(next).grant().subject());
     }
 
     @Test

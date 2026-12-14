@@ -48,8 +48,12 @@ final class RefreshGrant implements AuthenticationProvider {
     }
 
     private Authentication rotate(OAuth2RefreshTokenAuthenticationToken request, OAuth2ClientAuthenticationToken client) {
-        var next = families.rotate(RealmContext.current().name(), client.getRegisteredClient().getClientId(),
-                request.getRefreshToken(), (String) request.getAdditionalParameters().get("resource"), request.getScopes());
+        return families.rotate(RealmContext.current().name(), client.getRegisteredClient().getClientId(),
+                request.getRefreshToken(), (String) request.getAdditionalParameters().get("resource"), request.getScopes(),
+                next -> issue(client, next));
+    }
+
+    private Authentication issue(OAuth2ClientAuthenticationToken client, RefreshFamilies.Rotation next) {
         var access = tokens.issue(next.grant(), AuthorizationGrantType.REFRESH_TOKEN);
         audit.record("refresh", next.grant().realm(), next.grant().subject(),
                 audit.application(next.grant().resource()), "success", null);
