@@ -12,6 +12,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.Collections;
@@ -39,6 +40,7 @@ class IamTest {
     private final Iam iam = new Iam();
     private final Map<String, Object> received = new HashMap<>();
     private String receivedBody;
+    private Exception transportFailure;
     private Object status = "200";
     private String reply = "{}";
 
@@ -70,7 +72,12 @@ class IamTest {
         camel.addRoutes(new RouteBuilder() {
             @Override
             public void configure() {
+                errorHandler(noErrorHandler());
                 from("direct:realms").process(exchange -> {
+                    if (transportFailure != null) {
+                        exchange.setException(transportFailure);
+                        return;
+                    }
                     received.putAll(exchange.getMessage().getHeaders());
                     receivedBody = exchange.getMessage().getBody(String.class);
                     exchange.getMessage().removeHeaders("*");
@@ -155,6 +162,26 @@ class IamTest {
                 }))));
         camel.stop();
         assertHarmless(assertThrows(Exception.class, () -> iam.call("default", "token", SECRET, Map.of())));
+    }
+
+    @Test
+    void aTransportFailureCannotExposeCredentialsEvenInItsCause() {
+        transportFailure = new Exception("Request failed", new IllegalStateException(SECRET));
+        IOException failure = assertThrows(IOException.class, () -> iam.call("default", "token", SECRET, Map.of()));
+        assertHarmless(failure);
+        assertNull(failure.getCause());
+    }
+
+    @Test
+    void anInterruptedCallKeepsTheInterruptWithoutExposingCredentials() {
+        transportFailure = new InterruptedException(SECRET);
+        try {
+            assertHarmless(assertThrows(InterruptedException.class,
+                    () -> iam.call("default", "token", SECRET, Map.of())));
+            assertTrue(Thread.currentThread().isInterrupted());
+        } finally {
+            Thread.interrupted();
+        }
     }
 
     @Test

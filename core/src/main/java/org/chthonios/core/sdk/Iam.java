@@ -5,6 +5,7 @@ import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 
+import java.io.IOException;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
@@ -61,6 +62,7 @@ public class Iam extends AbstractClient {
      *
      * @param status the HTTP status, which is 400 or more for a refusal
      * @param body   the JSON, or null when the reply is empty, as for a 204 or a revoked token
+     * @since 1.0.0
      */
     public record Reply(int status, JsonNode body) {
 
@@ -82,7 +84,8 @@ public class Iam extends AbstractClient {
      *                      Every one that HTTP has in the path, the query or a form must be text, also an ID that a
      *                      reply shows as a number. A list of texts sends a form or query parameter several times.
      * @return the reply
-     * @throws Exception when no reply came, such as {@link org.apache.camel.ExchangeTimedOutException}
+     * @throws InterruptedException if the call was interrupted
+     * @throws IOException if the exchange failed. The original exception is omitted because it may contain credentials.
      */
     public Reply call(String realm, String operation, String authorization, Map<String, ?> parameters)
             throws Exception {
@@ -94,7 +97,15 @@ public class Iam extends AbstractClient {
         traceCorrelationId(uri, headers);
 
         Map<String, Object> replyHeaders = new HashMap<>();
-        String reply = requestRaw(uri, headers, body, replyHeaders::putAll);
+        String reply;
+        try {
+            reply = requestRaw(uri, headers, body, replyHeaders::putAll);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new InterruptedException("IAM request interrupted");
+        } catch (Exception e) {
+            throw new IOException("IAM request failed");
+        }
         if (replyHeaders.get(IAM_STATUS) == null) {
             throw new IllegalStateException("The reply has no status, so it is not from IAM's realms");
         }
