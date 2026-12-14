@@ -411,13 +411,15 @@ The realm refuses a revoked PAT from its next use. In `default`, the last two st
 Services can call every operation over the bus. The parameters, replies and refusals are those of HTTP. The bus gives no extra trust: a call without credentials is an anonymous one.
 
 ```java
-@Autowired
-private org.chthonios.core.sdk.Realms realms;
+import org.chthonios.core.sdk.Iam;
 
-String basic = "Basic " + HttpHeaders.encodeBasicAuth(clientId, clientSecret, StandardCharsets.UTF_8);
-Realms.Reply token = realms.call("default", "token", basic, Map.of("grant_type", "client_credentials"));
-String bearer = "Bearer " + token.body().get("access_token").asString();
-Realms.Reply groups = realms.call("default", "groups", bearer, Map.of("subject", "bob"));
+@Autowired
+private Iam iam;
+
+String basic = Iam.basic(clientId, clientSecret);
+Iam.Reply token = iam.call("default", "token", basic, Map.of("grant_type", "client_credentials"));
+String bearer = Iam.bearer(token.body().get("access_token").asString());
+Iam.Reply groups = iam.call("default", "groups", bearer, Map.of("subject", "bob"));
 ```
 
 A refusal is a `Reply` with a `status()` of 400 or more, not an exception. The body is null where HTTP has none. When no reply comes, such as on a timeout, `call` throws. It declares `throws Exception`, so your method has to catch or declare it.

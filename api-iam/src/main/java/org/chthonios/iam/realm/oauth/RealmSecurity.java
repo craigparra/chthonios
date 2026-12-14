@@ -12,6 +12,7 @@ import org.chthonios.iam.realm.key.RealmKeys;
 import org.chthonios.iam.realm.pat.PatApi;
 import org.chthonios.iam.realm.pat.PatService;
 import org.chthonios.iam.realm.user.GroupsApi;
+import org.chthonios.iam.realm.web.OAuthErrors;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.servlet.filter.OrderedHiddenHttpMethodFilter;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;

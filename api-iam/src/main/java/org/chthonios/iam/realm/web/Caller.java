@@ -1,13 +1,12 @@
-package org.chthonios.iam.realm.oauth;
-
-import org.chthonios.iam.realm.Realm;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
+package org.chthonios.iam.realm.web;
 
 import java.time.Instant;
 import java.util.Locale;
 import java.util.Set;
+import org.chthonios.iam.realm.Realm;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
 
 /**
  * Whoever sent a valid bearer token. It is the authenticated principal of a request to a realm's own endpoints.

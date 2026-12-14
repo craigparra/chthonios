@@ -6,8 +6,8 @@ import com.nimbusds.jose.crypto.RSASSASigner;
 import com.nimbusds.jose.jwk.JWK;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
-import org.chthonios.core.sdk.Realms;
-import org.chthonios.core.sdk.Realms.Reply;
+import org.chthonios.core.sdk.Iam;
+import org.chthonios.core.sdk.Iam.Reply;
 import org.chthonios.iam.conf.SwitchableSource;
 import org.chthonios.iam.realm.Realm;
 import org.chthonios.iam.realm.key.RealmKeys;
@@ -122,7 +122,7 @@ class ContractTest {
     @Value("${local.server.port}")
     private int port;
     @Autowired
-    private Realms bus;
+    private Iam bus;
     @Autowired
     private org.chthonios.iam.realm.Realms realms;
     @Autowired

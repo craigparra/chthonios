@@ -1,6 +1,7 @@
 package org.chthonios.iam.realm.oauth;
 
 import jakarta.servlet.http.HttpServletRequest;
+import org.chthonios.iam.realm.web.OAuthErrors;
 import org.springframework.http.HttpHeaders;
 import org.springframework.security.oauth2.core.ClientAuthenticationMethod;
 import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
@@ -42,7 +43,7 @@ record SentCredentials(ClientAuthenticationMethod method, List<String> ids, List
         if (StringUtils.hasLength(request.getQueryString())) {
             throw OAuthErrors.refused(OAuth2ErrorCodes.INVALID_REQUEST);
         }
-        Optional<SentCredentials> sent = usesBasic(request)
+        Optional<SentCredentials> sent = OAuthErrors.usesBasic(request)
                 ? Optional.of(basic(request.getHeader(HttpHeaders.AUTHORIZATION).substring(BASIC.length())))
                 : form(request);
         // A database that refuses such a character looks like one that is down, and anyone can send one.
@@ -58,11 +59,6 @@ record SentCredentials(ClientAuthenticationMethod method, List<String> ids, List
         String secret = field(request, OAuth2ParameterNames.CLIENT_SECRET);
         return id == null || secret == null ? Optional.empty() : Optional.of(new SentCredentials(
                 ClientAuthenticationMethod.CLIENT_SECRET_POST, List.of(id), List.of(secret)));
-    }
-
-    static boolean usesBasic(HttpServletRequest request) {
-        String header = request.getHeader(HttpHeaders.AUTHORIZATION);
-        return header != null && header.regionMatches(true, 0, BASIC, 0, BASIC.length());
     }
 
     /** Leaves the values out, so logging credentials cannot leak them. */

@@ -2,6 +2,7 @@ package org.chthonios.iam.realm.oauth;
 
 import jakarta.servlet.http.HttpServletRequest;
 import org.chthonios.iam.realm.access.RealmClient;
+import org.chthonios.iam.realm.web.OAuthErrors;
 import org.springframework.security.authentication.AbstractAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;

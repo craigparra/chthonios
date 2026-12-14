@@ -7,6 +7,8 @@ import org.chthonios.iam.realm.access.Access;
 import org.chthonios.iam.realm.access.AccessService;
 import org.chthonios.iam.realm.access.RealmClient;
 import org.chthonios.iam.realm.user.RealmUser;
+import org.chthonios.iam.realm.web.LogText;
+import org.chthonios.iam.realm.web.OAuthErrors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.security.authentication.AuthenticationProvider;

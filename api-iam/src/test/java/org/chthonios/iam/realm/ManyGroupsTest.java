@@ -1,6 +1,6 @@
 package org.chthonios.iam.realm;
 
-import org.chthonios.core.sdk.Realms.Reply;
+import org.chthonios.core.sdk.Iam.Reply;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -42,7 +42,7 @@ class ManyGroupsTest {
     @Value("${local.server.port}")
     private int port;
     @Autowired
-    private org.chthonios.core.sdk.Realms bus;
+    private org.chthonios.core.sdk.Iam bus;
     @Autowired
     @Qualifier(JDBC_TEMPLATE_IAM)
     private JdbcTemplate jdbc;

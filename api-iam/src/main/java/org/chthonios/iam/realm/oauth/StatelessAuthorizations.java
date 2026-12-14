@@ -4,6 +4,7 @@ import org.chthonios.iam.realm.RealmContext;
 import org.chthonios.iam.realm.key.RealmKeys;
 import org.chthonios.iam.realm.pat.PatService;
 import org.chthonios.iam.realm.pat.PatService.ActivePat;
+import org.chthonios.iam.realm.web.Caller;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.OAuth2AccessToken;
 import org.springframework.security.oauth2.core.OAuth2TokenIntrospectionClaimNames;

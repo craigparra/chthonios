@@ -3,6 +3,8 @@ package org.chthonios.iam.realm.oauth;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.chthonios.iam.realm.user.RealmUser;
+import org.chthonios.iam.realm.web.Caller;
+import org.chthonios.iam.realm.web.OAuthErrors;
 import org.springframework.security.authentication.AuthenticationProvider;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;

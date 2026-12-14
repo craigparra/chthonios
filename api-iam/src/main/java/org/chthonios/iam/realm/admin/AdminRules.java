@@ -1,8 +1,8 @@
 package org.chthonios.iam.realm.admin;
 
-import org.chthonios.iam.realm.oauth.OAuthErrors;
 import org.chthonios.iam.realm.user.FileSource;
 import org.chthonios.iam.realm.user.GroupService;
+import org.chthonios.iam.realm.web.OAuthErrors;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
 

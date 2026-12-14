@@ -1,7 +1,9 @@
-package org.chthonios.iam.realm.oauth;
+package org.chthonios.iam.realm.web;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
+import java.util.Map;
 import org.chthonios.iam.realm.RealmContext;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.server.ServletServerHttpResponse;
@@ -10,9 +12,6 @@ import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
 import org.springframework.security.oauth2.core.http.converter.OAuth2ErrorHttpMessageConverter;
-
-import java.io.IOException;
-import java.util.Map;
 
 import static java.util.Map.entry;
 
@@ -131,11 +130,17 @@ public final class OAuthErrors {
         String code = code(exception);
         if (code.equals(OAuth2ErrorCodes.INVALID_TOKEN)) {
             response.setHeader(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
-        } else if (code.equals(OAuth2ErrorCodes.INVALID_CLIENT) && SentCredentials.usesBasic(request)) {
+        } else if (code.equals(OAuth2ErrorCodes.INVALID_CLIENT) && usesBasic(request)) {
             response.setHeader(HttpHeaders.WWW_AUTHENTICATE,
                     "Basic realm=\"" + RealmContext.current().name() + "\"");
         }
         write(response, exception);
+    }
+
+    /** Whether the request offers Basic credentials, even if they cannot be decoded. */
+    public static boolean usesBasic(HttpServletRequest request) {
+        String header = request.getHeader(HttpHeaders.AUTHORIZATION);
+        return header != null && header.regionMatches(true, 0, "Basic ", 0, 6);
     }
 
     private static String code(AuthenticationException exception) {

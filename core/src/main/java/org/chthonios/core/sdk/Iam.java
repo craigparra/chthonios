@@ -5,6 +5,9 @@ import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -22,21 +25,33 @@ import static org.chthonios.core.conf.Properties.IAM_QUEUE_URI_REALMS_SDK;
  * <p>A service signs in with its client ID and secret, then uses the token it gets:</p>
  *
  * <pre>{@code
- * String basic = "Basic " + HttpHeaders.encodeBasicAuth(clientId, clientSecret, StandardCharsets.UTF_8);
- * Realms.Reply token = realms.call("default", "token", basic, Map.of("grant_type", "client_credentials"));
+ * String basic = Iam.basic(clientId, clientSecret);
+ * Iam.Reply token = iam.call("default", "token", basic, Map.of("grant_type", "client_credentials"));
  * if (token.status() != 200) {
  *     throw new IllegalStateException("IAM refused: " + token.body().get("error").asString());
  * }
- * String bearer = "Bearer " + token.body().get("access_token").asString();
- * Realms.Reply groups = realms.call("default", "groups", bearer, Map.of("subject", "bob"));
+ * String bearer = Iam.bearer(token.body().get("access_token").asString());
+ * Iam.Reply groups = iam.call("default", "groups", bearer, Map.of("subject", "bob"));
  * }</pre>
  *
  * <p>No exception thrown here, and no text form of a reply, holds what was sent or what came back.</p>
  *
  * @since 1.0.0
  */
-@Component("realmsClient") // IAM has a bean called realms
-public class Realms extends AbstractClient {
+@Component("iamClient")
+public class Iam extends AbstractClient {
+
+    /** Builds the Authorization header for an OAuth client, encoding each part before joining them. */
+    public static String basic(String id, String secret) {
+        String pair = URLEncoder.encode(id, StandardCharsets.UTF_8) + ":"
+                + URLEncoder.encode(secret, StandardCharsets.UTF_8);
+        return "Basic " + Base64.getEncoder().encodeToString(pair.getBytes(StandardCharsets.US_ASCII));
+    }
+
+    /** Builds the Authorization header for an access token or a personal access token. */
+    public static String bearer(String token) {
+        return "Bearer " + token;
+    }
 
     @Value(IAM_QUEUE_URI_REALMS_SDK)
     private String uri;
@@ -83,7 +98,11 @@ public class Realms extends AbstractClient {
         if (replyHeaders.get(IAM_STATUS) == null) {
             throw new IllegalStateException("The reply has no status, so it is not from IAM's realms");
         }
-        return new Reply(Integer.parseInt(replyHeaders.get(IAM_STATUS).toString()), read(reply));
+        try {
+            return new Reply(Integer.parseInt(replyHeaders.get(IAM_STATUS).toString()), read(reply));
+        } catch (NumberFormatException e) {
+            throw new IllegalStateException("IAM returned an invalid status");
+        }
     }
 
     /**

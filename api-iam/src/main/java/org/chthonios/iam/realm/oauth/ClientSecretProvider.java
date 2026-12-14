@@ -3,6 +3,7 @@ package org.chthonios.iam.realm.oauth;
 import org.chthonios.iam.realm.RealmContext;
 import org.chthonios.iam.realm.access.RealmClient;
 import org.chthonios.iam.realm.user.PasswordHashes;
+import org.chthonios.iam.realm.web.OAuthErrors;
 import org.springframework.security.authentication.AuthenticationProvider;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.core.OAuth2ErrorCodes;

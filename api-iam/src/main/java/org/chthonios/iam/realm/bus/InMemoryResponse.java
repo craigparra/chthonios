@@ -4,7 +4,7 @@ import jakarta.servlet.ServletOutputStream;
 import jakarta.servlet.WriteListener;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletResponse;
-import org.chthonios.iam.realm.oauth.OAuthErrors;
+import org.chthonios.iam.realm.web.OAuthErrors;
 import org.springframework.http.HttpHeaders;
 
 import java.io.ByteArrayOutputStream;

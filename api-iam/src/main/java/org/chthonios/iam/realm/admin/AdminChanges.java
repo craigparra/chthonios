@@ -1,10 +1,10 @@
 package org.chthonios.iam.realm.admin;
 
 import org.chthonios.iam.realm.Realm;
-import org.chthonios.iam.realm.oauth.Caller;
-import org.chthonios.iam.realm.oauth.LogText;
 import org.chthonios.iam.realm.user.GroupService;
 import org.chthonios.iam.realm.user.SourceUnavailableException;
+import org.chthonios.iam.realm.web.Caller;
+import org.chthonios.iam.realm.web.LogText;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;

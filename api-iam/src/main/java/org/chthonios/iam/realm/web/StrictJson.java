@@ -1,4 +1,4 @@
-package org.chthonios.iam.realm.oauth;
+package org.chthonios.iam.realm.web;
 
 import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
 import tools.jackson.core.JacksonException;

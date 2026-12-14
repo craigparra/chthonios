@@ -10,6 +10,7 @@ import org.chthonios.iam.realm.Realm;
 import org.chthonios.iam.realm.RealmContext;
 import org.chthonios.iam.realm.Realms;
 import org.chthonios.iam.realm.user.SourceUnavailableException;
+import org.chthonios.iam.realm.web.OAuthErrors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.security.oauth2.core.OAuth2ErrorCodes;

@@ -1,4 +1,4 @@
-package org.chthonios.iam.realm.oauth;
+package org.chthonios.iam.realm.web;
 
 /**
  * Makes text that a caller chose, such as a username, safe to put in a log line.

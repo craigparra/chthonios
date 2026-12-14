@@ -1,7 +1,7 @@
 package org.chthonios;
 
-import org.chthonios.core.sdk.Realms;
-import org.chthonios.core.sdk.Realms.Reply;
+import org.chthonios.core.sdk.Iam;
+import org.chthonios.core.sdk.Iam.Reply;
 import org.chthonios.policy.service.JwtValidationService;
 import org.junit.jupiter.api.MethodOrderer;
 import org.junit.jupiter.api.Order;
@@ -46,7 +46,7 @@ class StandaloneRealmsTest {
     @MockitoBean
     private JwtValidationService externalTokens;
     @Autowired
-    private Realms realms;
+    private Iam realms;
     @Value(IAM_QUEUE_URI_REALMS)
     private String queue;
     @Value("${local.server.port}")
