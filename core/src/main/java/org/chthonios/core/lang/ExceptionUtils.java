@@ -64,6 +64,7 @@ public class ExceptionUtils {
                  "org.chthonios.core.lang.UnauthorisedAccessException",
                  "org.chthonios.core.lang.ServiceUnavailableException",
                  "org.chthonios.core.lang.ResourceNotFoundException",
+                 "org.chthonios.core.lang.InteractiveLoginRequiredException",
                  "org.chthonios.core.lang.InvalidCredentialException",
                  "org.apache.camel.ExchangeTimedOutException" -> {
                 return true;

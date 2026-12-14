@@ -79,6 +79,7 @@ public class ResourceRoutes extends AbstractProcessor {
                 .id(internalId)
                 .description("Chthonios Resource Service (Internal)")
                 .removeHeaders("x-chth-iam-auth-*")
+                .removeHeaders(EXCEPTION + "*")
                 .process(isolated(correlation, this::checkToken))
                 .to(privilegedProducerUriFwd)
                 .process(this::cleanReply)
@@ -86,6 +87,7 @@ public class ResourceRoutes extends AbstractProcessor {
 
         from(privilegedConsumerUri)
                 .id(privilegedId)
+                .removeHeaders(EXCEPTION + "*")
                 .description("Chthonios Resource Service")
                 .process(isolated(correlation, identities, this))
                 .process(this::cleanReply);

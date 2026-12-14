@@ -2,6 +2,7 @@ package org.chthonios.iac.service;
 
 import org.chthonios.core.auth.GroupLookup;
 import org.chthonios.core.auth.ServiceToken;
+import org.chthonios.core.lang.InteractiveLoginRequiredException;
 import org.chthonios.core.lang.InvalidCredentialException;
 import org.chthonios.core.lang.ServiceUnavailableException;
 import org.chthonios.core.lang.ThreadLocalState;
@@ -41,6 +42,7 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertThrowsExactly;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -350,6 +352,34 @@ class ResourceAuthenticatorTest {
     }
 
     @Test
+    void cryptographOnlyNeverSuggestsLogin() throws Exception {
+        bind("Cryptograph", "lock");
+        assertThrowsExactly(InvalidCredentialException.class, () -> get("topic", null));
+        assertThrows(UnauthorisedAccessException.class, () -> get("topic", "alice"));
+        verifyNoInteractions(groups, encryption);
+    }
+
+    @Test
+    void onlyApplicableIdentityRulesSuggestLogin() throws Exception {
+        check("topic", "create");
+        check("other", "get");
+        bind("Group", "system:authenticated");
+        assertThrows(InteractiveLoginRequiredException.class, () -> check("topic", "get"));
+        bind("Group", "Editors");
+        assertThrows(InteractiveLoginRequiredException.class, () -> check("topic", "get"));
+        bind("Group", "system:unauthenticated");
+        check("topic", "get");
+        verifyNoInteractions(groups);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"client:Build", "partners:client:Build"})
+    void machineOnlyBindingsCannotBeSatisfiedByLogin(String name) {
+        bind("User", name);
+        assertThrowsExactly(InvalidCredentialException.class, () -> get("topic", null));
+    }
+
+    @Test
     void anonymousAndPassphraseCallersAreAsBefore() throws Exception {
         alsoBindGroups();
         bind("Group", "system:unauthenticated");
@@ -358,7 +388,10 @@ class ResourceAuthenticatorTest {
         when(repository.queryKindredResources(Cryptograph.class)).thenReturn(List.of(
                 new Cryptograph(new ResourceMetadata("lock", "topic"), new CryptographSpec("key", null, "salt"))));
         when(encryption.digest("salt", 1, null, "test")).thenReturn("key");
-        assertThrows(InvalidCredentialException.class, () -> get("topic", null));
+        assertThrows(InteractiveLoginRequiredException.class, () -> get("topic", null));
+        verifyNoInteractions(encryption);
+        ThreadLocalState.headers.get().put(IAM_PASSPHRASE, "wrong");
+        assertThrows(UnauthorisedAccessException.class, () -> check("topic", "get"));
         ThreadLocalState.headers.get().put(IAM_PASSPHRASE, "test");
         check("topic", "get");
         assertEquals("lock.topic", ThreadLocalState.headers.get().get(IAM_CRYPTOGRAPH));
@@ -370,7 +403,7 @@ class ResourceAuthenticatorTest {
     @ParameterizedTest
     @ValueSource(strings = {"topic", "topic-sub", "topic-sub-leaf", "Topic", "Topic-Sub", "TOPIC-SUB-LEAF"})
     void aBindingProtectsItsNamespaceAndEveryDescendant(String namespace) {
-        assertThrows(InvalidCredentialException.class, () -> get(namespace, null));
+        assertThrows(InteractiveLoginRequiredException.class, () -> get(namespace, null));
         assertThrows(UnauthorisedAccessException.class, () -> get(namespace, "alice"));
         assertDoesNotThrow(() -> get(namespace, "bob"));
     }

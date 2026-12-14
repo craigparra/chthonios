@@ -3,6 +3,7 @@ package org.chthonios.iac.service;
 import org.apache.commons.lang3.ObjectUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.chthonios.core.auth.GroupLookup;
+import org.chthonios.core.lang.InteractiveLoginRequiredException;
 import org.chthonios.core.lang.InvalidCredentialException;
 import org.chthonios.core.lang.ThreadLocalState;
 import org.chthonios.core.lang.UnauthorisedAccessException;
@@ -66,6 +67,7 @@ public class ResourceAuthenticator {
      * @param name       the resource name
      * @param verb       the operation verb (e.g. {@code get}, {@code create}, {@code delete})
      * @throws UnauthorisedAccessException if a scope is missing or the caller has no matching binding
+     * @throws InteractiveLoginRequiredException if an anonymous caller could sign in to satisfy a rule
      * @throws InvalidCredentialException if a binding needs credentials and none were supplied
      * @throws org.chthonios.core.lang.ServiceUnavailableException if a required membership check fails
      * @throws Exception if cache loading or passphrase digesting fails
@@ -86,6 +88,7 @@ public class ResourceAuthenticator {
         String apiGroup = apiVersion.substring(0, apiVersion.lastIndexOf("/"));
         var allowedGroups = new HashSet<String>();
         boolean ruleMatched = false;
+        boolean userAllowed = false;
         for (var binding : bindings) {
             String owner = binding.getMetadata().getNamespace();
             if (StringUtils.isNotEmpty(namespace) && !"default".equals(namespace) && !covers(owner, namespace, parents)) {
@@ -99,17 +102,21 @@ public class ResourceAuthenticator {
             for (var subject : binding.getSpec().getSubjects()) {
                 String candidate = subject.getName();
                 if ("Cryptograph".equalsIgnoreCase(subject.getKind())) {
-                    if (matchesPassphrase(owner, candidate, passphrase)) return;
+                    if (StringUtils.isNotEmpty(passphrase) && matchesPassphrase(owner, candidate, passphrase)) return;
                 } else if ("User".equalsIgnoreCase(subject.getKind())) {
                     if (caller != null && matchesUser(candidate, caller)) return;
+                    // Machine subjects may be qualified by a realm.
+                    if (!candidate.startsWith("client:") && !candidate.contains(":client:")) userAllowed = true;
                 } else if ("Group".equalsIgnoreCase(subject.getKind())) {
                     String group = lower(candidate);
                     if ("system:authenticated".equals(group)) {
                         if (caller != null) return;
+                        userAllowed = true;
                     } else if ("system:unauthenticated".equals(group)) {
                         if (caller == null) return;
-                    } else if (caller != null) {
-                        allowedGroups.add(group);
+                    } else {
+                        userAllowed = true;
+                        if (caller != null) allowedGroups.add(group);
                     }
                 }
             }
@@ -120,6 +127,7 @@ public class ResourceAuthenticator {
             return;
         }
         if (caller == null && StringUtils.isEmpty(passphrase)) {
+            if (userAllowed && passphrase == null) throw new InteractiveLoginRequiredException();
             throw new InvalidCredentialException("No credentials provided.");
         }
         throw new UnauthorisedAccessException("Unauthorised operation (%s) on %s/%s %s in namespace %s."

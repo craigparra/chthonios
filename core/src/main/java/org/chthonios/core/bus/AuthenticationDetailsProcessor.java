@@ -84,6 +84,7 @@ public class AuthenticationDetailsProcessor implements Processor {
             }
         }
         String passphrase = message.getHeader(IAM_PASSPHRASE, String.class);
-        if (StringUtils.isNotEmpty(passphrase)) state.put(IAM_PASSPHRASE, passphrase);
+        // An explicit empty credential must not be mistaken for an anonymous navigation.
+        if (passphrase != null) state.put(IAM_PASSPHRASE, passphrase);
     }
 }

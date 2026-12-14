@@ -418,6 +418,7 @@ public abstract class AbstractApi {
     private void setCodeForExceptionName(HttpServletResponse response, String name) {
         int code;
         switch (name) {
+            case "org.chthonios.core.lang.InteractiveLoginRequiredException" :
             case "org.chthonios.core.lang.InvalidCredentialException" :
             case "org.chthonios.core.lang.UnauthenticatedAccessException" :
             case "EncryptionOperationNotPossible":
@@ -541,7 +542,8 @@ public abstract class AbstractApi {
         var headers = new LinkedHashMap<String, String>();
         request.getHeaderNames().asIterator().forEachRemaining(name -> {
             String key = name.toLowerCase(Locale.ROOT);
-            if (key.startsWith("x-chth-") && !key.startsWith("x-chth-iam-auth-") && !CLUSTER_PASSPHRASE.equals(key)) {
+            if (key.startsWith("x-chth-") && !key.startsWith("x-chth-iam-auth-")
+                    && !key.startsWith(EXCEPTION) && !CLUSTER_PASSPHRASE.equals(key)) {
                 headers.put(key, request.getHeader(name));
             }
         });

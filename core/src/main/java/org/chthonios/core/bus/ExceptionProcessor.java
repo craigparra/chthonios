@@ -1,5 +1,6 @@
 package org.chthonios.core.bus;
 
+import org.chthonios.core.lang.InteractiveLoginRequiredException;
 import org.chthonios.core.lang.RemoteException;
 import org.apache.camel.Exchange;
 import org.apache.camel.Processor;
@@ -43,8 +44,15 @@ public class ExceptionProcessor implements Processor {
             exClassName = caused.getClass().getName();
         }
 
-        exchange.getMessage().setBody(ExceptionUtils.getStackTrace(caused));
         exchange.getMessage().setHeader(EXCEPTION, exClassName);
+        if (InteractiveLoginRequiredException.class.getName().equals(exClassName)) {
+            // Only the exception type carries the internal reason. Never relay a nested trace or message.
+            exchange.getMessage().setBody(InteractiveLoginRequiredException.MESSAGE);
+            exchange.getMessage().setHeader(EXCEPTION_MESSAGE, InteractiveLoginRequiredException.MESSAGE);
+            exchange.getMessage().removeHeader(EXCEPTION_TRACE);
+            return;
+        }
+        exchange.getMessage().setBody(ExceptionUtils.getStackTrace(caused));
         exchange.getMessage().setHeader(EXCEPTION_MESSAGE, caused != null ? caused.getMessage() :"No exception message provided, see trace.");
         exchange.getMessage().setHeader(EXCEPTION_TRACE,exchange.getMessage().getBody());
         if (org.chthonios.core.lang.ExceptionUtils.loggingIsNotSuppressedFor(caused)){

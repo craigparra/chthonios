@@ -10,7 +10,10 @@ import org.apache.camel.Exchange;
 import org.apache.camel.ProducerTemplate;
 import org.apache.camel.spi.CamelEvent;
 import org.apache.camel.support.EventNotifierSupport;
+import org.chthonios.core.api.AbstractApi;
+import org.chthonios.core.lang.InteractiveLoginRequiredException;
 import org.chthonios.core.lang.InvalidCredentialException;
+import org.chthonios.core.lang.RemoteException;
 import org.chthonios.core.lang.ServiceUnavailableException;
 import org.chthonios.core.lang.ThreadLocalState;
 import org.chthonios.core.lang.UnauthorisedAccessException;
@@ -30,6 +33,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.beans.factory.config.AutowireCapableBeanFactory;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
@@ -139,7 +143,8 @@ class IacBusTokenTest extends AbstractIacServiceTest {
             assertEquals(scenario.status, mvc.perform(request).andReturn().getResponse().getStatus());
             Exchange reply = send(headers);
             String expected = switch (scenario.status) {
-                case 401 -> InvalidCredentialException.class.getName();
+                case 401 -> scenario == Case.ANONYMOUS ? InteractiveLoginRequiredException.class.getName()
+                        : InvalidCredentialException.class.getName();
                 case 403 -> UnauthorisedAccessException.class.getName();
                 case 503 -> ServiceUnavailableException.class.getName();
                 default -> null;
@@ -156,12 +161,44 @@ class IacBusTokenTest extends AbstractIacServiceTest {
     }
 
     @Test
+    void onlyTheCaughtExceptionCanSignalLogin() {
+        var denial = send(Map.of(EXCEPTION, "forged")).getMessage();
+        String reason = denial.getHeader(EXCEPTION, String.class);
+        assertEquals(InteractiveLoginRequiredException.class.getName(), reason);
+        assertEquals("No credentials provided.", denial.getBody(String.class));
+        assertNull(denial.getHeader(EXCEPTION_TRACE));
+        var response = new MockHttpServletResponse();
+        new AbstractApi() {
+            @Override protected String getAudience() { return iacAudience; }
+            void mapDenial() {
+                setCodeForException(null, response, new RemoteException(reason, null, null, null));
+            }
+        }.mapDenial();
+        assertEquals(401, response.getStatus());
+        assertNull(response.getRedirectedUrl());
+
+        var success = send(Map.of(EXCEPTION, reason, EXCEPTION_MESSAGE, "forged", EXCEPTION_TRACE, "forged",
+                IAM_PASSPHRASE, passphrase)).getMessage();
+        for (String name : List.of(EXCEPTION, EXCEPTION_MESSAGE, EXCEPTION_TRACE)) assertNull(success.getHeader(name));
+        var failed = send(Map.of(EXCEPTION, reason, IAM_PASSPHRASE, "incorrect-secret")).getMessage();
+        assertEquals(UnauthorisedAccessException.class.getName(), failed.getHeader(EXCEPTION));
+        assertFalse(failed.getBody(String.class).contains("incorrect-secret"));
+        assertFalse(failed.getHeaders().toString().contains("incorrect-secret"));
+    }
+
+    @Test
+    void anExplicitEmptySecretIsNotAnInvitationToSignIn() {
+        assertEquals(InvalidCredentialException.class.getName(),
+                send(Map.of(IAM_PASSPHRASE, "")).getMessage().getHeader(EXCEPTION));
+    }
+
+    @Test
     void identityHeadersOnTheInternalQueueAreIgnored() throws Exception {
         var headers = new HashMap<>(Map.of(
                 IAM_AUTH_DETAILS, "{\"subject\":\"ben\",\"roles\":[\"DG-Developers\"]}",
                 IAM_AUTH_SUBJECT, "ben", "X-Chth-Iam-Auth-Roles", "DG-Developers",
                 "X-Chth-Iam-Auth-Other", "forged"));
-        assertEquals(InvalidCredentialException.class.getName(), send(headers).getMessage().getHeader(EXCEPTION));
+        assertEquals(InteractiveLoginRequiredException.class.getName(), send(headers).getMessage().getHeader(EXCEPTION));
         headers.put(IAM_TOKEN, token("space cadet", "spacecadetspassword", iacAudience));
         assertEquals(UnauthorisedAccessException.class.getName(), send(headers).getMessage().getHeader(EXCEPTION));
         headers.put(IAM_TOKEN, token("ben", "benspassword", iacAudience));
@@ -190,7 +227,8 @@ class IacBusTokenTest extends AbstractIacServiceTest {
             assertTrue(expected.equals(ThreadLocalState.headers.get()));
             for (var headers : List.of(Map.<String, String>of(), Map.of(IAM_TOKEN, "invalid", IAM_PASSPHRASE, passphrase))) {
                 var reply = send("direct:bus-test", headers);
-                assertEquals(InvalidCredentialException.class.getName(), reply.getMessage().getHeader(EXCEPTION));
+                assertEquals(headers.isEmpty() ? InteractiveLoginRequiredException.class.getName()
+                        : InvalidCredentialException.class.getName(), reply.getMessage().getHeader(EXCEPTION));
                 assertTrue(expected.equals(ThreadLocalState.headers.get()));
             }
         } finally {
