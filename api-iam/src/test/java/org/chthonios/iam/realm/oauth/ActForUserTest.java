@@ -37,7 +37,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-@SpringBootTest
+// The machine client "reader" must not leak into contexts that register a public client with that ID.
+@SpringBootTest(properties = "chthonios.service.iam.db.jdbc-url=jdbc:h2:mem:act_for_user;"
+        + "INIT=CREATE SCHEMA IF NOT EXISTS IAM\\\\;SET SCHEMA IAM")
 @AutoConfigureMockMvc
 @ActiveProfiles({PROFILE_IN_MEMORY, "realms"})
 @DirtiesContext
