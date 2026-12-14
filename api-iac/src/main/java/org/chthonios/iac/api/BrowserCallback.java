@@ -58,13 +58,15 @@ final class BrowserCallback {
     @GetMapping("/callback")
     void callback(HttpServletRequest request, HttpServletResponse response) {
         protect(response);
-        int status = 400;
-        if (navigation.browser(request)) {
-            try {
-                status = complete(request, response);
-            } catch (Exception unavailable) {
-                status = 503;
-            }
+        if (!navigation.browser(request)) {
+            response.setStatus(400);
+            return;
+        }
+        int status;
+        try {
+            status = complete(request, response);
+        } catch (Exception unavailable) {
+            status = 503;
         }
         if (status != 0) redirect(response, navigation.root + "/login/failed?status=" + status);
     }

@@ -106,6 +106,30 @@ class BrowserNavigationTest {
     }
 
     @Test
+    void ineligibleCallbacksNeverRedirectOrTouchBrowserState() {
+        var client = mock(BrowserIam.class);
+        String path = "/login/callback";
+        var disabled = read(path, HTML);
+        var fetch = read(path, HTML);
+        fetch.addHeader("Sec-Fetch-Mode", "cors");
+        var explicit = read(path, HTML);
+        explicit.addHeader("Authorization", "Bearer supplied");
+        for (var request : List.of(disabled, read(path, "application/json"), fetch, explicit)) {
+            String state = "a".repeat(43);
+            request.addParameter("state", state);
+            request.addParameter("code", "b".repeat(43));
+            request.addParameter("iss", "https://iam.test/realms/default");
+            request.setCookies(new Cookie("iac-compute-" + state, "default." + "c".repeat(43)));
+            var response = new MockHttpServletResponse();
+            new BrowserCallback(configured(client, request != disabled), Clock.systemUTC()).callback(request, response);
+            assertEquals(400, response.getStatus());
+            assertNull(response.getHeader("Location"));
+            assertNull(response.getHeader("Set-Cookie"));
+        }
+        verifyNoInteractions(client);
+    }
+
+    @Test
     void onlyTheStructuredDenialCanOfferTrustedRealmsBeforeSso() throws Exception {
         var client = mock(BrowserIam.class);
         var disabled = configured(client, false);
