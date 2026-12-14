@@ -181,11 +181,14 @@ class PatApiTest {
         assertEquals("bob", introspect("default", token).get("sub"));
         assertEquals(Map.of("sub", "bob"), calls.asBearer("/realms/default/userinfo", token).body());
         var child = issued(issue("default", token, "audience", List.of(IAM)));
+        String intact = pat("default", token, "audience", List.of(IAM));
+        assertEquals("bob", introspect("default", intact).get("sub"));
         jdbc.update("update tokens set provider = null, identity_id = null, evidence_id = null, evidence_exp = null "
                 + "where id = ?", child.get("id"));
         assertEquals(INACTIVE, introspect("default", (String) child.get("token")));
         doReturn(evidence.validUntil()).when(clock).instant();
         doReturn(evidence.validUntil().toEpochMilli()).when(clock).millis();
+        assertEquals(INACTIVE, introspect("default", intact));
         assertEquals(BOBS, groups("default", bob()));
         assertEquals(INACTIVE, introspect("default", token));
         issue("default", token, "audience", List.of(IAM)).refused(401, "invalid_token");

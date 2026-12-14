@@ -60,10 +60,15 @@ class GroupServiceTest {
         var deadline = clock.instant().plusSeconds(120);
         var evidence = new MembershipEvidence("entra", "version-a", deadline);
         var resolved = new MembershipEvidence.Resolved("r", "alice", evidence, () -> Set.of("Billing"));
-        var linked = new GroupService(Duration.ofMinutes(5), 1000, ticker, clock, id -> resolved);
+        var another = new MembershipEvidence.Resolved("r", "alice",
+                new MembershipEvidence("entra", "version-b", deadline.plusSeconds(60)), () -> Set.of("Engineering"));
+        var linked = new GroupService(Duration.ofMinutes(5), 1000, ticker, clock,
+                id -> "version-b".equals(id) ? another : resolved);
         var access = new AccessService(linked, new TargetPolicy(new ShippedGrants("iam", "iac"), Set.of()));
         assertEquals(Set.of("Ops"), linked.groups(realm, "alice"));
         assertEquals(Set.of("Billing"), linked.groups(realm, "ALICE", "version-a"));
+        assertEquals(Set.of("Engineering"), linked.groups(realm, "alice", "version-b"));
+        assertEquals(Set.of("Billing"), linked.groups(realm, "alice", "version-a"));
         assertEquals(Set.of("Ops"), linked.groups(realm, "alice"));
         assertEquals(Set.of("iac:write"), access.forUser(realm, "alice", Set.of(), Set.of("iac")).scopes());
         assertEquals(Set.of("iac:read"), access.forUser(realm, "alice", Set.of(), Set.of("iac"), "version-a").scopes());
@@ -71,6 +76,7 @@ class GroupServiceTest {
         assertThrows(SourceUnavailableException.class, () -> linked.groups(realm("other", source), "alice", "version-a"));
         assertThrows(SourceUnavailableException.class, () -> linked.groups(realm, "alice", "other"));
         clock.now = deadline;
+        assertEquals(Set.of("Engineering"), linked.groups(realm, "alice", "version-b"));
         assertThrows(SourceUnavailableException.class, () -> linked.groups(realm, "alice", "version-a"));
     }
 

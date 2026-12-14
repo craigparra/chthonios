@@ -2,8 +2,10 @@ package org.chthonios.iam.realm.browser;
 
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.chthonios.iam.realm.oauth.CapturedLog;
+import org.chthonios.iam.realm.user.IamTestDatabase;
 import org.junit.jupiter.api.Test;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.jdbc.support.JdbcTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.List;
 
@@ -14,18 +16,17 @@ class InteractiveAuditTest {
     @Test
     void neverReportSuccessForRolledBackChanges() {
         var audit = new InteractiveAudit(new SimpleMeterRegistry());
-        try (var log = new CapturedLog(InteractiveAudit.class)) {
-            TransactionSynchronizationManager.initSynchronization();
-            try {
+        try (var log = new CapturedLog(InteractiveAudit.class); var db = IamTestDatabase.empty()) {
+            var transaction = new TransactionTemplate(new JdbcTransactionManager(db));
+            transaction.executeWithoutResult(status -> {
                 audit.record("revocation", "corporate", "alice", "context", "success", null);
                 assertTrue(log.all().isEmpty());
-                var actions = TransactionSynchronizationManager.getSynchronizations();
-                assertEquals(1, actions.size());
-                actions.getFirst().afterCommit();
-                assertEquals(1, log.all().size());
-            } finally {
-                TransactionSynchronizationManager.clearSynchronization();
-            }
+                status.setRollbackOnly();
+            });
+            assertTrue(log.all().isEmpty());
+            transaction.executeWithoutResult(status ->
+                    audit.record("revocation", "corporate", "alice", "context", "success", null));
+            assertEquals(1, log.all().size());
         }
     }
 
