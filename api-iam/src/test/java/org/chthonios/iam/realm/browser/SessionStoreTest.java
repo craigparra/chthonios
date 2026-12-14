@@ -60,7 +60,8 @@ class SessionStoreTest {
         var enabled = new Interactive(true, true, true, List.of(), true, null, null);
         var realm = new RealmSettings(null, null, null, null, null, null, null, enabled);
         var properties = new RealmProperties(null, null, null, null, Map.of("extended", realm), null);
-        return new SessionStore(jdbc, Clock.fixed(start.plusSeconds(seconds), ZoneOffset.UTC), properties);
+        return new SessionStore(jdbc, Clock.fixed(start.plusSeconds(seconds), ZoneOffset.UTC), properties,
+                (name, subject, version) -> new MembershipEvidence("entra", version, start.plusSeconds(2000)));
     }
 
     @Test

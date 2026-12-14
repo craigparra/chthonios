@@ -8,6 +8,7 @@ import com.github.benmanes.caffeine.cache.Ticker;
 import org.chthonios.iam.realm.access.AccessService;
 import org.chthonios.iam.realm.access.TargetPolicy;
 import org.chthonios.iam.realm.user.GroupService;
+import org.chthonios.iam.realm.user.ProviderAdmission;
 import org.chthonios.iam.realm.user.MembershipEvidence;
 import org.chthonios.iam.realm.browser.BrowserSecrets;
 import org.chthonios.iam.realm.browser.SessionStore;
@@ -93,7 +94,8 @@ class RefreshGrantTest {
 
     private RefreshFamilies replica(int minutes, Realms registry) {
         return new RefreshFamilies(jdbc, Clock.fixed(NOW.plusSeconds(minutes * 60L), ZoneOffset.UTC),
-                properties, secrets, registry, clients, access, consent);
+                properties, secrets, registry, clients, access, consent,
+                (realm, subject, id) -> new MembershipEvidence("entra", id, NOW.plusSeconds(120)));
     }
 
     private RefreshFamilies.Rotation rotate(String token) {
@@ -114,12 +116,32 @@ class RefreshGrantTest {
         var groups = new GroupService(Duration.ofMinutes(5), 100, Ticker.systemTicker(), clock,
                 id -> new MembershipEvidence.Resolved("default", "dual", evidence, Set::of));
         var other = new RefreshFamilies(jdbc, clock, properties, secrets, realms, clients,
-                new AccessService(groups, targets), consent);
+                new AccessService(groups, targets), consent, (realm, subject, id) -> evidence);
         var rotated = other.rotate("default", CLI, token);
         assertEquals("version-a", rotated.grant().evidenceId());
         assertEquals(evidence.validUntil(), rotated.grant().evidenceExpiresAt());
         assertThrows(OAuth2AuthenticationException.class, () -> replica(2, realms)
                 .rotate("default", CLI, rotated.token()));
+    }
+
+    @Test
+    void lostMembershipRevokesFamilyEvenIfReadmittedLater() {
+        var approved = new ApprovedGrant("default", "dual", CLI, RESOURCE, grant.scopes(), grant.sessionId(),
+                NOW, "version-a", NOW.plusSeconds(120));
+        String token = replica(0, realms).start(approved, false);
+        var denied = new RefreshFamilies(jdbc, Clock.fixed(NOW, ZoneOffset.UTC), properties,
+                secrets, realms, clients, access, consent, (realm, subject, id) -> {
+                    throw new ProviderAdmission.Denied();
+                });
+        assertThrows(OAuth2AuthenticationException.class, () -> denied.rotate("default", CLI, token));
+        assertThrows(OAuth2AuthenticationException.class, () -> replica(0, realms).rotate("default", CLI, token));
+    }
+
+    @Test
+    void missingEvidenceCannotBorrowALocalAccount() {
+        var external = new ApprovedGrant("default", "dual", CLI, RESOURCE, grant.scopes(), grant.sessionId(),
+                Instant.now(), "missing", Instant.now().plusSeconds(300));
+        assertThrows(OAuth2AuthenticationException.class, () -> families.start(external, false));
     }
 
     @Test

@@ -17,7 +17,11 @@
         <h1>Sign in</h1>
         <p th:if="${client == null}">Use your account for this realm.</p>
         <p th:if="${client != null}">Continue to <strong th:text="${client}"></strong> using your realm account.</p>
-        <form method="post" th:action="${root + '/login'}">
+        <div th:each="provider : ${providers}">
+            <a class="button" th:href="${provider.url}" th:text="'Sign in with ' + ${provider.name}"></a>
+            <a th:if="${remember}" th:href="${provider.url + '&amp;remember=true'}">Sign in and remember me</a>
+        </div>
+        <form th:if="${passwords}" method="post" th:action="${root + '/login'}">
             <label for="username">Username</label>
             <input id="username" name="username" autocomplete="username" autocapitalize="none"
                    spellcheck="false" maxlength="512" required>
@@ -32,6 +36,7 @@
     <section th:if="${subject != null}">
         <h1>Signed in</h1>
         <p>You’re signed in as <strong th:text="${subject}"></strong>.</p>
+        <a th:href="${root + '/login?switch=true'}">Switch account</a>
         <form method="post" th:action="${root + '/logout'}">
             <button>Sign out</button>
             <button class="secondary" name="all" value="true" aria-describedby="scope">Sign out everywhere</button>

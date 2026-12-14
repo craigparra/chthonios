@@ -1,0 +1,276 @@
+package org.chthonios.iam.realm.browser;
+
+import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jose.JWSHeader;
+import com.nimbusds.jose.crypto.RSASSASigner;
+import com.nimbusds.jose.jwk.gen.RSAKeyGenerator;
+import com.nimbusds.jwt.JWTClaimsSet;
+import com.nimbusds.jwt.SignedJWT;
+import com.sun.net.httpserver.HttpServer;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.util.TestSocketUtils;
+
+import java.net.CookieManager;
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.net.URLDecoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Instant;
+import java.util.Date;
+import java.util.List;
+import java.util.regex.Pattern;
+
+import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.chthonios.core.conf.Components.JDBC_TEMPLATE_IAM;
+import static org.chthonios.core.conf.Properties.PROFILE_IN_MEMORY;
+import static org.chthonios.iam.realm.oauth.OAuthCalls.IAC;
+import static org.junit.jupiter.api.Assertions.*;
+
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+        "chthonios.service.iam.api.path=",
+        "spring.ldap.embedded.port=0",
+        "chthonios.service.iam.realms.default.grants[0].group=system:authenticated",
+        "chthonios.service.iam.realms.default.grants[0].audience=" + IAC,
+        "chthonios.service.iam.realms.default.grants[0].scopes=iac:read",
+        "chthonios.service.iam.realms.default.sources=",
+        "chthonios.service.iam.realms.manual.sources=",
+        "chthonios.service.iam.realms.manual.interactive.auto-redirect=false",
+        "chthonios.service.iam.realms.default.interactive.clients[0].id=reader",
+        "chthonios.service.iam.realms.default.interactive.clients[0].grants=authorization_code",
+        "chthonios.service.iam.realms.default.interactive.clients[0].redirect-uris=https://reader.test/login",
+        "chthonios.service.iam.realms.default.interactive.clients[0].resources=" + IAC,
+        "chthonios.service.iam.realms.default.interactive.clients[0].scopes=iac:read",
+        "chthonios.service.iam.realms.default.providers.work.upstream-logout=true"
+})
+@ActiveProfiles(PROFILE_IN_MEMORY)
+@DirtiesContext
+class ExternalLoginTest {
+    private static final String ROOT = "/realms/default";
+    private static HttpServer server;
+    private static String issuer;
+    private static volatile String request;
+    private static volatile boolean outage;
+    private final CookieManager cookies = new CookieManager();
+    private final HttpClient browser = HttpClient.newBuilder().cookieHandler(cookies).build();
+    @LocalServerPort int port;
+    @Autowired SessionStore sessions;
+    @Autowired @Qualifier(JDBC_TEMPLATE_IAM) JdbcTemplate jdbc;
+
+    @DynamicPropertySource
+    static void localIssuer(DynamicPropertyRegistry properties) throws Exception {
+        int port = TestSocketUtils.findAvailableTcpPort();
+        properties.add("server.port", () -> port);
+        properties.add("chthonios.service.iam.base-url", () -> "http://localhost:" + port);
+        server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
+        issuer = "http://localhost:" + server.getAddress().getPort();
+        for (String realm : List.of("default", "mixed", "manual")) {
+            String prefix = "chthonios.service.iam.realms." + realm + ".providers.work.";
+            properties.add(prefix + "issuer-uri", () -> issuer);
+            properties.add(prefix + "client-id", () -> "iam");
+            properties.add(prefix + "groups-from", () -> "claim");
+            properties.add(prefix + "admission.allowed-groups", () -> "staff");
+        }
+        var key = new RSAKeyGenerator(2048).keyID("test").generate();
+        server.createContext("/", exchange -> {
+            try (exchange) {
+                String result;
+                switch (exchange.getRequestURI().getPath()) {
+                    case "/.well-known/openid-configuration" -> result = """
+                            {"issuer":"%1$s","authorization_endpoint":"%1$s/auth","token_endpoint":"%1$s/token",
+                             "jwks_uri":"%1$s/keys","end_session_endpoint":"%1$s/logout"}
+                            """.formatted(issuer);
+                    case "/keys" -> result = "{\"keys\":[" + key.toPublicJWK() + "]}";
+                    case "/token" -> {
+                        var body = "&" + new String(exchange.getRequestBody().readAllBytes(), UTF_8);
+                        if (!BrowserSecrets.digest(param(body, "code_verifier")).equals(param(request, "code_challenge"))
+                                || !param(body, "redirect_uri").equals(param(request, "redirect_uri"))) {
+                            exchange.sendResponseHeaders(400, -1);
+                            return;
+                        }
+                        String code = param(body, "code");
+                        var now = Instant.now();
+                        var jwt = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.RS256).keyID("test").build(),
+                                new JWTClaimsSet.Builder().issuer(code.equals("issuer") ? issuer + "/other" : issuer)
+                                        .subject("id").audience(code.equals("aud") ? "other" : "iam")
+                                        .issueTime(Date.from(now.minusSeconds(30)))
+                                        .expirationTime(Date.from(now.plusSeconds(code.equals("expired") ? -1 : 120)))
+                                        .claim("nonce", code.equals("nonce") ? "wrong" : param(request, "nonce"))
+                                        .claim("groups", List.of(code.equals("removed") ? "visitor" : "staff")).build());
+                        try {
+                            jwt.sign(new RSASSASigner(code.equals("signature") ? new RSAKeyGenerator(2048).generate() : key));
+                        } catch (Exception e) {
+                            throw new AssertionError(e);
+                        }
+                        result = "{\"id_token\":\"" + jwt.serialize() + "\",\"access_token\":\"unused\",\"token_type\":\"Bearer\"}";
+                    }
+                    default -> throw new AssertionError();
+                }
+                exchange.getResponseHeaders().set("Content-Type", "application/json");
+                exchange.sendResponseHeaders(outage ? 503 : 200, result.length());
+                exchange.getResponseBody().write(result.getBytes(UTF_8));
+            }
+        });
+        server.start();
+    }
+
+    @AfterAll static void stop() { server.stop(0); }
+    @AfterEach void close() { outage = false; browser.close(); }
+
+    @Test
+    void providerErrorsAreTerminalAndStateIsSingleUse() throws Exception {
+        for (String code : List.of("issuer", "nonce", "aud", "expired", "signature", "removed", "cancel")) {
+            String callback = start("/login");
+            var failure = send(callback + (code.equals("cancel") ? "&error=access_denied" : "&code=" + code), null);
+            assertTrue(failure.statusCode() >= 400 && failure.statusCode() < 500);
+            assertTrue(failure.headers().firstValue("Location").isEmpty());
+            assertTrue(failure.body().contains("login?switch=true"));
+            assertEquals(400, send(callback + "&code=good", null).statusCode());
+        }
+    }
+
+    @Test
+    void bindsBrowserAndPreservesAuthorizationThroughConsent() throws Exception {
+        String verifier = BrowserSecrets.random();
+        String callback = start("/oauth2/authorize?response_type=code&client_id=reader&scope=iac:read&resource=" + IAC
+                + "&redirect_uri=https://reader.test/login&state=original&code_challenge_method=S256&code_challenge="
+                + BrowserSecrets.digest(verifier)) + "&code=good";
+        try (var other = HttpClient.newHttpClient()) {
+            assertEquals(400, other.send(HttpRequest.newBuilder(uri(callback)).build(),
+                    HttpResponse.BodyHandlers.discarding()).statusCode());
+        }
+        var resume = location(send(callback, null));
+        assertTrue(resume.startsWith(ROOT + "/oauth2/authorize?resume="));
+        var consent = send(resume, null);
+        assertTrue(consent.body().contains("Approve access"), consent::body);
+        var switchLink = Pattern.compile("href=\"([^\"]+authorize\\?switch=[^\"]+)\"").matcher(consent.body());
+        assertTrue(switchLink.find());
+        var chooser = send(switchLink.group(1), null);
+        assertTrue(chooser.body().contains("providers/work"));
+        assertEquals(400, send(switchLink.group(1), null).statusCode());
+        var redirect = location(send(ROOT + "/consent", csrf(consent) + "&decision=allow"));
+        assertTrue(redirect.startsWith("https://reader.test/login?code="));
+        assertEquals("original", param(redirect, "state"));
+        var token = send(ROOT + "/oauth2/token", "grant_type=authorization_code&client_id=reader&code="
+                + param(redirect, "code") + "&code_verifier=" + verifier + "&redirect_uri=https://reader.test/login");
+        assertEquals(200, token.statusCode());
+        assertTrue(token.body().contains("access_token"));
+        assertEquals(400, send(callback, null).statusCode());
+    }
+
+    @Test
+    void chooserAndLogoutAlwaysPermitManualSignIn() throws Exception {
+        var manual = send("/realms/manual/login", null);
+        assertTrue(manual.body().contains("providers/work"));
+        var mixed = send("/realms/mixed/login", null);
+        assertTrue(mixed.body().contains("providers/work") && mixed.body().contains("password"));
+        var chooser = send(ROOT + "/login?switch=true", null);
+        assertTrue(chooser.body().contains("providers/work"));
+        assertFalse(chooser.body().contains("name=\"password\""));
+        var link = Pattern.compile("href=\"([^\"]+/providers/work[^\"]+)\"").matcher(chooser.body());
+        assertTrue(link.find());
+        assertEquals("select_account", param(location(send(link.group(1), null)), "prompt"));
+        for (boolean fail : List.of(false, true)) {
+            location(send(start("/login") + "&code=good", null));
+            var handle = cookies.getCookieStore().getCookies().stream().filter(c -> c.getName().equals("iam-default"))
+                    .findFirst().orElseThrow().getValue();
+            assertTrue(sessions.resolve("default", handle, false).orElseThrow().subject().startsWith("external-"));
+            outage = fail;
+            var logout = location(send(ROOT + "/logout", csrf(send(ROOT + "/login", null))));
+            assertTrue(sessions.resolve("default", handle, false).isEmpty());
+            if (fail) {
+                assertTrue(send(logout, null).body().contains("may still be active"));
+            } else {
+                assertTrue(logout.startsWith(issuer + "/logout?"));
+                assertEquals(uri(ROOT + "/signed-out").toString(), param(logout, "post_logout_redirect_uri"));
+                String back = ROOT + "/signed-out?state=" + param(logout, "state");
+                assertEquals(200, send(back, null).statusCode());
+                assertEquals(400, send(back, null).statusCode());
+            }
+        }
+    }
+
+    @Test
+    void rejectsWrongRegistrationAndIssuerBeforeExchange() throws Exception {
+        String path = start("/login") + "&code=good";
+        assertEquals(400, send(path.replace("callback/work", "callback/unregistered"), null).statusCode());
+        assertEquals(400, send(start("/login") + "&code=good&iss=other", null).statusCode());
+    }
+
+    @Test
+    void expiredEvidenceRequiresFreshAuthenticationBeforeCleanup() throws Exception {
+        location(send(start("/login") + "&code=good", null));
+        var handle = cookies.getCookieStore().getCookies().stream().filter(c -> c.getName().equals("iam-default"))
+                .findFirst().orElseThrow().getValue();
+        var session = sessions.resolve("default", handle, false).orElseThrow();
+        jdbc.update("update browser_sessions set evidence_exp = 1, idle_expires = 1 where id = ?", session.id());
+        var expired = send(ROOT + "/login", null);
+        assertEquals(401, expired.statusCode(), expired::body);
+        assertTrue(expired.body().contains("expired"));
+        assertTrue(sessions.resolve("default", handle, false).isEmpty());
+    }
+
+    @Test
+    void changedLinkRevokesTheSession() throws Exception {
+        location(send(start("/login") + "&code=good", null));
+        var handle = cookies.getCookieStore().getCookies().stream().filter(c -> c.getName().equals("iam-default"))
+                .findFirst().orElseThrow().getValue();
+        var session = sessions.resolve("default", handle, false).orElseThrow();
+        jdbc.update("update external_identities set provider = 'deleted' where subject = ?", session.subject());
+        try {
+            var denied = send(ROOT + "/login", null);
+            assertEquals(403, denied.statusCode(), denied::body);
+            assertTrue(sessions.resolve("default", handle, false).isEmpty());
+        } finally {
+            jdbc.update("update external_identities set provider = 'work' where subject = ?", session.subject());
+        }
+    }
+
+    private String start(String path) throws Exception {
+        request = location(send(ROOT + path, null));
+        assertTrue(request.startsWith(issuer + "/auth?"));
+        assertEquals("S256", param(request, "code_challenge_method"));
+        return ROOT + "/callback/work?state=" + param(request, "state");
+    }
+
+    private static String param(String url, String name) {
+        var matcher = Pattern.compile("[?&]" + name + "=([^&]+)").matcher(url);
+        assertTrue(matcher.find());
+        return URLDecoder.decode(matcher.group(1), UTF_8);
+    }
+
+    private static String csrf(HttpResponse<String> page) {
+        var token = Pattern.compile("name=\"_csrf\" value=\"([^\"]+)\"").matcher(page.body());
+        assertTrue(token.find());
+        return "_csrf=" + token.group(1);
+    }
+
+    private static String location(HttpResponse<String> response) {
+        assertEquals(303, response.statusCode(), response::body);
+        return response.headers().firstValue("Location").orElseThrow();
+    }
+
+    private URI uri(String path) {
+        return URI.create("http://localhost:" + port + path);
+    }
+
+    private HttpResponse<String> send(String path, String form) throws Exception {
+        var builder = HttpRequest.newBuilder(uri(path));
+        if (form != null) {
+            builder.header("Content-Type", "application/x-www-form-urlencoded").POST(HttpRequest.BodyPublishers.ofString(form));
+        }
+        return browser.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+    }
+}

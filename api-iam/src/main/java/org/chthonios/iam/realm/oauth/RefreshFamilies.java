@@ -7,6 +7,8 @@ import org.chthonios.iam.realm.access.AccessService;
 import org.chthonios.iam.realm.browser.BrowserSecrets;
 import org.chthonios.iam.realm.browser.SessionPolicy;
 import org.chthonios.iam.realm.oauth.CodeGrant.ApprovedGrant;
+import org.chthonios.iam.realm.user.MembershipEvidence;
+import org.chthonios.iam.realm.user.ProviderAdmission;
 import org.chthonios.iam.realm.web.OAuthErrors;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -49,10 +51,12 @@ public final class RefreshFamilies {
     private final InteractiveClients clients;
     private final AccessService access;
     private final ConsentStore consent;
+    private final MembershipEvidence.Check admission;
 
     RefreshFamilies(@Qualifier(JDBC_TEMPLATE_IAM) JdbcTemplate jdbc, @Qualifier("iamBrowserClock") Clock clock,
                     RealmProperties properties, BrowserSecrets secrets, Realms realms, InteractiveClients clients,
-                    AccessService access, ConsentStore consent) {
+                    AccessService access, ConsentStore consent, MembershipEvidence.Check admission) {
+        this.admission = admission;
         this.jdbc = jdbc;
         transaction = new TransactionTemplate(new JdbcTransactionManager(Objects.requireNonNull(jdbc.getDataSource())));
         transaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
@@ -83,6 +87,11 @@ public final class RefreshFamilies {
         var client = client(grant);
         if (!client.getAuthorizationGrantTypes().contains(device ? DEVICE_CODE : AUTHORIZATION_CODE)
                 || !client.getScopes().containsAll(grant.scopes()) || grant.scopes().isEmpty()) {
+            throw invalid();
+        }
+        try {
+            admitted(grant);
+        } catch (ProviderAdmission.Denied denied) {
             throw invalid();
         }
         cleanup();
@@ -161,6 +170,12 @@ public final class RefreshFamilies {
             if (resource != null && !approved.resource().equals(resource)) {
                 throw OAuthErrors.refused(OAuthErrors.INVALID_TARGET);
             }
+            try {
+                admitted(approved);
+            } catch (ProviderAdmission.Denied denied) {
+                revoke(family.id());
+                return null;
+            }
             var grant = narrow(issuer, saved, requested);
             String next = BrowserSecrets.random();
             String replacement = BrowserSecrets.digest(next);
@@ -182,12 +197,20 @@ public final class RefreshFamilies {
         return result;
     }
 
+    private void admitted(ApprovedGrant grant) {
+        if (grant.evidenceId() != null && !admission.recheck(grant.realm(), grant.subject(), grant.evidenceId())
+                .validUntil().equals(grant.evidenceExpiresAt())) {
+            throw new ProviderAdmission.Denied();
+        }
+    }
+
     private ApprovedGrant narrow(Realm realm, Saved saved, Set<String> requested) {
         var grant = saved.grant();
         var client = client(grant);
         if (!client.getAuthorizationGrantTypes().contains(saved.device() ? DEVICE_CODE : AUTHORIZATION_CODE)
                 || !saved.device() && clients.requiresConsent(grant.realm(), grant.clientId()) && !consent.approved(grant)
-                || realm.users().find(grant.subject()).filter(user -> !user.serviceAccount()).isEmpty()) {
+                || grant.evidenceId() == null
+                && realm.users().find(grant.subject()).filter(user -> !user.serviceAccount()).isEmpty()) {
             throw invalid();
         }
         var held = Map.of(grant.resource(), grant.scopes());

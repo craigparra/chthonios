@@ -92,6 +92,22 @@ final class BrowserCookies implements CsrfTokenRepository {
         }
     }
 
+    String correlate(HttpServletResponse response, AttemptStore.Attempt attempt, String binding) {
+        String state = attempts.save(attempt);
+        write(response, "oidc-" + BrowserSecrets.digest(state), binding, Duration.ofMinutes(5));
+        return state;
+    }
+
+    AttemptStore.Attempt consume(HttpServletRequest request, HttpServletResponse response, String state) {
+        if (state == null || !state.matches("[A-Za-z0-9_-]{43}")) {
+            return null;
+        }
+        String name = "oidc-" + BrowserSecrets.digest(state);
+        String binding = read(request, name);
+        write(response, name, null, Duration.ZERO);
+        return attempts.consume(state, binding).orElse(null);
+    }
+
     private static String formCookie(String state) {
         return "form-" + BrowserSecrets.digest(state);
     }

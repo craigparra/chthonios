@@ -139,11 +139,12 @@ public record RealmProperties(
      * @param admission required provider memberships
      * @param ldap stable directory lookup, if any
      * @param graph application identity for Graph
+     * @param upstreamLogout request provider logout after local sign-out
      */
     public record Provider(URI issuerUri, String clientId, String clientSecret, String displayName,
                            @DefaultValue("true") boolean enabled, GroupsFrom groupsFrom,
                            @DefaultValue("groups") String groupsClaim, Duration claimTtl, Admission admission,
-                           DirectoryMapping ldap, Graph graph) {
+                           DirectoryMapping ldap, Graph graph, boolean upstreamLogout) {
         @Override public String toString() {
             return "Provider[issuerUri=" + issuerUri + "]";
         }
@@ -190,13 +191,15 @@ public record RealmProperties(
      * @param rememberMe     whether to allow persistent browser sessions
      * @param normal         limits on ordinary browser sessions
      * @param remembered     limits when the user opts in to persistence
+     * @param autoRedirect skip the chooser for a single provider without passwords
      * @param cliNormal      independent device refresh limits
      * @param cliRemembered  device refresh limits when persistence is allowed and requested
      */
     public record Interactive(@DefaultValue("true") boolean enabled, @DefaultValue("true") boolean browserEnabled,
                               @DefaultValue("true") boolean deviceEnabled, List<InteractiveClient> clients,
                               boolean rememberMe, SessionPolicy normal, SessionPolicy remembered,
-                              SessionPolicy cliNormal, SessionPolicy cliRemembered) {
+                              SessionPolicy cliNormal, SessionPolicy cliRemembered,
+                              @DefaultValue("true") boolean autoRedirect) {
 
         /** Registers both built-ins. */
         public static final Interactive DEFAULT = new Interactive(true, true, true, List.of());
@@ -209,7 +212,7 @@ public record RealmProperties(
         /** Registers clients with default device refresh limits. */
         public Interactive(boolean enabled, boolean browserEnabled, boolean deviceEnabled, List<InteractiveClient> clients,
                            boolean rememberMe, SessionPolicy normal, SessionPolicy remembered) {
-            this(enabled, browserEnabled, deviceEnabled, clients, rememberMe, normal, remembered, null, null);
+            this(enabled, browserEnabled, deviceEnabled, clients, rememberMe, normal, remembered, null, null, true);
         }
 
         /** Copies additional registrations and supplies default browser and device deadlines. */

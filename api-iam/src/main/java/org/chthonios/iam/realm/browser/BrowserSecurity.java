@@ -47,6 +47,7 @@ class BrowserSecurity {
         this.cookies = cookies;
         var realm = PathPatternRequestMatcher.withDefaults().basePath(RealmSecurity.root(apiPath) + "/{realm}");
         pages = List.of(realm.matcher(HttpMethod.GET, "/login"), realm.matcher(HttpMethod.POST, "/login"),
+                realm.matcher(HttpMethod.GET, "/providers/{registration}"), realm.matcher(HttpMethod.GET, "/callback/{registration}"),
                 realm.matcher(HttpMethod.GET, "/oauth2/authorize"), realm.matcher(HttpMethod.POST, "/consent"),
                 realm.matcher(HttpMethod.POST, "/logout"), realm.matcher(HttpMethod.GET, "/signed-out"),
                 realm.matcher(HttpMethod.GET, "/assets/login.css"), realm.matcher(HttpMethod.GET, "/assets/tentacles.jpeg"));

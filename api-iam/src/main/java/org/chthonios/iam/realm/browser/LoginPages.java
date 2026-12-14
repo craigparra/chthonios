@@ -4,6 +4,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.chthonios.iam.realm.Realm;
 import org.chthonios.iam.realm.RealmContext;
+import org.chthonios.iam.realm.user.ProviderAdmission;
 import org.chthonios.iam.realm.user.SourceUnavailableException;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.io.ClassPathResource;
@@ -12,8 +13,10 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseBody;
@@ -37,15 +40,19 @@ import static org.chthonios.core.conf.Properties.IAM_API_PATH;
 @RequestMapping(IAM_API_PATH + "/realms/{realm}")
 class LoginPages {
 
+    private final ExternalLogin external;
+    private final ProviderLogout providerLogout;
     private final BrowserCookies cookies;
     private final SessionStore sessions;
     private final AuthorizationPages authorization;
     private final JdbcTemplate jdbc;
     private final Clock clock;
 
-    LoginPages(BrowserCookies cookies, SessionStore sessions, AuthorizationPages authorization,
-               @Qualifier(JDBC_TEMPLATE_IAM) JdbcTemplate jdbc,
+    LoginPages(ExternalLogin external, ProviderLogout providerLogout, BrowserCookies cookies, SessionStore sessions,
+               AuthorizationPages authorization, @Qualifier(JDBC_TEMPLATE_IAM) JdbcTemplate jdbc,
                @Qualifier("iamBrowserClock") Clock clock) {
+        this.external = external;
+        this.providerLogout = providerLogout;
         this.cookies = cookies;
         this.sessions = sessions;
         this.authorization = authorization;
@@ -60,12 +67,43 @@ class LoginPages {
     }
 
     @GetMapping("/login")
-    String login(HttpServletRequest request, Model model) {
+    String login(HttpServletRequest request, HttpServletResponse response, Model model) {
         Realm realm = RealmContext.current();
-        sessions.resolve(realm.name(), cookies.handle(request), true)
-                .ifPresent(session -> model.addAttribute("subject", session.subject()));
-        model.addAttribute("remember", cookies.policy(realm).rememberMe());
-        return "iam/login";
+        boolean switching = "true".equals(request.getParameter("switch"));
+        if (!switching) {
+            var session = sessions.resolve(realm.name(), cookies.handle(request), true);
+            if (session.isPresent()) {
+                model.addAttribute("subject", session.get().subject());
+                return "iam/login";
+            }
+        }
+        return external.choose(model, null, switching);
+    }
+
+    @GetMapping("/providers/{registration}")
+    String select(@PathVariable("registration") String registration, HttpServletResponse response) {
+        return external.select(registration);
+    }
+
+    @GetMapping("/callback/{registration}")
+    String callback(@PathVariable("registration") String registration, HttpServletResponse response, Model model) {
+        return external.callback(registration, authorization, model);
+    }
+
+    @ExceptionHandler({ProviderAdmission.Denied.class, SourceUnavailableException.class})
+    String failure(RuntimeException error, Model model, HttpServletResponse response) {
+        page(model);
+        return providerFailure(error, model, response);
+    }
+
+    static String providerFailure(RuntimeException error, Model model, HttpServletResponse response) {
+        if (error instanceof ProviderAdmission.ReauthenticationRequired) {
+            return denied(model, response, 401, "Your provider sign-in has expired. Sign in again to continue.");
+        }
+        if (error instanceof SourceUnavailableException) {
+            return denied(model, response, 503, "Your identity provider is unavailable. Please try again later.");
+        }
+        return denied(model, response, 403, "Your provider sign-in could not be approved.");
     }
 
     @PostMapping("/login")
@@ -73,8 +111,8 @@ class LoginPages {
         Realm realm = RealmContext.current();
         String username = request.getParameter("username");
         String password = request.getParameter("password");
-        if (!valid(request, "username", "password", "remember", "_csrf") || username == null || username.isBlank()
-                || username.length() > 512 || password == null || password.isBlank()
+        if (!external.passwords() || !valid(request, "username", "password", "remember", "_csrf")
+                || username == null || username.isBlank() || username.length() > 512 || password == null || password.isBlank()
                 || !flag(request, "remember")) {
             return denied(model, response, 400, "Check the sign-in form and try again.");
         }
@@ -122,13 +160,23 @@ class LoginPages {
         if (!valid(request, "all", "_csrf") || !flag(request, "all")) {
             return denied(model, response, 400, "Check the sign-out form and try again.");
         }
-        sessions.revoke(RealmContext.current().name(), cookies.handle(request), "true".equals(request.getParameter("all")));
+        String registration = sessions.logout(RealmContext.current().name(), cookies.handle(request),
+                "true".equals(request.getParameter("all")));
         cookies.session(response, null, false);
-        return redirect(response, "/signed-out");
+        response.setStatus(303);
+        response.setHeader("Location", providerLogout.afterRevocation(response, registration));
+        return null;
     }
 
     @GetMapping("/signed-out")
-    String signedOut() {
+    String signedOut(HttpServletRequest request, HttpServletResponse response, Model model) {
+        if (valid(request, "failed") && "true".equals(request.getParameter("failed"))) {
+            model.addAttribute("warning", true);
+        } else if (!request.getParameterMap().isEmpty() && (!valid(request, "state")
+                || !providerLogout.returned(request, response))) {
+            response.setStatus(400);
+            model.addAttribute("warning", true);
+        }
         return "iam/signed-out";
     }
 
@@ -161,7 +209,7 @@ class LoginPages {
         return null;
     }
 
-    private static String denied(Model model, HttpServletResponse response, int status, String message) {
+    static String denied(Model model, HttpServletResponse response, int status, String message) {
         response.setStatus(status);
         model.addAttribute("message", message);
         return "iam/denied";

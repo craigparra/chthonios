@@ -8,6 +8,7 @@
         <h1>Approve access</h1>
         <p><strong th:text="${client}"></strong> wants to access <strong th:text="${resource}"></strong>
             as <strong th:text="${subject}"></strong>.</p>
+        <a th:href="${switchUrl}">Switch account</a>
         <ul><li th:each="scope : ${scopes}" th:text="${scope}"></li></ul>
         <p>If you allow access, this realm will remember your choice for these permissions.</p>
         <form method="post" th:action="${root + '/consent'}">

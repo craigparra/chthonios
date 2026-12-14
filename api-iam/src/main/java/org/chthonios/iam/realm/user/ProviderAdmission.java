@@ -12,7 +12,7 @@ import java.util.Set;
  * @since 1.0.0
  */
 @Component
-public final class ProviderAdmission implements MembershipEvidence.Resolver {
+public final class ProviderAdmission implements MembershipEvidence.Resolver, MembershipEvidence.Check {
     private final ExternalIdentities identities;
     private final Clock clock;
 

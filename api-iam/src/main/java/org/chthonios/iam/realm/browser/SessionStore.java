@@ -3,6 +3,7 @@ package org.chthonios.iam.realm.browser;
 import org.chthonios.iam.realm.RealmProperties;
 import org.chthonios.iam.realm.RealmProperties.Interactive;
 import org.chthonios.iam.realm.user.MembershipEvidence;
+import org.chthonios.iam.realm.user.ProviderAdmission;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
@@ -32,6 +33,7 @@ public final class SessionStore {
             rs.getString("evidence_id"), rs.getObject("evidence_exp") == null ? null
                     : Instant.ofEpochSecond(rs.getLong("evidence_exp")));
 
+    private final MembershipEvidence.Check admission;
     private final JdbcTemplate jdbc;
     private final Clock clock;
     private final RealmProperties properties;
@@ -41,9 +43,11 @@ public final class SessionStore {
      * @param jdbc the IAM database
      * @param clock the time source for expiry checks
      * @param properties the configured realm policies
+     * @param admission live membership check
      */
     public SessionStore(@Qualifier(JDBC_TEMPLATE_IAM) JdbcTemplate jdbc, @Qualifier("iamBrowserClock") Clock clock,
-                        RealmProperties properties) {
+                        RealmProperties properties, MembershipEvidence.Check admission) {
+        this.admission = admission;
         this.jdbc = jdbc;
         this.clock = clock;
         this.properties = properties;
@@ -98,6 +102,7 @@ public final class SessionStore {
      * @param handle the realm cookie
      * @param touch whether authenticated activity should extend idle time
      * @return the live session, if any
+     * @throws ProviderAdmission.Denied for a revoked or expired provider identity
      */
     public Optional<Session> resolve(String realm, String handle, boolean touch) {
         return handle == null ? Optional.empty() : resolve(realm, "handle_digest", BrowserSecrets.digest(handle), touch);
@@ -114,6 +119,35 @@ public final class SessionStore {
     }
 
     private Optional<Session> resolve(String realm, String column, String value, boolean touch) {
+        var current = jdbc.query("select * from browser_sessions where realm = ? and " + column + " = ?",
+                ROW, realm, value).stream().findFirst();
+        if (current.isEmpty()) {
+            return Optional.empty();
+        }
+        var candidate = current.get();
+        if (candidate.evidenceId() != null) {
+            try {
+                if (!clock.instant().isBefore(candidate.evidenceExpiresAt())) {
+                    throw new ProviderAdmission.ReauthenticationRequired();
+                }
+                if (!clock.instant().isBefore(candidate.idleExpiresAt())) {
+                    return Optional.empty();
+                }
+                var evidence = admission.recheck(realm, candidate.subject(), candidate.evidenceId());
+                if (!evidence.validUntil().equals(candidate.evidenceExpiresAt())) {
+                    throw new ProviderAdmission.Denied();
+                }
+            } catch (ProviderAdmission.Denied denied) {
+                // A grant exchange can roll back. Revocation must survive that rollback.
+                var revoke = new TransactionTemplate(transaction.getTransactionManager());
+                revoke.setPropagationBehavior(TransactionTemplate.PROPAGATION_REQUIRES_NEW);
+                revoke.executeWithoutResult(status -> jdbc.update("delete from browser_sessions where id = ?", candidate.id()));
+                if ("handle_digest".equals(column)) {
+                    throw denied;
+                }
+                return Optional.empty();
+            }
+        }
         return transaction.execute(status -> locked(realm, column, value).map(session -> {
             if (!touch) {
                 return session;
@@ -136,7 +170,7 @@ public final class SessionStore {
      * @return a replacement for a live cookie without changing the session's deadlines
      */
     public Optional<String> rotate(String realm, String handle) {
-        if (handle == null) {
+        if (resolve(realm, handle, false).isEmpty()) {
             return Optional.empty();
         }
         return transaction.execute(status -> locked(realm, "handle_digest", BrowserSecrets.digest(handle)).map(session -> {
@@ -165,6 +199,21 @@ public final class SessionStore {
      */
     public int revokeById(String realm, String id, boolean all) {
         return revoke(realm, "id", id, all);
+    }
+
+    // Logout must work without a live upstream connection, even when the directory is down.
+    String logout(String realm, String handle, boolean all) {
+        if (handle == null) {
+            return null;
+        }
+        return transaction.execute(status -> {
+            var provider = jdbc.query("""
+                    select i.provider from browser_sessions s join external_evidence e on s.evidence_id = e.version
+                    join external_identities i on i.id = e.identity_id
+                    where s.realm = ? and s.handle_digest = ? and s.idle_expires > ? and i.realm = s.realm
+                    """, (rs, n) -> rs.getString(1), realm, BrowserSecrets.digest(handle), clock.millis());
+            return revoke(realm, handle, all) == 0 ? null : provider.stream().findFirst().orElse(null);
+        });
     }
 
     private int revoke(String realm, String column, String value, boolean all) {

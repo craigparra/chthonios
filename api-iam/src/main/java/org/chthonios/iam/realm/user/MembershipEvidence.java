@@ -21,6 +21,19 @@ public record MembershipEvidence(String source, String version, Instant validUnt
         }
     }
 
+    /** Rechecks admission without consulting the group cache. */
+    @FunctionalInterface
+    public interface Check {
+        /**
+         * @param realm expected realm
+         * @param subject canonical subject
+         * @param version original evidence
+         * @return still admitted evidence
+         * @throws ProviderAdmission.Denied if eligibility was lost
+         */
+        MembershipEvidence recheck(String realm, String subject, String version);
+    }
+
     /** Looks up a unique, trusted record. Missing or ambiguous references must never select a local source. */
     @FunctionalInterface
     public interface Resolver {

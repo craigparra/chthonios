@@ -5,6 +5,7 @@
 <main>
     <header th:replace="~{iam/login :: brand}"></header>
     <h1>Signed out</h1>
+    <p role="alert" th:if="${warning}">Corporate SSO may still be active.</p>
     <p>You can close this tab or sign in again.</p>
     <a class="button" th:href="${root + '/login'}">Sign in again</a>
 </main>

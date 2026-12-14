@@ -105,7 +105,13 @@ public final class CodeGrant {
 
     private void requireAccess(ApprovedGrant grant) {
         var realm = RealmContext.current();
-        if (realm.users().find(grant.subject()).filter(user -> !user.serviceAccount()).isEmpty()) {
+        if (grant.evidenceId() != null) {
+            sessions.resolveById(grant.realm(), grant.sessionId(), false)
+                    .filter(session -> grant.subject().equals(session.subject())
+                            && grant.evidenceId().equals(session.evidenceId())
+                            && grant.evidenceExpiresAt().equals(session.evidenceExpiresAt()))
+                    .orElseThrow(CodeGrant::invalid);
+        } else if (realm.users().find(grant.subject()).filter(user -> !user.serviceAccount()).isEmpty()) {
             throw invalid();
         }
         // OpenID describes the authentication, never a resource permission. An empty scope selection
@@ -177,11 +183,11 @@ public final class CodeGrant {
             } catch (OAuth2AuthenticationException e) {
                 throw invalid();
             }
-            sessions.resolveById(grant.realm(), grant.sessionId(), false)
-                    .filter(session -> grant.subject().equals(session.subject())
-                            && Objects.equals(session.evidenceId(), grant.evidenceId())
-                            && Objects.equals(session.evidenceExpiresAt(), grant.evidenceExpiresAt()))
-                    .orElseThrow(CodeGrant::invalid);
+            if (grant.evidenceId() == null) {
+                sessions.resolveById(grant.realm(), grant.sessionId(), false)
+                        .filter(session -> grant.subject().equals(session.subject()) && session.evidenceId() == null)
+                        .orElseThrow(CodeGrant::invalid);
+            }
             if (jdbc.update("delete from browser_codes where code_digest = ? and expires_at > ?",
                     digest, clock.millis()) != 1) {
                 throw invalid();

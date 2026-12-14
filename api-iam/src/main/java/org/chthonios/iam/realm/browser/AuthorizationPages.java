@@ -3,11 +3,14 @@ package org.chthonios.iam.realm.browser;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.chthonios.iam.realm.RealmContext;
-import org.chthonios.iam.realm.oauth.CodeGrant;
 import org.chthonios.iam.realm.oauth.CodeGrant.Request;
+import org.chthonios.iam.realm.oauth.CodeGrant;
+import org.chthonios.iam.realm.user.ProviderAdmission;
+import org.chthonios.iam.realm.user.SourceUnavailableException;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -28,12 +31,15 @@ import static org.chthonios.core.conf.Properties.IAM_API_PATH;
 class AuthorizationPages {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
+    private final ExternalLogin external;
     private final BrowserCookies cookies;
     private final AttemptStore attempts;
     private final SessionStore sessions;
     private final CodeGrant codes;
 
-    AuthorizationPages(BrowserCookies cookies, AttemptStore attempts, SessionStore sessions, CodeGrant codes) {
+    AuthorizationPages(ExternalLogin external, BrowserCookies cookies, AttemptStore attempts,
+                       SessionStore sessions, CodeGrant codes) {
+        this.external = external;
         this.cookies = cookies;
         this.attempts = attempts;
         this.sessions = sessions;
@@ -44,6 +50,12 @@ class AuthorizationPages {
     void page(Model model) {
         model.addAttribute("root", cookies.path());
         model.addAttribute("realmName", RealmContext.current().name());
+    }
+
+    @ExceptionHandler({ProviderAdmission.Denied.class, SourceUnavailableException.class})
+    String failure(RuntimeException error, Model model, HttpServletResponse response) {
+        page(model);
+        return LoginPages.providerFailure(error, model, response);
     }
 
     String resume(String continuation, String handle) {
@@ -63,19 +75,24 @@ class AuthorizationPages {
         }
         var session = sessions.resolve(realm.name(), handle, true);
         model.addAttribute("client", parameters.clientId());
+        if (request.getParameter("switch") != null && session.isPresent()) {
+            return external.choose(model, JSON.writeValueAsString(parameters), true);
+        }
         if (session.isEmpty()) {
-            if (request.getParameter("resume") != null) {
+            if (request.getParameter("resume") != null || request.getParameter("switch") != null) {
                 return invalid(response, model);
             }
-            cookies.bind(request, "/login", JSON.writeValueAsString(parameters));
-            model.addAttribute("remember", cookies.policy(realm).rememberMe());
-            return "iam/login";
+            return external.choose(model, JSON.writeValueAsString(parameters), false);
         }
         String code = issue(parameters, session.get(), false);
         if (code != null) {
             return redirect(response, parameters, code);
         }
-        cookies.bind(request, "/consent", JSON.writeValueAsString(parameters));
+        String continuation = JSON.writeValueAsString(parameters);
+        cookies.bind(request, "/consent", continuation);
+        String state = attempts.save(new AttemptStore.Attempt(realm.name(), "switch", continuation,
+                realm.issuer(), null, null, null, null, handle));
+        model.addAttribute("switchUrl", cookies.path() + "/oauth2/authorize?switch=" + state);
         model.addAttribute("subject", session.get().subject());
         model.addAttribute("resource", parameters.resource());
         model.addAttribute("scopes", new TreeSet<>(parameters.scopes()));
@@ -84,9 +101,12 @@ class AuthorizationPages {
 
     private Request parameters(HttpServletRequest request, String handle) {
         var realm = RealmContext.current();
-        if (request.getParameter("resume") != null && LoginPages.valid(request, "resume")) {
-            return attempts.consume(request.getParameter("resume"), handle)
-                    .filter(a -> "authorization".equals(a.client()) && realm.name().equals(a.realm())
+        boolean switching = request.getParameter("switch") != null;
+        String field = switching ? "switch" : "resume";
+        String purpose = switching ? "switch" : "authorization";
+        if (request.getParameter(field) != null && LoginPages.valid(request, field)) {
+            return attempts.consume(request.getParameter(field), handle)
+                    .filter(a -> purpose.equals(a.client()) && realm.name().equals(a.realm())
                             && realm.issuer().equals(a.issuer()))
                     .map(a -> JSON.readValue(a.target(), Request.class)).orElse(null);
         }

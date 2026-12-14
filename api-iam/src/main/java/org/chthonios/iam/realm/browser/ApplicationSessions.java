@@ -134,7 +134,7 @@ final class ApplicationSessions {
             }
             var parent = sessions.resolveById(realm.name(), reference.parent(), true)
                     .orElseThrow(() -> refused(INVALID_TOKEN));
-            if (realm.users().find(parent.subject()).filter(user -> !user.serviceAccount()).isEmpty()) {
+            if (parent.evidenceId() == null && realm.users().find(parent.subject()).filter(user -> !user.serviceAccount()).isEmpty()) {
                 throw refused(ACCESS_DENIED);
             }
             Set<String> scopes;
