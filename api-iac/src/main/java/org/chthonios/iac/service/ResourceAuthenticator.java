@@ -1,20 +1,19 @@
 package org.chthonios.iac.service;
 
-import tools.jackson.databind.ObjectMapper;
+import org.apache.commons.lang3.ObjectUtils;
+import org.apache.commons.lang3.StringUtils;
+import org.chthonios.core.auth.GroupLookup;
 import org.chthonios.core.lang.InvalidCredentialException;
 import org.chthonios.core.lang.ThreadLocalState;
 import org.chthonios.core.lang.UnauthorisedAccessException;
 import org.chthonios.core.model.auth.AuthenticationDetails;
-import org.chthonios.iac.model.core.Cryptograph;
 import org.chthonios.encryption.service.EncryptionService;
 import org.chthonios.iac.model.rbac.Role;
-import org.apache.commons.lang3.ObjectUtils;
-import org.apache.commons.lang3.StringUtils;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.ObjectMapper;
 
-import java.util.*;
+import java.util.List;
+import java.util.TreeSet;
 
 import static org.chthonios.core.bus.Headers.*;
 
@@ -32,12 +31,11 @@ import static org.chthonios.core.bus.Headers.*;
 @Component
 public class ResourceAuthenticator {
 
-    private final Logger logger = LoggerFactory.getLogger(ResourceAuthenticator.class);
-
     private final ResourceRegistry resourceRegistry;
     private final ResourceLocalCache resourceLocalCache;
     private final EncryptionService encryptionService;
     private final ObjectMapper objectMapper;
+    private final GroupLookup groups;
 
     /**
      * Creates a new {@code ResourceAuthenticator}.
@@ -46,12 +44,15 @@ public class ResourceAuthenticator {
      * @param resourceLocalCache  cache used to look up role bindings, roles, and cryptographs
      * @param encryptionService   service used to digest passphrases for cryptograph verification
      * @param objectMapper        Jackson mapper for deserialising authentication details
+     * @param groups              lookup for memberships needed by matching RoleBindings
      */
-    public ResourceAuthenticator(ResourceRegistry resourceRegistry, ResourceLocalCache resourceLocalCache, EncryptionService encryptionService, ObjectMapper objectMapper) {
+    public ResourceAuthenticator(ResourceRegistry resourceRegistry, ResourceLocalCache resourceLocalCache,
+                                 EncryptionService encryptionService, ObjectMapper objectMapper, GroupLookup groups) {
         this.resourceRegistry = resourceRegistry;
         this.resourceLocalCache = resourceLocalCache;
         this.encryptionService = encryptionService;
         this.objectMapper = objectMapper;
+        this.groups = groups;
     }
 
     /**
@@ -63,134 +64,112 @@ public class ResourceAuthenticator {
      * @param namespace  the target namespace (SQL-normalised)
      * @param name       the resource name
      * @param verb       the operation verb (e.g. {@code get}, {@code create}, {@code delete})
-     * @throws org.chthonios.core.lang.UnauthorisedAccessException if no matching authorised subject is found
+     * @throws UnauthorisedAccessException if a scope is missing or the caller has no matching binding
+     * @throws InvalidCredentialException if a binding needs credentials and none were supplied
+     * @throws org.chthonios.core.lang.ServiceUnavailableException if a required membership check fails
      * @throws Exception if cache loading or passphrase digesting fails
      */
     public void authenticateResource(String apiVersion, String kind, String namespace, String name, String verb) throws Exception {
 
-        // grab the auth, subject and passphrase for authorization
-        var authString = ThreadLocalState.headers.get().get(IAM_AUTH_DETAILS);
-        var auth = StringUtils.isNotEmpty(authString) ? objectMapper.readValue(authString, AuthenticationDetails.class) : null;
-        var subject = ThreadLocalState.headers.get().get(IAM_AUTH_SUBJECT);
-        var passphrase =  ThreadLocalState.headers.get().get(IAM_PASSPHRASE);
-        ThreadLocalState.headers.get().put(IAM_CRYPTOGRAPH,null);
+        var headers = ThreadLocalState.headers.get();
+        String passphrase = headers.get(IAM_PASSPHRASE);
+        headers.put(IAM_CRYPTOGRAPH, null);
+        var caller = requireScope(verb);
 
-        // grab the kind and apiGroup for this resource to match against role rules
-        var apiGroup = apiVersion.substring(0, apiVersion.lastIndexOf("/"));
-
-        // fetch matching role bindings for this resources kind,
-        // -----------------------------------------------------
-        //  How does this account for Global, and namespace scoped??? This is just kind related, not NS
-        var roleBindings = resourceLocalCache.getRoleBindingsForKind(apiVersion, kind);
-
-        // bindings in a parent namespace apply hierarchically.
+        var bindings = resourceLocalCache.getRoleBindingsForKind(apiVersion, kind);
         var parents = resourceLocalCache.getNamespaceParents(namespace);
+        if (bindings.stream().noneMatch(rb -> covers(rb.getMetadata().getNamespace(), namespace, parents))) {
+            return;
+        }
 
-        // if none covers this namespace, no auth is required
-        if (ObjectUtils.isNotEmpty(roleBindings) && roleBindings.stream().anyMatch(
-                rb -> covers(rb.getMetadata().getNamespace(), namespace, parents))) {
-
-            // default allow the verb (operation), unless a rule is matched and auth check fails
-            var ruleMatched = false;
-            for (var roleBinding : roleBindings) {
-                var roleRef = roleBinding.getSpec().getRoleRef();
-
-                if (StringUtils.isEmpty(namespace) || "default".equals(namespace) ||
-                        covers(roleBinding.getMetadata().getNamespace(), namespace, parents)) {
-
-                    // fetch the role bound by its reference (roles in the default namespace are considered "global"
-                    //  -- and operate against ALL namespaces, not just the default.
-                    Role role = null;
-                    if (ObjectUtils.isNotEmpty(roleBinding.getMetadata().getNamespace())) {
-                        role = resourceLocalCache.getRole(roleBinding.getMetadata().getNamespace(), roleRef.getName());
-                    } else {
-                        role = resourceLocalCache.getRole(roleRef.getName());
-                    }
-                    // check this resources apiGroup, kind and name against each role rule
-                    for (var rule : role.getSpec().getRules()) {
-                        for (var ruleResource : rule.getResources()) {
-                            for (var ruleApiGroup : rule.getApiGroups()) {
-                                for (var ruleVerb : rule.getVerbs()) {
-
-                                    // if this resource "matches" a rule (apiGroup, kind, verb and (optionally) name), check the auth for it
-                                    if ("*".equals(ruleApiGroup) || apiGroup.equalsIgnoreCase(ruleApiGroup)) {
-                                        if ("*".equals(ruleResource) || kind.equalsIgnoreCase(resourceRegistry.getCanonicalKind(ruleResource))) {
-                                            if ("*".equals(ruleVerb) || Objects.equals(ruleVerb, verb)) {
-
-                                                if (ObjectUtils.isEmpty(rule.getResourceNames()) || rule.getResourceNames().stream().anyMatch("*"::equalsIgnoreCase) || rule.getResourceNames().stream().anyMatch(name::equalsIgnoreCase)) {
-                                                    // Only fail the auth if the check has matched apiGroup+kind+verb+name (allowing for wildcards)
-                                                    ruleMatched = true;
-
-                                                    // for each subject (user, group or cryptograph) in the rolebinding, auth the matched rule
-                                                    for (var ruleSubject : roleBinding.getSpec().getSubjects()) {
-
-                                                        // if the subject is a cryptograph, then  check the passphrase provided via ThreadLocalState.headers
-                                                        if (ruleSubject.getKind().equalsIgnoreCase("cryptograph")) {
-                                                            Cryptograph cryptograph = null;
-
-                                                            if (ObjectUtils.isNotEmpty(roleBinding.getMetadata().getNamespace())) {
-                                                                cryptograph = resourceLocalCache.getCryptograph(roleBinding.getMetadata().getNamespace(), ruleSubject.getName());
-
-                                                            } else {
-                                                                cryptograph = resourceLocalCache.getCryptograph(ruleSubject.getName());
-                                                            }
-                                                            if (ObjectUtils.isNotEmpty(cryptograph)) {
-                                                                if (cryptograph.getSpec().getKey().equals(
-                                                                        encryptionService.digest(
-                                                                                cryptograph.getSpec().getSalt(),
-                                                                                cryptograph.getSpec().getIterations(),
-                                                                                cryptograph.getSpec().getDigestAlgorithm(),
-                                                                                passphrase
-                                                                        )
-                                                                )) {
-                                                                    String cryptographRef = String.format("%s.%s",cryptograph.getMetadata().getName(),StringUtils.isNotEmpty(cryptograph.getMetadata().getNamespace()) ? cryptograph.getMetadata().getNamespace() : "default");
-                                                                    ThreadLocalState.headers.get().put(IAM_CRYPTOGRAPH,cryptographRef);
-                                                                    return;
-                                                                }
-                                                            }
-                                                        }
-
-                                                        // if the subject is a user, then  check the subject provided via ThreadLocalState.headers
-                                                        if (ruleSubject.getKind().equalsIgnoreCase("user") && StringUtils.isNotEmpty(subject) && ruleSubject.getName().equalsIgnoreCase(subject)) {
-                                                            return;
-                                                        }
-
-                                                        // if the subject is a group, then  check the roles(groups)  provided via ThreadLocalState.headers authdetails
-                                                        if (ruleSubject.getKind().equalsIgnoreCase("group")) {
-                                                            if (ruleSubject.getName().equalsIgnoreCase("system:authenticated") && ObjectUtils.isNotEmpty(auth)){
-                                                                return;
-                                                            }
-                                                            if (ruleSubject.getName().equalsIgnoreCase("system:unauthenticated") && ObjectUtils.isEmpty(auth)){
-                                                                return;
-                                                            }
-                                                            if (ObjectUtils.isNotEmpty(auth) && auth.roles().stream().anyMatch(ruleSubject.getName()::equalsIgnoreCase)){
-                                                                return;
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+        String apiGroup = apiVersion.substring(0, apiVersion.lastIndexOf("/"));
+        var allowedGroups = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        boolean ruleMatched = false;
+        for (var binding : bindings) {
+            String owner = binding.getMetadata().getNamespace();
+            if (StringUtils.isNotEmpty(namespace) && !"default".equals(namespace) && !covers(owner, namespace, parents)) {
+                continue;
             }
-            // no subject was matched, means unauthorised
-            if (ruleMatched) {
-                if (StringUtils.isNotEmpty(subject) || StringUtils.isNotEmpty(passphrase)) {
-                    throw new UnauthorisedAccessException(String.format("Unauthorised operation (%s) on %s/%s %s in namespace %s.", verb,
-                            apiVersion,
-                            kind,
-                            name,
-                            namespace)
-                    );
+            var role = resourceLocalCache.getRole(owner, binding.getSpec().getRoleRef().getName());
+            if (!matches(role, apiGroup, kind, name, verb)) {
+                continue;
+            }
+            ruleMatched = true;
+            for (var subject : binding.getSpec().getSubjects()) {
+                String candidate = subject.getName();
+                if ("Cryptograph".equalsIgnoreCase(subject.getKind())) {
+                    if (matchesPassphrase(owner, candidate, passphrase)) return;
+                } else if ("User".equalsIgnoreCase(subject.getKind())) {
+                    if (caller != null && candidate.equalsIgnoreCase(caller.name())) return;
+                } else if ("Group".equalsIgnoreCase(subject.getKind())) {
+                    if ("system:authenticated".equalsIgnoreCase(candidate)) {
+                        if (caller != null) return;
+                    } else if ("system:unauthenticated".equalsIgnoreCase(candidate)) {
+                        if (caller == null) return;
+                    } else if (caller != null) {
+                        allowedGroups.add(candidate);
+                    }
                 }
-                throw new InvalidCredentialException("No credentials provided.");
             }
         }
+        if (!ruleMatched) return;
+        // Ask IAM only after every chance of a direct match. An unavailable lookup must propagate as a 503.
+        if (!allowedGroups.isEmpty() && groups.groups(caller).stream().anyMatch(allowedGroups::contains)) {
+            return;
+        }
+        if (caller == null && StringUtils.isEmpty(passphrase)) {
+            throw new InvalidCredentialException("No credentials provided.");
+        }
+        throw new UnauthorisedAccessException("Unauthorised operation (%s) on %s/%s %s in namespace %s."
+                .formatted(verb, apiVersion, kind, name, namespace));
+    }
+
+    // Collection and dry-run paths also check the scope when no individual resource reaches a controller.
+    AuthenticationDetails requireScope(String verb) throws UnauthorisedAccessException {
+        String details = ThreadLocalState.headers.get().get(IAM_AUTH_DETAILS);
+        var caller = StringUtils.isEmpty(details) ? null : objectMapper.readValue(details, AuthenticationDetails.class);
+        if (caller != null && !caller.has("iac:write")) {
+            if (!"get".equals(verb) && !"list".equals(verb)) {
+                throw new UnauthorisedAccessException("The operation requires iac:write.");
+            }
+            if (!caller.has("iac:read")) {
+                throw new UnauthorisedAccessException("The operation requires iac:read or iac:write.");
+            }
+        }
+        return caller;
+    }
+
+    private boolean matches(Role role, String apiGroup, String kind, String name, String verb) throws Exception {
+        for (var rule : role.getSpec().getRules()) {
+            if (rule.getApiGroups().stream().noneMatch(group -> "*".equals(group) || apiGroup.equalsIgnoreCase(group))
+                    || !(rule.getVerbs().contains("*") || rule.getVerbs().contains(verb))) {
+                continue;
+            }
+            var names = rule.getResourceNames();
+            if (ObjectUtils.isNotEmpty(names) && !names.contains("*") && names.stream().noneMatch(n -> n.equalsIgnoreCase(name))) {
+                continue;
+            }
+            for (String resource : rule.getResources()) {
+                if ("*".equals(resource) || kind.equalsIgnoreCase(resourceRegistry.getCanonicalKind(resource))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private boolean matchesPassphrase(String namespace, String name, String passphrase) throws Exception {
+        var cryptograph = resourceLocalCache.getCryptograph(namespace, name);
+        if (cryptograph == null) return false;
+        var spec = cryptograph.getSpec();
+        if (!spec.getKey().equals(encryptionService.digest(spec.getSalt(), spec.getIterations(),
+                spec.getDigestAlgorithm(), passphrase))) {
+            return false;
+        }
+        var metadata = cryptograph.getMetadata();
+        ThreadLocalState.headers.get().put(IAM_CRYPTOGRAPH,
+                metadata.getName() + "." + StringUtils.defaultIfEmpty(metadata.getNamespace(), "default"));
+        return true;
     }
 
     /**

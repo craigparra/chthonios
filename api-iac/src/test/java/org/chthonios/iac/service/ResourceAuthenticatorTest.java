@@ -1,64 +1,102 @@
 package org.chthonios.iac.service;
 
+import org.chthonios.core.auth.GroupLookup;
 import org.chthonios.core.lang.InvalidCredentialException;
+import org.chthonios.core.lang.ServiceUnavailableException;
 import org.chthonios.core.lang.ThreadLocalState;
 import org.chthonios.core.lang.UnauthorisedAccessException;
+import org.chthonios.core.model.auth.AuthenticationDetails;
 import org.chthonios.encryption.service.EncryptionService;
+import org.chthonios.iac.model.core.Cryptograph;
+import org.chthonios.iac.model.core.CryptographSpec;
 import org.chthonios.iac.model.core.Namespace;
+import org.chthonios.iac.model.core.Resource;
+import org.chthonios.iac.model.core.ResourceList;
+import org.chthonios.iac.model.core.ResourceListSpec;
+import org.chthonios.iac.model.core.ResourceMetadata;
+import org.chthonios.iac.model.core.ResourceRef;
+import org.chthonios.iac.model.core.ResourceSelectors;
 import org.chthonios.iac.model.rbac.Role;
 import org.chthonios.iac.model.rbac.RoleBinding;
+import org.chthonios.iac.service.controller.ResourceController;
+import org.chthonios.iac.service.controller.RoleBasedAuthenticationController;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.test.util.ReflectionTestUtils;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.dataformat.yaml.YAMLMapper;
 
-import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
-import static org.chthonios.core.bus.Headers.IAM_AUTH_SUBJECT;
+import static org.chthonios.core.bus.Headers.*;
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
- * Which namespaces a role binding protects when it's the only one for its kind. The integration tests can't show
- * this: their {@code super} binding in the default namespace covers every kind everywhere.
+ * Tests scopes, direct matches and group lookups in isolation. Unlike the integration fixtures, the
+ * bindings here leave some namespaces open.
  */
 class ResourceAuthenticatorTest {
 
     private final ObjectMapper yaml = new YAMLMapper();
+    private final ObjectMapper json = new ObjectMapper();
+    private final GroupLookup groups = mock(GroupLookup.class);
+    private final ResourceRepository repository = mock(ResourceRepository.class);
+    private final EncryptionService encryption = mock(EncryptionService.class);
+    private final ResourceRegistry registry = mock(ResourceRegistry.class);
     private ResourceAuthenticator authenticator;
+    private final ResourceServiceTransactions transactions = mock(ResourceServiceTransactions.class);
+    private ResourceService service;
+    private Role role;
+    private RoleBinding reader;
 
     @BeforeEach
     void setUp() throws Exception {
-        var repository = mock(ResourceRepository.class);
         when(repository.queryKindredResources(Namespace.class)).thenReturn(List.of(
                 namespace("root", null), namespace("topic", "root"), namespace("topic-sub", "topic"),
                 namespace("topic-sub-leaf", "topic-sub"), namespace("other", null)));
-        when(repository.queryKindredResources(Role.class)).thenReturn(List.of(yaml.readValue("""
+        role = yaml.readValue("""
                 apiVersion: rbac.chthonios.org/v1
                 kind: Role
                 metadata: {namespace: topic, name: reader}
                 spec:
                   rules:
                     - {apiGroups: [context.chthonios.org], resources: [Statement], verbs: [get, list]}
-                """, Role.class)));
-        when(repository.queryKindredResources(RoleBinding.class)).thenReturn(List.of(yaml.readValue("""
+                """, Role.class);
+        when(repository.queryKindredResources(Role.class)).thenReturn(List.of(role));
+        reader = yaml.readValue("""
                 apiVersion: rbac.chthonios.org/v1
                 kind: RoleBinding
                 metadata: {namespace: topic, name: reader}
                 spec:
                   subjects: [{kind: User, name: bob, apiGroup: rbac.chthonios.org}]
                   roleRef: {kind: Role, name: reader, apiGroup: rbac.chthonios.org}
-                """, RoleBinding.class)));
-        var registry = mock(ResourceRegistry.class);
+                """, RoleBinding.class);
+        when(repository.queryKindredResources(RoleBinding.class)).thenReturn(List.of(reader));
         when(registry.getCanonicalKind(anyString())).thenAnswer(i -> i.getArgument(0));
-        authenticator = new ResourceAuthenticator(registry, new ResourceLocalCache(repository), mock(EncryptionService.class), new ObjectMapper());
+        authenticator = new ResourceAuthenticator(registry, new ResourceLocalCache(repository), encryption, json, groups);
+        service = new ResourceService(registry, repository, json, null, null, authenticator, null, transactions);
+        ReflectionTestUtils.setField(service, "maxRetries", 1);
+        var delegate = mock(ResourceController.class);
+        when(delegate.getApiVersion()).thenReturn("context.chthonios.org/v1");
+        when(delegate.getKind()).thenReturn("Statement");
+        when(registry.getController("context.chthonios.org/v1", "Statement"))
+                .thenReturn(new RoleBasedAuthenticationController(delegate, authenticator));
     }
 
     @AfterEach
@@ -78,10 +116,195 @@ class ResourceAuthenticatorTest {
 
     private void get(String namespace, String subject) throws Exception {
         ThreadLocalState.clear();
-        var headers = new HashMap<String, String>();
-        if (subject != null) headers.put(IAM_AUTH_SUBJECT, subject);
-        ThreadLocalState.headers.set(headers);
-        authenticator.authenticateResource("context.chthonios.org/v1", "Statement", namespace, "x", "get");
+        if (subject != null) signIn("default", subject, "iac:read");
+        check(namespace, "get");
+    }
+
+    private AuthenticationDetails signIn(String realm, String subject, String... scopes) {
+        var auth = new AuthenticationDetails(realm, subject, List.of(), List.of(scopes), null, List.of(), Long.MAX_VALUE);
+        ThreadLocalState.headers.get().put(IAM_AUTH_DETAILS, json.writeValueAsString(auth));
+        ThreadLocalState.headers.get().put(IAM_AUTH_SUBJECT, auth.name());
+        return auth;
+    }
+
+    private void check(String namespace, String verb) throws Exception {
+        authenticator.authenticateResource("context.chthonios.org/v1", "Statement", namespace, "x", verb);
+    }
+
+    private void bind(String kind, String name) {
+        reader.getSpec().setSubjects(List.of(new ResourceRef(kind, name, "rbac.chthonios.org")));
+    }
+
+    private void alsoBindGroups() throws Exception {
+        var groupsFirst = yaml.readValue("""
+                apiVersion: rbac.chthonios.org/v1
+                kind: RoleBinding
+                metadata: {namespace: topic, name: groups}
+                spec:
+                  subjects: [{kind: Group, name: Ops}, {kind: Group, name: Editors}]
+                  roleRef: {kind: Role, name: reader, apiGroup: rbac.chthonios.org}
+                """, RoleBinding.class);
+        when(repository.queryKindredResources(RoleBinding.class)).thenReturn(List.of(groupsFirst, reader));
+    }
+
+    @Test
+    void dryRunsAndMovesStillNeedWriteScope() {
+        signIn("default", "alice", "iac:read");
+        var selectors = ResourceSelectors.emptySet();
+        String version = "context.chthonios.org/v1";
+        assertAll(
+                () -> assertThrows(UnauthorisedAccessException.class,
+                        () -> service.insertOrUpdate(statements().getSpec().getItems().getFirst(), true)),
+                () -> assertThrows(UnauthorisedAccessException.class,
+                        () -> service.patch(version, "topic", "Statement", "x", Map.of(), true)),
+                () -> assertThrows(UnauthorisedAccessException.class,
+                        () -> service.delete(version, "topic", "Statement", "x", true, selectors)),
+                () -> assertThrows(UnauthorisedAccessException.class,
+                        () -> service.move(version, "topic", "Statement", "x", "other", "moved")));
+        verifyNoInteractions(transactions);
+    }
+
+    @Test
+    void annotationAndLabelMapsPreserveAccessFailures() throws Exception {
+        when(transactions.annotate(anyString(), anyString(), anyString(), anyString(), any(), anyBoolean(), any()))
+                .thenThrow(new ServiceUnavailableException());
+        when(transactions.label(anyString(), anyString(), anyString(), anyString(), any(), anyBoolean(), any()))
+                .thenThrow(new UnauthorisedAccessException());
+        var selectors = ResourceSelectors.emptySet();
+        String version = "context.chthonios.org/v1";
+        assertThrows(ServiceUnavailableException.class,
+                () -> service.annotate(version, "topic", "Statement", "x", null, Map.of(), false, selectors));
+        assertThrows(UnauthorisedAccessException.class,
+                () -> service.label(version, "topic", "Statement", "x", null, Map.of(), false, selectors));
+    }
+
+    @Test
+    void anEmptyListStillNeedsReadScope() throws Exception {
+        signIn("default", "alice", "iam:groups");
+        when(repository.queryNamespaceResources("topic", 0, 10))
+                .thenReturn(new ResourceList(null, new ResourceListSpec(List.of())));
+        assertThrows(UnauthorisedAccessException.class,
+                () -> service.listNamespace("topic", ResourceSelectors.emptySet(), 0, 10));
+    }
+
+    @Test
+    void aNamespaceListFiltersOrdinaryDenialsButPropagatesAnOutage() throws Exception {
+        var alice = signIn("default", "alice", "iac:read");
+        bind("Group", "Editors");
+        when(repository.queryNamespaceResources("topic", 0, 10)).thenAnswer(call -> statements());
+        when(groups.groups(alice)).thenReturn(Set.of()).thenThrow(new ServiceUnavailableException());
+        var reply = (ResourceList) service.listNamespace("topic", ResourceSelectors.emptySet(), 0, 10);
+        assertTrue(reply.getSpec().getItems().isEmpty());
+        assertThrows(ServiceUnavailableException.class,
+                () -> service.listNamespace("topic", ResourceSelectors.emptySet(), 0, 10));
+    }
+
+    @Test
+    void anEmptyDeleteCollectionStillNeedsWriteScope() throws Exception {
+        var selectors = ResourceSelectors.emptySet();
+        String version = "context.chthonios.org/v1";
+        when(repository.queryNamespaceResources(version, "Statement", "topic", selectors, 0, 10))
+                .thenReturn(new ResourceList(null, new ResourceListSpec(List.of())));
+        signIn("default", "alice", "iac:read");
+        assertThrows(UnauthorisedAccessException.class,
+                () -> service.deleteCollection(version, "topic", "Statement", selectors, true, 0, 10));
+    }
+
+    @Test
+    void aDeleteCollectionChecksEachItemsKindAndNamespace() throws Exception {
+        var selectors = ResourceSelectors.emptySet();
+        String version = "context.chthonios.org/v1";
+        role.getSpec().getRules().getFirst().setVerbs(List.of("delete-collection"));
+        when(repository.queryNamespaceResources(version, "Statement", "topic", selectors, 0, 10))
+                .thenReturn(statements());
+        signIn("default", "alice", "iac:write");
+        assertThrows(UnauthorisedAccessException.class,
+                () -> service.deleteCollection(version, "topic", "Statement", selectors, true, 0, 10));
+    }
+
+    private ResourceList statements() {
+        var item = new Resource("context.chthonios.org/v1", "Statement", new ResourceMetadata("x", "topic"));
+        return new ResourceList(null, new ResourceListSpec(List.of(item)));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"get", "list"})
+    void readNeedsAReadOrWriteScope(String verb) throws Exception {
+        for (String namespace : List.of("topic", "other")) {
+            signIn("default", "bob", "iam:groups");
+            var refusal = assertThrows(UnauthorisedAccessException.class, () -> check(namespace, verb));
+            assertTrue(refusal.getMessage().contains("iac:read"));
+            signIn("default", "bob", "iac:read");
+            check(namespace, verb);
+            signIn("default", "bob", "iac:write");
+            check(namespace, verb);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"create", "update", "delete", "patch", "publish"})
+    void everyOtherVerbNeedsTheWriteScope(String verb) throws Exception {
+        signIn("default", "bob", "iac:read");
+        var refusal = assertThrows(UnauthorisedAccessException.class, () -> check("other", verb));
+        assertTrue(refusal.getMessage().contains("iac:write"));
+        signIn("default", "bob", "iac:write");
+        check("other", verb);
+    }
+
+    @Test
+    void groupsAreLookedUpOnlyWhenABindingNeedsThem() throws Exception {
+        alsoBindGroups();
+        get("topic", "bob");
+        bind("Group", "system:authenticated");
+        signIn("partners", "bob", "iac:read");
+        check("topic", "list");
+        bind("Group", "system:unauthenticated");
+        var alice = signIn("default", "alice", "iac:write");
+        check("topic", "create");
+        verifyNoInteractions(groups);
+        when(groups.groups(alice)).thenReturn(Set.of("EDITORS"));
+        check("topic", "get");
+        verify(groups).groups(alice);
+    }
+
+    @Test
+    void anOutageRefusesAGroupBindingButNotAUserBinding() throws Exception {
+        alsoBindGroups();
+        var bob = signIn("default", "bob", "iac:read");
+        when(groups.groups(bob)).thenThrow(new ServiceUnavailableException());
+        check("topic", "get");
+        verifyNoInteractions(groups);
+        bind("User", "alice");
+        assertThrows(ServiceUnavailableException.class, () -> check("topic", "get"));
+        verify(groups).groups(bob);
+    }
+
+    @Test
+    void aUserOfAnotherRealmIsNotTheUserOfThatNameHere() throws Exception {
+        signIn("partners", "bob", "iac:read");
+        ThreadLocalState.headers.get().put(IAM_AUTH_SUBJECT, "bob");
+        assertThrows(UnauthorisedAccessException.class, () -> check("topic", "get"));
+        bind("User", "partners:Bob");
+        check("topic", "get");
+        verifyNoInteractions(groups);
+    }
+
+    @Test
+    void anonymousAndPassphraseCallersAreAsBefore() throws Exception {
+        alsoBindGroups();
+        bind("Group", "system:unauthenticated");
+        get("topic", null);
+        bind("Cryptograph", "lock");
+        when(repository.queryKindredResources(Cryptograph.class)).thenReturn(List.of(
+                new Cryptograph(new ResourceMetadata("lock", "topic"), new CryptographSpec("key", null, "salt"))));
+        when(encryption.digest("salt", 1, null, "test")).thenReturn("key");
+        assertThrows(InvalidCredentialException.class, () -> get("topic", null));
+        ThreadLocalState.headers.get().put(IAM_PASSPHRASE, "test");
+        check("topic", "get");
+        assertEquals("lock.topic", ThreadLocalState.headers.get().get(IAM_CRYPTOGRAPH));
+        signIn("default", "alice", "iac:read");
+        check("topic", "get");
+        verifyNoInteractions(groups);
     }
 
     @ParameterizedTest

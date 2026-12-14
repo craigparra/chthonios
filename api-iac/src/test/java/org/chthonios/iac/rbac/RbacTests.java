@@ -1,21 +1,19 @@
 package org.chthonios.iac.rbac;
 
-import tools.jackson.databind.ObjectMapper;
-import tools.jackson.dataformat.yaml.YAMLFactory;
 import org.chthonios.iac.AbstractIacServiceTest;
 import org.chthonios.iac.model.core.Resource;
 import org.chthonios.iac.model.core.ResourceList;
 import org.chthonios.iac.service.ResourceRegistry;
-import org.chthonios.iam.sdk.Iam;
 import org.junit.jupiter.api.Assertions;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.dataformat.yaml.YAMLFactory;
 
 import java.util.Base64;
 
@@ -24,6 +22,11 @@ import static org.chthonios.core.bus.Headers.IAM_TOKEN;
 import static org.springframework.boot.test.context.SpringBootTest.WebEnvironment.MOCK;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+/**
+ * Exercises role and binding changes through the IAC HTTP API.
+ *
+ * @since 1.0.0
+ */
 @SpringBootTest(webEnvironment = MOCK)
 @AutoConfigureMockMvc
 @ActiveProfiles("in-memory")
@@ -31,19 +34,12 @@ public class RbacTests extends AbstractIacServiceTest {
 
     private final MockMvc mvc;
     private final ResourceRegistry resourceRegistry;
-    private final Iam iam;
 
     public RbacTests(@Autowired ObjectMapper objectMapper, @Autowired YAMLFactory yamlFactory, @Autowired MockMvc mvc,
-                     @Autowired ResourceRegistry resourceRegistry, @Autowired Iam iam) {
+                     @Autowired ResourceRegistry resourceRegistry) {
         super(objectMapper, yamlFactory);
         this.mvc = mvc;
         this.resourceRegistry = resourceRegistry;
-        this.iam = iam;
-    }
-
-    @BeforeEach
-    public void setupTokens() throws Exception {
-        super.setup(iam);
     }
 
     @Test
@@ -324,7 +320,7 @@ public class RbacTests extends AbstractIacServiceTest {
         mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(route)
                         .contentType("application/yaml")
-                        .header(IAM_TOKEN, spaceCadetToken)
+                        .header(IAM_TOKEN, token("space cadet", "spacecadetspassword", iacAudience))
                         .accept("application/json"))
                 .andExpect(status().is4xxClientError());
 
@@ -336,7 +332,7 @@ public class RbacTests extends AbstractIacServiceTest {
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();;
 
         mvc.perform(MockMvcRequestBuilders.delete("/namespaces/rbac-test-5/routes/my-route")
-                        .header(IAM_TOKEN, benToken)
+                        .header(IAM_TOKEN, token("ben", "benspassword", iacAudience))
                         .accept("application/json"))
                 .andExpect(status().isOk());
 
@@ -398,7 +394,7 @@ public class RbacTests extends AbstractIacServiceTest {
                 """;
 
         mvc.perform(MockMvcRequestBuilders.get("/namespaces/default/role/rbac-reader")
-                        .header(IAM_TOKEN, spaceCadetToken)
+                        .header(IAM_TOKEN, token("space cadet", "spacecadetspassword", iacAudience))
                         .accept("application/json"))
                 .andExpect(status().isOk());
 
@@ -702,7 +698,7 @@ public class RbacTests extends AbstractIacServiceTest {
         mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(route)
                         .contentType("application/yaml")
-                        .header(IAM_TOKEN, spaceCadetToken)
+                        .header(IAM_TOKEN, token("space cadet", "spacecadetspassword", iacAudience))
                         .accept("application/json"))
                 .andExpect(status().is4xxClientError());
 
@@ -792,14 +788,14 @@ public class RbacTests extends AbstractIacServiceTest {
         mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(route)
                         .contentType("application/yaml")
-                        .header(IAM_TOKEN, spaceCadetToken)
+                        .header(IAM_TOKEN, token("space cadet", "spacecadetspassword", iacAudience))
                         .accept("application/json"))
                 .andExpect(status().is4xxClientError());
 
         mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(route)
                         .contentType("application/yaml")
-                        .header(IAM_TOKEN, bobToken)
+                        .header(IAM_TOKEN, token("bob", "bobspassword", iacAudience))
                         .accept("application/json"))
                 .andExpect(status().isOk());
     }

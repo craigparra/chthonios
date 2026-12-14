@@ -1,29 +1,29 @@
 package org.chthonios.iac.api;
 
-import org.chthonios.core.lang.ThreadLocalState;
-import org.chthonios.core.lang.BadRequestException;
-import org.chthonios.iac.service.ResourceService;
-import org.springframework.beans.factory.annotation.Value;
-import org.chthonios.core.model.RemoteExchange;
-import org.chthonios.core.api.AbstractApi;
-import org.chthonios.iac.model.core.ResourceSelectors;
-import org.chthonios.iac.model.core.ResourceListExpansion;
-import org.chthonios.iac.service.ResourceRegistry;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.apache.commons.lang3.ObjectUtils;
 import org.apache.commons.lang3.StringUtils;
+import org.chthonios.core.api.AbstractApi;
+import org.chthonios.core.lang.BadRequestException;
+import org.chthonios.core.lang.ThreadLocalState;
+import org.chthonios.core.model.RemoteExchange;
+import org.chthonios.iac.model.core.ResourceListExpansion;
+import org.chthonios.iac.model.core.ResourceSelectors;
+import org.chthonios.iac.service.ResourceRegistry;
+import org.chthonios.iac.service.ResourceService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
 import java.util.Map;
-import java.util.UUID;
 import java.util.concurrent.Callable;
 
 import static org.chthonios.core.bus.Headers.*;
 import static org.chthonios.core.conf.Properties.AUDIENCE_IAC;
 import static org.chthonios.core.conf.Properties.DATABASE_QUERY_LIMIT_DEFAULT;
+import static org.chthonios.core.conf.Properties.IAC_BASIC_AUTH;
 
 /**
  * Abstract base class for IAC REST API controllers.
@@ -47,6 +47,15 @@ public class AbstractResourceApi extends AbstractApi {
 
     @Value(DATABASE_QUERY_LIMIT_DEFAULT)
     private int defaultQueryLimit;
+
+    @Value(IAC_BASIC_AUTH)
+    private boolean basicAuth;
+
+    /** Offer a Basic challenge only when the IAC chain accepts Basic credentials. */
+    @Override
+    protected boolean offersBasic() {
+        return basicAuth;
+    }
 
     @Value(AUDIENCE_IAC)
     private String audience;
@@ -86,7 +95,7 @@ public class AbstractResourceApi extends AbstractApi {
     protected Object getResource(HttpServletRequest request, HttpServletResponse response, String apiVersion, String namespace, String kind, String name) throws Exception {
         return withRequestContext(
                 response,
-                getHeaders(request, true, true, false),
+                getHeaders(request),
                 () -> resourceService.get(
                         headerOrDefault(request, IAC_API_VERSION, apiVersion),
                         headerOrDefault(request, IAC_NAMESPACE, namespace),
@@ -140,7 +149,7 @@ public class AbstractResourceApi extends AbstractApi {
     protected Object moveResource(HttpServletRequest request, HttpServletResponse response, String apiVersion, String namespace, String kind, String name, String toNamespace, String toName) throws Exception {
         return withRequestContext(
                 response,
-                getHeaders(request, true, true, false),
+                getHeaders(request),
                 () -> resourceService.move(
                         headerOrDefault(request, IAC_API_VERSION, apiVersion),
                         headerOrDefault(request, IAC_NAMESPACE, namespace),
@@ -180,7 +189,7 @@ public class AbstractResourceApi extends AbstractApi {
     protected Object listResources(HttpServletRequest request, HttpServletResponse response, String apiVersion, String namespace, String kind, String offset, String limit) throws Exception {
         return withRequestContext(
                 response,
-                getHeaders(request, true, true, false),
+                getHeaders(request),
                 () -> resourceService.list(
                         headerOrDefault(request, IAC_API_VERSION, apiVersion),
                         headerOrDefault(request, IAC_NAMESPACE, namespace),
@@ -194,7 +203,7 @@ public class AbstractResourceApi extends AbstractApi {
     protected Object listSubResources(HttpServletRequest request, HttpServletResponse response, String apiVersion, String namespace, String name, String kind, String subkind, String offset, String limit) throws Exception {
         return withRequestContext(
                 response,
-                getHeaders(request, true, true, false),
+                getHeaders(request),
                 () -> resourceService.listResourceChildren(
                         headerOrDefault(request, IAC_API_VERSION, apiVersion),
                         headerOrDefault(request, IAC_NAMESPACE, namespace),
@@ -210,7 +219,7 @@ public class AbstractResourceApi extends AbstractApi {
     protected Object listParentResource(HttpServletRequest request, HttpServletResponse response, String apiVersion, String namespace, String name, String kind) throws Exception {
         return withRequestContext(
                 response,
-                getHeaders(request, true, true, false),
+                getHeaders(request),
                 () -> resourceService.getResourceParent(
                         headerOrDefault(request, IAC_API_VERSION, apiVersion),
                         headerOrDefault(request, IAC_NAMESPACE, namespace),
@@ -224,7 +233,7 @@ public class AbstractResourceApi extends AbstractApi {
     protected Object deleteResource(HttpServletRequest request, HttpServletResponse response, String apiVersion, String namespace, String kind, String name) throws Exception {
         return withRequestContext(
                 response,
-                getHeaders(request, true, true, false),
+                getHeaders(request),
                 () -> resourceService.delete(
                         headerOrDefault(request, IAC_API_VERSION, apiVersion),
                         headerOrDefault(request, IAC_NAMESPACE, namespace),
@@ -254,8 +263,9 @@ public class AbstractResourceApi extends AbstractApi {
             }
             if (result instanceof Map<?, ?> envelope && envelope.get("headers") instanceof Map<?, ?> exchangeHeaders
                     && envelope.get("body") != null) {
-                exchangeHeaders.forEach((key, value) -> response.setHeader(key.toString(), String.valueOf(value)));
-                return envelope.get("body");
+                var reply = new RemoteExchange<>(envelope.get("body"));
+                exchangeHeaders.forEach((key, value) -> reply.getHeaders().put(key.toString(), String.valueOf(value)));
+                return withRequestContext(response, reply).getBody();
             }
             return result;
         });
@@ -272,7 +282,7 @@ public class AbstractResourceApi extends AbstractApi {
         rejectExpansionOnDelete(request);
         return withRequestContext(
                 response,
-                getHeaders(request, true, true, false),
+                getHeaders(request),
                 () -> resourceService.deleteCollection(
                         headerOrDefault(request, IAC_API_VERSION, apiVersion),
                         headerOrDefault(request, IAC_NAMESPACE, namespace),
@@ -286,7 +296,7 @@ public class AbstractResourceApi extends AbstractApi {
     protected Object listNamespaceResources(HttpServletRequest request, HttpServletResponse response, String namespace, String offset, String limit) throws Exception {
         return withRequestContext(
                 response,
-                getHeaders(request, true, true, false),
+                getHeaders(request),
                 () -> resourceService.listNamespace(
                         headerOrDefault(request, IAC_NAMESPACE, namespace),
                         getListSelectors(request, false),
@@ -302,7 +312,7 @@ public class AbstractResourceApi extends AbstractApi {
     protected Object listKindredResources(HttpServletRequest request, HttpServletResponse response, String apiVersion, String kind, String offset, String limit) throws Exception {
         return withRequestContext(
                 response,
-                getHeaders(request, true, true, false),
+                getHeaders(request),
                 () -> resourceService.listKindred(
                         headerOrDefault(request, IAC_API_VERSION, apiVersion),
                         headerOrDefault(request, IAC_KIND, kind),
@@ -319,7 +329,7 @@ public class AbstractResourceApi extends AbstractApi {
     protected Object listKindredResourcesWithName(HttpServletRequest request, HttpServletResponse response, String apiVersion, String kind, String name, String offset, String limit) throws Exception {
         return withRequestContext(
                 response,
-                getHeaders(request, true, true, false),
+                getHeaders(request),
                 () -> resourceService.listKindredResourcesWithName(
                         headerOrDefault(request, IAC_API_VERSION, apiVersion),
                         headerOrDefault(request, IAC_KIND, kind),
@@ -333,7 +343,7 @@ public class AbstractResourceApi extends AbstractApi {
     protected Object listResourceLogs(HttpServletRequest request, HttpServletResponse response, String apiVersion, String namespace, String kind, String name, String start, String end, String from, String to, String offset, String limit) throws Exception {
         return withRequestContext(
                 response,
-                getHeaders(request, true, true, false),
+                getHeaders(request),
                 () -> resourceService.listResourceRevisions(
                         headerOrDefault(request, IAC_API_VERSION, apiVersion),
                         headerOrDefault(request, IAC_NAMESPACE, namespace),
@@ -353,7 +363,7 @@ public class AbstractResourceApi extends AbstractApi {
         rejectExpansionOnDelete(request);
         return withRequestContext(
                 response,
-                getHeaders(request, true, true, false),
+                getHeaders(request),
                 () -> resourceService.deleteNamespace(
                         headerOrDefault(request, IAC_NAMESPACE, namespace),
                         false,
@@ -392,16 +402,16 @@ public class AbstractResourceApi extends AbstractApi {
     }
 
     /**
-     * Collects resource-operation headers, checks any supplied credential and records the effective
+     * Collects the checked caller and resource-operation headers and records the effective
      * dry-run flag.
      *
      * @param request incoming HTTP request
      * @param dryRun whether the operation should run as a dry run
      * @return the message headers for the resource operation
-     * @throws Exception if credential exchange or authorisation fails
+     * @throws Exception if the request headers cannot be read
      */
     private Map<String, String> getOperationHeaders(HttpServletRequest request, boolean dryRun) throws Exception {
-        var headers = getHeaders(request, true, true, false);
+        var headers = getHeaders(request);
         headers.put(IAC_DRY_RUN, String.valueOf(dryRun));
         return headers;
     }

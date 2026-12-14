@@ -129,6 +129,9 @@ public class Properties {
     public static final String HTTP_PARALLEL_QUEUE_SUFFIX = "${chthonios.adapter.http.parallel.queue.suffix:.BATCH}";
 
     public static final String IAC_API_PATH = "${chthonios.service.iac.api.path:}";
+    public static final String IAC_BASIC_AUTH = "${chthonios.service.iac.basic-auth:false}";
+    public static final String IAC_CLIENT_ID = "${chthonios.service.iac.client.id:}";
+    public static final String IAC_CLIENT_SECRET = "${chthonios.service.iac.client.secret:}";
     public static final String IAC_DATASTORE_ITERATIONS = "${chthonios.service.datastore.namespace.iterations.iac:1}";
     public static final String IAC_DATASOURCE_PROPERTIES_PREFIX = "chthonios.service.iac.db";
     public static final String IAC_DATASTORE_SALT = "${chthonios.service.datastore.namespace.salt.iac:changeit}";
@@ -179,6 +182,7 @@ public class Properties {
     public static final String IAC_QUEUE_URI_PRIVILEGED_FWD_IAC = "${chthonios.service.iac.privileged.producer.queue.uri.fwd.iac:jms:queue:PRIVILEGED.QUEUE.SERVICE.IAC.REQ.V1?requestTimeout=60000}";
     public static final String IAC_QUEUE_URI_PRIVILEGED_SDK = "${chthonios.service.iac.privileged.producer.queue.uri.sdk:jms:queue:PRIVILEGED.QUEUE.SERVICE.IAC.REQ.V1?requestTimeout=60000}";
     public static final String IAC_QUEUE_URI_SDK = "${chthonios.service.iac.uri.sdk:jms:queue:INTERNAL.QUEUE.SERVICE.IAC.REQ.V1?requestTimeout=60000}";
+    public static final String IAC_REALMS = "${chthonios.service.iac.realms:default}";
     public static final String IAC_SERVICE_NAME = "${chthonios.service.name.iac:service-iac}";
     public static final String IAC_TOPIC_URI_EVENT = "${chthonios.service.iac.event.topic.uri:jms:topic:PRIVILEGED.TOPIC.SERVICE.IAC.V1.EVENT?concurrentConsumers=1&maxConcurrentConsumers=1}";
 
@@ -191,6 +195,7 @@ public class Properties {
     public static final String IAM_AD_USER_SEARCH_FIELD = "${chthonios.adapter.ldap.user.searchfield:uid}";
     public static final String IAM_API_AUTH_REALM = "${chthonios.service.iam.api.auth.realm:org.chthonios}";
     public static final String IAM_API_PATH = "${chthonios.service.iam.api.path:}";
+    public static final String IAM_BASE_URL = "${chthonios.service.iam.base-url}";
     public static final String IAM_CACHE_NAMESPACE = "${chthonios.service.iam.namespace:chthonios:iam}";
     public static final String IAM_CACHE_NAMESPACE_ITERATIONS = "${chthonios.service.iam.namespace.iterations:1}";
     public static final String IAM_CACHE_NAMESPACE_SALT = "${chthonios.service.iam.namespace.salt:changeit}";

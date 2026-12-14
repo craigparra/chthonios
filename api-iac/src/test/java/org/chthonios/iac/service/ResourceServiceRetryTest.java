@@ -25,6 +25,7 @@ import java.util.Map;
 
 import static org.chthonios.core.conf.Properties.PROFILE_IN_MEMORY;
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.mock;
 
 /**
  * Characterises and locks in the Postgres contention-retry behaviour of {@link ResourceService},
@@ -194,7 +195,7 @@ class ResourceServiceRetryTest {
             }
         };
 
-        ResourceService service = new ResourceService(registry, repository, null, null, null, null, null, null);
+        ResourceService service = new ResourceService(registry, repository, null, null, null, mock(ResourceAuthenticator.class), null, null);
         ReflectionTestUtils.setField(service, "maxRetries", 5);
 
         Resource resource = new Resource("v1", "Kind", new ResourceMetadata("name", "ns"));

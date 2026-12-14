@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Checks that the client whose secret is written in this repository exists only in the development profiles. */
@@ -23,20 +24,24 @@ class DevelopmentClientTest {
     private static final String CLIENTS = "chthonios.service.iam.realms.default.clients";
 
     @ParameterizedTest
-    @ValueSource(strings = {"in-memory", "standalone"})
+    @ValueSource(strings = {"in-memory", "standalone", "compose", "ide-to-compose"})
     void theDevelopmentProfilesHaveIt(String profile) {
         withProfiles(profile, environment -> {
             List<Map<String, String>> clients = clients(environment);
             assertEquals(1, clients.size());
             assertEquals("iac", clients.getFirst().get("id"));
             assertEquals("iam:groups", clients.getFirst().get("scopes"));
-            assertEquals("true", clients.getFirst().get("acts-for-users"));
+            assertFalse(Boolean.parseBoolean(clients.getFirst().get("acts-for-users")));
+            assertEquals("everyone", environment.getProperty("chthonios.service.iam.password-for-token"));
+            assertEquals("true", environment.getProperty("chthonios.service.iac.basic-auth"));
+            assertEquals("iac", environment.getProperty("chthonios.service.iac.client.id"));
+            assertTrue("iac-dev-secret".equals(environment.getProperty("chthonios.service.iac.client.secret")));
             assertTrue(PasswordHashes.matches("iac-dev-secret", clients.getFirst().get("secret")));
         });
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"default", "compose", "ide-to-compose", "docker", "amq", "amq-exclusive-reply-to"})
+    @ValueSource(strings = {"default", "docker", "amq", "amq-exclusive-reply-to"})
     void noOtherProfileHasIt(String profile) {
         withProfiles(profile, environment -> assertTrue(clients(environment).isEmpty()));
     }

@@ -5,6 +5,7 @@ import tools.jackson.databind.ObjectMapper;
 import org.chthonios.core.bus.Headers;
 import org.chthonios.core.lang.BadRequestException;
 import org.chthonios.core.lang.ResourceNotFoundException;
+import org.chthonios.core.lang.ServiceUnavailableException;
 import org.chthonios.core.lang.ThreadLocalState;
 import org.chthonios.core.lang.UnauthorisedAccessException;
 import org.chthonios.iac.model.core.*;
@@ -156,11 +157,8 @@ public class ResourceService {
 
     public Object annotate(String apiVersion, String namespace, String kind, String name, String annotation, Object value, boolean dryRun, ResourceSelectors selectors) throws Exception {
         if (StringUtils.isEmpty(annotation)) {
-            try {
-                return this.annotate(apiVersion, namespace,kind,name, (Map<String,Object>)value,false, new ResourceSelectors());
-            } catch (Exception e) {
-                throw new BadRequestException(String.format("Invalid annotation map: %s",e.getMessage()));
-            }
+            if (!(value instanceof Map<?, ?>)) throw new BadRequestException("Invalid annotation map.");
+            return this.annotate(apiVersion, namespace,kind,name, (Map<String,Object>)value,false, new ResourceSelectors());
         }
         return this.annotate(apiVersion, namespace,kind,name,Map.of(annotation,value),false, new ResourceSelectors());
     }
@@ -231,6 +229,7 @@ public class ResourceService {
      * @throws Exception if the operation fails
      */
     public Resource insertOrUpdate(String apiVersion, String namespace, String kind, String name, String relationship, Resource resource, boolean dryRun) throws Exception {
+        if (dryRun) resourceAuthenticator.requireScope("create");
         return retryOnContention("inserting or updating resource", () -> doInsertOrUpdate(apiVersion, namespace, kind, name, relationship, resource, dryRun));
     }
 
@@ -260,6 +259,8 @@ public class ResourceService {
 
     public Object insertOrUpdate(String apiVersion, String namespace, String kind, String name, String relationship, Object object, boolean dryRun, ResourceSelectors selectors) throws Exception {
         List<Resource> resources = new ArrayList<>();
+        // A batch may be empty or need a namespace before its first resource reaches a controller.
+        resourceAuthenticator.requireScope("create");
         var input = this.resourceRegistry.convertResourceTypes(object);
         var nonNamespaceInputs = input.stream().filter(resource -> !resource.getKind().equalsIgnoreCase("namespace")).toList();
         if (!nonNamespaceInputs.isEmpty()) {
@@ -271,20 +272,12 @@ public class ResourceService {
         return transform(selectors, resourceRepository.toResourceList(resources, resources.size(), 0, resources.size()),"create");
     }
 
-    private void authorize(ResourceList resources, String verb, boolean strict) throws Exception {
+    private void authorize(ResourceList resources, String verb) throws Exception {
+        resourceAuthenticator.requireScope(verb);
         for (Resource resource : resources.getSpec().getItems()) {
-            try {
-                authorize(resource, verb);
-            } catch (Exception e) {
-                if (strict) {
-                    throw e;
-                }
-            }
+            var metadata = resource.getMetadata();
+            authorize(resource.getApiVersion(), metadata.getNamespace(), resource.getKind(), metadata.getName(), verb);
         }
-    }
-
-    private void authorize(Resource resource, String verb) throws Exception {
-        authorize(resource.getApiVersion(), resource.getKind(), Namespace.sqlise(resource.getMetadata().getNamespace()), resource.getMetadata().getName(), verb);
     }
 
     private void authorize(String apiVersion, String namespace, String kind, String name, String verb) throws Exception {
@@ -340,7 +333,7 @@ public class ResourceService {
         resourceRegistry.confirmVerbSupported(apiVersion, ckind, "delete");
         var controller = resourceRegistry.getController(apiVersion, ckind);
         var resources = resourceRepository.queryNamespaceResources(StringUtils.isNotEmpty(apiVersion) ? apiVersion : resourceRegistry.getApiVersion(kind), ckind, Namespace.sqlise(namespace), selectors, offset, limit);
-        authorize(resources, "delete-collection", true);
+        authorize(resources, "delete-collection");
         if (!dryRun) {
             for (Resource resource : resources.getSpec().getItems()) {
                 resourceAuthenticator.authenticateResource(resource.getApiVersion(), resource.getKind(), Namespace.sqlise(resource.getMetadata().getNamespace()), resource.getMetadata().getName(), "delete-collection");
@@ -366,7 +359,7 @@ public class ResourceService {
             throw new UnauthorisedAccessException("The default (empty) namespace cannot be deleted.");
         }
         var resources = resourceRepository.queryNamespaceResources(namespace, offset, limit);
-        authorize(resources, "delete-collection", true);
+        authorize(resources, "delete-collection");
         var namespaceController = resourceRegistry.getController("iac.chthonios.org/v1", "namespace");
         if (!dryRun) {
             for (Resource resource : resources.getSpec().getItems()) {
@@ -393,6 +386,7 @@ public class ResourceService {
     }
 
     public Object delete(String apiVersion, String namespace, String kind, String name, boolean dryRun, ResourceSelectors selectors) throws Exception {
+        if (dryRun) resourceAuthenticator.requireScope("delete");
         return retryOnContention("deleting resource", () -> {
             String ckind = resourceRegistry.getCanonicalKind(kind);
             resourceRegistry.confirmVerbSupported(apiVersion, ckind, "delete");
@@ -489,18 +483,15 @@ public class ResourceService {
 
     public Object label(String apiVersion, String namespace, String kind, String name, String label, Object value, boolean dryRun, ResourceSelectors selectors) throws Exception {
         if (StringUtils.isEmpty(label)) {
-            try {
-                var omap = (Map<String,Object>)value;
-                Map<String,String> sMap =new HashMap<String,String>();
-                for (Map.Entry<String, Object> entry : omap.entrySet()) {
-                    if(entry.getValue() instanceof String){
-                        sMap.put(entry.getKey(), (String) entry.getValue());
-                    }
+            if (!(value instanceof Map<?, ?> labels)) throw new BadRequestException("Invalid label map.");
+            Map<String, String> strings = new HashMap<>();
+            for (var entry : labels.entrySet()) {
+                if (entry.getValue() instanceof String text) {
+                    if (!(entry.getKey() instanceof String key)) throw new BadRequestException("Invalid label map.");
+                    strings.put(key, text);
                 }
-                return this.label(apiVersion, namespace,kind,name, sMap,false, new ResourceSelectors());
-            } catch (Exception e) {
-                throw new BadRequestException(String.format("Invalid label map: %s",e.getMessage()));
             }
+            return this.label(apiVersion, namespace,kind,name, strings,false, new ResourceSelectors());
         }
         return this.label("", namespace,kind,name,Map.of(label, value.toString()),false, new ResourceSelectors());
     }
@@ -644,13 +635,15 @@ public class ResourceService {
                                         Namespace.sqlise(namespace), selectors, offset, limit), ckind,true),"list", ckind);
     }
     private ResourceList list(ResourceList resources, String canonicalKind, boolean strict) throws Exception {
+        // A missing scope refuses the entire request, including empty and cross-namespace lists.
+        resourceAuthenticator.requireScope("list");
         List<Resource> listedResources = new ArrayList<>();
         for (Resource resource : resources.getSpec().getItems()) {
             try {
                 var controller = resourceRegistry.getController(resource.getApiVersion(), resource.getKind());
                 listedResources.add(controller.listResource(resource));
             } catch (Exception e) {
-                if (strict) {
+                if (strict || e instanceof ServiceUnavailableException) {
                     throw e;
                 }
             }
@@ -672,6 +665,8 @@ public class ResourceService {
     }
 
     public Object move(String apiVersion, String namespace, String kind, String name, String toNamespace, String toName) throws Exception {
+        // Moving changes the repository before the destination's update controller runs.
+        resourceAuthenticator.requireScope("move");
         return retryOnContention("moving resource", () -> this.resourceServiceTransactions.move(
                 StringUtils.isNotEmpty(apiVersion) ? apiVersion : this.resourceRegistry.getApiVersion(kind),
                 namespace != null ? namespace : "",
@@ -683,6 +678,7 @@ public class ResourceService {
 
 
     public Resource patch(String apiVersion, String namespace, String kind, String name, Object spec, boolean dryRun) throws Exception {
+        resourceAuthenticator.requireScope("patch");
         String ckind = resourceRegistry.getCanonicalKind(kind);
         resourceRegistry.confirmVerbSupported(apiVersion, ckind, "patch");
         var controller = resourceRegistry.getController(apiVersion, ckind);
