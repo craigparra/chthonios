@@ -223,6 +223,7 @@ class ServiceChainsTest {
         var reply = send("/disabled/open", AUTHORIZATION, BASIC);
         refused(reply, 401, "Bearer");
         UUID.fromString(reply.headers().firstValue(CORRELATION_ID).orElseThrow());
+        refused(send("/disabled/open", IAM_TOKEN, "pat-bob", AUTHORIZATION, BASIC), 401, "Bearer");
     }
 
     @Test

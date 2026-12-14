@@ -1,7 +1,8 @@
 # Service authentication
 
 IAC checks [IAM realm tokens](iam-realms.md) on HTTP requests and bus messages. A token must come from a trusted
-realm, name IAC as an audience and grant a scope for the operation. IAC then checks the resource's RoleBindings.
+realm, name IAC as an audience and grant a scope for the operation. IAC applies
+[RoleBindings](#scopes-and-rolebindings) to resource access.
 
 ## Try it
 
@@ -18,8 +19,10 @@ printf 'Authorization: Bearer %s\n' "$TOKEN" | curl -fsS -H @- "$BASE/iac/kinds/
 ```
 
 A [personal access token](iam-realms.md#personal-access-tokens) (PAT) goes in the same header. On the internal IAC
-queue put just the token in `x-chth-iam-token`. HTTP also accepts that header and gives it precedence over
-`Authorization`. Use only one. Protect the transport and keep credentials out of URLs, logs and command arguments.
+queue put just the token in `x-chth-iam-token`. On HTTP, `x-chth-iam-token` takes precedence over a bearer token
+in `Authorization` and over Basic credentials when Basic sign-in is enabled. When it is disabled, Basic credentials
+give a 401 even with a valid `x-chth-iam-token`. Use only one header. Protect the transport and keep credentials
+out of URLs, logs and command arguments.
 
 ## Configure IAC
 
@@ -63,9 +66,13 @@ a published secret, enable Basic and allow everyone to exchange a password for a
 | `get`, `list` | `iac:read` or `iac:write` |
 | Every other verb, including custom verbs | `iac:write` |
 
-The scope check runs even when no RoleBinding covers the resource or a list is empty. Previews (`dryRun`) need the
-permissions for the operation they preview. A scope alone cannot override a RoleBinding. A request without a token
-still reaches the rules for anonymous callers and Cryptograph passphrases. An invalid token fails the request.
+The scope check runs even when no RoleBinding covers the resource or a list is empty. A scope alone cannot override
+a RoleBinding. A request without a token still reaches the rules for anonymous callers and Cryptograph passphrases.
+An invalid token fails the request.
+
+Write previews (`dryRun`) require `iac:write` on a token. An update preview checks the existing resource's
+RoleBindings. Previews of a new resource, a single-resource delete or a patch skip the controller's RoleBinding
+check. They return only the supplied data, without exposing the stored resource or saving changes.
 
 Use these names in RoleBinding subjects. The prefix prevents a user in another realm inheriting a local user's access.
 
@@ -74,6 +81,11 @@ Use these names in RoleBinding subjects. The prefix prevents a user in another r
 | User | `bob` | `partners:bob` |
 | User for a registered client | `client:builder` | `partners:client:builder` |
 | Group | `Ops` | `partners:Ops` |
+
+Match registered client subjects exactly, including capitals. IAC compares usernames and group names in lowercase
+using the same locale-independent rules as IAM's membership checks. In `default`, IAC ignores group names
+containing `:` because a name like `partners:Ops` identifies a group in another realm. Before upgrading, rename
+any such local group in its source, update its RoleBindings and grants, and replace any PAT limited to the old name.
 
 `system:authenticated` matches authenticated callers from **every trusted realm**. Review those bindings before
 adding a realm. `system:unauthenticated` matches callers without a token. Directory groups inside other groups
@@ -124,7 +136,7 @@ IAC asks the trusted realms in order to introspect it until one confirms it is a
 
 | Check | What happens during an outage | When a change takes effect |
 | --- | --- | --- |
-| JWT | A known key still works for a direct user rule. A required key that cannot be fetched gives 503. | IAC refreshes keys on use after 1 minute and can refresh early for an unknown key ID. It can accept a deleted key for **1 more minute**, or **up to 1 hour from its last successful fetch** if IAM is down. Token expiry still applies. |
+| JWT | A known key still works for a direct user rule. A required key that cannot be fetched gives 503. | IAC refreshes keys on use after 1 minute and can refresh early for an unknown key ID. IAM can publish a deleted key for **about 1 minute**. IAC can accept it for **another minute**, or **up to 1 hour from IAC's last successful fetch** if IAM is down. Token expiry still applies. |
 | PAT | An active result cached by token digest still works until cache or token expiry. A required introspection that cannot complete gives 503. | Revocation can take **1 minute** to reach IAC. |
 | Group | A cached membership still counts. If a binding needs a lookup and it fails, IAC returns 503. Only a confirmed `404 user_not_found` counts as no groups. | With IAM's default 5 minutes and IAC's 1 minute, a lost group can count for **6 minutes**. |
 | Basic | Each request needs IAM. Failure to reach it gives 503. | Each request signs in again. |

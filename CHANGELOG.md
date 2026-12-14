@@ -146,7 +146,7 @@ ends that branch because `boundedObject` is false.
 ### Changed
 
 - IAC checks realm access tokens and PATs over HTTP and the bus. `get` and `list` need `iac:read` or `iac:write`.
-  All other verbs need `iac:write`, even without a RoleBinding. Previews check the operation's permissions.
+  All other verbs need `iac:write`, even without a RoleBinding. Write previews also require this scope on a token.
   Anonymous and passphrase requests still use RoleBindings. See [Service authentication](docs/service-authentication.md).
 - Basic sign-in at IAC and the CLI is off by default. The four development profiles enable it and set IAM's
   `password-for-token` to `everyone`.
@@ -422,7 +422,9 @@ Follow these steps in order for IAM and IAC.
 6. Update [advice and event handlers](docs/service-authentication.md#events-and-custom-advice) that read roles.
    Look up groups only when needed and honour PAT limits. External advice gets an empty limit for restricted PATs.
 7. Review RoleBindings naming parent directory groups before nested membership takes effect. Check
-   `system:authenticated` too if you add trusted realms.
+   `system:authenticated` too if you add trusted realms. Match [client subjects](docs/service-authentication.md#scopes-and-rolebindings)
+   exactly, including capitals. IAC ignores memberships in `default` groups whose names contain `:`. Rename those
+   groups, update RoleBindings and grants, and replace PATs limited to the old names.
 8. **Upgrade IAC instances together.** An old instance refuses group-based access for an event written by a new
    one. New realm tokens fail on old instances and old sessions fail on new ones. IAM adds its database tables
    and columns at startup.

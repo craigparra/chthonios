@@ -1,11 +1,13 @@
 package org.chthonios.iac.service;
 
 import org.chthonios.core.auth.GroupLookup;
+import org.chthonios.core.auth.ServiceToken;
 import org.chthonios.core.lang.InvalidCredentialException;
 import org.chthonios.core.lang.ServiceUnavailableException;
 import org.chthonios.core.lang.ThreadLocalState;
 import org.chthonios.core.lang.UnauthorisedAccessException;
 import org.chthonios.core.model.auth.AuthenticationDetails;
+import org.chthonios.core.sdk.Iam;
 import org.chthonios.encryption.service.EncryptionService;
 import org.chthonios.iac.model.core.Cryptograph;
 import org.chthonios.iac.model.core.CryptographSpec;
@@ -306,6 +308,45 @@ class ResourceAuthenticatorTest {
         bind("User", "partners:Bob");
         check("topic", "get");
         verifyNoInteractions(groups);
+    }
+
+    @Test
+    void aQualifiedGroupOnlyGrantsAccessInItsOwnRealm() throws Exception {
+        var iam = mock(Iam.class);
+        var tokens = mock(ServiceToken.class);
+        when(tokens.get(anyString())).thenReturn("service");
+        var request = Map.of("subject", "bob");
+        when(iam.call("default", "groups", Iam.bearer("service"), request))
+                .thenReturn(new Iam.Reply(200, json.valueToTree(Map.of("subject", "bob", "groups", List.of("partners:Ops")))));
+        when(iam.call("partners", "groups", Iam.bearer("service"), request))
+                .thenReturn(new Iam.Reply(200, json.valueToTree(Map.of("subject", "bob", "groups", List.of("Ops")))));
+        authenticator = new ResourceAuthenticator(registry, new ResourceLocalCache(repository), encryption, json,
+                new GroupLookup(iam, tokens));
+        bind("Group", "partners:Ops");
+        signIn("partners", "bob", "iac:read");
+        check("topic", "get");
+        assertThrows(UnauthorisedAccessException.class, () -> get("topic", "bob"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"default", "partners"})
+    void registeredClientIdsAreCaseSensitive(String realm) throws Exception {
+        bind("User", "default".equals(realm) ? "client:Build" : "partners:client:Build");
+        signIn(realm, "client:Build", "iac:read");
+        check("topic", "get");
+        signIn(realm, "client:build", "iac:read");
+        assertThrows(UnauthorisedAccessException.class, () -> check("topic", "get"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"User", "Group"})
+    void namesUseTheSameLowercaseAsIam(String kind) throws Exception {
+        var alice = signIn("default", "alice", "iac:read");
+        if ("Group".equals(kind)) when(groups.groups(alice)).thenReturn(Set.of("alice"));
+        bind(kind, "ALICE");
+        check("topic", "get");
+        bind(kind, "ALıCE"); // Dotless i stays distinct when lowercased with Locale.ROOT.
+        assertThrows(UnauthorisedAccessException.class, () -> check("topic", "get"));
     }
 
     @Test

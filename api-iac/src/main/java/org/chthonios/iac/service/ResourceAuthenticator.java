@@ -12,8 +12,9 @@ import org.chthonios.iac.model.rbac.Role;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
 
+import java.util.HashSet;
 import java.util.List;
-import java.util.TreeSet;
+import java.util.Locale;
 
 import static org.chthonios.core.bus.Headers.*;
 
@@ -83,7 +84,7 @@ public class ResourceAuthenticator {
         }
 
         String apiGroup = apiVersion.substring(0, apiVersion.lastIndexOf("/"));
-        var allowedGroups = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        var allowedGroups = new HashSet<String>();
         boolean ruleMatched = false;
         for (var binding : bindings) {
             String owner = binding.getMetadata().getNamespace();
@@ -100,21 +101,22 @@ public class ResourceAuthenticator {
                 if ("Cryptograph".equalsIgnoreCase(subject.getKind())) {
                     if (matchesPassphrase(owner, candidate, passphrase)) return;
                 } else if ("User".equalsIgnoreCase(subject.getKind())) {
-                    if (caller != null && candidate.equalsIgnoreCase(caller.name())) return;
+                    if (caller != null && matchesUser(candidate, caller)) return;
                 } else if ("Group".equalsIgnoreCase(subject.getKind())) {
-                    if ("system:authenticated".equalsIgnoreCase(candidate)) {
+                    String group = lower(candidate);
+                    if ("system:authenticated".equals(group)) {
                         if (caller != null) return;
-                    } else if ("system:unauthenticated".equalsIgnoreCase(candidate)) {
+                    } else if ("system:unauthenticated".equals(group)) {
                         if (caller == null) return;
                     } else if (caller != null) {
-                        allowedGroups.add(candidate);
+                        allowedGroups.add(group);
                     }
                 }
             }
         }
         if (!ruleMatched) return;
         // Ask IAM only after every chance of a direct match. An unavailable lookup must propagate as a 503.
-        if (!allowedGroups.isEmpty() && groups.groups(caller).stream().anyMatch(allowedGroups::contains)) {
+        if (!allowedGroups.isEmpty() && groups.groups(caller).stream().anyMatch(group -> allowedGroups.contains(lower(group)))) {
             return;
         }
         if (caller == null && StringUtils.isEmpty(passphrase)) {
@@ -122,6 +124,16 @@ public class ResourceAuthenticator {
         }
         throw new UnauthorisedAccessException("Unauthorised operation (%s) on %s/%s %s in namespace %s."
                 .formatted(verb, apiVersion, kind, name, namespace));
+    }
+
+    private static boolean matchesUser(String candidate, AuthenticationDetails caller) {
+        return caller.subject().startsWith("client:")
+                ? candidate.equals(caller.name())
+                : lower(candidate).equals(lower(caller.name()));
+    }
+
+    private static String lower(String name) {
+        return name.toLowerCase(Locale.ROOT);
     }
 
     // Collection and dry-run paths also check the scope when no individual resource reaches a controller.

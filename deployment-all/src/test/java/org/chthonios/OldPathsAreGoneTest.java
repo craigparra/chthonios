@@ -21,7 +21,10 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.util.TestSocketUtils;
 import org.springframework.web.client.RestClient;
 
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 import static org.chthonios.core.conf.Components.JDBC_TEMPLATE_IAM;
 import static org.chthonios.core.conf.Properties.AUDIENCE_IAC;
@@ -76,7 +79,9 @@ class OldPathsAreGoneTest {
 
     @Test
     void noPropertyNamesTheGateway() throws Exception {
-        var resources = new PathMatchingResourcePatternResolver().getResources("classpath*:*.properties");
+        var resolver = new PathMatchingResourcePatternResolver();
+        var resources = Stream.concat(Stream.of(resolver.getResources("classpath*:*.properties")),
+                Stream.of(resolver.getResources("classpath*:config/*.properties"))).toList();
         boolean foundStandalone = false;
         for (var resource : resources) {
             foundStandalone |= "application-standalone.properties".equals(resource.getFilename());
@@ -93,8 +98,8 @@ class OldPathsAreGoneTest {
                                 @Autowired EncryptionService encryption, @Value(IAM_DIGEST_SALT) String salt,
                                 @Value(IAM_DIGEST_ITERATIONS) int iterations, @Value(AUDIENCE_IAC) String audience)
             throws Exception {
-        String id = UUID.randomUUID().toString();
-        String pat = "pat-" + UUID.randomUUID();
+        String id = encodedUuid();
+        String pat = "pat-" + encodedUuid();
         jdbc.update("insert into tokens (id, subject, name, digest, expires, revoked) values (?,?,?,?,?,?)",
                 id, "chthonios", "old", encryption.digest(salt, iterations, null, pat),
                 System.currentTimeMillis() + 60000, false);
@@ -102,6 +107,10 @@ class OldPathsAreGoneTest {
         jdbc.update("insert into token_roles (id, role) values (?,?)", id, "DG-SUPER");
         assertEquals(401, listNamespaces("pat-unknown"));
         assertEquals(200, listNamespaces(pat));
+    }
+
+    private static String encodedUuid() {
+        return Base64.getEncoder().encodeToString(UUID.randomUUID().toString().getBytes(StandardCharsets.UTF_8));
     }
 
     private int listNamespaces(String pat) {

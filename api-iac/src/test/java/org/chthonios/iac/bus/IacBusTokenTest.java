@@ -218,7 +218,7 @@ class IacBusTokenTest extends AbstractIacServiceTest {
         });
         assertNull(exchange.getException());
         for (String name : List.of(IAM_TOKEN, IAM_AUTHORIZATION, "Authorization", IAM_PASSWORD, IAM_PASSPHRASE,
-                "X-Chth-Iam-Auth-Roles", "X-Chth-Iam-Auth-Other")) {
+                IAM_AUTH_DETAILS, IAM_AUTH_SUBJECT, "X-Chth-Iam-Auth-Roles", "X-Chth-Iam-Auth-Other")) {
             assertTrue(exchange.getMessage().getHeader(name) == null, name);
         }
         assertFalse(ThreadLocalState.headers.get().containsKey(IAM_AUTH_DETAILS));

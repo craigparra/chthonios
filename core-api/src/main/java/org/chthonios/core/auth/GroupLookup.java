@@ -20,8 +20,9 @@ import java.util.concurrent.ExecutionException;
 import java.util.stream.Collectors;
 
 /**
- * Reads group membership as the service. Callers for one user share the full answer for a minute, even when
- * their tokens have different group limits.
+ * Reads group membership as the service. Callers for one user share the same memberships for a minute, even when
+ * their tokens have different group limits. In the default realm, names containing a colon are excluded
+ * because they could match a RoleBinding for another realm.
  *
  * @since 1.0.0
  */
@@ -125,7 +126,10 @@ public class GroupLookup {
             if (!group.isString() || group.stringValue().isBlank()) {
                 throw tokens.unavailable(realm, "groups", reply.status());
             }
-            groups.add(group.stringValue());
+            String name = group.stringValue();
+            if (!"default".equals(realm) || !name.contains(":")) {
+                groups.add(name);
+            }
         }
         return Set.copyOf(groups);
     }

@@ -67,6 +67,14 @@ class GroupLookupTest {
     }
 
     @Test
+    void aDefaultMembershipCannotSupplyARealmPrefix() throws Exception {
+        iam.groups = List.of("Ops", "partners:Ops");
+        assertEquals(Set.of("Ops"), lookup.groups(BOB));
+        assertEquals(Set.of(), lookup.groups(user("default", "Bob", List.of("partners:Ops"))));
+        assertEquals(Set.of("partners:Ops", "partners:partners:Ops"), lookup.groups(user("partners", "Bob", null)));
+    }
+
+    @Test
     void sendsNothingForClientsOrToAnUntrustedRealm() throws Exception {
         assertEquals(Set.of(), lookup.groups(user("partners", "client:viewer", null)));
         assertThrows(ServiceUnavailableException.class, () -> lookup.groups(user("other", "bob", null)));

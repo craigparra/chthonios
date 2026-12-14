@@ -69,7 +69,7 @@ public final class ServiceChains {
                         .authenticationEntryPoint(errors::write)
                         .bearerTokenResolver(request -> {
                             String token = request.getHeader(IAM_TOKEN);
-                            if (token != null ? token.isBlank() : basic == null && isBasic(request)) {
+                            if ((basic == null && isBasic(request)) || (token != null && token.isBlank())) {
                                 throw new InvalidBearerTokenException("Invalid credentials");
                             }
                             return token != null ? token : bearer.resolve(request);
