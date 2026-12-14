@@ -29,7 +29,6 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assertions.fail;
 
 class RealmContextFilterTest {
 
@@ -91,17 +90,12 @@ class RealmContextFilterTest {
     }
 
     @Test
-    void aBodyThatSaysItIsTooLongIsNotRead() throws Exception {
+    void readsAllOfTheLongestBodyAllowed() throws Exception {
         MockHttpServletRequest request = new MockHttpServletRequest("POST", "/realms/default/groups");
         request.setContent(new byte[1 << 20]);
         filter.doFilter(request, response, (in, answer) ->
                 assertEquals(1 << 20, in.getInputStream().readAllBytes().length));
         assertEquals(200, response.getStatus());
-
-        request.setContent(new byte[(1 << 20) + 1]);
-        filter.doFilter(request, response, (in, answer) -> fail("read"));
-        assertEquals(400, response.getStatus());
-        assertTrue(response.getContentAsString().contains("1 MiB"), response.getContentAsString());
     }
 
     @Test

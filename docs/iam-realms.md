@@ -221,7 +221,7 @@ These are under `{base-url}/realms/{realm}`. The operation is the name to use [o
 
 Send client IDs and secrets in a Basic header or in the form. The token, introspect and revoke endpoints refuse a request with a query string, so a secret cannot end up in an access log.
 
-A request body may have up to 1 MiB, over HTTP and over the bus. That is enough for a group with 5,000 members.
+A request body may have up to 1 MiB, over HTTP and over the bus. That is enough for a group with 5,000 members. Over HTTP, a form needs a `Content-Length` header, which `curl` and most clients send, and an upload (`multipart/...`, as `curl -F` sends) is always refused. Both are a 400.
 
 Look up another user's groups as a service:
 

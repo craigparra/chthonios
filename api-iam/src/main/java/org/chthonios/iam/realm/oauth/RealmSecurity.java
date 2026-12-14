@@ -13,6 +13,8 @@ import org.chthonios.iam.realm.pat.PatApi;
 import org.chthonios.iam.realm.pat.PatService;
 import org.chthonios.iam.realm.user.GroupsApi;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.servlet.filter.OrderedHiddenHttpMethodFilter;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
@@ -142,6 +144,22 @@ public class RealmSecurity {
                         .bearerTokenResolver(bearerTokens(forClients))
                         .jwt(jwt -> jwt.authenticationManager(new RealmTokens(keys, pats))));
         return http.build();
+    }
+
+    /**
+     * Checks the body of every request under {@code /realms} before any other filter can read it.
+     *
+     * @param apiPath the path IAM's API is served under, or blank
+     * @return the filter, which only requests under that path reach
+     */
+    @Bean
+    FilterRegistrationBean<RealmBodyFilter> realmBodyFilter(@Value(IAM_API_PATH) String apiPath) {
+        FilterRegistrationBean<RealmBodyFilter> registration = new FilterRegistrationBean<>(new RealmBodyFilter());
+        registration.addUrlPatterns(root(apiPath) + "/*");
+        // Spring's filter for hidden methods is the first that may read a form, and the one for PUT, PATCH and DELETE
+        // reads all of it into memory.
+        registration.setOrder(OrderedHiddenHttpMethodFilter.DEFAULT_ORDER - 1);
+        return registration;
     }
 
     /**
