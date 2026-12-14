@@ -396,6 +396,20 @@ class ContractTest {
     }
 
     @Test
+    void groupsDistinguishAMissingUserFromAMissingRealm() throws Exception {
+        String service = bearer("default", basic("iac", "iac-secret"));
+        Map<String, Object> fields = Map.of("subject", "nobody");
+        for (String realm : List.of("default", "nowhere")) {
+            String error = realm.equals("default") ? "user_not_found" : "not_found";
+            for (Reply reply : List.of(overHttp(realm, GROUPS, service, fields),
+                    bus.call(realm, "groups", service, fields))) {
+                assertEquals(404, reply.status());
+                assertEquals(error, reply.body().get("error").asString());
+            }
+        }
+    }
+
+    @Test
     void aBodyThatDoesNotSayItsLengthIsLimitedToo() throws Exception {
         String head = head();
         try (HttpClient client = HttpClient.newHttpClient()) {

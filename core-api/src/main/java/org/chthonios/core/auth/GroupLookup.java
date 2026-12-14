@@ -110,10 +110,11 @@ public class GroupLookup {
         if (reply.status() == 401) {
             reply = request(realm, subject);
         }
-        if (reply.status() == 404) {
+        JsonNode body = reply.body();
+        // A cached service token can outlive its realm, which also gives a 404.
+        if (reply.status() == 404 && body != null && "user_not_found".equals(body.path("error").stringValue())) {
             return Set.of();
         }
-        JsonNode body = reply.body();
         if (reply.status() != 200 || body == null || !body.path("subject").isString()
                 || !lower(subject).equals(lower(body.get("subject").stringValue())) || !body.path("groups").isArray()) {
             throw tokens.unavailable(realm, "groups", reply.status());

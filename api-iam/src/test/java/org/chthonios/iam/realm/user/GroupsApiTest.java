@@ -147,7 +147,7 @@ class GroupsApiTest {
     @ValueSource(strings = {"nobody", "client:viewer", "client:nobody", "", " ben", "ben ", "b\u0000n", "bob,ben"})
     void anUnknownSubjectIsNotFound(String subject) throws Exception {
         calls.send(get(GROUPS).queryParam("subject", subject).header(HttpHeaders.AUTHORIZATION, "Bearer " + iac()))
-                .refused(404, "not_found");
+                .refused(404, "user_not_found");
     }
 
     @Test
@@ -211,7 +211,7 @@ class GroupsApiTest {
         String token = signed("leaver", IAM, "iam:tokens", Instant.now());
         Reply reply = calls.asBearer(USER_INFO, token).refused(401, "invalid_token");
         assertEquals(List.of("Bearer"), reply.result().getResponse().getHeaders(HttpHeaders.WWW_AUTHENTICATE));
-        calls.asBearer(GROUPS, token).refused(404, "not_found");
+        calls.asBearer(GROUPS, token).refused(404, "user_not_found");
     }
 
     @Test

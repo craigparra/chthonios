@@ -81,7 +81,7 @@ public class GroupsApi {
     private Groups of(String username, Set<String> limit) {
         Realm realm = RealmContext.current();
         RealmUser user = realm.users().find(username)
-                .orElseThrow(() -> OAuthErrors.refused(OAuthErrors.NOT_FOUND));
+                .orElseThrow(() -> OAuthErrors.refused(OAuthErrors.USER_NOT_FOUND));
         Set<String> all = groups.groups(realm, user.username());
         return new Groups(user.username(), (limit == null ? all : GroupService.named(all, limit)).stream()
                 .sorted().toList());

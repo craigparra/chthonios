@@ -232,6 +232,8 @@ SERVICE=$(curl -s -u iac -d grant_type=client_credentials $REALM/oauth2/token | 
 curl -s -H "Authorization: Bearer $SERVICE" "$REALM/groups?subject=chthonios"
 ```
 
+If `groups` returns 404, check the `error` field before using the result. Only `user_not_found` means the user has no groups to count. Any other 404 can mean the realm or endpoint is missing. If access depends on those groups, refuse the request with 503 and leave the result out of the cache.
+
 ### Errors
 
 A refusal is JSON with `error` and `error_description`.
@@ -245,6 +247,7 @@ A refusal is JSON with `error` and `error_description`.
 | 401 | `invalid_client` | Unknown name, wrong secret, or not allowed by `password-for-token` |
 | 401 | `invalid_token` | The token is missing, expired, revoked or from another realm |
 | 403 | `insufficient_scope`, `access_denied` | The token is not for IAM, lacks the scope, or asks for more than it allows. Or a client calls `/tokens`, or a token that acts for a user calls `/tokens` or `/admin` |
+| 404 | `user_not_found` | The realm could not find the user named in a group lookup |
 | 404 | `not_found` | No such realm, endpoint or entry |
 | 409 | `already_exists` | The grant exists, or the settings hold that client |
 | 500 | `server_error` | A fault in IAM. The log has the cause |

@@ -600,7 +600,7 @@ class PatApiTest {
             calls.token("flaky", "dora", "dorapass").refused(401, "invalid_client");
             assertEquals(INACTIVE, introspect("flaky", token));
             calls.asBearer("/realms/flaky/groups", token).refused(401, "invalid_token");
-            calls.asBearer("/realms/flaky/groups?subject=dora", service).refused(404, "not_found");
+            calls.asBearer("/realms/flaky/groups?subject=dora", service).refused(404, "user_not_found");
             calls.form("/realms/flaky/oauth2/token", basic("pat-service", "secret"), "grant_type", EXCHANGE,
                     "subject_token_type", USERNAME, "subject_token", "dora").refused(400, "invalid_grant");
             assertEquals(200, calls.token("flaky", "safe", "safepass").status());

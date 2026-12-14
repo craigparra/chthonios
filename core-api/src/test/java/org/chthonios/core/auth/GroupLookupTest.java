@@ -101,8 +101,24 @@ class GroupLookupTest {
 
     @Test
     void aUserWhoHasGoneHasNoGroups() throws Exception {
-        iam.groupStatus = 404;
+        assertEquals(ALL, lookup.groups(user("default", "alice", null)));
+        iam.groupReply = new Iam.Reply(404, JSON.valueToTree(Map.of("error", "user_not_found")));
         assertEquals(Set.of(), lookup.groups(BOB));
+        assertEquals(1, iam.tokens.get());
+        assertEquals(2, iam.lookups.get());
+    }
+
+    @Test
+    void aCachedServiceTokenDoesNotTurnAMissingRealmIntoAMissingUser() throws Exception {
+        assertEquals(ALL, lookup.groups(user("default", "alice", null)));
+        iam.groupReply = new Iam.Reply(404, JSON.valueToTree(Map.of("error", "not_found")));
+        assertThrows(ServiceUnavailableException.class, () -> lookup.groups(BOB));
+        iam.groupReply = new Iam.Reply(404, null);
+        assertThrows(ServiceUnavailableException.class, () -> lookup.groups(BOB));
+        iam.groupReply = null;
+        assertEquals(ALL, lookup.groups(BOB));
+        assertEquals(1, iam.tokens.get());
+        assertEquals(4, iam.lookups.get());
     }
 
     @Test
@@ -141,7 +157,7 @@ class GroupLookupTest {
     @ValueSource(strings = {"{}", "{\"subject\":\"Bob\"}", "{\"subject\":\"Bob\",\"groups\":[null]}",
             "{\"subject\":\"alice\",\"groups\":[\"Admin\"]}"})
     void malformedOrMisdirectedAnswersAreUnavailable(String json) {
-        iam.badGroups = new Iam.Reply(200, JSON.readTree(json));
+        iam.groupReply = new Iam.Reply(200, JSON.readTree(json));
         assertThrows(ServiceUnavailableException.class, () -> lookup.groups(BOB));
     }
 
@@ -230,7 +246,7 @@ class GroupLookupTest {
         int groupStatus = 200;
         boolean transportFailure;
         List<String> groups = List.of("Ops", "Staff");
-        Reply badGroups;
+        Reply groupReply;
 
         @Override
         public Reply call(String realm, String operation, String authorization, Map<String, ?> parameters)
@@ -257,8 +273,8 @@ class GroupLookupTest {
             if (transportFailure) {
                 throw new IOException("sensitive");
             }
-            if (badGroups != null) {
-                return badGroups;
+            if (groupReply != null) {
+                return groupReply;
             }
             int status = rejections.getAndDecrement() > 0 ? 401 : groupStatus;
             if (status != 200) {

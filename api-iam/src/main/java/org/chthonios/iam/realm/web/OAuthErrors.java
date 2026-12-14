@@ -25,6 +25,8 @@ public final class OAuthErrors {
 
     /** There is no such realm, endpoint or entry. */
     public static final String NOT_FOUND = "not_found";
+    /** The realm knows no such user for a group lookup. */
+    public static final String USER_NOT_FOUND = "user_not_found";
     /** The realm already has what was to be created. */
     public static final String ALREADY_EXISTS = "already_exists";
     /** The audience asked for is not granted (RFC 8707). */
@@ -55,6 +57,7 @@ public final class OAuthErrors {
                     "Something IAM depends on is unavailable. Try again later.")),
             entry(OAuth2ErrorCodes.SERVER_ERROR, new Reply(500, "Something went wrong in IAM.")),
             entry(NOT_FOUND, new Reply(404, "There is no such realm, endpoint or entry.")),
+            entry(USER_NOT_FOUND, new Reply(404, "There is no such user in this realm.")),
             entry(ALREADY_EXISTS, new Reply(409, "The realm already has one, in its database or its settings.")));
 
     private OAuthErrors() {
