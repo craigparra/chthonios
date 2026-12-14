@@ -28,8 +28,11 @@ import javax.naming.directory.Attributes;
 import javax.naming.directory.SearchControls;
 import javax.naming.directory.SearchResult;
 import javax.naming.ldap.LdapName;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -146,13 +149,38 @@ public final class LdapSource implements UserSource {
         if (attribute.equalsIgnoreCase(settings.userField())) {
             throw new ProviderAdmission.Denied();
         }
-        var matches = lookup(new EqualsFilter(attribute, value), null);
+        Filter filter = "objectSid".equalsIgnoreCase(attribute) ? sidFilter(value) : new EqualsFilter(attribute, value);
+        var matches = lookup(filter, null);
         Found found = theOnly(matches).orElseThrow(ProviderAdmission.Denied::new);
         if (found.user().serviceAccount()) {
             throw new ProviderAdmission.Denied();
         }
         return new LdapLink.Match(found.user(), () -> search(template -> settings.activeDirectory()
                 ? groupsInChain(template, found.dn()) : groupsStepByStep(template, found.dn())));
+    }
+
+    // LDAP objectSid is binary. The authority occupies six big-endian bytes, followed
+    // by unsigned little-endian subauthorities. Only escaped bytes enter the filter.
+    private static Filter sidFilter(String value) {
+        if (value == null || !value.matches("S-1-[0-9]{1,15}(-[0-9]{1,10}){1,15}")) {
+            throw new ProviderAdmission.Denied();
+        }
+        String[] parts = value.split("-");
+        long authority = Long.parseLong(parts[2]);
+        if (authority >= (1L << 48)) {
+            throw new ProviderAdmission.Denied();
+        }
+        int count = parts.length - 3;
+        var sid = ByteBuffer.allocate(8 + 4 * count);
+        sid.putLong(authority).put(0, (byte) 1).put(1, (byte) count).order(ByteOrder.LITTLE_ENDIAN);
+        for (int i = 3; i < parts.length; i++) {
+            long subauthority = Long.parseLong(parts[i]);
+            if (subauthority > 0xffff_ffffL) {
+                throw new ProviderAdmission.Denied();
+            }
+            sid.putInt((int) subauthority);
+        }
+        return new HardcodedFilter("(objectSid=" + HexFormat.of().withPrefix("\\").formatHex(sid.array()) + ")");
     }
 
     @Override

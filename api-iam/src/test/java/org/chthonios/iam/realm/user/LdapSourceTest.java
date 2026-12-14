@@ -123,6 +123,28 @@ class LdapSourceTest {
     }
 
     @Test
+    void matchesBinaryActiveDirectorySid() throws Exception {
+        stopDirectory();
+        var schema = Schema.getDefaultStandardSchema().getSchemaEntry().duplicate();
+        schema.addAttribute("attributeTypes", "( 1.2.840.113556.1.4.146 NAME 'objectSid' EQUALITY octetStringMatch "
+                + "SYNTAX 1.3.6.1.4.1.1466.115.121.1.40 SINGLE-VALUE )");
+        startDirectory(new Schema(schema));
+        var person = new Entry("uid=bob," + PEOPLE);
+        person.addAttribute("objectClass", "inetOrgPerson", "extensibleObject");
+        person.addAttribute("cn", "Bob");
+        person.addAttribute("sn", "Example");
+        person.addAttribute("uid", "bob");
+        person.addAttribute("objectSid", new byte[] {1, 5, 0, 0, 0, 0, 0, 5, 21, 0, 0, 0,
+                1, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, (byte) 0xe8, 3, 0, 0});
+        server.add(person);
+        assertEquals("bob", source().match("objectSid", "S-1-5-21-1-2-3-1000").user().username());
+        for (String invalid : List.of("S-1-5-21-1-2-3-1001", "S-1-5-21-1-2-3-4294968296", "S-1-5-*)",
+                "S-1-281474976710661-21-1-2-3-1000")) {
+            assertThrows(ProviderAdmission.Denied.class, () -> source().match("objectSid", invalid), invalid);
+        }
+    }
+
+    @Test
     void marksOnlyTheServiceAccountBase() throws Exception {
         person("uid=bob," + PEOPLE, "bob", "pw");
         person("uid=ann," + ADMINS, "ann", "pw");
