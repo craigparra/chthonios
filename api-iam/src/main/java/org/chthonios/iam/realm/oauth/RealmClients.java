@@ -3,8 +3,10 @@ package org.chthonios.iam.realm.oauth;
 import org.chthonios.iam.realm.RealmContext;
 import org.chthonios.iam.realm.access.RealmClient;
 import org.chthonios.iam.realm.user.RealmUser;
+import org.chthonios.iam.realm.web.OAuthErrors;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.ClientAuthenticationMethod;
+import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClient;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
 import org.springframework.security.oauth2.server.authorization.settings.ClientSettings;
@@ -15,8 +17,8 @@ import java.util.Optional;
 
 /**
  * The current realm's clients as Spring wants them. Spring also needs a client for an account that swaps its password
- * for a token, so one is made up for it. In each, the {@code id} is the subject of the tokens it gets:
- * {@code client:} and the client's ID, or the username. No username contains {@code :}, so the two cannot be confused.
+ * for a token, so one is made up for it. Public registrations have their own prefix. Their IDs never
+ * represent users. No username contains {@code :}, so it cannot be confused with a prefixed ID.
  *
  * @since 1.0.0
  */
@@ -29,12 +31,19 @@ class RealmClients implements RegisteredClientRepository {
     private static final Duration ACTING_TTL = Duration.ofSeconds(10);
 
     private final TokenSettings tokens;
+    private final InteractiveClients interactive;
 
     /**
+     * @param interactive the public registrations
      * @param accessTokenTtl how long an access token lasts
      */
-    RealmClients(Duration accessTokenTtl) {
+    RealmClients(Duration accessTokenTtl, InteractiveClients interactive) {
+        this.interactive = interactive;
         this.tokens = TokenSettings.builder().accessTokenTimeToLive(accessTokenTtl).build();
+    }
+
+    boolean isPublic(String clientId) {
+        return interactive.find(RealmContext.current().name(), clientId).isPresent();
     }
 
     /**
@@ -53,6 +62,10 @@ class RealmClients implements RegisteredClientRepository {
      * @return a client that stands for the user
      */
     RegisteredClient account(RealmUser user) {
+        // The directory may have resolved a case variant or alias to the public ID.
+        if (isPublic(user.username())) {
+            throw OAuthErrors.refused(OAuth2ErrorCodes.INVALID_CLIENT);
+        }
         return client(user.username(), user.username()).build();
     }
 
@@ -93,12 +106,17 @@ class RealmClients implements RegisteredClientRepository {
 
     @Override
     public RegisteredClient findByClientId(String clientId) {
-        return find(clientId).map(this::registered).orElse(null);
+        return interactive.find(RealmContext.current().name(), clientId)
+                .orElseGet(() -> find(clientId).map(this::registered).orElse(null));
     }
 
     /** Answers for accounts too, because introspection asks for the client of any valid token. */
     @Override
     public RegisteredClient findById(String id) {
+        if (id.startsWith(InteractiveClients.PUBLIC_PREFIX)) {
+            return interactive.find(RealmContext.current().name(),
+                    id.substring(InteractiveClients.PUBLIC_PREFIX.length())).orElse(null);
+        }
         return client(id, isClient(id) ? id.substring(CLIENT_PREFIX.length()) : id).build();
     }
 

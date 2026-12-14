@@ -2,7 +2,13 @@ package org.chthonios.iam.realm.admin;
 
 import ch.qos.logback.classic.Level;
 import org.chthonios.encryption.service.EncryptionService;
+import org.chthonios.iam.realm.RealmProperties;
+import org.chthonios.iam.realm.Realms;
+import org.chthonios.iam.realm.ShippedGrants;
+import org.chthonios.iam.realm.access.ApplicationCatalog;
+import org.chthonios.iam.realm.access.TargetPolicy;
 import org.chthonios.iam.realm.oauth.CapturedLog;
+import org.chthonios.iam.realm.oauth.InteractiveClients;
 import org.chthonios.iam.realm.oauth.OAuthCalls;
 import org.chthonios.iam.realm.oauth.OAuthCalls.Reply;
 import org.junit.jupiter.api.AfterEach;
@@ -61,6 +67,7 @@ import static org.chthonios.iam.realm.oauth.OAuthCalls.basic;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
 
@@ -494,6 +501,24 @@ class AdminApiTest {
         }
         overridden();
         assertEquals(List.of(), list("/clients"));
+    }
+
+    @Test
+    void publicClientCannotBeGivenASecret() throws Exception {
+        send("PUT", client("chth-cli"), Map.of("audiences", List.of(), "scopes", List.of()))
+                .refused(409, "already_exists");
+        send("POST", client("chth-cli") + "/secret", null).refused(409, "already_exists");
+        assertEquals(List.of(), list("/clients"));
+    }
+
+    @Test
+    void publicRegistrationDetectsExistingDatabaseClient(@Autowired RealmProperties properties,
+            @Autowired Realms realms, @Autowired ApplicationCatalog catalog, @Autowired ShippedGrants shipped,
+            @Autowired TargetPolicy targets) {
+        jdbc.update("insert into realm_clients (realm, client_id, secret_hash, acts_for_users) "
+                + "values ('staff', 'chth-cli', 'old', false)");
+        assertThrows(IllegalStateException.class,
+                () -> new InteractiveClients(properties, realms, catalog, shipped, targets));
     }
 
     private void overridden() throws Exception {

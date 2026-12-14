@@ -64,6 +64,7 @@ public class RealmSecurity {
      * @param targets    the audience policy for existing tokens
      * @param pats       the checker of personal access tokens
      * @param properties the realm settings, for how long an access token lasts
+     * @param interactive the public clients in each realm
      * @param apiPath    the path IAM's API is served under, or blank
      * @return the chain
      */
@@ -71,7 +72,7 @@ public class RealmSecurity {
     @Order(1)
     SecurityFilterChain realmSecurityFilterChain(HttpSecurity http, Realms realms, RealmKeys keys,
                                                  AccessService access, TargetPolicy targets, PatService pats,
-                                                 RealmProperties properties,
+                                                 RealmProperties properties, InteractiveClients interactive,
                                                  @Value(IAM_API_PATH) String apiPath) {
         String root = root(apiPath);
         AuthorizationServerSettings settings = AuthorizationServerSettings.builder().multipleIssuersAllowed(true)
@@ -93,7 +94,7 @@ public class RealmSecurity {
         AdminApi.ENDPOINTS.forEach((method, paths) ->
                 paths.forEach(path -> endpoints.add(realm.matcher(method, path))));
 
-        RealmClients clients = new RealmClients(properties.accessTokenTtl());
+        RealmClients clients = new RealmClients(properties.accessTokenTtl(), interactive);
         RealmTokens bearers = new RealmTokens(keys, pats, targets);
         StatelessAuthorizations authorizations = new StatelessAuthorizations(bearers, clients, pats);
         JWKSource<SecurityContext> signingKeys = (selector, context) ->

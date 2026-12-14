@@ -1,6 +1,7 @@
 package org.chthonios.iam.realm;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.ConstructorBinding;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 
 import java.time.Duration;
@@ -71,6 +72,7 @@ public record RealmProperties(
      * @param groups           groups held in the file store
      * @param grants           grants held in the file store
      * @param clients          clients held in the file store
+     * @param interactive      public OAuth registrations
      */
     public record RealmSettings(
             List<String> sources,
@@ -79,10 +81,20 @@ public record RealmProperties(
             List<UserSettings> users,
             List<GroupSettings> groups,
             List<GrantSettings> grants,
-            List<ClientSettings> clients) {
+            List<ClientSettings> clients,
+            Interactive interactive) {
+
+        /** Keeps the default interactive settings for realms assembled directly. */
+        public RealmSettings(List<String> sources, String algorithm, PasswordForToken passwordForToken,
+                             List<UserSettings> users, List<GroupSettings> groups, List<GrantSettings> grants,
+                             List<ClientSettings> clients) {
+            this(sources, algorithm, passwordForToken, users, groups, grants, clients, null);
+        }
 
         /** Fills in what a realm leaves out. */
+        @ConstructorBinding
         public RealmSettings {
+            interactive = interactive == null ? Interactive.DEFAULT : interactive;
             sources = sources == null ? DEFAULT_SOURCES : List.copyOf(sources);
             algorithm = algorithm == null ? DEFAULT_ALGORITHM : algorithm;
             users = users == null ? List.of() : List.copyOf(users);
@@ -96,7 +108,45 @@ public record RealmProperties(
          * @return the same settings with other grants
          */
         public RealmSettings withGrants(List<GrantSettings> replacement) {
-            return new RealmSettings(sources, algorithm, passwordForToken, users, groups, replacement, clients);
+            return new RealmSettings(sources, algorithm, passwordForToken, users, groups, replacement, clients, interactive);
+        }
+    }
+
+    /**
+     * @param enabled        whether the realm accepts interactive grants
+     * @param browserEnabled whether to register its built-in application browsers
+     * @param deviceEnabled  whether to register the built-in CLI
+     * @param clients        additional public registrations
+     */
+    public record Interactive(@DefaultValue("true") boolean enabled, @DefaultValue("true") boolean browserEnabled,
+                              @DefaultValue("true") boolean deviceEnabled, List<InteractiveClient> clients) {
+
+        /** Registers both built-ins. */
+        public static final Interactive DEFAULT = new Interactive(true, true, true, List.of());
+
+        /** Copies additional registrations. */
+        public Interactive {
+            clients = clients == null ? List.of() : List.copyOf(clients);
+        }
+    }
+
+    /**
+     * @param id             public client ID
+     * @param grants         allowed OAuth grant type values
+     * @param redirectUris   exact callbacks for authorization codes
+     * @param resources      permitted audiences
+     * @param scopes         maximum scope set
+     * @param requireConsent whether authorization requires approval, always true for devices
+     */
+    public record InteractiveClient(String id, Set<String> grants, Set<String> redirectUris, Set<String> resources,
+                                    Set<String> scopes, @DefaultValue("true") boolean requireConsent) {
+
+        /** Copies the registration and supplies empty sets for omitted fields. */
+        public InteractiveClient {
+            grants = grants == null ? Set.of() : Set.copyOf(grants);
+            redirectUris = redirectUris == null ? Set.of() : Set.copyOf(redirectUris);
+            resources = resources == null ? Set.of() : Set.copyOf(resources);
+            scopes = scopes == null ? Set.of() : Set.copyOf(scopes);
         }
     }
 

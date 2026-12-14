@@ -6,6 +6,7 @@ import org.chthonios.iam.realm.admin.AdminReplies.AdminClient;
 import org.chthonios.iam.realm.admin.AdminReplies.AdminClientSecret;
 import org.chthonios.iam.realm.admin.AdminReplies.Saved;
 import org.chthonios.iam.realm.admin.AdminRequests.ClientRequest;
+import org.chthonios.iam.realm.oauth.InteractiveClients;
 import org.chthonios.iam.realm.user.FileSource;
 import org.chthonios.iam.realm.user.PasswordHashes;
 import org.chthonios.iam.realm.web.Caller;
@@ -42,13 +43,17 @@ class ClientAdmin {
     private final JdbcTemplate jdbc;
     private final AdminChanges changes;
     private final TargetPolicy targets;
+    private final InteractiveClients interactive;
 
     /**
      * @param jdbc    the IAM database
      * @param changes what makes each change
      * @param targets the audience policy
+     * @param interactive the reserved public registrations
      */
-    ClientAdmin(@Qualifier(JDBC_TEMPLATE_IAM) JdbcTemplate jdbc, AdminChanges changes, TargetPolicy targets) {
+    ClientAdmin(@Qualifier(JDBC_TEMPLATE_IAM) JdbcTemplate jdbc, AdminChanges changes, TargetPolicy targets,
+                InteractiveClients interactive) {
+        this.interactive = interactive;
         this.targets = targets;
         this.jdbc = jdbc;
         this.changes = changes;
@@ -133,9 +138,9 @@ class ClientAdmin {
 
     // The file's client is the one that signs in, so a change here would look made and do nothing. Deleting what the
     // database still holds is allowed.
-    private static void requireNotInFile(Realm realm, String clientId) {
-        if (realm.stores().stream().anyMatch(store -> store instanceof FileSource
-                && store.client(clientId).isPresent())) {
+    private void requireNotInFile(Realm realm, String clientId) {
+        if (interactive.find(realm.name(), clientId).isPresent() || realm.stores().stream()
+                .anyMatch(store -> store instanceof FileSource && store.client(clientId).isPresent())) {
             throw OAuthErrors.refused(OAuthErrors.ALREADY_EXISTS, "The realm's settings hold this client and override "
                     + "the database, so it can only be changed there.");
         }

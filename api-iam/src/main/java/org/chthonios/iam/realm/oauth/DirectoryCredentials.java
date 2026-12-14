@@ -70,6 +70,10 @@ class DirectoryCredentials extends AbstractAuthenticationToken {
             if (sent == null) {
                 return null;
             }
+            // Public IDs must never fall through to a same-named account or a late database entry.
+            if (sent.ids().stream().anyMatch(clients::isPublic)) {
+                throw OAuthErrors.refused(OAuth2ErrorCodes.INVALID_CLIENT);
+            }
             Optional<RealmClient> client = sent.ids().stream().map(clients::find).flatMap(Optional::stream)
                     .findFirst();
             if (client.isPresent()) {

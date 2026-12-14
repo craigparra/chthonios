@@ -8,6 +8,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.security.oauth2.core.AuthorizationGrantType;
+import org.springframework.security.oauth2.core.ClientAuthenticationMethod;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.web.servlet.mvc.support.DefaultHandlerExceptionResolver;
@@ -30,13 +32,60 @@ import static org.chthonios.core.conf.Properties.PROFILE_IN_MEMORY;
 import static org.chthonios.iam.realm.oauth.OAuthCalls.basic;
 import static org.chthonios.iam.realm.oauth.OAuthCalls.claims;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Checks the endpoints on a real server, under the path prefix the monolith uses. */
-@SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT, properties = "chthonios.service.iam.api.path=iam")
+@SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT, properties = {
+        "chthonios.service.iam.api.path=iam",
+        "chthonios.service.iam.realms.default.interactive.clients[0].id=third-party",
+        "chthonios.service.iam.realms.default.interactive.clients[0].grants=authorization_code",
+        "chthonios.service.iam.realms.default.interactive.clients[0].redirect-uris=https://example.org/login",
+        "chthonios.service.iam.realms.default.interactive.clients[0].resources=https://compute.example.org",
+        "chthonios.service.iam.realms.default.interactive.clients[0].scopes=iac:read",
+        "chthonios.service.iam.realms.default.interactive.clients[1].id=filebob",
+        "chthonios.service.iam.realms.default.interactive.clients[1].grants=urn:ietf:params:oauth:grant-type:device_code",
+        "chthonios.service.iam.realms.default.interactive.clients[1].resources=https://compute.example.org",
+        "chthonios.service.iam.realms.default.interactive.clients[1].scopes=iac:read",
+        "chthonios.service.iam.realms.staff.interactive.device-enabled=false"
+})
 @ActiveProfiles({PROFILE_IN_MEMORY, "realms"})
 @DirtiesContext
 class RealmSecurityTest {
+
+    @Autowired
+    private InteractiveClients clients;
+
+    @Test
+    void publicDoesNotMeanMissingSecret() throws Exception {
+        var browser = clients.find("default", "iac-browser-compute").orElseThrow();
+        assertTrue(browser.getClientSettings().isRequireProofKey());
+        assertFalse(browser.getClientSettings().isRequireAuthorizationConsent());
+        assertEquals(Set.of("https://compute.example.org/iac/login/callback"), browser.getRedirectUris());
+        assertEquals(Set.of("https://compute.example.org"), InteractiveClients.resources(browser));
+        assertEquals(Set.of(ClientAuthenticationMethod.NONE), browser.getClientAuthenticationMethods());
+        assertEquals(Set.of(AuthorizationGrantType.AUTHORIZATION_CODE), browser.getAuthorizationGrantTypes());
+        assertTrue(clients.requiresConsent("default", "third-party"));
+        assertEquals(Set.of("iac:read"), clients.find("default", "third-party").orElseThrow().getScopes());
+        assertTrue(clients.find("staff", "iac-browser-compute").isEmpty());
+        assertTrue(clients.find("staff", "chth-cli").isEmpty());
+        assertEquals(Set.of(AuthorizationGrantType.DEVICE_CODE, AuthorizationGrantType.REFRESH_TOKEN),
+                clients.find("default", "chth-cli").orElseThrow().getAuthorizationGrantTypes());
+        assertEquals(401, send("/iam/realms/default/oauth2/token", null,
+                "grant_type=client_credentials&client_id=iac").statusCode());
+    }
+
+    @Test
+    void publicClientCannotUseMatchingAccountPassword() throws Exception {
+        String endpoint = "/iam/realms/default/oauth2/";
+        String credentials = basic("filebob", "filepass");
+        assertEquals(401, send(endpoint + "token", credentials, "grant_type=client_credentials").statusCode());
+        assertEquals(401, send(endpoint + "token", basic("FileBob", "filepass"),
+                "grant_type=client_credentials").statusCode());
+        assertEquals(401, send(endpoint + "introspect", credentials, "token=x").statusCode());
+        assertEquals(401, send(endpoint + "token", credentials,
+                "grant_type=urn:ietf:params:oauth:grant-type:token-exchange").statusCode());
+    }
 
     @LocalServerPort
     private int port;

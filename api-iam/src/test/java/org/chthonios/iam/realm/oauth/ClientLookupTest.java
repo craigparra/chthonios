@@ -2,7 +2,16 @@ package org.chthonios.iam.realm.oauth;
 
 import org.chthonios.iam.realm.PasswordForToken;
 import org.chthonios.iam.realm.Realm;
+import org.chthonios.iam.realm.RealmContext;
+import org.chthonios.iam.realm.RealmProperties;
+import org.chthonios.iam.realm.RealmProperties.ApplicationSettings;
+import org.chthonios.iam.realm.RealmProperties.Interactive;
+import org.chthonios.iam.realm.RealmProperties.InteractiveClient;
+import org.chthonios.iam.realm.RealmProperties.RealmSettings;
 import org.chthonios.iam.realm.Realms;
+import org.chthonios.iam.realm.ShippedGrants;
+import org.chthonios.iam.realm.access.ApplicationCatalog;
+import org.chthonios.iam.realm.access.TargetPolicy;
 import org.chthonios.iam.realm.access.Grant;
 import org.chthonios.iam.realm.access.RealmClient;
 import org.chthonios.iam.realm.access.RealmStore;
@@ -22,6 +31,8 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.oauth2.server.authorization.context.AuthorizationServerContextHolder;
+import org.springframework.security.oauth2.server.authorization.settings.AuthorizationServerSettings;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
@@ -29,6 +40,7 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
@@ -41,9 +53,14 @@ import static org.chthonios.iam.realm.oauth.OAuthCalls.IAC;
 import static org.chthonios.iam.realm.oauth.OAuthCalls.basic;
 import static org.chthonios.iam.realm.oauth.OAuthCalls.claims;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Checks what one request asks of a realm's store and user source. */
-@SpringBootTest
+@SpringBootTest(properties = {
+        "chthonios.base-url=http://localhost:8080",
+        "chthonios.service.iam.realms.watched.interactive.enabled=false"
+})
 @AutoConfigureMockMvc
 @ActiveProfiles(PROFILE_IN_MEMORY)
 @Import(ClientLookupTest.Conf.class)
@@ -62,6 +79,52 @@ class ClientLookupTest {
     @Autowired
     private Watched watched;
     private OAuthCalls calls;
+
+    @Autowired
+    private Realms realms;
+    @Autowired
+    private ShippedGrants shipped;
+    @Autowired
+    private TargetPolicy targets;
+
+    @Test
+    void publicRegistrationsCannotClaimMachineIdsOrUseUnsafeRedirects() {
+        for (String id : List.of("robot", "offline")) {
+            assertThrows(IllegalStateException.class, () -> register(id, "https://client.example/login"));
+        }
+        for (String redirect : List.of("http://client.example/login", "https://client.example/*",
+                "https://client.example/login#fragment", "/login")) {
+            assertThrows(IllegalStateException.class, () -> register("other", redirect));
+        }
+        var clients = register("other", "https://client.example/login");
+        assertTrue(clients.find("watched", "other").isPresent());
+        assertTrue(clients.find("watched", "chth-cli").isEmpty());
+    }
+
+    @Test
+    void springLookupByInternalIdKeepsThePublicRegistration() {
+        var clients = new RealmClients(Duration.ofMinutes(30), register("other", "https://client.example/login"));
+        AuthorizationServerContextHolder.setContext(new RealmContext(realms.find("watched").orElseThrow(),
+                AuthorizationServerSettings.builder().build()));
+        try {
+            var client = clients.findByClientId("other");
+            assertEquals(client, clients.findById(client.getId()));
+        } finally {
+            AuthorizationServerContextHolder.resetContext();
+        }
+    }
+
+    private InteractiveClients register(String id, String redirect) {
+        var client = new InteractiveClient(id, Set.of("authorization_code"), Set.of(redirect), Set.of(IAC),
+                Set.of("iac:read"), true);
+        var settings = new RealmSettings(null, null, null, null, null, null, null,
+                new Interactive(true, false, false, List.of(client)));
+        var disabled = new ApplicationSettings(null, null, "offline", Set.of("watched"), false);
+        var properties = new RealmProperties(null, null, null, null, Map.of("watched", settings),
+                Map.of("offline", disabled));
+        return new InteractiveClients(properties, realms, new ApplicationCatalog(properties.applications(),
+                Set.of("watched")), shipped, targets);
+    }
 
     @BeforeEach
     void setUp() {
