@@ -54,6 +54,17 @@ class CliSignInTest {
     }
 
     @Test
+    void loginHelpDescribesDeviceApproval() throws Exception {
+        var response = mvc.perform(command("login", "--help")).andReturn().getResponse();
+        assertEquals(200, response.getStatus());
+        var help = response.getContentAsString();
+        assertTrue(help.contains("device"));
+        assertTrue(help.contains("--context"));
+        assertTrue(help.contains("--file-store"));
+        assertFalse(help.contains("password"));
+    }
+
+    @Test
     void aBearerTokenIsPassedOn() throws Exception {
         when(resources.list(anyMap(), isNull(), isNull(), eq("Namespace"), any())).thenAnswer(call -> {
             Map<String, String> headers = call.getArgument(0);

@@ -3,11 +3,12 @@ import argparse
 from dataclasses import dataclass
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 from urllib.parse import urlsplit
 
-from chth_store import CredentialStore
+from chth_store import CredentialStore, _check
 
 
 def home_dir(env):
@@ -53,8 +54,14 @@ class Context:
 
     def remember(self, account, file_store):
         self.key(account)
-        _update(self.home, lambda data: data["references"].update(
-            {self.binding: [account, file_store]}))
+
+        def save(data):
+            data["references"][self.binding] = [account, file_store]
+            if self.name == "default":
+                # Never silently resume a pre-login automation identity after logout.
+                data["interactive_default"] = True
+
+        _update(self.home, save)
 
     def forget(self):
         _update(self.home, lambda data: data["references"].pop(self.binding, None))
@@ -142,3 +149,41 @@ def command(home, argv, env):
             data["current"] = name
 
     _update(home, change)
+
+
+def automation(context):
+    """Read the legacy single bearer only for an unsigned default context."""
+    if context.name != "default" or context.account:
+        return None
+    explicit = os.environ.get("X_CHTH_CREDENTIAL_FILE")
+    name = explicit or "credential"
+    files = CredentialStore(context.home, True)
+    data = _load(files)
+    if not explicit and data.get("interactive_default"):
+        return None
+    if Path(name).name != name:
+        raise ValueError("Invalid automation filename")
+    path = context.home / name
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        if explicit:
+            raise
+        return None
+    _check(path, info)
+    with os.fdopen(files._open(path, os.O_RDONLY), "rb") as f:
+        token = f.read().rstrip(b"\r\n")
+    if not re.fullmatch(rb"[A-Za-z0-9._~+/-]+=*", token):
+        raise ValueError("Invalid automation credential")
+    # Serialize first use across different targets as their grant locks are independent.
+    with files.locked("contexts"):
+        data = _load(files)
+        bindings = data.setdefault("automation", {})
+        if name not in bindings:
+            bindings[name] = context.binding
+            files.replace("contexts", json.dumps(data).encode())
+        if bindings[name] != context.binding:
+            if explicit:
+                raise ValueError("Automation target changed")
+            return None
+    return token
