@@ -211,7 +211,7 @@ public class Properties {
     public static final String IAM_QUEUE_ID_TRUSTED = "${chthonios.service.iam.queue.id:IAM - Trusted}";
     public static final String IAM_QUEUE_URI = "${chthonios.service.iam.queue.uri:jms:queue:INTERNAL.QUEUE.SERVICE.IAM.REQ.V1}";
     public static final String IAM_QUEUE_URI_FWD = "${chthonios.service.iam.queue.uri.fwd:jms:queue:INTERNAL.QUEUE.SERVICE.IAM.REQ.V1}";
-    public static final String IAM_QUEUE_URI_REALMS = "${chthonios.service.iam.queue.realms.uri:jms:queue:INTERNAL.QUEUE.SERVICE.IAM.REALMS.REQ.V1}";
+    public static final String IAM_QUEUE_URI_REALMS = "${chthonios.service.iam.queue.realms.uri:jms:queue:INTERNAL.QUEUE.SERVICE.IAM.REALMS.REQ.V1?explicitQosEnabled=true&replyToDeliveryPersistent=false}";
     public static final String IAM_QUEUE_URI_REALMS_SDK = "${chthonios.service.iam.queue.realms.uri.sdk:jms:queue:INTERNAL.QUEUE.SERVICE.IAM.REALMS.REQ.V1}";
     public static final String IAM_QUEUE_URI_SDK = "${chthonios.service.iam.queue.uri.sdk:jms:queue:INTERNAL.QUEUE.SERVICE.IAM.REQ.V1}";
     public static final String IAM_QUEUE_URI_SECURE = "${chthonios.service.iam.queue.secure.uri:jms:queue:INTERNAL.QUEUE.SERVICE.IAM.REQ.V1.SECURE}";

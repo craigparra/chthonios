@@ -21,19 +21,22 @@ import java.util.TreeMap;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 /**
- * Keeps a response in memory. As with a server's, nothing changes once it is committed, so a failure after that cannot
- * pass for an answer. Where a server would show its error page, the body is the JSON of every other refusal. What
- * Spring does not need throws {@link UnsupportedOperationException}.
+ * Keeps a response in memory. As with a server's, its status and headers do not change once it is committed, so a
+ * failure after that cannot pass for an answer, and what is written after an error is ignored. Where a server would show
+ * its error page, the body is the JSON of every other refusal. What Spring does not need throws
+ * {@link UnsupportedOperationException}.
  *
  * @since 1.0.0
  */
 final class InMemoryResponse implements HttpServletResponse {
 
     private final ByteArrayOutputStream body = new ByteArrayOutputStream();
-    private final PrintWriter writer = new PrintWriter(new OutputStreamWriter(body, UTF_8));
+    private final ServletOutputStream out = new Out();
+    private final PrintWriter writer = new PrintWriter(new OutputStreamWriter(out, UTF_8));
     private final Map<String, List<String>> headers = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
     private int status = SC_OK;
     private boolean committed;
+    private boolean ended;
 
     /**
      * @return what was written, which is empty when there is no body
@@ -65,7 +68,9 @@ final class InMemoryResponse implements HttpServletResponse {
     public void sendError(int status) throws IOException {
         resetBuffer();
         OAuthErrors.write(this, status);
+        writer.flush();
         committed = true;
+        ended = true;
     }
 
     @Override
@@ -151,27 +156,7 @@ final class InMemoryResponse implements HttpServletResponse {
 
     @Override
     public ServletOutputStream getOutputStream() {
-        return new ServletOutputStream() {
-            @Override
-            public void write(int b) {
-                body.write(b);
-            }
-
-            @Override
-            public void write(byte[] bytes, int offset, int length) {
-                body.write(bytes, offset, length);
-            }
-
-            @Override
-            public boolean isReady() {
-                return true;
-            }
-
-            @Override
-            public void setWriteListener(WriteListener listener) {
-                throw new UnsupportedOperationException();
-            }
-        };
+        return out;
     }
 
     @Override
@@ -255,5 +240,32 @@ final class InMemoryResponse implements HttpServletResponse {
     @Override
     public void addDateHeader(String name, long date) {
         throw new UnsupportedOperationException();
+    }
+
+    private final class Out extends ServletOutputStream {
+
+        @Override
+        public void write(int b) {
+            if (!ended) {
+                body.write(b);
+            }
+        }
+
+        @Override
+        public void write(byte[] bytes, int offset, int length) {
+            if (!ended) {
+                body.write(bytes, offset, length);
+            }
+        }
+
+        @Override
+        public boolean isReady() {
+            return true;
+        }
+
+        @Override
+        public void setWriteListener(WriteListener listener) {
+            throw new UnsupportedOperationException();
+        }
     }
 }

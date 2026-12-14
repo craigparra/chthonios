@@ -40,11 +40,14 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 import static org.chthonios.core.bus.Headers.CORRELATION_ID;
 import static org.chthonios.core.bus.Headers.IAM_AUTHORIZATION;
@@ -159,6 +162,7 @@ class InMemoryRequestTest {
             assertNull(SecurityContextHolder.getContext().getAuthentication());
             assertNull(AuthorizationServerContextHolder.getContext());
             assertSame(in, ((ServletRequestAttributes) RequestContextHolder.getRequestAttributes()).getRequest());
+            assertEquals(Map.of(CORRELATION_ID, "outer"), ThreadLocalState.headers.get());
             SecurityContextHolder.setContext(new SecurityContextImpl(new TestingAuthenticationToken("inner", "x")));
             LocaleContextHolder.setLocale(Locale.JAPANESE);
             AuthorizationServerContextHolder.setContext(new OtherIssuer("https://inner.example.org"));
@@ -181,7 +185,8 @@ class InMemoryRequestTest {
                 assertEquals(Map.of(CORRELATION_ID, "outer", "other", "kept"), ThreadLocalState.headers.get());
             }
             assertTrue(faults.at(Level.ERROR).getFirst()
-                    .startsWith("Answered 500 to userinfo: java.lang.StackOverflow"));
+                    .startsWith("Answered 500 to userinfo in realm default, " + CORRELATION_ID
+                            + " c-1: java.lang.StackOverflow"));
             assertFalse(faults.all().toString().contains("on purpose"));
         }
     }
@@ -294,5 +299,51 @@ class InMemoryRequestTest {
         assertEquals(404, response.getStatus());
         assertThrows(IllegalStateException.class, response::resetBuffer);
         assertThrows(IllegalStateException.class, () -> response.sendError(500));
+
+        String sent = response.body();
+        response.getWriter().write("late");
+        response.getOutputStream().write('!');
+        response.getOutputStream().write("late".getBytes(StandardCharsets.UTF_8));
+        response.flushBuffer();
+        assertEquals(sent, response.body());
+    }
+
+    @Test
+    void aFlushedResponseCanStillBeAddedTo() throws Exception {
+        InMemoryResponse response = new InMemoryResponse();
+        response.getWriter().write("a");
+        response.flushBuffer();
+        response.getWriter().write("b");
+        response.getOutputStream().write('c');
+        assertEquals(Set.of('a', 'b', 'c'), response.body().chars().mapToObj(c -> (char) c)
+                .collect(Collectors.toSet()));
+    }
+
+    @Test
+    void aCorrelationIdCannotBreakTheLogLine() {
+        Exchange exchange = new DefaultExchange(camel);
+        exchange.getMessage().setHeader(CORRELATION_ID, "c'\nAnswered 200\u2028x");
+        exchange.getMessage().setHeader(IAM_OPERATION, "jwks");
+        try (AllLogs logs = new AllLogs()) {
+            broken((in, out, next) -> {
+                throw new IllegalStateException();
+            }).process(exchange);
+            String said = logs.text();
+            assertEquals(2, said.split("c\\\\u0027\\\\u000aAnswered 200\\\\u2028x", -1).length - 1, said);
+            assertFalse(said.contains("\nAnswered 200"), said);
+        }
+    }
+
+    @Test
+    void aMessageMayHaveOneMebibyte() {
+        String padded = "{}" + " ".repeat((1 << 20) - 2);
+        assertEquals(200, send("default", "jwks", null, padded).status());
+        String accents = "{\"colour\":\"" + "é".repeat(600_000) + "\"}";
+        for (String body : List.of(padded + " ", accents, "x".repeat(1 << 21))) {
+            Reply reply = send("default", "jwks", null, body);
+            assertEquals(400, reply.status());
+            assertEquals("invalid_request", reply.body().get("error").asString());
+            assertTrue(reply.body().get("error_description").asString().contains("1 MiB"), reply.body()::toString);
+        }
     }
 }

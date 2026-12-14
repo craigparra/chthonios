@@ -1,7 +1,15 @@
 package org.chthonios.iam.realm.bus;
 
+import jakarta.jms.ConnectionFactory;
+import jakarta.jms.DeliveryMode;
+import jakarta.jms.MapMessage;
+import jakarta.jms.Message;
+import jakarta.jms.Session;
+import org.apache.camel.CamelContext;
 import org.apache.camel.Exchange;
 import org.apache.camel.ProducerTemplate;
+import org.apache.camel.builder.RouteBuilder;
+import org.apache.camel.component.jms.DefaultJmsKeyFormatStrategy;
 import org.chthonios.iam.conf.SwitchableSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -12,6 +20,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.jms.core.JmsTemplate;
+import org.springframework.jms.core.MessageCreator;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.web.client.RestClient;
@@ -19,10 +29,12 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.stream.Collectors;
 
 import static org.chthonios.core.bus.Headers.CLUSTER_PASSPHRASE;
@@ -31,6 +43,7 @@ import static org.chthonios.core.bus.Headers.IAM_AUTHORIZATION;
 import static org.chthonios.core.bus.Headers.IAM_OPERATION;
 import static org.chthonios.core.bus.Headers.IAM_REALM;
 import static org.chthonios.core.bus.Headers.IAM_STATUS;
+import static org.chthonios.core.conf.Properties.IAM_QUEUE_URI_REALMS;
 import static org.chthonios.core.conf.Properties.IAM_QUEUE_URI_REALMS_SDK;
 import static org.chthonios.core.conf.Properties.PROFILE_IN_MEMORY;
 import static org.chthonios.iam.realm.oauth.OAuthCalls.IAC;
@@ -69,8 +82,14 @@ class RealmRoutesTest {
     private ProducerTemplate producer;
     @Autowired
     private SwitchableSource switchable;
+    @Autowired
+    private CamelContext camel;
+    @Autowired
+    private ConnectionFactory connections;
     @Value(IAM_QUEUE_URI_REALMS_SDK)
     private String queue;
+    @Value(IAM_QUEUE_URI_REALMS)
+    private String consumed;
     @Value("${local.server.port}")
     private int port;
 
@@ -102,6 +121,10 @@ class RealmRoutesTest {
         return send(headers, body);
     }
 
+    private Reply admin(String operation, String authorization, String body) {
+        return send(Map.of(IAM_OPERATION, operation, IAM_REALM, "staff", IAM_AUTHORIZATION, authorization), body);
+    }
+
     private String bob() {
         return "Bearer " + send("token", basic("bob", "bobspassword"), SIGN_IN).body().get("access_token").asString();
     }
@@ -113,6 +136,65 @@ class RealmRoutesTest {
         Reply made = send(Map.of(IAM_OPERATION, "jwks"), null);
         assertEquals(200, made.status());
         assertNotNull(made.headers().get(CORRELATION_ID));
+    }
+
+    /** A broker writes a persistent message to its disk, and a reply may hold a token or a secret. */
+    @Test
+    void theBrokerDoesNotStoreAReply() {
+        Exchange reply = producer.request(queue, request -> {
+            request.getMessage().setHeader(IAM_OPERATION, "jwks");
+            request.getMessage().setBody("{}");
+        });
+        assertEquals("200", reply.getMessage().getHeader(IAM_STATUS));
+        assertEquals(DeliveryMode.NON_PERSISTENT, reply.getMessage().getHeader("JMSDeliveryMode"));
+    }
+
+    /** {@link RealmMessageApi} sends a peer's message to the address the consumer reads, options included. */
+    @Test
+    void aRequestToTheConsumersAddressIsSentAsTheSdkSendsIt() throws Exception {
+        List<Map<String, Object>> received = new CopyOnWriteArrayList<>();
+        String name = "INTERNAL.QUEUE.SERVICE.IAM.REALMS.REQ.V1";
+        assertTrue(queue.contains(name) && consumed.contains(name));
+        camel.addRoutes(new RouteBuilder() {
+            @Override
+            public void configure() {
+                from("jms:queue:TEST.REALMS").id("sent").process(exchange ->
+                        received.add(new HashMap<>(exchange.getMessage().getHeaders()))).setBody(constant("{}"));
+            }
+        });
+        for (String uri : List.of(queue, consumed)) {
+            assertNull(producer.request(uri.replace(name, "TEST.REALMS"), request ->
+                    request.getMessage().setBody("{}")).getException());
+        }
+        assertEquals(2, received.size());
+        for (Map<String, Object> request : received) {
+            assertEquals(DeliveryMode.PERSISTENT, request.get("JMSDeliveryMode"));
+            assertEquals(4, request.get("JMSPriority"));
+            long life = (long) request.get("JMSExpiration") - (long) request.get("JMSTimestamp");
+            assertEquals(20_000, life, 1_000);
+        }
+    }
+
+    @Test
+    void aMessageThatHoldsNoTextIsA400() throws Exception {
+        JmsTemplate jms = new JmsTemplate(connections);
+        jms.setReceiveTimeout(20_000);
+        for (MessageCreator creator : List.<MessageCreator>of(session -> session.createObjectMessage("{}"),
+                session -> session.createObjectMessage(new ArrayList<>(List.of("x"))),
+                Session::createMapMessage, session -> {
+                    MapMessage map = session.createMapMessage();
+                    map.setString("subject", "bob");
+                    return map;
+                })) {
+            Message reply = jms.sendAndReceive("INTERNAL.QUEUE.SERVICE.IAM.REALMS.REQ.V1", session -> {
+                Message message = creator.createMessage(session);
+                message.setStringProperty(new DefaultJmsKeyFormatStrategy().encodeKey(IAM_OPERATION), "jwks");
+                return message;
+            });
+            assertNotNull(reply);
+            assertEquals("400", reply.getStringProperty(new DefaultJmsKeyFormatStrategy().encodeKey(IAM_STATUS)));
+            assertEquals("invalid_request", JSON.readTree(reply.getBody(String.class)).get("error").asString());
+        }
     }
 
     @Test
@@ -172,12 +254,17 @@ class RealmRoutesTest {
 
     @Test
     void aRouteThatFailsRepliesWithA500() {
-        Map<String, Object> headers = Map.of(IAM_OPERATION, "jwks", CORRELATION_ID, 5, IAM_AUTHORIZATION, "Basic x");
-        try (AllLogs logs = new AllLogs()) {
-            Reply reply = send(headers, "{\"password\":\"hunter2\"}");
-            reply.refused(500, "server_error");
-            assertEquals(Set.of(IAM_STATUS, CORRELATION_ID), reply.headers().keySet());
-            assertFalse(logs.text().contains("hunter2"), logs.text());
+        for (String realm : List.of("staff", "hunter2/\nx")) {
+            Map<String, Object> headers = Map.of(IAM_OPERATION, "jwks", CORRELATION_ID, 5, IAM_AUTHORIZATION,
+                    "Basic x", IAM_REALM, realm);
+            try (AllLogs logs = new AllLogs()) {
+                Reply reply = send(headers, "{\"password\":\"hunter2\"}");
+                reply.refused(500, "server_error");
+                assertEquals(Set.of(IAM_STATUS, CORRELATION_ID), reply.headers().keySet());
+                assertFalse(logs.text().contains("hunter2"), logs.text());
+                assertTrue(logs.text().contains("ERROR Answered 500 to jwks in realm "
+                        + (realm.equals("staff") ? realm : "(not valid)") + ", " + CORRELATION_ID + " 5: "), logs.text());
+            }
         }
     }
 
@@ -203,6 +290,16 @@ class RealmRoutesTest {
             Reply client = send(Map.of(IAM_OPERATION, "token"), "{\"grant_type\":\"client_credentials\","
                     + "\"client_id\":\"viewer\",\"client_secret\":\"viewer-secret\"}");
             String issued = client.body().get("access_token").asString();
+            String head = "Bearer " + send(Map.of(IAM_OPERATION, "token", IAM_REALM, "staff", IAM_AUTHORIZATION,
+                    basic("head", "filepass")), SIGN_IN).body().get("access_token").asString();
+            assertEquals(201, admin("admin.users.put", head,
+                    "{\"username\":\"secretive\",\"password\":\"correct horse\"}").status());
+            assertEquals(201, admin("admin.clients.put", head, "{\"clientId\":\"secretive\",\"audiences\":[\"" + IAC
+                    + "\"],\"scopes\":[\"iac:read\"]}").status());
+            Reply secret = admin("admin.clients.secret", head, "{\"clientId\":\"secretive\"}");
+            String made = secret.body().get("secret").asString();
+            assertEquals(204, admin("admin.users.delete", head, "{\"username\":\"secretive\"}").status());
+            assertEquals(204, admin("admin.clients.delete", head, "{\"clientId\":\"secretive\"}").status());
             List<Reply> refusals = List.of(
                     send("introspect", basic("viewer", "wrong-secret"), "{\"token\":\"" + pat + "\"}"),
                     send("no-such", bob, "{\"password\":\"hunter2\"}"),
@@ -216,12 +313,12 @@ class RealmRoutesTest {
             assertTrue(said.contains("RealmRoutes"), said);
             assertTrue(said.contains("tokens.issue") && said.contains("201") && said.contains("c-1"), said);
             String sentBack = refusals.stream().map(Reply::toString).collect(Collectors.joining());
-            for (String secret : List.of(password.substring(6), "bobspassword", bob.substring(7), pat,
+            for (String hidden : List.of("correct horse", made, head.substring(7), password.substring(6), "bobspassword", bob.substring(7), pat,
                     "viewer-secret", issued, "wrong-secret", basic("viewer", "wrong-secret").substring(6),
                     "hunter2")) {
-                assertFalse(said.contains(secret), () -> said.lines().filter(line -> line.contains(secret))
+                assertFalse(said.contains(hidden), () -> said.lines().filter(line -> line.contains(hidden))
                         .collect(Collectors.joining("\n")));
-                assertFalse(sentBack.contains(secret), sentBack);
+                assertFalse(sentBack.contains(hidden), sentBack);
             }
         }
     }

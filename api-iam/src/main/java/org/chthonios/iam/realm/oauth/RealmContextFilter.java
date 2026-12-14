@@ -12,6 +12,7 @@ import org.chthonios.iam.realm.Realms;
 import org.chthonios.iam.realm.user.SourceUnavailableException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
 import org.springframework.security.oauth2.server.authorization.context.AuthorizationServerContext;
 import org.springframework.security.oauth2.server.authorization.context.AuthorizationServerContextHolder;
@@ -63,6 +64,12 @@ class RealmContextFilter extends OncePerRequestFilter {
             OAuthErrors.write(response, OAuthErrors.refused(OAuthErrors.NOT_FOUND));
             return;
         }
+        try {
+            LimitedBody.require(request.getContentLengthLong());
+        } catch (OAuth2AuthenticationException e) {
+            OAuthErrors.write(response, e);
+            return;
+        }
         if (!readable(request, realm.get())) {
             OAuthErrors.write(response, OAuthErrors.refused(OAuth2ErrorCodes.INVALID_REQUEST));
             return;
@@ -71,7 +78,7 @@ class RealmContextFilter extends OncePerRequestFilter {
         AuthorizationServerContext previous = AuthorizationServerContextHolder.getContext();
         AuthorizationServerContextHolder.setContext(new RealmContext(realm.get(), settings));
         try {
-            chain.doFilter(request, new JsonErrors(response));
+            chain.doFilter(new LimitedBody(request), new JsonErrors(response));
         } catch (ServletException | RuntimeException | Error e) {
             if (e instanceof VirtualMachineError || response.isCommitted()) {
                 throw e;

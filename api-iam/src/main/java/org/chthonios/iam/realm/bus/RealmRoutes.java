@@ -5,6 +5,8 @@ import org.apache.camel.Message;
 import org.apache.camel.Processor;
 import org.apache.camel.builder.RouteBuilder;
 import org.apache.camel.support.DefaultMessage;
+import org.chthonios.iam.realm.oauth.LimitedBody;
+import org.chthonios.iam.realm.oauth.LogText;
 import org.chthonios.iam.realm.oauth.OAuthErrors;
 import org.chthonios.iam.realm.oauth.RealmSecurity;
 import org.slf4j.Logger;
@@ -24,6 +26,8 @@ import tools.jackson.databind.node.ObjectNode;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -83,13 +87,17 @@ public class RealmRoutes extends RouteBuilder implements Processor {
         this.uri = uri;
     }
 
-    /** Defines the one route, which replies to every message even when the route itself fails. */
+    /**
+     * Defines the one route, which replies to every message even when the route itself fails. Camel does not keep a copy
+     * of the body, because it would read it before the route runs, and one it cannot read would get no reply.
+     */
     @Override
     public void configure() {
         onException(Throwable.class).handled(true).process(this::failed);
 
         from(uri)
                 .id(id)
+                .noStreamCaching()
                 .description("Chthonios IAM Service - Realms")
                 .process(CORRELATION_PROCESSOR)
                 .process(this);
@@ -103,14 +111,14 @@ public class RealmRoutes extends RouteBuilder implements Processor {
     @Override
     public void process(Exchange exchange) {
         Message message = exchange.getMessage();
-        RealmOperation operation = RealmOperation.find(text(message, IAM_OPERATION)).orElse(null);
-        String realm = message.getHeader(IAM_REALM) == null ? DEFAULT_REALM : text(message, IAM_REALM);
+        RealmOperation operation = operation(message);
+        String realm = realm(message);
         try {
             reply(exchange, operation, realm, answer(message, operation, realm));
         } catch (Throwable e) {
             // An Error too: otherwise the caller waits until it times out.
-            fault(operation, e);
-            reply(exchange, operation, realm, refusal(OAuth2ErrorCodes.SERVER_ERROR));
+            fault(exchange, operation, e);
+            reply(exchange, operation, realm, refusal(OAuthErrors.refused(OAuth2ErrorCodes.SERVER_ERROR)));
         }
     }
 
@@ -123,20 +131,22 @@ public class RealmRoutes extends RouteBuilder implements Processor {
             request = InMemoryRequest.of(root, realm, operation, text(message, IAM_AUTHORIZATION), fields(message),
                     dispatcher.servletContext());
         } catch (OAuth2AuthenticationException e) {
-            return refusal(e.getError().getErrorCode());
+            return refusal(e);
         }
         return dispatcher.send(request);
     }
 
     private static ObjectNode fields(Message message) {
-        Object body = message.getBody();
+        Object body = body(message);
+        LimitedBody.require(body instanceof String text ? text.getBytes(StandardCharsets.UTF_8).length
+                : ((byte[]) body).length);
         JsonNode fields;
         try {
             if (body instanceof String text) {
                 fields = text.isEmpty() ? JSON.createObjectNode() : JSON.readTree(text);
             } else {
-                byte[] bytes = body == null ? new byte[0] : message.getBody(byte[].class);
-                fields = bytes == null ? null : bytes.length == 0 ? JSON.createObjectNode() : JSON.readTree(bytes);
+                byte[] bytes = (byte[]) body;
+                fields = bytes.length == 0 ? JSON.createObjectNode() : JSON.readTree(bytes);
             }
         } catch (JacksonException e) {
             throw OAuthErrors.refused(OAuth2ErrorCodes.INVALID_REQUEST);
@@ -147,15 +157,52 @@ public class RealmRoutes extends RouteBuilder implements Processor {
         throw OAuthErrors.refused(OAuth2ErrorCodes.INVALID_REQUEST);
     }
 
+    /** Returns the body as text or bytes. JMS also has messages that hold a map or a Java object. */
+    private static Object body(Message message) {
+        Object body;
+        try {
+            body = switch (message.getBody()) {
+                case null -> "";
+                case String text -> text;
+                case Map<?, ?> map -> null;
+                default -> message.getBody(byte[].class);
+            };
+        } catch (RuntimeException e) {
+            // Camel reads the body only when asked, and refuses a Java object then.
+            body = null;
+        }
+        if (body == null) {
+            throw OAuthErrors.refused(OAuth2ErrorCodes.INVALID_REQUEST);
+        }
+        return body;
+    }
+
+    private static RealmOperation operation(Message message) {
+        return RealmOperation.find(text(message, IAM_OPERATION)).orElse(null);
+    }
+
+    private static String realm(Message message) {
+        return message.getHeader(IAM_REALM) == null ? DEFAULT_REALM : text(message, IAM_REALM);
+    }
+
+    private static String correlationId(Message message) {
+        String id = text(message, CORRELATION_ID);
+        if (id == null) {
+            id = UUID.randomUUID().toString();
+            message.setHeader(CORRELATION_ID, id);
+        }
+        return id;
+    }
+
     // Camel's own conversion would quote a value it cannot convert.
     private static String text(Message message, String header) {
         return Objects.toString(message.getHeader(header), null);
     }
 
-    private static InMemoryResponse refusal(String code) {
+    private static InMemoryResponse refusal(OAuth2AuthenticationException refused) {
         InMemoryResponse response = new InMemoryResponse();
         try {
-            OAuthErrors.write(response, OAuthErrors.refused(code));
+            OAuthErrors.write(response, refused);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
@@ -163,23 +210,22 @@ public class RealmRoutes extends RouteBuilder implements Processor {
     }
 
     private void failed(Exchange exchange) {
-        fault(null, exchange.getProperty(Exchange.EXCEPTION_CAUGHT, Throwable.class));
-        reply(exchange, null, null, refusal(OAuth2ErrorCodes.SERVER_ERROR));
+        RealmOperation operation = operation(exchange.getMessage());
+        fault(exchange, operation, exchange.getProperty(Exchange.EXCEPTION_CAUGHT, Throwable.class));
+        reply(exchange, operation, realm(exchange.getMessage()),
+                refusal(OAuthErrors.refused(OAuth2ErrorCodes.SERVER_ERROR)));
     }
 
     // Camel sends a message's headers back, so the reply is a new message rather than the request with a new body.
     private static void reply(Exchange exchange, RealmOperation operation, String realm, InMemoryResponse response) {
-        String correlationId = text(exchange.getMessage(), CORRELATION_ID);
-        if (correlationId == null) {
-            correlationId = UUID.randomUUID().toString();
-        }
+        String correlationId = correlationId(exchange.getMessage());
         Message reply = new DefaultMessage(exchange);
         reply.setHeader(IAM_STATUS, String.valueOf(response.getStatus()));
         reply.setHeader(CORRELATION_ID, correlationId);
         reply.setBody(response.body());
         exchange.setMessage(reply);
         LOG.debug("Answered {} to {} in realm {}, {} {}", response.getStatus(), name(operation),
-                InMemoryRequest.isRealm(realm) ? realm : "(not valid)", CORRELATION_ID, correlationId);
+                name(realm), CORRELATION_ID, LogText.printable(correlationId));
     }
 
     // What was sent instead of an operation or a realm may be anything, also a secret.
@@ -187,9 +233,15 @@ public class RealmRoutes extends RouteBuilder implements Processor {
         return operation == null ? "(no such operation)" : operation.operation;
     }
 
+    private static String name(String realm) {
+        return InMemoryRequest.isRealm(realm) ? realm : "(not valid)";
+    }
+
     // The messages of these exceptions are left out, because they may quote the request.
-    private static void fault(RealmOperation operation, Throwable fault) {
-        LOG.error("Answered {} to {}: {}", HttpStatus.INTERNAL_SERVER_ERROR.value(), name(operation),
+    private static void fault(Exchange exchange, RealmOperation operation, Throwable fault) {
+        Message message = exchange.getMessage();
+        LOG.error("Answered {} to {} in realm {}, {} {}: {}", HttpStatus.INTERNAL_SERVER_ERROR.value(),
+                name(operation), name(realm(message)), CORRELATION_ID, LogText.printable(correlationId(message)),
                 Stream.iterate(fault, Objects::nonNull, Throwable::getCause).limit(MAX_CAUSES)
                         .map(cause -> cause.getClass().getName() + Stream.of(cause.getStackTrace())
                                 .map(frame -> "\n\tat " + frame).collect(Collectors.joining()))

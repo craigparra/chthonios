@@ -40,6 +40,13 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 
+import java.io.ByteArrayInputStream;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpRequest.BodyPublishers;
+import java.net.http.HttpResponse;
+import java.net.http.HttpResponse.BodyHandlers;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -50,6 +57,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 import static org.chthonios.core.conf.Components.JDBC_TEMPLATE_IAM;
@@ -157,6 +165,10 @@ class ContractTest {
 
     private static Case asBob(String name, int status, String operation, String http, Map<String, Object> fields) {
         return new Case(name, status, "default", operation, http, ContractTest::bob, fields, test -> null);
+    }
+
+    private static List<String> members(String name) {
+        return IntStream.range(0, 5_000).mapToObj(i -> name + i).toList();
     }
 
     private static Lazy<?> admin(String http, Map<String, Object> fields) {
@@ -319,6 +331,19 @@ class ContractTest {
                         Map.of("clientId", "ops")).after(ops),
 
                 staff("replaced", 204, "admin.keys.rotate", "POST /admin/keys/rotate query", Map.of())));
+        cases.add(staff("5,000 members", 201, "admin.groups.put", PUT_GROUP,
+                Map.of("name", "team", "members", members("first.last@subsidiary.example.org "))));
+        // Written as escapes, these would take more than a request may have.
+        cases.add(staff("5,000 members with other letters", 201, "admin.groups.put", PUT_GROUP,
+                Map.of("name", "team", "members", members("日本".repeat(20)))));
+        cases.add(staff("a body over 1 MiB", 400, "admin.groups.put", PUT_GROUP,
+                Map.of("name", "team", "members", members("x".repeat(240)))));
+        cases.add(asBob("a body over 1 MiB", 400, "tokens.issue", ISSUE,
+                Map.of("name", "x".repeat(1 << 20), "audience", List.of(IAC))));
+        cases.add(as(null, "a body over 1 MiB, and no token", 400, "tokens.issue", ISSUE,
+                Map.of("name", "x".repeat(1 << 20), "audience", List.of(IAC))));
+        cases.add(as(BOB, "a form over 1 MiB", 400, "token", TOKEN,
+                Map.of("grant_type", "client_credentials", "colour", "x".repeat(1 << 20))));
         for (String name : List.of("Ann Lee", "Zoë", "日本 太郎", "a+b", "who?", "c#", "a&b=c", "100,5$!*'()@", "😀")) {
             Map<String, Object> fields = Map.of("name", name, "members", List.of(name));
             cases.add(staff("named " + name, 201, "admin.groups.put", PUT_GROUP, fields));
@@ -355,6 +380,23 @@ class ContractTest {
         }
         if (c.status() == 204) {
             assertNull(overBus.body());
+        }
+    }
+
+    @Test
+    void aBodyThatDoesNotSayItsLengthIsLimitedToo() throws Exception {
+        String head = head();
+        try (HttpClient client = HttpClient.newHttpClient()) {
+            for (int length : new int[]{1 << 20, (1 << 20) + 1}) {
+                byte[] body = ("{\"members\":[]}" + " ".repeat(length - 14)).getBytes(StandardCharsets.UTF_8);
+                HttpResponse<String> reply = client.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port
+                                + "/realms/staff/admin/groups/team")).header(HttpHeaders.AUTHORIZATION, head)
+                        .header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
+                        .PUT(BodyPublishers.ofInputStream(() -> new ByteArrayInputStream(body))).build(),
+                        BodyHandlers.ofString());
+                assertEquals(length > 1 << 20 ? 400 : 201, reply.statusCode(), reply.body());
+                assertEquals(length > 1 << 20, reply.body().contains("1 MiB"), reply.body());
+            }
         }
     }
 

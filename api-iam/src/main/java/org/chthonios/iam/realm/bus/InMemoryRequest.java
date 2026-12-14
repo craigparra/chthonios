@@ -20,7 +20,6 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
 import org.springframework.web.util.UriUtils;
-import tools.jackson.core.json.JsonWriteFeature;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -62,8 +61,8 @@ final class InMemoryRequest implements HttpServletRequest {
 
     private static final Pattern REALM = Pattern.compile("[a-z0-9-]+");
     private static final Pattern PATH_FIELD = Pattern.compile("\\{(\\w+)}");
-    // Text that is not valid Unicode can only be written as an escape.
-    private static final JsonMapper JSON = JsonMapper.builder().enable(JsonWriteFeature.ESCAPE_NON_ASCII).build();
+    private static final Pattern HALF_A_PAIR = Pattern.compile("\\p{Cs}");
+    private static final JsonMapper JSON = JsonMapper.builder().build();
 
     private final String method;
     private final String uri;
@@ -139,7 +138,7 @@ final class InMemoryRequest implements HttpServletRequest {
                 query = parameters.isEmpty() ? null : query(parameters);
             }
             case JSON -> {
-                body = JSON.writeValueAsBytes(rest);
+                body = json(rest);
                 headers.put(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE);
             }
         }
@@ -153,6 +152,13 @@ final class InMemoryRequest implements HttpServletRequest {
      */
     static boolean isRealm(String name) {
         return name != null && REALM.matcher(name).matches();
+    }
+
+    // Text that is not valid Unicode can only be written as an escape. Nothing else is escaped that need not be, so the
+    // body does not get longer than the message's.
+    private static byte[] json(ObjectNode fields) {
+        return HALF_A_PAIR.matcher(JSON.writeValueAsString(fields)).replaceAll(half ->
+                "\\\\u%04x".formatted((int) half.group().charAt(0))).getBytes(UTF_8);
     }
 
     private static Map<String, String[]> parameters(ObjectNode fields) {

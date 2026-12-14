@@ -22,7 +22,10 @@ import org.springframework.web.servlet.DispatcherServlet;
 import java.io.IOException;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Supplier;
+
+import static org.chthonios.core.bus.Headers.CORRELATION_ID;
 
 /**
  * Runs a request through the application's own security chain and controllers on the current thread. The thread may
@@ -75,6 +78,8 @@ class RealmDispatcher {
         try {
             SecurityContextHolder.clearContext();
             AuthorizationServerContextHolder.resetContext();
+            // The correlation ID is the message's own, for what the request calls in turn.
+            ThreadLocalState.headers.get().keySet().retainAll(Set.of(CORRELATION_ID));
             // The server's request context filter does this before the security chain.
             LocaleContextHolder.setLocale(request.getLocale());
             ServletRequestAttributes own = new ServletRequestAttributes(request, response);
