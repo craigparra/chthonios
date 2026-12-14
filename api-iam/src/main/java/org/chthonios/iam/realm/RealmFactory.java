@@ -4,7 +4,9 @@ import org.chthonios.iam.realm.RealmProperties.RealmSettings;
 import org.chthonios.iam.realm.access.RealmStore;
 import org.chthonios.iam.realm.access.TargetPolicy;
 import org.chthonios.iam.realm.user.DbSource;
+import org.chthonios.iam.realm.user.ExternalGroups;
 import org.chthonios.iam.realm.user.FileSource;
+import org.chthonios.iam.realm.user.LdapLink;
 import org.chthonios.iam.realm.user.UserChain;
 import org.chthonios.iam.realm.user.UserSource;
 import org.chthonios.iam.realm.user.UserSourceFactory;
@@ -12,6 +14,7 @@ import org.chthonios.iam.realm.user.UserSourceFactory;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -59,6 +62,54 @@ final class RealmFactory {
                 }
             }
         });
+    }
+
+    static void validateProviders(RealmProperties properties, String[] profiles) {
+        var development = Set.of("in-memory", "standalone", "compose", "ide-to-compose");
+        boolean local = profiles.length > 0 && development.containsAll(List.of(profiles));
+        properties.realms().forEach((realm, settings) -> {
+            Set<String> issuers = new HashSet<>();
+            settings.providers().forEach((key, provider) -> {
+                if (!provider.enabled()) {
+                    return;
+                }
+                String path = PREFIX + ".realms." + realm + ".providers." + key;
+                if (!key.matches("[A-Za-z0-9_-]+") || !endpoint(provider.issuerUri(), local)
+                        || !issuers.add(provider.issuerUri().toString()) || blank(provider.clientId())
+                        || provider.groupsFrom() == null) {
+                    throw new IllegalStateException(path + ": invalid registration or duplicate issuer");
+                }
+                var admission = provider.admission();
+                if (admission == null ? !local : admission.allowAll() != admission.allowedGroups().isEmpty()
+                        || !admission.allowedGroups().stream().allMatch(ExternalGroups::valid)) {
+                    throw new IllegalStateException(path + ".admission: configure allow-all or allowed-groups");
+                }
+                if (provider.ldap() != null && !LdapLink.valid(provider.ldap())
+                        || provider.groupsFrom() == RealmProperties.GroupsFrom.LDAP && provider.ldap() == null) {
+                    throw new IllegalStateException(path + ".ldap: supply a stable mapping");
+                }
+                var graph = provider.graph();
+                if (provider.groupsFrom() == RealmProperties.GroupsFrom.GRAPH && (graph == null
+                        || !endpoint(graph.baseUri(), local) || !endpoint(graph.tokenUri(), local)
+                        || blank(graph.clientId()) || blank(graph.clientSecret()) || blank(graph.scope()))) {
+                    throw new IllegalStateException(path + ".graph: invalid application settings");
+                }
+                var ttl = provider.claimTtl() == null ? properties.groupsCacheTtl() : provider.claimTtl();
+                if (provider.groupsFrom() == RealmProperties.GroupsFrom.CLAIM
+                        && (blank(provider.groupsClaim()) || ttl.toSeconds() < 1)) {
+                    throw new IllegalStateException(path + ": invalid groups-claim or claim-ttl");
+                }
+            });
+        });
+    }
+
+    private static boolean endpoint(URI uri, boolean local) {
+        return uri != null && PublicOrigin.allows(uri) && (local || "https".equalsIgnoreCase(uri.getScheme()))
+                && uri.getRawUserInfo() == null && uri.getRawFragment() == null && uri.getRawQuery() == null;
+    }
+
+    private static boolean blank(String value) {
+        return value == null || value.isBlank();
     }
 
     Realms build(String commonBase, String apiPath) {

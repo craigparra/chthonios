@@ -5,6 +5,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.ConstructorBinding;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 
+import java.net.URI;
 import java.time.Duration;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -74,6 +75,7 @@ public record RealmProperties(
      * @param grants           grants held in the file store
      * @param clients          clients held in the file store
      * @param interactive      public OAuth registrations
+     * @param providers        upstream identity providers by registration key
      */
     public record RealmSettings(
             List<String> sources,
@@ -83,7 +85,15 @@ public record RealmProperties(
             List<GroupSettings> groups,
             List<GrantSettings> grants,
             List<ClientSettings> clients,
-            Interactive interactive) {
+            Interactive interactive,
+            Map<String, Provider> providers) {
+
+        /** Creates a realm without upstream registrations. */
+        public RealmSettings(List<String> sources, String algorithm, PasswordForToken passwordForToken,
+                             List<UserSettings> users, List<GroupSettings> groups, List<GrantSettings> grants,
+                             List<ClientSettings> clients, Interactive interactive) {
+            this(sources, algorithm, passwordForToken, users, groups, grants, clients, interactive, Map.of());
+        }
 
         /** Keeps the default interactive settings for realms assembled directly. */
         public RealmSettings(List<String> sources, String algorithm, PasswordForToken passwordForToken,
@@ -95,6 +105,7 @@ public record RealmProperties(
         /** Fills in what a realm leaves out. */
         @ConstructorBinding
         public RealmSettings {
+            providers = providers == null ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(providers));
             interactive = interactive == null ? Interactive.DEFAULT : interactive;
             sources = sources == null ? DEFAULT_SOURCES : List.copyOf(sources);
             algorithm = algorithm == null ? DEFAULT_ALGORITHM : algorithm;
@@ -109,7 +120,65 @@ public record RealmProperties(
          * @return the same settings with other grants
          */
         public RealmSettings withGrants(List<GrantSettings> replacement) {
-            return new RealmSettings(sources, algorithm, passwordForToken, users, groups, replacement, clients, interactive);
+            return new RealmSettings(sources, algorithm, passwordForToken, users, groups, replacement, clients, interactive, providers);
+        }
+    }
+
+    /** The authoritative source of upstream memberships. */
+    public enum GroupsFrom { LDAP, GRAPH, CLAIM }
+
+    /**
+     * @param issuerUri exact issuer of the validated identity
+     * @param clientId OIDC client
+     * @param clientSecret confidential client credential
+     * @param displayName provider label
+     * @param enabled whether to accept sign-ins and renewals
+     * @param groupsFrom source of memberships
+     * @param groupsClaim complete group array for claim providers
+     * @param claimTtl snapshot lifetime, defaulting to the group cache TTL
+     * @param admission required provider memberships
+     * @param ldap stable directory lookup, if any
+     * @param graph application identity for Graph
+     */
+    public record Provider(URI issuerUri, String clientId, String clientSecret, String displayName,
+                           @DefaultValue("true") boolean enabled, GroupsFrom groupsFrom,
+                           @DefaultValue("groups") String groupsClaim, Duration claimTtl, Admission admission,
+                           DirectoryMapping ldap, Graph graph) {
+        @Override public String toString() {
+            return "Provider[issuerUri=" + issuerUri + "]";
+        }
+    }
+
+    /**
+     * @param allowAll admit everyone authenticated by the issuer
+     * @param allowedGroups admit members of any listed group
+     */
+    public record Admission(boolean allowAll, Set<String> allowedGroups) {
+        /** Copies the configured group set. */
+        public Admission {
+            allowedGroups = allowedGroups == null ? Set.of() : Set.copyOf(allowedGroups);
+        }
+    }
+
+    /**
+     * @param claim stable upstream identifier
+     * @param attribute corresponding immutable directory attribute
+     * @param link reuse the local subject and grants when true
+     */
+    public record DirectoryMapping(String claim, String attribute, boolean link) {}
+
+    /**
+     * @param baseUri Graph API root including the version
+     * @param tokenUri tenant-specific client credentials endpoint
+     * @param clientId application ID
+     * @param clientSecret application credential
+     * @param scope application permissions
+     */
+    public record Graph(@DefaultValue("https://graph.microsoft.com/v1.0") URI baseUri, URI tokenUri,
+                        String clientId, String clientSecret,
+                        @DefaultValue("https://graph.microsoft.com/.default") String scope) {
+        @Override public String toString() {
+            return "Graph[baseUri=" + baseUri + "]";
         }
     }
 

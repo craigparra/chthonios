@@ -91,6 +91,7 @@ public class UserChain {
     // whitespace and control characters, so such a name must not reach any of them.
     private static boolean unambiguous(String username) {
         return username != null && !username.isEmpty() && username.equals(username.strip())
+                && !ExternalIdentities.reserved(username)
                 && username.indexOf(':') < 0 && username.chars().noneMatch(Character::isISOControl);
     }
 

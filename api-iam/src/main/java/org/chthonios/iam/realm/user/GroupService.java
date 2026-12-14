@@ -97,6 +97,9 @@ public class GroupService {
      */
     public Set<String> groups(Realm realm, String username, String evidenceId) {
         if (evidenceId == null) {
+            if (ExternalIdentities.reserved(username)) {
+                throw new SourceUnavailableException("External membership requires evidence");
+            }
             return cached(realm, username, null);
         }
         var record = resolve(realm, username, evidenceId);

@@ -141,6 +141,20 @@ public final class LdapSource implements UserSource {
                 ? groupsInChain(template, found.dn()) : groupsStepByStep(template, found.dn()))).orElse(Set.of());
     }
 
+    // Resolve by immutable attribute. Use the same entry for nested groups, even across a rename.
+    LdapLink.Match match(String attribute, String value) {
+        if (attribute.equalsIgnoreCase(settings.userField())) {
+            throw new ProviderAdmission.Denied();
+        }
+        var matches = lookup(new EqualsFilter(attribute, value), null);
+        Found found = theOnly(matches).orElseThrow(ProviderAdmission.Denied::new);
+        if (found.user().serviceAccount()) {
+            throw new ProviderAdmission.Denied();
+        }
+        return new LdapLink.Match(found.user(), () -> search(template -> settings.activeDirectory()
+                ? groupsInChain(template, found.dn()) : groupsStepByStep(template, found.dn())));
+    }
+
     @Override
     public String toString() {
         return "LdapSource[settings=" + settings + "]";
@@ -154,7 +168,10 @@ public final class LdapSource implements UserSource {
         if (username == null || username.isBlank()) {
             return Map.of();
         }
-        Filter named = new EqualsFilter(settings.userField(), username);
+        return lookup(new EqualsFilter(settings.userField(), username), username);
+    }
+
+    private Map<LdapName, Found> lookup(Filter named, String username) {
         String filter = (settings.activeDirectory() ? new AndFilter().and(named).and(CATEGORY).and(CLASS).and(ENABLED)
                 : named).encode();
         SearchControls controls = controls(settings.userField(), "displayName", "cn", "mail");
@@ -166,13 +183,17 @@ public final class LdapSource implements UserSource {
                         template.search(base, filter, controls, entry -> {
                             SearchResult result = (SearchResult) entry;
                             String dn = result.getNameInNamespace();
-                            user(result.getAttributes(), username, services).ifPresent(user -> matches.merge(
+                            String name = username == null ? first(result.getAttributes(), settings.userField()) : username;
+                            if (name == null) {
+                                throw new ProviderAdmission.Denied();
+                            }
+                            user(result.getAttributes(), name, services).ifPresent(user -> matches.merge(
                                     LdapUtils.newLdapName(dn), new Found(dn, user, base.size()), Found::closest));
                         }));
             }
             return null;
         });
-        if (matches.size() > 1) {
+        if (username != null && matches.size() > 1) {
             LOG.warn("The directory has {} entries for user '{}', so none of them can be used: {}", matches.size(),
                     username, matches.keySet());
         }

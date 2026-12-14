@@ -1,15 +1,19 @@
 package org.chthonios.iam.realm;
 
+import com.github.benmanes.caffeine.cache.Ticker;
 import org.chthonios.iam.realm.access.AccessService;
 import org.chthonios.iam.realm.access.ApplicationCatalog;
 import org.chthonios.iam.realm.access.TargetPolicy;
 import org.chthonios.iam.realm.user.GroupService;
+import org.chthonios.iam.realm.user.ProviderAdmission;
 import org.chthonios.iam.realm.user.UserSourceFactory;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.Environment;
 
 import java.net.URI;
 import java.time.Clock;
@@ -57,12 +61,14 @@ public class RealmsConfiguration {
      * @param shipped    the default realm's grants when its settings hold none
      * @param commonBase the public base shared by both services, if set
      * @param apiPath    the configured IAM service path
+     * @param environment active deployment profiles
      * @return every realm this instance serves
      */
     @Bean
     public Realms realms(RealmProperties properties, ObjectProvider<UserSourceFactory> factories,
                          ShippedGrants shipped, @Value(BASE_URL) String commonBase,
-                         @Value(IAM_API_PATH) String apiPath) {
+                         @Value(IAM_API_PATH) String apiPath, Environment environment) {
+        RealmFactory.validateProviders(properties, environment.getActiveProfiles());
         return new RealmFactory(properties, factories.orderedStream().toList(), shipped).build(commonBase, apiPath);
     }
 
@@ -97,11 +103,15 @@ public class RealmsConfiguration {
 
     /**
      * @param properties the realm settings, for how long groups are kept
+     * @param clock time source for evidence deadlines
+     * @param admission resolver for external sign-ins
      * @return the finder of users' groups
      */
     @Bean
-    public GroupService groupService(RealmProperties properties) {
-        return new GroupService(properties.groupsCacheTtl(), GroupService.DEFAULT_MAX_GROUP_NAMES);
+    public GroupService groupService(RealmProperties properties, @Qualifier("iamBrowserClock") Clock clock,
+                                     ObjectProvider<ProviderAdmission> admission) {
+        return new GroupService(properties.groupsCacheTtl(), GroupService.DEFAULT_MAX_GROUP_NAMES,
+                Ticker.systemTicker(), clock, version -> admission.getObject().resolve(version));
     }
 
     /**
