@@ -108,12 +108,12 @@ final class ApplicationSessions {
                     || !local(app, attempt.localPath())) {
                 throw refused(ACCESS_DENIED);
             }
-            var grant = codes.redeem(code, app.browserClient(), app.callback(), attempt.verifier(), state, attempt.nonce());
-            if (!app.audience().equals(grant.resource())) {
+            var redemption = codes.redeem(code, app.browserClient(), app.callback(), attempt.verifier(),
+                    state, attempt.nonce());
+            if (!app.audience().equals(redemption.grant().resource())) {
                 throw refused(ACCESS_DENIED);
             }
-            var parent = sessions.resolveById(realm.name(), grant.sessionId(), false)
-                    .orElseThrow(() -> refused(INVALID_TOKEN));
+            var parent = redemption.parent();
             String handle = BrowserSecrets.random();
             jdbc.update("""
                     insert into browser_app_handles(handle_digest, session_id, application, machine, audience, issuer, callback)

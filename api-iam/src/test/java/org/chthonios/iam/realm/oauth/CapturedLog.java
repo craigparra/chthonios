@@ -3,6 +3,7 @@ package org.chthonios.iam.realm.oauth;
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.classic.spi.ThrowableProxyUtil;
 import ch.qos.logback.core.read.ListAppender;
 import org.slf4j.LoggerFactory;
 
@@ -33,6 +34,12 @@ public class CapturedLog implements AutoCloseable {
 
     public List<String> all() {
         return List.copyOf(events.list).stream().map(ILoggingEvent::getFormattedMessage).toList();
+    }
+
+    /** Includes any exceptions attached separately from formatted messages. */
+    public List<String> withCauses() {
+        return List.copyOf(events.list).stream().map(event -> event.getFormattedMessage()
+                + (event.getThrowableProxy() == null ? "" : ThrowableProxyUtil.asString(event.getThrowableProxy()))).toList();
     }
 
     public List<String> at(Level wanted) {

@@ -5,6 +5,8 @@ import org.chthonios.core.sdk.BrowserIam;
 import org.chthonios.core.sdk.Iam;
 import org.chthonios.iam.conf.SwitchableSource;
 import org.chthonios.iam.realm.oauth.CapturedLog;
+import org.chthonios.iam.realm.user.MembershipEvidence;
+import org.chthonios.iam.realm.user.ProviderAdmission;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -16,6 +18,7 @@ import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.util.TestSocketUtils;
 import org.springframework.web.util.UriComponentsBuilder;
 
@@ -23,8 +26,13 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.sql.DriverManager;
+import java.sql.SQLException;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
+import java.util.UUID;
 
 import static org.chthonios.core.conf.Components.JDBC_TEMPLATE_IAM;
 import static org.chthonios.core.conf.Properties.PROFILE_IN_MEMORY;
@@ -34,7 +42,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.when;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "chthonios.service.iam.api.path=",
@@ -59,12 +69,28 @@ class ApplicationSessionsTest {
     private static final String PATH = "/iac/namespaces/dev/resources/example/?apiVersion=v1&limit=3";
 
     @DynamicPropertySource
-    static void localIssuer(DynamicPropertyRegistry properties) {
+    static void localIssuer(DynamicPropertyRegistry properties) throws SQLException {
         int port = TestSocketUtils.findAvailableTcpPort();
+        String postgres = System.getenv("IAM_TEST_POSTGRES_PORT");
+        if (postgres != null) {
+            String db = "chthonios.service.iam.db.";
+            String url = "jdbc:postgresql://127.0.0.1:" + Integer.parseInt(postgres) + "/postgres";
+            String schema = "callback_" + UUID.randomUUID().toString().replace("-", "");
+            try (var connection = DriverManager.getConnection(url, "postgres", System.getenv("IAM_TEST_POSTGRES_PASSWORD"));
+                 var statement = connection.createStatement()) {
+                statement.execute("create schema " + schema);
+            }
+            properties.add(db + "jdbc-url", () -> url + "?currentSchema=" + schema + "&options=-c%20lock_timeout%3D2000");
+            properties.add(db + "driver-class-name", () -> "org.postgresql.Driver");
+            properties.add(db + "username", () -> "postgres");
+            properties.add(db + "password", () -> System.getenv("IAM_TEST_POSTGRES_PASSWORD"));
+            properties.add(db + "flyway.locations", () -> "classpath:db/migration/iam/postgres");
+        }
         properties.add("server.port", () -> port);
         properties.add("chthonios.service.iam.base-url", () -> "http://localhost:" + port);
     }
 
+    @MockitoBean ProviderAdmission admission;
     @Autowired
     Iam bus;
     @Autowired
@@ -128,6 +154,29 @@ class ApplicationSessionsTest {
     }
 
     @Test
+    void callbackChecksAdmissionOnceAndFirstDenialSurvivesRollback() throws Exception {
+        sessions.revoke("default", parent, false);
+        var evidence = new MembershipEvidence("work", BrowserSecrets.random(),
+                Instant.ofEpochSecond(Instant.now().getEpochSecond() + 600));
+        when(admission.resolve(evidence.version())).thenReturn(
+                new MembershipEvidence.Resolved("default", "dora", evidence, Set::of));
+        when(admission.recheck("default", "dora", evidence.version())).thenReturn(evidence);
+        parent = sessions.open("default", "dora", true, evidence);
+        var first = start(PATH);
+        var second = start(PATH);
+        when(admission.recheck("default", "dora", evidence.version())).thenReturn(evidence)
+                .thenThrow(new ProviderAdmission.Denied());
+        assertTimeoutPreemptively(Duration.ofSeconds(5), () -> {
+            var accepted = compute.complete("default", first.state(), first.code(), first.binding());
+            assertEquals(200, accepted.status());
+            assertEquals(400, compute.complete("default", second.state(), second.code(), second.binding()).status());
+            assertEquals(0, jdbc.queryForObject("select count(*) from browser_sessions where evidence_id=?",
+                    Integer.class, evidence.version()));
+            assertEquals(401, compute.resolve("default", accepted.body().get("handle").asString()).status());
+        });
+    }
+
+    @Test
     void sameAudienceStillHasDistinctHandles() throws Exception {
         String handle = complete(start(PATH), PATH);
         assertEquals(BrowserSecrets.digest(handle), jdbc.queryForObject(
@@ -183,7 +232,7 @@ class ApplicationSessionsTest {
             var unavailable = compute.resolve("default", handle);
             assertEquals(503, unavailable.status());
             assertFalse(log.all().isEmpty());
-            assertFalse(log.all().toString().contains(handle));
+            assertFalse(log.withCauses().toString().contains(handle));
             assertFalse(unavailable.body().toString().contains(handle));
             source.available(true);
             source.known(false);

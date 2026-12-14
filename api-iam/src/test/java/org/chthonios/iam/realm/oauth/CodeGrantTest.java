@@ -153,7 +153,7 @@ class CodeGrantTest {
                     () -> codes.redeem(code(redirect), client, uri, VERIFIER, "another", "random"));
             assertThrows(OAuth2AuthenticationException.class,
                     () -> codes.redeem(code(redirect), client, uri, VERIFIER, "a&b+c", "another"));
-            var grant = codes.redeem(code(redirect), client, uri, VERIFIER, "a&b+c", "random");
+            var grant = codes.redeem(code(redirect), client, uri, VERIFIER, "a&b+c", "random").grant();
             assertEquals("dual", grant.subject());
             assertEquals("https://compute.example.org", grant.resource());
         } finally {

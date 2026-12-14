@@ -89,6 +89,9 @@ public final class CodeGrant {
         }
         var grant = new ApprovedGrant(session.realm(), session.subject(), request.clientId(), request.resource(),
                 request.scopes(), session.id(), clock.instant(), session.evidenceId(), session.evidenceExpiresAt());
+        if (grant.evidenceId() != null) {
+            requireParent(grant);
+        }
         requireAccess(grant);
         if (clients.requiresConsent(grant.realm(), grant.clientId()) && !consent.approved(grant)) {
             if (!approved) {
@@ -107,15 +110,18 @@ public final class CodeGrant {
         return code;
     }
 
+    private Session requireParent(ApprovedGrant grant) {
+        return sessions.resolveById(grant.realm(), grant.sessionId(), false)
+                .filter(session -> grant.subject().equals(session.subject())
+                        && Objects.equals(grant.evidenceId(), session.evidenceId())
+                        && Objects.equals(grant.evidenceExpiresAt(), session.evidenceExpiresAt()))
+                .orElseThrow(CodeGrant::invalid);
+    }
+
     private void requireAccess(ApprovedGrant grant) {
         var realm = RealmContext.current();
-        if (grant.evidenceId() != null) {
-            sessions.resolveById(grant.realm(), grant.sessionId(), false)
-                    .filter(session -> grant.subject().equals(session.subject())
-                            && grant.evidenceId().equals(session.evidenceId())
-                            && grant.evidenceExpiresAt().equals(session.evidenceExpiresAt()))
-                    .orElseThrow(CodeGrant::invalid);
-        } else if (realm.users().find(grant.subject()).filter(user -> !user.serviceAccount()).isEmpty()) {
+        if (grant.evidenceId() == null
+                && realm.users().find(grant.subject()).filter(user -> !user.serviceAccount()).isEmpty()) {
             throw invalid();
         }
         // OpenID describes the authentication, never a resource permission. An empty scope selection
@@ -148,32 +154,43 @@ public final class CodeGrant {
      * @param verifier original PKCE verifier
      * @param state expected browser state
      * @param nonce expected OpenID nonce
-     * @return the approved grant once only
+     * @return the grant and its parent, locked until the enclosing transaction completes
      */
-    public ApprovedGrant redeem(String code, String clientId, URI redirect, String verifier, String state, String nonce) {
-        return exchange(code, clientId, Objects.toString(redirect, null), verifier,
+    public Redemption redeem(String code, String clientId, URI redirect, String verifier, String state, String nonce) {
+        var exchanged = exchange(code, clientId, Objects.toString(redirect, null), verifier,
                 saved -> saved.builtIn() && state != null && state.equals(saved.request().state())
                         && nonce != null && nonce.equals(saved.request().nonce())
-                        && saved.grant().scopes().contains("openid")).grant();
+                        && saved.grant().scopes().contains("openid"));
+        return new Redemption(exchanged.saved().grant(), exchanged.parent());
+    }
+
+    /**
+     * @param grant approved first-party access
+     * @param parent verified session used to authorize the application handle
+     */
+    public record Redemption(ApprovedGrant grant, Session parent) {
+    }
+
+    private record Exchange(Saved saved, Session parent) {
     }
 
     Saved exchange(String code, String clientId, String redirect, String verifier) {
-        return exchange(code, clientId, redirect, verifier, saved -> !saved.builtIn());
+        return exchange(code, clientId, redirect, verifier, saved -> !saved.builtIn()).saved();
     }
 
-    private Saved exchange(String code, String clientId, String redirect, String verifier, Predicate<Saved> flow) {
+    private Exchange exchange(String code, String clientId, String redirect, String verifier, Predicate<Saved> flow) {
         try {
-            var saved = consume(code, clientId, redirect, verifier, flow);
-            var grant = saved.grant();
+            var exchanged = consume(code, clientId, redirect, verifier, flow);
+            var grant = exchanged.saved().grant();
             audit.record("redemption", grant.realm(), grant.subject(), audit.application(grant.resource()), "success", null);
-            return saved;
+            return exchanged;
         } catch (OAuth2AuthenticationException denied) {
             audit.record("redemption", RealmContext.current().name(), null, audit.application(clientId), "denied", null);
             throw denied;
         }
     }
 
-    private Saved consume(String code, String clientId, String redirect, String verifier, Predicate<Saved> flow) {
+    private Exchange consume(String code, String clientId, String redirect, String verifier, Predicate<Saved> flow) {
         if (code == null || !code.matches("[A-Za-z0-9_-]{43}") || verifier == null
                 || !verifier.matches("[A-Za-z0-9._~-]{43,128}")) {
             throw invalid();
@@ -194,21 +211,19 @@ public final class CodeGrant {
                     || clients.requiresConsent(grant.realm(), clientId) && !consent.approved(grant)) {
                 throw invalid();
             }
+            // Admission denial revokes in a separate transaction. Never repeat that check
+            // once this transaction has acquired the session row lock.
+            var parent = requireParent(grant);
             try {
                 requireAccess(grant);
             } catch (OAuth2AuthenticationException e) {
                 throw invalid();
             }
-            if (grant.evidenceId() == null) {
-                sessions.resolveById(grant.realm(), grant.sessionId(), false)
-                        .filter(session -> grant.subject().equals(session.subject()) && session.evidenceId() == null)
-                        .orElseThrow(CodeGrant::invalid);
-            }
             if (jdbc.update("delete from browser_codes where code_digest = ? and expires_at > ?",
                     digest, clock.millis()) != 1) {
                 throw invalid();
             }
-            return saved;
+            return new Exchange(saved, parent);
         });
     }
 
