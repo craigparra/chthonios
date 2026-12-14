@@ -7,10 +7,9 @@ import org.chthonios.core.lang.ThreadLocalState;
 import org.chthonios.core.lang.UnauthorisedAccessException;
 import org.chthonios.core.model.auth.AuthenticationDetails;
 import org.chthonios.core.sdk.Iam;
-import org.chthonios.core.sdk.Policy;
-import org.chthonios.core.sdk.UseOnceToken;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -56,16 +55,14 @@ class ServiceChainsTest {
     private static final ObjectMapper JSON = new ObjectMapper();
 
     @LocalServerPort int port;
-    @MockitoBean Policy policy;
-    @MockitoBean UseOnceToken oldTokens;
     @MockitoBean YAMLFactory yaml;
 
-    @Configuration
+    @Configuration(proxyBeanMethods = false)
     @EnableAutoConfiguration
     @EnableWebSecurity
     @Import(Probe.class)
     static class Server {
-        private final Iam iam = new Directory();
+        private final Directory iam = new Directory();
         private final TokenChecker checker = new TokenChecker(iam,
                 new TrustedRealms("https://example.org", List.of("default")), "service", "svc", "private-client");
 
@@ -81,12 +78,15 @@ class ServiceChainsTest {
     }
 
     private static class Directory extends Iam {
+        private volatile String tokenRequestId;
+
         /** Only the original Basic header and the exact short-lived grant can succeed. */
         @Override
         public Reply call(String realm, String operation, String authorization, Map<String, ?> parameters)
                 throws IOException {
             assertEquals("default", realm);
             if ("token".equals(operation)) {
+                tokenRequestId = ThreadLocalState.getCorrelationId();
                 assertEquals(Map.of("grant_type", "client_credentials", "resource", "service", "token_lifetime", "10"),
                         parameters);
                 if (basicHeader("offline").equals(authorization)) {
@@ -126,7 +126,7 @@ class ServiceChainsTest {
         @RequestMapping({"/enabled/**", "/disabled/**"})
         String caller(HttpServletRequest request, HttpServletResponse response) throws Exception {
             response.setHeader("Worker", Long.toString(Thread.currentThread().threadId()));
-            var headers = getHeaders(request, true, true);
+            var headers = getHeaders(request);
             assertFalse(headers.keySet().stream().anyMatch(key -> key.startsWith("x-chth-iam-auth-")));
             return withRequestContext(response, headers, () -> {
                 if (request.getRequestURI().endsWith("/fail")) {
@@ -211,8 +211,10 @@ class ServiceChainsTest {
     }
 
     @Test
-    void basicWorksWhenSwitchedOn() throws Exception {
-        assertEquals("alice", send("/enabled/open", AUTHORIZATION, BASIC).body());
+    void basicWorksWhenSwitchedOn(@Autowired Server server) throws Exception {
+        var reply = send("/enabled/open", AUTHORIZATION, BASIC);
+        assertEquals("alice", reply.body());
+        assertEquals(reply.headers().firstValue(CORRELATION_ID).orElseThrow(), server.iam.tokenRequestId);
         refused(send("/enabled/open", AUTHORIZATION, basicHeader("bad")), 401, "Bearer", BASIC_CHALLENGE);
     }
 

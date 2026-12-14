@@ -187,7 +187,6 @@ public class Properties {
     public static final String IAC_SERVICE_NAME = "${chthonios.service.name.iac:service-iac}";
     public static final String IAC_TOPIC_URI_EVENT = "${chthonios.service.iac.event.topic.uri:jms:topic:PRIVILEGED.TOPIC.SERVICE.IAC.V1.EVENT?concurrentConsumers=1&maxConcurrentConsumers=1}";
 
-    public static final String IAM_AD_DEBUG = "${chthonios.adapter.ldap.debug:false}";
     public static final String IAM_AD_GROUP_BASE = "${chthonios.adapter.ldap.group.searchbase:ou=groups,dc=dev,dc=chthonios,dc=org}";
     public static final String IAM_AD_GROUP_SEARCH_FIELD = "${chthonios.adapter.ldap.group.searchfield:uniqueMember}";
     public static final String IAM_AD_USER_BASE = "${chthonios.adapter.ldap.user.searchbase:ou=people,dc=dev,dc=chthonios,dc=org}";
@@ -197,36 +196,15 @@ public class Properties {
     public static final String IAM_API_AUTH_REALM = "${chthonios.service.iam.api.auth.realm:org.chthonios}";
     public static final String IAM_API_PATH = "${chthonios.service.iam.api.path:}";
     public static final String IAM_BASE_URL = "${chthonios.service.iam.base-url}";
-    public static final String IAM_CACHE_NAMESPACE = "${chthonios.service.iam.namespace:chthonios:iam}";
-    public static final String IAM_CACHE_NAMESPACE_ITERATIONS = "${chthonios.service.iam.namespace.iterations:1}";
-    public static final String IAM_CACHE_NAMESPACE_SALT = "${chthonios.service.iam.namespace.salt:changeit}";
-    public static final String IAM_CACHE_NAMESPACE_SECRET = "${chthonios.service.iam.namespace.secret:changeit}";
     public static final String IAM_DATASOURCE_PROPERTIES_PREFIX = "chthonios.service.iam.db";
     public static final String IAM_DIGEST_ITERATIONS = "${chthonios.service.iam.digest.iterations:1}";
     public static final String IAM_DIGEST_SALT = "${chthonios.service.iam.digest.salt:changeit}";
     public static final String IAM_FLYWAY_LOCATIONS = "${chthonios.service.iam.db.flyway.locations:classpath:db/migration/datastore/h2}";
     public static final String IAM_KEYS_PASSPHRASE = "${chthonios.service.iam.keys.passphrase:changeit}";
     public static final String IAM_LDAP_PROPERTIES = "ldapPropertiesIam";
-    public static final String IAM_MAX_JWT_IDLE = "${chthonios.service.iam.max.jwt.idle:259200000}"; // 3 days
-    public static final String IAM_MAX_JWT_TTL = "${chthonios.service.iam.max.jwt.ttl:604800000}"; // 7 days
-    public static final String IAM_MAX_UUID_IDLE = "${chthonios.service.iam.max.uuid.idle:259200000}"; // 3 days
-    public static final String IAM_MAX_UUID_TTL = "${chthonios.service.iam.max.uuid.ttl:604800000}"; // 7 days
-    public static final String IAM_QUEUE_ID = "${chthonios.service.iam.queue.id:IAM - (Identity and Access Management) Service - Internal (API)}";
     public static final String IAM_QUEUE_ID_REALMS = "${chthonios.service.iam.queue.realms.id:IAM - Realms}";
-    public static final String IAM_QUEUE_ID_SECURE = "${chthonios.service.iam.queue.id:IAM - Secure}";
-    public static final String IAM_QUEUE_ID_TRUSTED = "${chthonios.service.iam.queue.id:IAM - Trusted}";
-    public static final String IAM_QUEUE_URI = "${chthonios.service.iam.queue.uri:jms:queue:INTERNAL.QUEUE.SERVICE.IAM.REQ.V1}";
-    public static final String IAM_QUEUE_URI_FWD = "${chthonios.service.iam.queue.uri.fwd:jms:queue:INTERNAL.QUEUE.SERVICE.IAM.REQ.V1}";
     public static final String IAM_QUEUE_URI_REALMS = "${chthonios.service.iam.queue.realms.uri:jms:queue:INTERNAL.QUEUE.SERVICE.IAM.REALMS.REQ.V1?explicitQosEnabled=true&replyToDeliveryPersistent=false}";
     public static final String IAM_QUEUE_URI_REALMS_SDK = "${chthonios.service.iam.queue.realms.uri.sdk:jms:queue:INTERNAL.QUEUE.SERVICE.IAM.REALMS.REQ.V1}";
-    public static final String IAM_QUEUE_URI_SDK = "${chthonios.service.iam.queue.uri.sdk:jms:queue:INTERNAL.QUEUE.SERVICE.IAM.REQ.V1}";
-    public static final String IAM_QUEUE_URI_SECURE = "${chthonios.service.iam.queue.secure.uri:jms:queue:INTERNAL.QUEUE.SERVICE.IAM.REQ.V1.SECURE}";
-    public static final String IAM_QUEUE_URI_SECURE_SDK = "${chthonios.service.iam.queue.secure.uri.sdk:jms:queue:INTERNAL.QUEUE.SERVICE.IAM.REQ.V1.SECURE}";
-    public static final String IAM_QUEUE_URI_TRUSTED = "${chthonios.service.iam.queue.trusted.uri:jms:queue:INTERNAL.QUEUE.SERVICE.IAM.REQ.V1.TRUSTED}";
-    public static final String IAM_QUEUE_URI_TRUSTED_SDK = "${chthonios.service.iam.queue.trusted.uri.sdk:jms:queue:INTERNAL.QUEUE.SERVICE.IAM.REQ.V1.TRUSTED}";
-    public static final String IAM_RESERVED_ISSUER_ALGORITHM = "${chthonios.service.iam.reserved.issuer.algorithm:HS256}";
-    public static final String IAM_RESERVED_ISSUER_NAME = "${chthonios.service.iam.reserved.issuer.name:Chthonios}";
-    public static final String IAM_RESERVED_ISSUER_SECRET = "${chthonios.service.iam.reserved.issuer.secret:changeit}";
     public static final String IAM_SERVICE_NAME = "${chthonios.service.name.iam:service-iam}";
 
     public static final String JWT_API_PATH = "${chthonios.service.jwt.api.path:}";
@@ -259,27 +237,6 @@ public class Properties {
     public static final String LDAP_USER_QUERY_TEMPLATE = "${chthonios.adapter.ldap.user.query.template:(&(objectClass=user)(objectCategory=person)%s)}";
 
     public static final String LOGGING_THROUGHPUT_PARAMS = "${chthonios.service.logging.throughput.params:?level=INFO&groupSize=100}";
-
-    public static final String POLICY_ENTRA_CLIENT_ID = "${chthonios.gateway.policy.entra.client-id}";
-    public static final String POLICY_ENTRA_ISSUER_URI = "${chthonios.gateway.policy.entra.issuer-uri}";
-    public static final String POLICY_API_PATH = "${chthonios.gateway.policy.api.path:}";
-    public static final String POLICY_QUEUE_ID = "${chthonios.gateway.policy.queue.id:Policy - Gateway}";
-    /** Camel route ID for claim checks that return the authenticated identity. */
-    public static final String POLICY_QUEUE_ID_SERVICE = "${chthonios.service.policy.queue.id:Policy - Service}";
-    /** Camel route ID for the no-op forwarding destination. */
-    public static final String POLICY_QUEUE_ID_NOOP = "${chthonios.gateway.policy.queue.noop.id:Policy - No-Operation Forward}";
-    public static final String POLICY_QUEUE_URI = "${chthonios.gateway.policy.queue.uri:jms:queue:INTERNAL.QUEUE.GATEWAY.POLICY.REQ.V1?concurrentConsumers=200&maxConcurrentConsumers=200}";
-    /** Inbound endpoint for the policy claim-check consumer. */
-    public static final String POLICY_QUEUE_URI_SERVICE = "${chthonios.service.policy.queue.uri:jms:queue:INTERNAL.QUEUE.SERVICE.POLICY.REQ.V1?concurrentConsumers=200&maxConcurrentConsumers=200}";
-    public static final String POLICY_QUEUE_URI_NOOP = "${chthonios.gateway.policy.queue.noop.uri:direct:policy-forward-noop}";
-    public static final String POLICY_QUEUE_URI_FWD = "${chthonios.gateway.policy.queue.uri.fwd:jms:queue:INTERNAL.QUEUE.GATEWAY.POLICY.REQ.V1?requestTimeout=60000}";
-    public static final String POLICY_QUEUE_URI_FWD_IAC = "${chthonios.gateway.policy.queue.uri.fwd.iac:jms:queue:INTERNAL.QUEUE.GATEWAY.POLICY.REQ.V1?requestTimeout=60000}";
-    public static final String POLICY_QUEUE_URI_FWD_IAM = "${chthonios.gateway.policy.queue.uri.fwd.iam:jms:queue:INTERNAL.QUEUE.GATEWAY.POLICY.REQ.V1}";
-    /** Destination used by SDK clients to check an audience and operation. */
-    public static final String POLICY_QUEUE_URI_SDK_SERVICE = "${chthonios.service.policy.queue.uri.sdk:jms:queue:INTERNAL.QUEUE.SERVICE.POLICY.REQ.V1}";
-    public static final String POLICY_RESERVED_ISSUER_ALGORITHM = "${chthonios.gateway.policy.reserved.issuer.algorithm:HS256}";
-    public static final String POLICY_RESERVED_ISSUER_NAME = "${chthonios.gateway.policy.reserved.issuer.name:Chthonios}";
-    public static final String POLICY_RESERVED_ISSUER_SECRET = "${chthonios.gateway.policy.reserved.issuer.secret:changeit}";
 
     public static final String PROFILE_DEFAULT = "default";
     public static final String PROFILE_DOCKER = "docker";

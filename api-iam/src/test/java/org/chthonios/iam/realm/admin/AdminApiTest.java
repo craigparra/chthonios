@@ -62,7 +62,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
 
 @SpringBootTest
@@ -239,9 +238,9 @@ class AdminApiTest {
         return token;
     }
 
-    private int verifyOld(String token) throws Exception {
-        return mvc.perform(get("/auth/verify").header("x-chth-iam-token", token).accept("application/json"))
-                .andReturn().getResponse().getStatus();
+    private boolean revoked(String token) throws Exception {
+        return jdbc.queryForObject("select revoked from tokens where digest = ?", Boolean.class,
+                encryption.digest(salt, iterations, null, token));
     }
 
     /** Sends the same request from several threads at once and returns the statuses in order. */
@@ -594,10 +593,10 @@ class AdminApiTest {
         assertEquals(List.of(), list("/tokens?user=filebob"));
         send("DELETE", path, null).refused(404, "not_found");
         assertEquals(true, active("default", token));
-        assertEquals(200, verifyOld(token));
+        assertEquals(false, revoked(token));
         ok(204, calls.send(to("DELETE", "default", path, bob, null)));
         assertEquals(false, active("default", token));
-        assertEquals(401, verifyOld(token));
+        assertEquals(true, revoked(token));
     }
 
     @Test
@@ -614,11 +613,11 @@ class AdminApiTest {
         String first = oldPat("zoë");
         String second = oldPat("ZOË");
         String others = oldPat("zoe");
-        assertEquals(200, verifyOld(second));
+        assertEquals(false, revoked(second));
         assertEquals(204, calls.send(to("DELETE", "default", user("Zoë"), bob, null)).status());
-        assertEquals(401, verifyOld(first));
-        assertEquals(401, verifyOld(second));
-        assertEquals(200, verifyOld(others));
+        assertEquals(true, revoked(first));
+        assertEquals(true, revoked(second));
+        assertEquals(false, revoked(others));
     }
 
     @ParameterizedTest

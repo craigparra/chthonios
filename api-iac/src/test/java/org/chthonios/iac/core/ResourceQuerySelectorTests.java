@@ -4,7 +4,6 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import tools.jackson.databind.ObjectMapper;
 import org.chthonios.iac.AbstractIacServiceTest;
 import org.chthonios.iac.service.ResourceRegistry;
-import org.chthonios.iam.sdk.Iam;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -25,14 +24,12 @@ public class ResourceQuerySelectorTests extends AbstractIacServiceTest  {
 
     private final MockMvc mvc;
     private final ResourceRegistry resourceRegistry;
-    private final Iam iam;
 
     public ResourceQuerySelectorTests(@Autowired ObjectMapper objectMapper, @Autowired YAMLFactory yamlFactory, @Autowired MockMvc mvc,
-                          @Autowired ResourceRegistry resourceRegistry, @Autowired Iam iam) {
+                          @Autowired ResourceRegistry resourceRegistry) {
         super(objectMapper, yamlFactory);
         this.mvc = mvc;
         this.resourceRegistry = resourceRegistry;
-        this.iam = iam;
     }
 
     @Test

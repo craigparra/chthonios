@@ -1,7 +1,6 @@
 package org.chthonios.iam.realm.oauth;
 
 import ch.qos.logback.classic.Level;
-import org.chthonios.iam.conf.DelegatingAuthenticationManager;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -11,7 +10,6 @@ import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.web.servlet.mvc.support.DefaultHandlerExceptionResolver;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -33,7 +31,6 @@ import static org.chthonios.iam.realm.oauth.OAuthCalls.basic;
 import static org.chthonios.iam.realm.oauth.OAuthCalls.claims;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.Mockito.verifyNoInteractions;
 
 /** Checks the endpoints on a real server, under the path prefix the monolith uses. */
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT, properties = "chthonios.service.iam.api.path=iam")
@@ -45,8 +42,6 @@ class RealmSecurityTest {
     private int port;
     @Autowired
     private ObjectMapper json;
-    @MockitoSpyBean
-    private DelegatingAuthenticationManager olderLogin;
 
     private HttpResponse<String> send(String path, String authorization, String form, String... headers)
             throws Exception {
@@ -106,13 +101,12 @@ class RealmSecurityTest {
     }
 
     @Test
-    void aRefusedCallerIsNotSentToTheOlderLogin() throws Exception {
+    void aBadPasswordOrBearerTokenIsRefused() throws Exception {
         for (String authorization : List.of(basic("bob", "wrong"), basic("nobody", "x"), basic("viewer", "wrong"))) {
             assertEquals(401, send("/iam/realms/default/oauth2/token", authorization,
                     "grant_type=client_credentials").statusCode());
         }
         assertEquals(401, send("/iam/realms/default/groups", "Bearer junk", null).statusCode());
-        verifyNoInteractions(olderLogin);
     }
 
     @Test

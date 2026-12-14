@@ -308,10 +308,10 @@ class TokenEndpointTest {
         for (String path : List.of("/auth/verify", "/auth/details")) {
             int status = mvc.perform(get(path).header("x-chth-iam-token", token).accept("application/json"))
                     .andReturn().getResponse().getStatus();
-            assertTrue(status >= 400 && status < 500, path + " answered " + status);
+            assertEquals(404, status, path);
             status = mvc.perform(get(path).header("authorization", "Bearer " + token).accept("application/json"))
                     .andReturn().getResponse().getStatus();
-            assertTrue(status >= 400 && status < 500, path + " answered " + status);
+            assertEquals(404, status, path);
         }
     }
 

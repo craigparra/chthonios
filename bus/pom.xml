@@ -18,7 +18,6 @@
 
     <modules>
         <module>../bus-ldap</module>
-        <module>../bus-policy</module>
         <module>../db-schemas</module>
         <module>../deployment</module>
     </modules>

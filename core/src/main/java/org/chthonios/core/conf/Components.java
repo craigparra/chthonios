@@ -16,7 +16,6 @@ public class Components {
     public static final String APPLICATION_IAM = "iamApplication";
     public static final String APPLICATION_JWT = "jwtApplication";
     public static final String APPLICATION_LDAP = "ldapApplication";
-    public static final String APPLICATION_POLICY = "policyApplication";
     public static final String APPLICATION_CLI = "cliApplication";
 
     public static final String ATTACHMENTS_PROCESSOR = "AttachmentsProcessor";
@@ -70,15 +69,7 @@ public class Components {
     public static final String IAC_TEMPLATE_ENGINE_TEXT = "textTemplateEngine";
 
     public static final String IAM_FLYWAY_MIGRATIONS = "iamFlywayMigrations";
-    public static final String IAM_LDAP_AUTH_MANAGER = "chth";
-    public static final String IAM_LDAP_AUTH_MANAGER_PRIV = "chthpriv";
-    public static final String IAM_LDAP_AUTH_MANAGER_SVC = "chthsvc";
-    public static final String IAM_LDAP_CONTEXT = "iamLdapContext";
     public static final String IAM_LDAP_CONTEXT_SOURCE_ALT = "iamContextSourceAlt";
-    public static final String IAM_LDAP_REPOSITORIES = "iamLdapRepositories";
-    public static final String IAM_LDAP_TEMPLATE = "iamLdapTemplate";
-    public static final String IAM_ROUTES = "iamRoutes";
-    public static final String IAM_TRUSTED_ROUTES = "iamTrustedRoutes";
 
     public static final String JDBC_TEMPLATE_DATASTORE = "datastoreJdbcTemplate";
     public static final String JDBC_TEMPLATE_IAC = "iacJdbcTemplate";
@@ -117,7 +108,6 @@ public class Components {
     public static final String PACKAGE_IAC = "org.chthonios.iac";
     public static final String PACKAGE_IAC_SDK = "org.chthonios.iac.sdk";
     public static final String PACKAGE_IAM = "org.chthonios.iam";
-    public static final String PACKAGE_IAM_SDK = "org.chthonios.iam.sdk";
     public static final String PACKAGE_JWT = "org.chthonios.jwt";
     public static final String PACKAGE_JWT_SDK = "org.chthonios.jwt.sdk";
     public static final String PACKAGE_KUBERNETES_SDK = "org.chthonios.kubernetes.sdk";
@@ -127,10 +117,8 @@ public class Components {
     public static final String PACKAGE_LDAP_SERVICE = "org.chthonios.ldap.service";
     public static final String PACKAGE_LDAP_SDK = "org.chthonios.ldap.sdk";
 
-    public static final String PACKAGE_POLICY = "org.chthonios.policy";
     public static final String PACKAGE_TEST = "org.chthonios.test";
     public static final String PACKAGE_TEST_CONF_ZOOKEEPER = "org.chthonios.test.conf.zookeeper";
 
-    public static final String POLICY_OPERATION_ROLES = "policyOperationRoles";
 
 }

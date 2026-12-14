@@ -5,7 +5,6 @@ import org.apache.camel.spi.CamelEvent;
 import org.apache.camel.support.EventNotifierSupport;
 import org.chthonios.core.sdk.Iam;
 import org.chthonios.core.sdk.Iam.Reply;
-import org.chthonios.policy.service.JwtValidationService;
 import org.junit.jupiter.api.MethodOrderer;
 import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
@@ -22,7 +21,6 @@ import org.springframework.security.core.context.SecurityContextImpl;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.util.TestSocketUtils;
 import org.springframework.web.client.RestClient;
 import tools.jackson.databind.ObjectMapper;
@@ -52,9 +50,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 class StandaloneRealmsTest {
 
-    // It would fetch another provider's settings from the internet when the application starts.
-    @MockitoBean
-    private JwtValidationService externalTokens;
     @Autowired
     private Iam realms;
     @Value(IAM_QUEUE_URI_REALMS)

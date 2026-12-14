@@ -1,6 +1,5 @@
 package org.chthonios.iam;
 
-import org.chthonios.iam.service.IamService;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.context.annotation.ComponentScan;
@@ -9,8 +8,7 @@ import org.springframework.context.annotation.Configuration;
 import static org.chthonios.core.conf.Components.*;
 
 /**
- * Springboot application for running and deploying the {@link IamService} as an
- * independent microservice.
+ * Runs IAM as an independent service.
  *
  * @since 1.0.0
  */
@@ -20,7 +18,6 @@ import static org.chthonios.core.conf.Components.*;
         PACKAGE_LDAP_SDK,
         PACKAGE_CACHE_SDK,
         PACKAGE_ENCRYPTION_SERVICE,
-        PACKAGE_JWT_SDK,
         PACKAGE_CORE_API,
         PACKAGE_CORE_BUS,
         PACKAGE_CORE_CONF_JACKSON,

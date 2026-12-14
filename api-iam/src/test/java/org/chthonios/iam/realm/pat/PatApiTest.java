@@ -49,7 +49,6 @@ import static org.chthonios.iam.realm.oauth.OAuthCalls.IAM;
 import static org.chthonios.iam.realm.oauth.OAuthCalls.basic;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -666,15 +665,8 @@ class PatApiTest {
 
     @Test
     void anOldPatKeepsItsAudienceAndGroups() throws Exception {
-        String session = mvc.perform(get("/auth/token").param("username", "bob").param("password", "bobspassword")
-                .param("token-type", "uuid").accept("text/plain")).andReturn().getResponse().getContentAsString();
-        MvcResult result = mvc.perform(post("/auth/token/issue").header("x-chth-iam-token", session)
-                .contentType("application/json").accept("application/json").content(json.writeValueAsString(
-                        Map.of("name", "old", "audience", List.of(IAM), "roles", List.of("DG-DEVELOPERS")))))
-                .andReturn();
-        Map<String, Object> old = json.readValue(result.getResponse().getContentAsString(), new TypeReference<>() {
-        });
-        String token = (String) old.get("token");
+        long expires = later();
+        String token = oldPat("o1", "bob", expires, List.of(IAM), List.of("DG-DEVELOPERS"));
 
         Map<String, Object> found = introspect("default", token);
         assertEquals("bob", found.get("sub"));
@@ -684,18 +676,13 @@ class PatApiTest {
         // The old service writes group names in capitals. The limit still holds, and the directory's spelling is shown.
         assertEquals(List.of("DG-Developers"), groups("default", token));
 
-        assertEquals(List.of(Map.of("id", old.get("id"), "name", "old", "audience", List.of(IAM), "scope",
-                List.of("iam:tokens"), "groups", List.of("DG-DEVELOPERS"), "expires", old.get("expires"))),
+        assertEquals(List.of(Map.of("id", "o1", "name", "old", "audience", List.of(IAM), "scope",
+                List.of("iam:tokens"), "groups", List.of("DG-DEVELOPERS"), "expires", expires)),
                 list("default", token));
-        assertEquals(200, oldVerify(token));
-        assertEquals(204, revoke("default", bob(), old.get("id")).status());
-        assertNotEquals(200, oldVerify(token));
+        assertEquals(1, foundByThePreviousRelease(token).size());
+        assertEquals(204, revoke("default", bob(), "o1").status());
+        assertEquals(List.of(), foundByThePreviousRelease(token));
         assertEquals(INACTIVE, introspect("default", token));
-    }
-
-    private int oldVerify(String token) throws Exception {
-        return mvc.perform(get("/auth/verify").header("x-chth-iam-token", token).accept("application/json"))
-                .andReturn().getResponse().getStatus();
     }
 
     @Test
@@ -754,14 +741,12 @@ class PatApiTest {
         String old = oldPat("o1", "bob", later(), List.of(IAM), List.of());
         assertEquals(true, introspect("default", fresh).get("active"));
         assertEquals(true, introspect("default", old).get("active"));
-        assertEquals(200, oldVerify(old));
 
         jdbc.update("update tokens set scopes_from_audience = not scopes_from_audience");
         for (String token : List.of(fresh, old)) {
             assertEquals(INACTIVE, introspect("default", token));
             calls.asBearer("/realms/default/groups", token).refused(401, "invalid_token");
             assertEquals(200, revokeAtOAuth(token).status());
-            assertNotEquals(200, oldVerify(token));
         }
     }
 

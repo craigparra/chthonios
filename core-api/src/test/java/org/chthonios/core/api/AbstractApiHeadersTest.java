@@ -2,8 +2,6 @@ package org.chthonios.core.api;
 
 import org.chthonios.core.lang.ThreadLocalState;
 import org.chthonios.core.model.RemoteExchange;
-import org.chthonios.core.sdk.Policy;
-import org.chthonios.core.sdk.UseOnceToken;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -20,11 +18,9 @@ import java.util.UUID;
 import static org.chthonios.core.bus.Headers.*;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
 /**
- * Verifies correlation ID selection during HTTP credential exchange and policy checks.
+ * Checks correlation IDs and the credentials allowed on each transport.
  */
 class AbstractApiHeadersTest {
     private final AbstractApi api = new AbstractApi() {
@@ -52,51 +48,14 @@ class AbstractApiHeadersTest {
         assertEquals(id, UUID.fromString(id).toString());
     }
 
-    /**
-     * Checks that the request correlation ID takes precedence over the ID returned by policy.
-     *
-     * @throws Exception if the API cannot resolve the headers for the bearer token
-     */
     @Test
-    void usesPolicyIdUnlessTheRequestSuppliesOne() throws Exception {
-        request.addHeader("Authorization", "Bearer test-token");
-        Policy policy = mock(Policy.class);
-        api.setPolicy(policy);
-        var reply = new RemoteExchange<String>();
-        reply.setHeader(CORRELATION_ID, "policy-id");
-        when(policy.authorise("test", "test-token")).thenReturn(reply);
-        assertEquals("policy-id", api.getHeaders(request, false, true).get(CORRELATION_ID));
-
-        request.addHeader("X-Chth-Correlation-Id", "client-id");
-        when(policy.authorise("test", "test-token")).thenAnswer(call -> {
-            assertEquals("client-id", ThreadLocalState.getCorrelationId());
-            return reply;
-        });
-        assertEquals("client-id", api.getHeaders(request, false, true).get(CORRELATION_ID));
-    }
-
-    /**
-     * Checks that credential exchange, policy and the returned headers share the correlation ID.
-     *
-     * @throws Exception if the API cannot exchange the credentials or resolve the policy headers
-     */
-    @Test
-    void carriesBasicAuthExchangeIdIntoPolicyAndKeepsItOnReply() throws Exception {
-        request.addHeader("Authorization", "Basic test");
-        var tokens = mock(UseOnceToken.class);
-        var policy = mock(Policy.class);
-        api.setUseOnceToken(tokens);
-        api.setPolicy(policy);
-        var token = new RemoteExchange<>("test-token");
-        token.setHeader(CORRELATION_ID, "basic-id");
-        when(tokens.getAuthenticatedToken("Basic test")).thenReturn(token);
-        when(policy.authorise("test", "test-token")).thenAnswer(call -> {
-            assertEquals("basic-id", ThreadLocalState.getCorrelationId());
-            var reply = new RemoteExchange<String>();
-            reply.setHeader(CORRELATION_ID, "policy-id");
-            return reply;
-        });
-        assertEquals("basic-id", api.getHeaders(request, true, true).get(CORRELATION_ID));
+    void aSuppliedCorrelationIdTakesPrecedenceOverTheSecurityChainsCorrelationId() throws Exception {
+        SecurityContextHolder.getContext().setAuthentication(new AnonymousAuthenticationToken(
+                "key", "anonymous", List.of(new SimpleGrantedAuthority("ROLE_ANONYMOUS"))));
+        request.setAttribute(CORRELATION_ID, "chain-id");
+        assertEquals("chain-id", api.getHeaders(request).get(CORRELATION_ID));
+        request.addHeader(CORRELATION_ID, "client-id");
+        assertEquals("client-id", api.getHeaders(request).get(CORRELATION_ID));
     }
 
     @Test

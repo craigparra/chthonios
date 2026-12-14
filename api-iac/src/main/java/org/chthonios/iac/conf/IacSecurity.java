@@ -67,11 +67,6 @@ public class IacSecurity {
                                               @Value(IAC_API_PATH) String path, @Value(AUDIENCE_IAC) String audience,
                                               @Value(IAC_BASIC_AUTH) boolean basicAuth) throws Exception {
         BasicSignIn basic = basicAuth ? new BasicSignIn(iam, tokens, realms.names().getFirst(), audience) : null;
-        // A root API shares the test server with IAM's old /auth chain. Spring requires an explicit
-        // path matcher before another chain. Realm endpoints have already matched at order 1.
-        if (path.isBlank()) {
-            http.securityMatcher("/**");
-        }
         return ServiceChains.build(http, path, tokens, basic);
     }
 }

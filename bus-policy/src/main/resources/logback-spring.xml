@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<configuration>
-    <springProperty scope="context" name="appname" source="chthonios.service.name.policy"
-                    defaultValue="application"/>
-    <include resource="org/chthonios/core/logging/console.xml"/>
-</configuration>

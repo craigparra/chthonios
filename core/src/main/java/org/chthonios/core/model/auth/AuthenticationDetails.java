@@ -32,11 +32,6 @@ public record AuthenticationDetails(String realm, String subject, List<String> a
         roles = roles == null ? List.of() : List.copyOf(roles);
     }
 
-    /** Retains the roles used by the old sign-in paths until they are removed. */
-    public AuthenticationDetails(String subject, List<String> audience, List<String> roles, long expires) {
-        this("default", subject, audience, List.of("iac:read", "iac:write"), roles, roles, expires);
-    }
-
     /** Returns the subject as named in a RoleBinding. */
     public String name() {
         return "default".equals(realm) ? subject : realm + ":" + subject;

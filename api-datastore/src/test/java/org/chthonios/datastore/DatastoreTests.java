@@ -24,7 +24,6 @@ import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 import static org.chthonios.core.bus.Headers.CORRELATION_ID;
 import static org.chthonios.core.bus.Headers.DATASTORE_KEY;
 import static org.chthonios.core.bus.Headers.ENCRYPTION_PASSPHRASE;
-import static org.chthonios.core.bus.Headers.POLICY_AUDIENCE;
 import static org.chthonios.core.conf.Components.PACKAGE_CORE_CONF_JACKSON;
 import static org.chthonios.core.conf.Components.PACKAGE_ENCRYPTION_SERVICE;
 import static org.chthonios.core.conf.Properties.PROFILE_IN_MEMORY;

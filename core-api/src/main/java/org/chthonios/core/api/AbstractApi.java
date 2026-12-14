@@ -1,7 +1,6 @@
 package org.chthonios.core.api;
 
 import org.chthonios.core.auth.CallerContext;
-import org.chthonios.core.sdk.Policy;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.JsonParser;
 import tools.jackson.core.type.TypeReference;
@@ -10,7 +9,6 @@ import tools.jackson.databind.ObjectWriter;
 import org.chthonios.core.lang.RemoteException;
 import org.chthonios.core.lang.ThreadLocalState;
 import org.chthonios.core.model.RemoteExchange;
-import org.chthonios.core.sdk.UseOnceToken;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.apache.camel.ExchangeTimedOutException;
@@ -46,7 +44,7 @@ import static java.lang.String.format;
  *      <li>marshalling and unmarshalling from plain text, JSON and YAML,</li>
  *      <li>conversion of path and query parameters to bus headers,</li>
  *      <li>canonical exception handling, and</li>
- *      <li>optional basic authentication (via use once tokens).</li>
+ *      <li>propagation of the identity checked by Spring Security.</li>
  * </ul>
  *
  * <p>Each API subclass generally forwards to a route on the bus, passing a {@link org.chthonios.core.model.RemoteExchange} is passed,
@@ -61,49 +59,8 @@ public abstract class AbstractApi {
 
     @Value(IAM_API_AUTH_REALM) protected String realm;
 
-    protected Policy policy;
-    protected UseOnceToken useOnceToken;
     protected ObjectMapper objectMapper;
     protected YAMLFactory yamlFactory;
-
-    /**
-     * Returns the {@link Policy} used for validating token exchange.
-     *
-     * @return the injected {@code Policy} component
-     */
-    public Policy getPolicy() {
-        return policy;
-    }
-
-    /**
-     * Injects the {@link Policy} dependency.
-     *
-     * @param policy the policy exchange component provided by Spring
-     */
-    @Autowired
-    public void setPolicy(Policy policy) {
-        this.policy = policy;
-    }
-
-    /**
-     * Returns the {@link UseOnceToken} used for basic-auth token exchange.
-     *
-     * @return the injected {@code UseOnceToken} component
-     */
-    public UseOnceToken getUseOnceToken() {
-        return useOnceToken;
-    }
-
-    /**
-     * Injects the {@link UseOnceToken} dependency.
-     *
-     * @param useOnceToken the token exchange component provided by Spring
-     */
-    @Autowired
-    public void setUseOnceToken(UseOnceToken useOnceToken) {
-        this.useOnceToken = useOnceToken;
-    }
-
 
     /**
      * Returns the {@link ObjectMapper} used for JSON serialisation and deserialisation.
@@ -144,7 +101,7 @@ public abstract class AbstractApi {
     }
 
     /**
-     * Identifies the service audience for policy checks requested by this controller.
+     * Identifies the service audience associated with this controller.
      *
      * @return the configured audience, or null when the controller uses no audience
      */
@@ -540,7 +497,7 @@ public abstract class AbstractApi {
     }
 
     /**
-     * Reads message headers and uses a bearer token when the request has no explicit IAM token.
+     * Applies the checked caller, or keeps a bearer token for forwarding by an open service.
      * Preserves the caller's correlation ID or generates one for this request.
      *
      * @param request incoming HTTP request
@@ -548,50 +505,6 @@ public abstract class AbstractApi {
      * @throws Exception if the request context cannot be cleared
      */
     protected Map<String,String> getHeaders(HttpServletRequest request) throws Exception {
-        return getHeaders(request,false, false);
-    }
-
-    /**
-     * Extracts Chthonios bus headers from the HTTP request, optionally supporting Basic authentication.
-     *
-     * <p>When {@code allowBasicAuth} is {@code true}, Basic credentials are exchanged for a
-     * use-once JWT via {@link UseOnceToken} and the resulting token is stored under
-     * {@code IAM_TOKEN}.</p>
-     *
-     * @param request       the current HTTP servlet request
-     * @param allowBasicAuth {@code true} to accept and exchange Basic auth credentials
-     * @return an ordered map of header name → value for all recognised Chthonios headers
-     * @throws Exception if use-once token exchange fails
-     */
-    protected Map<String,String> getHeaders(HttpServletRequest request, boolean allowBasicAuth) throws Exception {
-        return getHeaders(request,allowBasicAuth, false);
-    }
-
-    /**
-     * Builds message headers for a REST operation with optional caller authentication.
-     *
-     * @param request incoming HTTP request
-     * @param allowBasicAuth whether to exchange Basic credentials for a use-once token
-     * @param authorize whether to check a supplied token against the controller's audience
-     * @return the message headers, including the correlation ID
-     * @throws Exception if credential exchange or the policy check fails
-     */
-    protected Map<String,String> getHeaders(HttpServletRequest request, boolean allowBasicAuth, boolean authorize) throws Exception {
-        return getHeaders(request,allowBasicAuth, authorize, false);
-    }
-
-    /**
-     * Builds REST operation headers and assigns a correlation ID. Services with a security chain
-     * use its checked caller. Other services can still request a policy check or Basic exchange.
-     *
-     * @param request incoming HTTP request
-     * @param allowBasicAuth whether to exchange Basic credentials for a use-once token
-     * @param authorize whether to apply the audience policy
-     * @param mandatory whether to invoke the enabled policy check even when the request has no token
-     * @return the message headers, including the supplied, recovered or generated correlation ID
-     * @throws Exception if credential exchange or the policy check fails
-     */
-    protected Map<String,String> getHeaders(HttpServletRequest request, boolean allowBasicAuth, boolean authorize, boolean mandatory) throws Exception {
         clear();
 
         var headers = readMessageHeaders(request);
@@ -612,32 +525,6 @@ public abstract class AbstractApi {
             if (StringUtils.isBlank(correlationId)) {
                 correlationId = (String) request.getAttribute(CORRELATION_ID);
             }
-            headers.put(CORRELATION_ID, StringUtils.isBlank(correlationId) ? UUID.randomUUID().toString() : correlationId);
-            return headers;
-        }
-        try {
-            if (allowBasicAuth && auth != null && auth.startsWith("Basic ")) {
-                if (StringUtils.isNotBlank(correlationId)) {
-                    ThreadLocalState.putCorrelationId(correlationId);
-                }
-                var exchange = useOnceToken.getAuthenticatedToken(auth);
-                headers.putIfAbsent(IAM_TOKEN, exchange.getBody());
-                if (StringUtils.isBlank(correlationId)) {
-                    correlationId = exchange.getHeader(CORRELATION_ID);
-                }
-            }
-            if (authorize && (mandatory || headers.containsKey(IAM_TOKEN))) {
-                if (StringUtils.isNotBlank(correlationId)) {
-                    ThreadLocalState.putCorrelationId(correlationId);
-                }
-                var exchange = policy.authorise(getAudience(), headers.get(IAM_TOKEN));
-                if (StringUtils.isBlank(correlationId)) {
-                    correlationId = exchange.getHeader(CORRELATION_ID);
-                }
-            }
-        } catch (Exception e) {
-            CallerContext.clear();
-            throw e;
         }
         headers.put(CORRELATION_ID, StringUtils.isBlank(correlationId) ? UUID.randomUUID().toString() : correlationId);
         return headers;
@@ -727,52 +614,6 @@ public abstract class AbstractApi {
         } finally {
             CallerContext.clear();
         }
-    }
-
-    /**
-     * Challenges the client with a {@code 401 Unauthorized} response if no credentials are
-     * present in the request.
-     *
-     * <p>Equivalent to calling {@link #basicAuthChallenge(HttpServletRequest, HttpServletResponse, String, String)}
-     * with {@code null} username and password.</p>
-     *
-     * @param request  the current HTTP servlet request
-     * @param response the current HTTP servlet response
-     * @return {@code true} if a challenge was issued (no credentials found); {@code false} otherwise
-     */
-    protected boolean basicAuthChallenge (HttpServletRequest request, HttpServletResponse response) {
-        return basicAuthChallenge(request,response, null, null);
-    }
-
-    /**
-     * Challenges the client with a {@code 401 Unauthorized} response if no credentials are
-     * present in the request (neither headers nor explicit username/password parameters).
-     *
-     * <p>Credentials are considered present if any of the following are non-empty:
-     * the {@code Authorization} header (case-insensitive), the {@code x-chth-iam-token}
-     * header, the {@code x-chth-iam-username} header, the {@code x-chth-iam-password}
-     * header, or the supplied {@code username} / {@code password} arguments.</p>
-     *
-     * @param request  the current HTTP servlet request
-     * @param response the current HTTP servlet response (status code and headers are mutated on challenge)
-     * @param username an explicit username credential to check, or {@code null}
-     * @param password an explicit password credential to check, or {@code null}
-     * @return {@code true} if a challenge was issued; {@code false} if credentials were found
-     */
-    protected boolean basicAuthChallenge (HttpServletRequest request, HttpServletResponse response, String username, String password){
-        if (StringUtils.isAllEmpty(
-                request.getHeader(HttpHeaders.AUTHORIZATION.toLowerCase()),
-                request.getHeader(HttpHeaders.AUTHORIZATION),
-                username,
-                password,
-                request.getHeader(IAM_TOKEN),
-                request.getHeader(IAM_USERNAME),
-                request.getHeader(IAM_PASSWORD))){
-            response.setStatus(HttpStatus.UNAUTHORIZED.value());
-            challenge(response);
-            return true;
-        }
-        return false;
     }
 
     /**

@@ -101,7 +101,7 @@ public class RealmSecurity {
         tokens.setJwtCustomizer(new AccessTokenClaims());
 
         http.setSharedObject(JWKSource.class, publishedKeys);
-        // The parent would be IAM's older directory login, which knows nothing of realms.
+        // A failed realm login must not fall back to another service's authentication manager.
         http.getSharedObject(AuthenticationManagerBuilder.class).parentAuthenticationManager(null);
         http.securityMatcher(root + "/**")
                 .addFilterAfter(new RealmContextFilter(realms, endpoints, settings), HeaderWriterFilter.class)

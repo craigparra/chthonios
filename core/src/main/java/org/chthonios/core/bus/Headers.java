@@ -120,26 +120,12 @@ public class Headers {
     public static final String IAM_AUTHORIZATION = "x-chth-iam-authorization";
     public static final String IAM_CRYPTOGRAPH = "x-chth-iam-cryptograph";
     public static final String IAM_OPERATION = "x-chth-iam-operation";
-    public static final String IAM_OPERATION_AUTH = "auth";
-    public static final String IAM_OPERATION_DETAILS = "details";
-    public static final String IAM_OPERATION_ISSUE = "issue";
-    public static final String IAM_OPERATION_REFRESH = "refresh";
-    public static final String IAM_OPERATION_REVOKE = "revoke";
-    public static final String IAM_OPERATION_TOKENS = "tokens";
-    public static final String IAM_OPERATION_VERIFY = "verify";
     public static final String IAM_PASSPHRASE = "x-chth-iam-passphrase";
     public static final String IAM_PASSWORD = "x-chth-iam-password";
     public static final String IAM_REALM = "x-chth-iam-realm";
     /** The HTTP status of the reply to an operation of a realm. */
     public static final String IAM_STATUS = "x-chth-iam-status";
     public static final String IAM_TOKEN = "x-chth-iam-token";
-    public static final String IAM_TOKEN_IDLE = "x-chth-iam-token-idle";
-    public static final String IAM_TOKEN_TTL = "x-chth-iam-token-ttl";
-    public static final String IAM_TOKEN_TYPE = "x-chth-iam-token-type";
-    public static final String IAM_TOKEN_TYPE_JWT = "jwt";
-    public static final String IAM_TOKEN_TYPE_UUID = "uuid";
-    public static final String IAM_USER_HANDLE = "x-chth-iam-user-handle";
-    public static final String IAM_USERNAME = "x-chth-iam-username";
 
     public static final String JWT_ALGORITHM = "x-chth-jwt-algorithm";
     public static final String JWT_AUDIENCE = "x-chth-jwt-audience";
@@ -172,13 +158,6 @@ public class Headers {
     public static final String LDAP_OPERATION_UPDATE_ATTRIBUTE = "update-attribute";
     public static final String LDAP_PAGE_SIZE = "x-chth-ldap-page-size";
     public static final String LDAP_SCOPE = "x-chth-ldap-scope";
-
-    public static final String POLICY_AUDIENCE = "x-chth-policy-audience";
-    public static final String POLICY_FORWARD = "x-chth-policy-forward";
-    public static final String POLICY_OPERATION = "x-chth-policy-operation";
-    public static final String POLICY_OPERATION_CHECK_TOKEN = "checkToken";
-    public static final String POLICY_OPERATION_NOOP = "noop";
-    public static final String POLICY_ROUTING_SLIP = "x-chth-policy-routing-slip";
 
     public static final String VERSIONS_AUDIENCE = "x-chth-versions-audience";
 

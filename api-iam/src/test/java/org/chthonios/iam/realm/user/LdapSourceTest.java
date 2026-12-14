@@ -20,7 +20,6 @@ import com.unboundid.ldap.sdk.SearchRequest;
 import com.unboundid.ldap.sdk.SearchResultReference;
 import com.unboundid.ldap.sdk.schema.Schema;
 import com.unboundid.ldif.LDIFException;
-import org.chthonios.iam.conf.LdapRepositories;
 import org.chthonios.iam.realm.user.LdapSource.Settings;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -574,7 +573,7 @@ class LdapSourceTest {
         String p = "chthonios.adapter.ldap.";
         return new ApplicationContextRunner()
                 .withConfiguration(AutoConfigurations.of(ConfigurationPropertiesAutoConfiguration.class))
-                .withUserConfiguration(LdapRepositories.class, LdapSourceConf.class)
+                .withUserConfiguration(LdapSourceConf.class)
                 .withInitializer(context -> {
                     String profile = context.getEnvironment().getProperty("spring.profiles.active");
                     if (profile != null) {

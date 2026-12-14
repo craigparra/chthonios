@@ -108,10 +108,7 @@ public class ClusterPassphrases implements HttpClientConfigurer {
                         CACHE_QUEUE_URI_FWD_VERSIONS_PUSH, CLI_QUEUE_URI_SDK, DATASTORE_QUEUE_URI_SDK,
                         ENCRYPTION_QUEUE_URI_SDK, HEALTH_QUEUE_URI_SDK, IAC_QUEUE_URI_SDK,
                         IAC_QUEUE_URI_PRIVILEGED_SDK, IAC_QUEUE_URI_PRIVILEGED_FWD, IAC_QUEUE_URI_PRIVILEGED_FWD_IAC,
-                        IAM_QUEUE_URI_SDK, IAM_QUEUE_URI_FWD, IAM_QUEUE_URI_SECURE_SDK, IAM_QUEUE_URI_TRUSTED_SDK,
-                        IAM_QUEUE_URI_REALMS_SDK,
-                        JWT_QUEUE_URI_SDK, LDAP_QUEUE_URI_SDK, POLICY_QUEUE_URI_FWD, POLICY_QUEUE_URI_FWD_IAC,
-                        POLICY_QUEUE_URI_FWD_IAM, POLICY_QUEUE_URI_SDK_SERVICE, VERSIONS_QUEUE_URI_SDK)
+                        IAM_QUEUE_URI_REALMS_SDK, JWT_QUEUE_URI_SDK, LDAP_QUEUE_URI_SDK, VERSIONS_QUEUE_URI_SDK)
                 .map(environment::resolveRequiredPlaceholders)
                 .filter(uri -> uri.startsWith("http://") || uri.startsWith("https://"))
                 .map(ClusterPassphrases::endpointAddress)

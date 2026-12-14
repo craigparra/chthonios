@@ -285,7 +285,7 @@ class RealmBodyFilterTest {
     /** Uploads elsewhere, such as IAC's documents, are the server's to limit. */
     @Test
     void nothingChangesOutsideTheRealms() throws Exception {
-        Reply reply = stream("POST /iam/auth/token", null, MULTIPART, 0);
+        Reply reply = stream("POST /iac/resources", null, MULTIPART, 0);
         assertTrue(reply.stored());
         assertFalse(reply.text().contains("upload"), reply.text());
         Reply form = stream("PUT /iam/realmsandmore", null, FORM, 0);
