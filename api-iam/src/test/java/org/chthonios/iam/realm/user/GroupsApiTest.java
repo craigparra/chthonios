@@ -176,7 +176,8 @@ class GroupsApiTest {
         AuthorizationServerContextHolder.setContext(
                 new RealmContext(realm, AuthorizationServerSettings.builder().build()));
         SecurityContextHolder.getContext().setAuthentication(new TestingAuthenticationToken(
-                new Caller(realm, "bob", false, Set.of(IAM), Set.of("iam:groups"), limit, null), null));
+                new Caller(realm, "bob", false, Set.of(IAM), Set.of("iam:groups"), limit, null, null),
+                null));
         return List.copyOf(api.groups(subject == null ? MultiValueMap.fromSingleValue(Map.of())
                 : MultiValueMap.fromSingleValue(Map.of("subject", subject))).groups());
     }

@@ -275,7 +275,7 @@ printf %s "$TOKEN" | curl -s -u iac --data-urlencode token@- $REALM/oauth2/intro
 
 ## Personal access tokens
 
-A PAT is a long-lived token that a user makes for a script. It can never do more than the token that made it, nor more than its owner is granted at the moment it is used. It stops working while its owner cannot be found.
+A PAT is a long-lived token that a user makes for a script. It can never do more than the token that made it, nor more than its owner is granted at the moment it is used. If it is limited to some groups, only those groups count. It stops working while its owner cannot be found.
 
 ```sh
 PAT_REPLY=$(curl -s -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' $REALM/tokens -d '{
@@ -297,11 +297,14 @@ The token itself is only in the reply that makes it.
 | --- | --- | --- |
 | `name` | Yes | |
 | `audience` | Yes | |
-| `scope` | No | All the scopes the calling token holds for those audiences |
-| `groups` | No | No limit beyond the calling token's own. An empty list shows no groups |
-| `expires` | No | `access-token-ttl` from now. It is in epoch milliseconds, at most a year ahead |
+| `scope` | No | All the scopes the calling token holds for those audiences, as far as `groups` allows |
+| `groups` | No | No limit beyond the calling token's own. An empty list means no groups |
+| `expires` | No | `access-token-ttl` from now. It is in epoch milliseconds, at most a year ahead. A PAT made with another PAT ends no later than that one |
 
-- **`groups` limits only what `GET /groups` shows.** It does not take away scopes the owner holds through other groups. For a narrower PAT, limit `scope` too.
+- **`groups` limits what the PAT can do, not only what `GET /groups` shows.** Grants to groups outside the list do not count, neither when the PAT is made nor when it is used. Grants to the owner, and to `system:authenticated`, always count. So if you hold `iam:admin` only through `DG-Super`, a PAT without `DG-Super` in its list cannot have it. Asking for it is a 403.
+- If the owner leaves a group in the list, the PAT loses what that group gave it.
+- PATs made before realms are different: their group limit cuts only what `GET /groups` shows. A PAT made with one of them follows the rule above.
+- **A PAT made with a PAT cannot outlive it.** Asking for a later `expires` is a 403. To renew a PAT, sign in again and make a new one.
 - `groups` may name only groups you are in. If you make the PAT with another PAT that has a limit, they must be within that limit too. Any other name is a 403.
 - A misspelt field is refused, so it cannot quietly make a wider PAT.
 - A client cannot have PATs. A token that acts for a user cannot manage them.
@@ -422,7 +425,7 @@ For operators:
 
 1. Do the steps in [Before the first start](#before-the-first-start) first. The passphrase matters most, because the first key is encrypted with it.
 2. Start the new release. It adds its tables and columns to IAM's database by itself and removes nothing. The previous release can run beside it on the same database. It shows a user the names of new PATs and can revoke them, but does not accept them.
-3. PATs made before the upgrade keep working with IAC and `/auth`. They also work in the `default` realm, with their audiences and group limits, and with the scopes that realm ships for those audiences.
+3. PATs made before the upgrade keep working with IAC and `/auth`. They also work in the `default` realm, with their audiences, and with the scopes that realm ships for those audiences. Their group limit still cuts what `GET /groups` shows, but not their scopes.
 4. Keep making PATs for IAC at `/auth/token/issue`.
 
 ## What this release does not do

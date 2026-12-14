@@ -10,7 +10,9 @@ import org.springframework.transaction.TransactionException;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -18,6 +20,7 @@ import java.util.TreeMap;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * The {@code tokens} table and the tables of audiences, scopes and groups beside it. A token is found by its digest and
@@ -29,7 +32,6 @@ final class PatStore {
 
     private static final String COLUMNS =
             "select id, subject, name, expires, scopes_from_audience, groups_limited from tokens ";
-    private static final String OWNED = "realm = ? and revoked = false and lower(subject) = lower(?)";
     private static final RowMapper<Row> ROW = (rs, number) -> new Row(rs.getString("id"), rs.getString("subject"),
             rs.getString("name"), rs.getLong("expires"), rs.getBoolean("scopes_from_audience"),
             rs.getBoolean("groups_limited"));
@@ -68,14 +70,35 @@ final class PatStore {
     }
 
     /**
-     * @param realm   the realm's name
-     * @param subject the owner, whatever the capitals
+     * @param realm the realm's name
+     * @param name  the owner's name
+     * @param owner whether a subject names that owner, who may have been written with other capitals
      * @return the owner's PATs that are not revoked, by name
      */
-    List<StoredPat> ownedBy(String realm, String subject) {
-        return available(realm, () -> complete(
-                jdbc.query(COLUMNS + "where " + OWNED + " order by name, id", ROW, realm, subject),
-                "id in (select id from tokens where " + OWNED + ")", realm, subject));
+    List<StoredPat> ownedBy(String realm, String name, Predicate<String> owner) {
+        return available(realm, () -> {
+            List<String> subjects = jdbc.queryForList("select distinct subject from tokens where realm = ? "
+                    + "and revoked = false and lower(subject) like ? escape '!'", String.class, realm, spellings(name))
+                    .stream().filter(owner).toList();
+            if (subjects.isEmpty()) {
+                return List.of();
+            }
+            String owned = "realm = ? and revoked = false and subject in ("
+                    + String.join(", ", Collections.nCopies(subjects.size(), "?")) + ")";
+            Object[] parameters = Stream.concat(Stream.of(realm), subjects.stream()).toArray();
+            return complete(jdbc.query(COLUMNS + "where " + owned + " order by name, id", ROW, parameters),
+                    "id in (select id from tokens where " + owned + ")", parameters);
+        });
+    }
+
+    /**
+     * A pattern that a name matches in any capitals, along with some other names. The database may lower letters outside
+     * ASCII differently from Java, or not at all, so anything may stand for one. The same goes for {@code i} and
+     * {@code k}, because Java lowers a letter outside ASCII to each of them.
+     */
+    private static String spellings(String name) {
+        return name.toLowerCase(Locale.ROOT).replaceAll("[^\\x00-\\x7F]|[ik]", "%").replaceAll("[!_]", "!$0")
+                .replaceAll("%+", "%");
     }
 
     /**
@@ -196,7 +219,8 @@ final class PatStore {
      * @param scopesFromAudience whether it predates scopes, and so gets the shipped ones for its audiences
      * @param audience           its audiences, in order
      * @param scope              its stored scopes, in order
-     * @param groups             the only groups it may show, in order, or null for no limit
+     * @param groups             the only groups it may show and use, in order, or null for no limit; for an old PAT,
+     *                           only those it may show
      */
     record StoredPat(String id, String subject, String name, long expires, boolean scopesFromAudience,
                      List<String> audience, List<String> scope, List<String> groups) {

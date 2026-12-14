@@ -48,7 +48,7 @@ class AdminChangesTest {
         DbSource db = new DbSource(jdbc, "default");
         realm = new Realm("default", "http://localhost/realms/default", "RS256", PasswordForToken.EVERYONE,
                 new UserChain(List.of(db)), List.of(db));
-        admin = new Caller(realm, "head", false, Set.of(), Set.of(), null, null);
+        admin = new Caller(realm, "head", false, Set.of(), Set.of(), null, null, null);
         log = new CapturedLog(AdminChanges.class);
     }
 

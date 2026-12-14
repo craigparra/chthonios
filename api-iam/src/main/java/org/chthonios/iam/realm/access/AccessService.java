@@ -43,7 +43,22 @@ public class AccessService {
      * @throws org.chthonios.iam.realm.user.SourceUnavailableException when the user's groups cannot be found
      */
     public List<Grant> granted(Realm realm, String username) {
-        Set<String> all = new HashSet<>(groups.groups(realm, username));
+        return granted(realm, username, null);
+    }
+
+    /**
+     * Does the same as {@link #granted(Realm, String)} for a token that counts only some of its user's groups. What is
+     * granted to the user, or to {@code system:authenticated}, always counts.
+     *
+     * @param realm      the realm
+     * @param username   the user, whatever the capitals
+     * @param groupLimit the only groups that count, whatever the capitals. Null means all, and empty means none
+     * @return the grants from every store
+     * @throws org.chthonios.iam.realm.user.SourceUnavailableException when the user's groups cannot be found
+     */
+    public List<Grant> granted(Realm realm, String username, Set<String> groupLimit) {
+        Set<String> held = groups.groups(realm, username);
+        Set<String> all = new HashSet<>(groupLimit == null ? held : GroupService.named(held, groupLimit));
         all.add(GroupService.AUTHENTICATED);
         Set<String> immutable = Set.copyOf(all);
         List<Grant> result = new ArrayList<>();
@@ -116,15 +131,17 @@ public class AccessService {
      * means everything.
      * It does not check that the user exists: the caller must find the user in the realm's chain first.
      *
-     * @param realm    the realm
-     * @param username the user
-     * @param held     the audiences given, each with the scopes given for it
+     * @param realm      the realm
+     * @param username   the user
+     * @param held       the audiences given, each with the scopes given for it
+     * @param groupLimit the only groups that count, as for {@link #granted(Realm, String, Set)}
      * @return the audiences the user is still granted, with the scopes still granted for the same audience, or empty
      *         when no audience is left
      * @throws org.chthonios.iam.realm.user.SourceUnavailableException when the user's groups cannot be found
      */
-    public Optional<Access> stillGranted(Realm realm, String username, Map<String, Set<String>> held) {
-        Map<String, Set<String>> granted = byAudience(granted(realm, username));
+    public Optional<Access> stillGranted(Realm realm, String username, Map<String, Set<String>> held,
+                                         Set<String> groupLimit) {
+        Map<String, Set<String>> granted = byAudience(granted(realm, username, groupLimit));
         granted.keySet().retainAll(held.keySet());
         if (granted.isEmpty()) {
             return Optional.empty();

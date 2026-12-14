@@ -5,6 +5,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
 
+import java.time.Instant;
 import java.util.Locale;
 import java.util.Set;
 
@@ -18,11 +19,12 @@ import java.util.Set;
  * @param scopes     the scopes the token holds; empty when it holds none
  * @param groupLimit the only groups the token may show or use, of those its user is in. Null means no limit. An empty
  *                   set means no groups at all.
+ * @param patExpires when the personal access token that was sent stops working, or null when it was an access token
  * @param actor      the subject of the service that acts for the user, or null when the user, or client, acts itself
  * @since 1.0.0
  */
 public record Caller(Realm realm, String subject, boolean client, Set<String> audiences, Set<String> scopes,
-                     Set<String> groupLimit, String actor) {
+                     Set<String> groupLimit, Instant patExpires, String actor) {
 
     /** Copies the sets so a caller cannot change after it is made. */
     public Caller {

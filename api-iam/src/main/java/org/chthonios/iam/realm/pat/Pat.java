@@ -12,7 +12,7 @@ import java.util.List;
  * @param token    the token itself, only in the reply that issues it; otherwise null
  * @param audience the audiences it is for
  * @param scope    the scopes it holds; what it can do now may be less, because its owner's grants may have changed
- * @param groups   the only groups it may show, or null for no limit. An empty list means no groups
+ * @param groups   the only groups it may show and use, or null for no limit. An empty list means no groups
  * @param expires  when it stops working, in epoch milliseconds
  * @since 1.0.0
  */

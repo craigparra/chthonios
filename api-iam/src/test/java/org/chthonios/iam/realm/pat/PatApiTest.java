@@ -2,13 +2,16 @@ package org.chthonios.iam.realm.pat;
 
 import org.chthonios.encryption.service.EncryptionService;
 import org.chthonios.iam.conf.SwitchableSource;
+import org.chthonios.iam.realm.Realms;
 import org.chthonios.iam.realm.oauth.CapturedLog;
 import org.chthonios.iam.realm.oauth.OAuthCalls;
 import org.chthonios.iam.realm.oauth.OAuthCalls.Reply;
+import org.chthonios.iam.realm.user.GroupService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -34,6 +37,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 import static org.chthonios.core.conf.Components.JDBC_TEMPLATE_IAM;
 import static org.chthonios.core.conf.Properties.IAM_DIGEST_ITERATIONS;
@@ -71,6 +75,10 @@ class PatApiTest {
     @Autowired
     private SwitchableSource switchable;
     @Autowired
+    private GroupService groupService;
+    @Autowired
+    private Realms realms;
+    @Autowired
     @Qualifier(JDBC_TEMPLATE_IAM)
     private JdbcTemplate jdbc;
     @Value(IAM_DIGEST_SALT)
@@ -99,6 +107,9 @@ class PatApiTest {
         jdbc.update("delete from realm_grant_scopes where grant_id in (select id from realm_grants where audience = ?)",
                 REPORTS);
         jdbc.update("delete from realm_grants where audience = ?", REPORTS);
+        jdbc.update("delete from realm_group_members where group_name = 'pat-writers'");
+        jdbc.update("delete from realm_groups where name = 'pat-writers'");
+        forgetGroups();
         jdbc.update("delete from realm_clients where client_id = 'pat-service'");
         jdbc.update("delete from realm_client_access where client_id = 'pat-service'");
     }
@@ -112,12 +123,20 @@ class PatApiTest {
     }
 
     private void grantReports(String user, String... scopes) {
-        jdbc.update("insert into realm_grants (realm, kind, name, audience) values ('default', 'user', ?, ?)", user,
+        grantReportsTo("user", user, scopes);
+    }
+
+    private void grantReportsTo(String kind, String name, String... scopes) {
+        jdbc.update("insert into realm_grants (realm, kind, name, audience) values ('default', ?, ?, ?)", kind, name,
                 REPORTS);
         for (String scope : scopes) {
             jdbc.update("insert into realm_grant_scopes (grant_id, scope) select id, ? from realm_grants "
-                    + "where name = ? and audience = ?", scope, user, REPORTS);
+                    + "where kind = ? and name = ? and audience = ?", scope, kind, name, REPORTS);
         }
+    }
+
+    private void forgetGroups() {
+        groupService.forget(realms.find("default").orElseThrow());
     }
 
     private String bob(String... fields) throws Exception {
@@ -290,12 +309,168 @@ class PatApiTest {
     }
 
     @Test
-    void aGroupLimitHoldsForTheGroupsLookup() throws Exception {
-        String token = pat("default", bob(), "audience", List.of(IAM), "groups", List.of("DG-Users"));
+    void aGroupLimitHoldsForTheGroupsLookupAndForWhatGroupsAreGranted() throws Exception {
+        String bob = bob();
+        String token = pat("default", bob, "audience", List.of(IAM), "groups", List.of("DG-Users"));
         assertEquals(List.of("DG-Users"), groups("default", token));
         assertFalse(introspect("default", token).toString().contains("DG-"));
-        // bob holds this scope through file-admins, which the limit leaves out.
-        assertTrue(scopes(introspect("default", token)).contains("iam:admin"));
+        // bob holds iam:admin only through file-admins, which the limit leaves out. Everyone is granted the other one.
+        assertEquals(Set.of("iam:tokens"), scopes(introspect("default", token)));
+        calls.asBearer("/realms/default/admin/users", token).refused(403, "insufficient_scope");
+        for (List<String> limit : List.of(List.of("DG-Users"), List.<String>of())) {
+            issue("default", bob, "audience", List.of(IAM), "scope", List.of("iam:admin"), "groups", limit)
+                    .refused(403, "access_denied");
+        }
+
+        String inside = pat("default", bob, "audience", List.of(IAM), "groups", List.of("file-admins"));
+        assertEquals(Set.of("iam:tokens", "iam:admin"), scopes(introspect("default", inside)));
+        assertEquals(200, mvc.perform(get("/realms/default/admin/users").header(HttpHeaders.AUTHORIZATION,
+                "Bearer " + inside)).andReturn().getResponse().getStatus());
+        // A limit that was stored in other capitals still names the group.
+        jdbc.update("update token_roles set role = upper(role)");
+        assertEquals(Set.of("iam:tokens", "iam:admin"), scopes(introspect("default", inside)));
+    }
+
+    @Test
+    void aGroupLimitIsAppliedAtEveryCheckAndNotOnlyWhenThePatIsMade() throws Exception {
+        String token = pat("default", bob(), "audience", List.of(IAM), "scope", List.of("iam:tokens"), "groups",
+                List.of("DG-Users"));
+        jdbc.update("insert into token_scopes (id, scope) select id, 'iam:admin' from tokens");
+        assertEquals(Set.of("iam:tokens"), scopes(introspect("default", token)));
+        calls.asBearer("/realms/default/admin/users", token).refused(403, "insufficient_scope");
+    }
+
+    @Test
+    void aGroupLimitLeavesWhatTheOwnerAndEveryoneAreGranted() throws Exception {
+        grantReports("bob", "reports:read");
+        grantReportsTo("group", "system:authenticated", "reports:list");
+        grantReportsTo("group", "file-admins", "reports:write");
+        String bob = bob();
+        for (List<String> limit : List.of(List.of("DG-Users"), List.<String>of())) {
+            Map<String, Object> issued = issued(issue("default", bob, "audience", List.of(REPORTS), "groups", limit));
+            assertEquals(List.of("reports:list", "reports:read"), issued.get("scope"));
+            assertEquals(Set.of("reports:list", "reports:read"),
+                    scopes(introspect("default", (String) issued.get("token"))));
+        }
+        assertEquals(Set.of("reports:list", "reports:read", "reports:write"),
+                scopes(introspect("default", pat("default", bob, "audience", List.of(REPORTS)))));
+    }
+
+    @Test
+    void anAudienceHeldOnlyThroughAGroupOutsideTheLimitIsRefused() throws Exception {
+        grantReportsTo("group", "file-admins", "reports:write");
+        String bob = bob();
+        for (List<String> limit : List.of(List.of("DG-Users"), List.<String>of())) {
+            issue("default", bob, "audience", List.of(REPORTS), "groups", limit).refused(403, "access_denied");
+            issue("default", bob, "audience", List.of(REPORTS, IAM), "groups", limit).refused(403, "access_denied");
+        }
+        String token = pat("default", bob, "audience", List.of(REPORTS), "groups", List.of("file-admins"));
+        assertEquals(Set.of("reports:write"), scopes(introspect("default", token)));
+        jdbc.update("update token_roles set role = 'DG-Users'");
+        assertEquals(INACTIVE, introspect("default", token));
+        calls.asBearer("/realms/default/groups", token).refused(401, "invalid_token");
+    }
+
+    @Test
+    void aGroupTheOwnerLeavesNoLongerCountsThoughTheLimitNamesIt() throws Exception {
+        grantReportsTo("group", "pat-writers", "reports:write");
+        grantReports("bob", "reports:read");
+        jdbc.update("insert into realm_groups (realm, name) values ('default', 'pat-writers')");
+        jdbc.update("insert into realm_group_members (realm, group_name, username_key) "
+                + "values ('default', 'pat-writers', 'bob')");
+        forgetGroups();
+        String token = pat("default", bob(), "audience", List.of(REPORTS), "groups", List.of("pat-writers"));
+        assertEquals(Set.of("reports:read", "reports:write"), scopes(introspect("default", token)));
+
+        jdbc.update("delete from realm_group_members where group_name = 'pat-writers'");
+        forgetGroups();
+        assertEquals(Set.of("reports:read"), scopes(introspect("default", token)));
+        assertEquals(List.of(), groups("default", token));
+    }
+
+    @Test
+    void aPatMadeByALimitedPatIsWorkedOutUnderTheLimit() throws Exception {
+        String bob = bob();
+        String parent = pat("default", bob, "audience", List.of(IAM), "groups", List.of("DG-Users", "file-admins"));
+        Map<String, Object> same = issued(issue("default", parent, "audience", List.of(IAM)));
+        assertEquals(List.of("iam:admin", "iam:tokens"), same.get("scope"));
+        for (List<String> narrower : List.of(List.of("DG-Users"), List.<String>of())) {
+            Map<String, Object> child = issued(issue("default", parent, "audience", List.of(IAM), "groups", narrower));
+            assertEquals(List.of("iam:tokens"), child.get("scope"));
+            assertEquals(Set.of("iam:tokens"), scopes(introspect("default", (String) child.get("token"))));
+            issue("default", parent, "audience", List.of(IAM), "scope", List.of("iam:admin"), "groups", narrower)
+                    .refused(403, "access_denied");
+        }
+    }
+
+    @Test
+    void anOldPatsLimitStillCutsOnlyTheLookup() throws Exception {
+        grantReportsTo("group", "file-admins", "reports:write");
+        String old = oldPat("o1", "bob", later(), List.of(IAM, REPORTS), List.of("DG-USERS"));
+        assertEquals(Set.of(IAM, REPORTS), audiences(introspect("default", old)));
+        assertEquals(List.of("DG-Users"), groups("default", old));
+
+        // What it makes is a new one, so the limit it passes on counts in full.
+        issue("default", old, "audience", List.of(REPORTS)).refused(403, "access_denied");
+        assertEquals(List.of("iam:tokens"), issued(issue("default", old, "audience", List.of(IAM))).get("scope"));
+    }
+
+    @Test
+    void aPatMadeByAPatDoesNotOutliveIt() throws Exception {
+        long minute = Duration.ofMinutes(1).toMillis();
+        long end = System.currentTimeMillis() + 5 * minute;
+        String parent = pat("default", bob(), "audience", List.of(IAM), "expires", end);
+        for (long longer : new long[]{end + 1, end + Duration.ofDays(30).toMillis()}) {
+            issue("default", parent, "audience", List.of(IAM), "expires", longer).refused(403, "access_denied");
+        }
+        assertEquals(end, issued(issue("default", parent, "audience", List.of(IAM), "expires", end)).get("expires"));
+        assertEquals(end - minute, issued(issue("default", parent, "audience", List.of(IAM), "expires", end - minute))
+                .get("expires"));
+        Map<String, Object> child = issued(issue("default", parent, "audience", List.of(IAM)));
+        assertEquals(end, child.get("expires"));
+        issue("default", (String) child.get("token"), "audience", List.of(IAM), "expires", end + 1)
+                .refused(403, "access_denied");
+        String old = oldPat("o1", "bob", end, List.of(IAM), List.of());
+        issue("default", old, "audience", List.of(IAM), "expires", end + 1).refused(403, "access_denied");
+        assertEquals(end, issued(issue("default", old, "audience", List.of(IAM))).get("expires"));
+    }
+
+    @Test
+    void aPatMadeByALongLivedPatLastsAsLongAsAnAccessTokenByDefault() throws Exception {
+        String parent = pat("default", bob(), "audience", List.of(IAM), "expires",
+                System.currentTimeMillis() + Duration.ofDays(30).toMillis());
+        long expires = ((Number) issued(issue("default", parent, "audience", List.of(IAM))).get("expires")).longValue();
+        assertTrue(expires <= System.currentTimeMillis() + Duration.ofMinutes(30).toMillis());
+    }
+
+    /** The database may lower letters differently from Java. With PostgreSQL's C locale it lowers only ASCII. */
+    @ParameterizedTest
+    @CsvSource({"zo\u00eb,ZO\u00cb,zoe", "ann_!b,ANN_!B,annx!b", "kim,\u212aIM,tim"})
+    void anOldPatWhoseOwnerWasTypedInOtherCapitalsIsListedAndRevocable(String owner, String typed, String other)
+            throws Exception {
+        jdbc.update("insert into realm_users (realm, username_key, username, password_hash) values ('staff', ?, ?, ?)",
+                owner, owner, "{bcrypt}" + new BCryptPasswordEncoder(4).encode("ownerspass"));
+        jdbc.update("insert into realm_grants (realm, kind, name, audience) values ('staff', 'user', ?, ?)", owner,
+                IAM);
+        jdbc.update("insert into realm_grant_scopes (grant_id, scope) select id, 'iam:tokens' from realm_grants "
+                + "where realm = 'staff' and name = ?", owner);
+        try {
+            String token = calls.token("staff", owner, "ownerspass").token();
+            oldPat("o1", typed, later(), List.of(IAM), List.of());
+            oldPat("o2", owner, later(), List.of(IAC), List.of());
+            oldPat("o3", other, later(), List.of(IAC), List.of());
+            jdbc.update("update tokens set realm = 'staff'");
+            Map<Object, Object> listed = list("staff", token).stream()
+                    .collect(Collectors.toMap(pat -> pat.get("id"), pat -> pat.get("audience")));
+            assertEquals(Map.of("o1", List.of(IAM), "o2", List.of(IAC)), listed);
+            assertEquals(204, revoke("staff", token, "o1").status());
+            assertEquals(List.of("o2"), list("staff", token).stream().map(pat -> pat.get("id")).toList());
+        } finally {
+            jdbc.update("delete from realm_grant_scopes where grant_id in (select id from realm_grants "
+                    + "where realm = 'staff' and name = ?)", owner);
+            jdbc.update("delete from realm_grants where realm = 'staff' and name = ?", owner);
+            jdbc.update("delete from realm_users where realm = 'staff' and username_key = ?", owner);
+        }
     }
 
     @Test

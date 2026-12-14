@@ -79,7 +79,7 @@ class AccessServiceTest {
     @Test
     void keepsOnlyWhatIsStillGrantedForTheSameAudience() {
         Access left = service.stillGranted(realm(), "bob", Map.of(IAM, Set.of("iac:read"), IAC,
-                Set.of("iac:read", "iac:delete"), "gone", Set.of("iac:write"))).orElseThrow();
+                Set.of("iac:read", "iac:delete"), "gone", Set.of("iac:write")), null).orElseThrow();
 
         assertEquals(Set.of(IAM, IAC), left.audiences());
         assertEquals(Set.of("iac:read"), left.scopes());
@@ -88,9 +88,26 @@ class AccessServiceTest {
     @Test
     void holdingNoScopesOrNoAudiencesIsNotAskingForEverything() {
         assertEquals(new Access(Set.of(IAC), Set.of()),
-                service.stillGranted(realm(), "bob", Map.of(IAC, Set.of())).orElseThrow());
-        assertEquals(Optional.empty(), service.stillGranted(realm(), "bob", Map.of()));
-        assertEquals(Optional.empty(), service.stillGranted(realm(), "bob", Map.of("gone", Set.of("iac:read"))));
+                service.stillGranted(realm(), "bob", Map.of(IAC, Set.of()), null).orElseThrow());
+        assertEquals(Optional.empty(), service.stillGranted(realm(), "bob", Map.of(), null));
+        assertEquals(Optional.empty(),
+                service.stillGranted(realm(), "bob", Map.of("gone", Set.of("iac:read")), null));
+    }
+
+    @Test
+    void aGroupLimitCutsTheGrantsOfOtherGroupsOnly() {
+        grants.add(new Grant(null, "staff", "admin", Set.of("admin:all")));
+        Map<String, Set<String>> held = Map.of("admin", Set.of("admin:all"));
+
+        for (Set<String> limit : List.of(Set.<String>of(), Set.of("other"), Set.of("system:authenticated"))) {
+            assertEquals(Optional.empty(), service.stillGranted(realm(), "bob", held, limit));
+            assertEquals(3, service.granted(realm(), "bob", limit).size());
+        }
+        for (Set<String> limit : List.of(Set.of("staff"), Set.of("STAFF", "other"))) {
+            assertEquals(new Access(Set.of("admin"), Set.of("admin:all")),
+                    service.stillGranted(realm(), "bob", held, limit).orElseThrow());
+        }
+        assertEquals(4, service.granted(realm(), "bob", null).size());
     }
 
     @Test

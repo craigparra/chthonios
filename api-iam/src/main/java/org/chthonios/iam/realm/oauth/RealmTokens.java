@@ -62,7 +62,7 @@ class RealmTokens implements AuthenticationManager {
         }
         String[] scopes = StringUtils.tokenizeToStringArray(jwt.getClaimAsString(OAuth2ParameterNames.SCOPE), " ");
         return new Caller(realm, jwt.getSubject(), RealmClients.isClient(jwt.getSubject()),
-                Set.copyOf(jwt.getAudience()), Set.copyOf(Arrays.asList(scopes)), null, actor(jwt));
+                Set.copyOf(jwt.getAudience()), Set.copyOf(Arrays.asList(scopes)), null, null, actor(jwt));
     }
 
     private static String actor(Jwt jwt) {

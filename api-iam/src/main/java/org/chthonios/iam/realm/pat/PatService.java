@@ -96,7 +96,7 @@ public class PatService {
 
     /**
      * Makes a PAT for the caller. What the request leaves out comes from the calling token, never from its owner, so a
-     * limited token cannot make an unlimited one.
+     * limited token cannot make an unlimited one. A PAT made with a PAT never outlives it.
      *
      * @param caller  a user who may manage their PATs
      * @param request what is asked for
@@ -118,18 +118,24 @@ public class PatService {
         if (request.groups() != null) {
             requireValues(request.groups());
         }
-        long expires = request.expires() == null ? now.plus(defaultTtl).toEpochMilli() : request.expires();
+        long expires = request.expires() != null ? request.expires() : earlier(now.plus(defaultTtl),
+                caller.patExpires()).toEpochMilli();
         if (expires <= now.toEpochMilli() || expires > now.atZone(ZoneOffset.UTC).plusYears(1).toInstant()
                 .toEpochMilli()) {
             throw invalid();
+        }
+        if (caller.patExpires() != null && expires > caller.patExpires().toEpochMilli()) {
+            throw denied();
         }
         requireWithin(request.audience(), caller.audiences());
 
         Realm realm = caller.realm();
         RealmUser owner = realm.users().find(caller.subject())
                 .orElseThrow(() -> OAuthErrors.refused(OAuth2ErrorCodes.INVALID_TOKEN));
+        List<String> groupLimit = groupLimit(caller, owner, request.groups());
         Access allowed = access.stillGranted(realm, owner.username(), request.audience().stream()
-                        .collect(Collectors.toMap(Function.identity(), audience -> caller.scopes())))
+                        .collect(Collectors.toMap(Function.identity(), audience -> caller.scopes())),
+                        groupLimit == null ? null : Set.copyOf(groupLimit))
                 .orElseThrow(PatService::denied);
         requireWithin(request.audience(), allowed.audiences());
         if (request.scope() != null) {
@@ -142,9 +148,13 @@ public class PatService {
         String token = PREFIX + Base64.getEncoder()
                 .encodeToString(UUID.randomUUID().toString().getBytes(StandardCharsets.UTF_8));
         StoredPat pat = new StoredPat(UUID.randomUUID().toString(), owner.username(), request.name(), expires, false,
-                sorted(request.audience()), scope, groupLimit(caller, owner, request.groups()));
+                sorted(request.audience()), scope, groupLimit);
         store.insert(realm.name(), pat, digest(DIGEST_DOMAIN + token));
         return shown(pat, token);
+    }
+
+    private static Instant earlier(Instant one, Instant other) {
+        return other == null || one.isBefore(other) ? one : other;
     }
 
     private List<String> groupLimit(Caller caller, RealmUser owner, List<String> asked) {
@@ -175,8 +185,8 @@ public class PatService {
      * @return the caller's PATs of this realm that are not revoked, without their tokens
      */
     public List<Pat> list(Caller caller) {
-        return store.ownedBy(caller.realm().name(), caller.subject()).stream()
-                .filter(pat -> caller.is(pat.subject())).map(pat -> shown(pat, null)).toList();
+        return store.ownedBy(caller.realm().name(), caller.subject(), caller::is).stream()
+                .map(pat -> shown(pat, null)).toList();
     }
 
     /**
@@ -246,12 +256,15 @@ public class PatService {
 
     private Optional<ActivePat> active(Realm realm, RealmUser owner, StoredPat pat) {
         Set<String> stored = Set.copyOf(pat.scope());
+        Set<String> limit = pat.groups() == null ? null : Set.copyOf(pat.groups());
+        Instant expires = Instant.ofEpochMilli(pat.expires());
         return access.stillGranted(realm, owner.username(), pat.audience().stream().collect(Collectors.toMap(
                         Function.identity(),
-                        audience -> pat.scopesFromAudience() ? shipped.scopes(audience) : stored)))
+                        audience -> pat.scopesFromAudience() ? shipped.scopes(audience) : stored)),
+                        // The limit of a PAT that predates scopes has only ever cut the groups it shows.
+                        pat.scopesFromAudience() ? null : limit)
                 .map(now -> new ActivePat(new Caller(realm, owner.username(), false, now.audiences(), now.scopes(),
-                        pat.groups() == null ? null : Set.copyOf(pat.groups()), null),
-                        Instant.ofEpochMilli(pat.expires())));
+                        limit, expires, null), expires));
     }
 
     private Pat shown(StoredPat pat, String token) {

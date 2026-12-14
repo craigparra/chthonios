@@ -256,6 +256,14 @@ class ContractTest {
                 asBob("a field of the wrong type", 400, "tokens.issue", ISSUE, Map.of("name", List.of("ci"))),
                 asBob("an unknown field", 400, "tokens.issue", ISSUE, Map.of("name", "ci", "group", List.of("x"))),
                 asBob("nothing", 400, "tokens.issue", ISSUE, Map.of()),
+                asBob("a scope held only through a group outside the limit", 403, "tokens.issue", ISSUE,
+                        Map.of("name", "ci", "audience", List.of(IAM), "scope", List.of("iam:admin"), "groups",
+                                List.of("DG-Users"))),
+                asBob("scopes left out, with a group limit", 201, "tokens.issue", ISSUE, Map.of("name", "ci",
+                        "audience", List.of(IAM), "groups", List.of("DG-Users"), "expires", EXPIRES)),
+                new Case("one that outlives the PAT that makes it", 403, "default", "tokens.issue", ISSUE,
+                        test -> test.pat(List.of()), Map.of("name", "ci", "audience", List.of(IAM), "expires",
+                        EXPIRES + 1), test -> null),
                 as(null, "no token", 401, "tokens.issue", ISSUE, pat),
                 asBob("one of the caller's", 204, "tokens.revoke", "DELETE /tokens/{id} query",
                         Map.of("id", firstPat)).after(issued),
@@ -266,6 +274,11 @@ class ContractTest {
                         Map.of("username", "CAROL")).after(carol),
                 staff("none", 404, "admin.users.get", "GET /admin/users/{username} query",
                         Map.of("username", "carol")),
+                new Case("a PAT limited to other groups than the one that administers", 403, "default",
+                        "admin.users.list", "GET /admin/users query", test -> test.pat(List.of("DG-Users")), Map.of(),
+                        test -> null),
+                new Case("a PAT limited to the group that administers", 200, "default", "admin.users.list",
+                        "GET /admin/users query", test -> test.pat(List.of("file-admins")), Map.of(), test -> null),
                 new Case("no scope", 403, "default", "admin.users.list", "GET /admin/users query",
                         test -> test.bearer("default", VIEWER), Map.of(), test -> null),
                 staff("new", 201, "admin.users.put", PUT_USER, Map.of("username", "dave", "password", "long enough",
@@ -475,6 +488,12 @@ class ContractTest {
 
     private String bob() {
         return bearer("default", BOB);
+    }
+
+    /** A PAT of bob's for IAM, limited to these groups. */
+    private String pat(List<String> groups) {
+        return "Bearer " + done(overHttp("default", ISSUE, bob(), Map.of("name", "limited", "audience", List.of(IAM),
+                "groups", groups, "expires", EXPIRES))).body().get("token").asString();
     }
 
     private String head() {
