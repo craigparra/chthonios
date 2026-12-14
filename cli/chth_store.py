@@ -80,18 +80,20 @@ class CredentialStore:
         _check_home(home)
         self.native = None
         if not file_store:
+            # Native services are shared across homes, but refresh locks are local.
+            self._namespace = os.fsencode(home.resolve(strict=True)) + b"\0"
             try:
                 self.native = native_store()
             except (OSError, AttributeError, subprocess.SubprocessError):
                 raise StorageError("Native credential store unavailable. Unlock it or explicitly "
                                    "use --file-store for private plaintext storage.") from None
 
-    def _id(self, key):
-        return hashlib.sha256(key.encode()).hexdigest()
+    def _native_id(self, key):
+        return hashlib.sha256(self._namespace + key.encode()).hexdigest()
 
     def _path(self, key, suffix=".json"):
         _check_home(self.home)
-        path = self.home / (self._id(key) + suffix)
+        path = self.home / (hashlib.sha256(key.encode()).hexdigest() + suffix)
         try:
             info = path.lstat()
         except FileNotFoundError:
@@ -110,7 +112,7 @@ class CredentialStore:
 
     def read(self, key: str):
         if self.native:
-            return self.native.read(self._id(key))
+            return self.native.read(self._native_id(key))
         path = self._path(key)
         try:
             fd = self._open(path, os.O_RDONLY)
@@ -121,7 +123,7 @@ class CredentialStore:
 
     def replace(self, key: str, value: bytes) -> None:
         if self.native:
-            return self.native.replace(self._id(key), value)
+            return self.native.replace(self._native_id(key), value)
         path = self._path(key)
         fd, temp = tempfile.mkstemp(dir=self.home)
         try:
@@ -136,7 +138,7 @@ class CredentialStore:
 
     def delete(self, key: str) -> None:
         if self.native:
-            return self.native.delete(self._id(key))
+            return self.native.delete(self._native_id(key))
         self._path(key).unlink(missing_ok=True)
 
     @contextlib.contextmanager

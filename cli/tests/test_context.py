@@ -175,3 +175,20 @@ with store.locked('same'):
         with self.assertRaisesRegex(StorageError, "--file-store"):
             CredentialStore(self.home)
         fake.return_value.delete.assert_called_once()
+
+    @patch("chth_store.native_store")
+    def test_native_credentials_are_isolated_by_home(self, factory):
+        records = {}
+        backend = factory.return_value
+        backend.read.side_effect = records.get
+        backend.replace.side_effect = records.__setitem__
+        backend.delete.side_effect = records.__delitem__
+        first = CredentialStore(self.home)
+        second = CredentialStore(self.home.parent / "other")
+        key = self.select().key("alice")
+        first.replace(key, b"first")
+        self.assertIsNone(second.read(key))
+        second.replace(key, b"second")
+        self.assertEqual(b"first", CredentialStore(self.home.resolve()).read(key))
+        second.delete(key)
+        self.assertEqual(b"first", first.read(key))
