@@ -130,6 +130,15 @@ class RealmRoutesTest {
     }
 
     @Test
+    void browserSecretsNeverReturnInBrokerErrorsOrHeaders() {
+        var reply = send("browser.complete", basic("viewer", "viewer-secret"),
+                "{\"state\":\"private-state\",\"code\":\"private-code\",\"binding\":\"private-binding\"}");
+        reply.refused(400, "invalid_request");
+        assertFalse(reply.text().contains("private"));
+        assertEquals(Map.of(IAM_STATUS, "400", CORRELATION_ID, "c-1"), reply.headers());
+    }
+
+    @Test
     void theReplyCarriesOnlyTheStatusAndTheCorrelationId() {
         Reply reply = send("token", basic("bob", "bobspassword"), SIGN_IN);
         assertEquals(Map.of(IAM_STATUS, "200", CORRELATION_ID, "c-1"), reply.headers());

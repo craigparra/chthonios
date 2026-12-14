@@ -29,6 +29,7 @@ import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 import org.springframework.security.oauth2.server.authorization.settings.AuthorizationServerSettings;
 import org.springframework.security.oauth2.server.authorization.token.JwtGenerator;
+import org.springframework.security.oauth2.server.authorization.web.OAuth2ClientAuthenticationFilter;
 import org.springframework.security.oauth2.server.authorization.web.authentication.OAuth2AuthorizationCodeAuthenticationConverter;
 import org.springframework.security.oauth2.server.authorization.web.authentication.OAuth2ClientCredentialsAuthenticationConverter;
 import org.springframework.security.oauth2.server.authorization.web.authentication.OAuth2RefreshTokenAuthenticationConverter;
@@ -36,6 +37,7 @@ import org.springframework.security.oauth2.server.resource.web.BearerTokenResolv
 import org.springframework.security.oauth2.server.resource.web.DefaultBearerTokenResolver;
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.csrf.CsrfFilter;
 import org.springframework.security.web.header.HeaderWriterFilter;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.util.matcher.AnyRequestMatcher;
@@ -88,8 +90,12 @@ public class RealmSecurity {
         PathPatternRequestMatcher introspect = realm.matcher(HttpMethod.POST,
                 settings.getTokenIntrospectionEndpoint());
         PathPatternRequestMatcher revoke = realm.matcher(HttpMethod.POST, settings.getTokenRevocationEndpoint());
-        RequestMatcher forClients = new OrRequestMatcher(token, introspect, revoke);
-        List<PathPatternRequestMatcher> endpoints = new ArrayList<>(List.of(token, introspect, revoke,
+        var start = realm.matcher(HttpMethod.POST, "/browser/start");
+        var complete = realm.matcher(HttpMethod.POST, "/browser/complete");
+        var resolve = realm.matcher(HttpMethod.POST, "/browser/resolve");
+        RequestMatcher backChannel = new OrRequestMatcher(start, complete, resolve);
+        RequestMatcher forClients = new OrRequestMatcher(token, introspect, revoke, backChannel);
+        List<PathPatternRequestMatcher> endpoints = new ArrayList<>(List.of(token, introspect, revoke, start, complete, resolve,
                 realm.matcher(HttpMethod.GET, settings.getJwkSetEndpoint()),
                 realm.matcher(HttpMethod.GET, "/.well-known/openid-configuration"),
                 realm.matcher(HttpMethod.GET, settings.getOidcUserInfoEndpoint()),
@@ -102,6 +108,11 @@ public class RealmSecurity {
 
         var publicClient = new CodeExchange.Client(token, revoke, interactive);
         RealmClients clients = new RealmClients(properties.accessTokenTtl(), interactive);
+        var machine = new OAuth2ClientAuthenticationFilter(new ClientSecretProvider(clients)::authenticate, backChannel);
+        // Keep the once-per-request marker distinct from the authorization server's OAuth filter.
+        machine.setBeanName("browserMachineAuthentication");
+        machine.setAuthenticationConverter(new DirectoryCredentials.Converter(clients, token));
+        machine.setAuthenticationFailureHandler(OAuthErrors::write);
         RealmTokens bearers = new RealmTokens(keys, pats, targets);
         StatelessAuthorizations authorizations = new StatelessAuthorizations(bearers, clients, pats);
         JWKSource<SecurityContext> signingKeys = (selector, context) ->
@@ -116,6 +127,7 @@ public class RealmSecurity {
         http.getSharedObject(AuthenticationManagerBuilder.class).parentAuthenticationManager(null);
         http.securityMatcher(root + "/**")
                 .addFilterAfter(new RealmContextFilter(realms, endpoints, settings), HeaderWriterFilter.class)
+                .addFilterAfter(machine, CsrfFilter.class)
                 // Spring's authorization server turns this back on when it is disabled, and it would then answer a
                 // change sent without a token before anything could ask for one.
                 .csrf(csrf -> csrf.ignoringRequestMatchers(AnyRequestMatcher.INSTANCE))

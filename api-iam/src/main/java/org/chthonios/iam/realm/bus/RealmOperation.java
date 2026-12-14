@@ -28,6 +28,10 @@ enum RealmOperation {
     JWKS("jwks", GET, "/oauth2/jwks", QUERY),
     DISCOVERY("discovery", GET, "/.well-known/openid-configuration", QUERY),
 
+    BROWSER_START("browser.start", POST, "/browser/start", JSON),
+    BROWSER_COMPLETE("browser.complete", POST, "/browser/complete", JSON),
+    BROWSER_RESOLVE("browser.resolve", POST, "/browser/resolve", JSON),
+
     TOKENS_LIST("tokens.list", GET, "/tokens", QUERY),
     TOKENS_ISSUE("tokens.issue", POST, "/tokens", JSON),
     TOKENS_REVOKE("tokens.revoke", DELETE, "/tokens/{id}", QUERY),

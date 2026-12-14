@@ -73,13 +73,14 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Sends each request to one running application over HTTP and over the bus, and compares what comes back. */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+        properties = "chthonios.service.iam.applications.compute.machine-client=iac")
 @ActiveProfiles({PROFILE_IN_MEMORY, "realms"})
 @DirtiesContext
 class ContractTest {
 
     private static final Set<String> VARYING = Set.of("access_token", "token", "id", "iat", "nbf", "exp", "jti",
-            "secret", "refresh_token");
+            "secret", "refresh_token", "authorization_url", "state");
     private static final List<String> TABLES = List.of("realm_users", "realm_groups", "realm_group_members",
             "realm_grants", "realm_grant_scopes", "realm_clients", "realm_client_access", "tokens", "token_audience",
             "token_roles", "token_scopes", "refresh_families");
@@ -207,6 +208,15 @@ class ContractTest {
         Map<String, Object> signIn = Map.of("grant_type", "client_credentials");
 
         List<Case> cases = new ArrayList<>(List.of(
+                as(basic("iac", "iac-secret"), "registered machine", 200, "browser.start", "POST /browser/start json",
+                        Map.of("app", "compute", "path", "/iac/documents/dev/readme", "binding", "a".repeat(43))),
+                as(VIEWER, "unmapped machine", 403, "browser.start", "POST /browser/start json",
+                        Map.of("app", "compute", "path", "/iac", "binding", "a".repeat(43))),
+                as(basic("iac-browser-compute", "no"), "public client", 401, "browser.complete",
+                        "POST /browser/complete json", Map.of("state", "state", "code", "code", "binding", "binding")),
+                as(BOB, "user password", 401, "browser.resolve", "POST /browser/resolve json",
+                        Map.of("handle", "private")),
+                asBob("user bearer", 401, "browser.resolve", "POST /browser/resolve json", Map.of("handle", "private")),
                 as(null, "rotate device credential", 200, "token", TOKEN, Map.of("grant_type", "refresh_token",
                         "client_id", "chth-cli", "refresh_token", (Lazy<String>) ContractTest::fresh)),
                 as(null, "invalid refresh", 400, "token", TOKEN, Map.of("grant_type", "refresh_token",
