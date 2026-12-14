@@ -19,6 +19,7 @@ import java.util.Set;
  * @param accessTokenTtl   how long an access token lasts
  * @param groupsCacheTtl   how long a source's answer about groups is kept
  * @param realms           the realms by name
+ * @param applications     logical IAC registrations by ID
  * @since 1.0.0
  */
 @ConfigurationProperties("chthonios.service.iam")
@@ -27,7 +28,8 @@ public record RealmProperties(
         @DefaultValue("service-accounts") PasswordForToken passwordForToken,
         @DefaultValue("30m") Duration accessTokenTtl,
         @DefaultValue("5m") Duration groupsCacheTtl,
-        Map<String, RealmSettings> realms) {
+        Map<String, RealmSettings> realms,
+        Map<String, ApplicationSettings> applications) {
 
     /** The sources a realm gets when it names none. */
     public static final List<String> DEFAULT_SOURCES = List.of("file", "db", "ldap");
@@ -35,9 +37,28 @@ public record RealmProperties(
     /** The signing algorithm a realm gets when it names none. */
     public static final String DEFAULT_ALGORITHM = "RS256";
 
-    /** Gives a missing realm map the empty value. */
+    /** Gives missing maps the empty value. */
     public RealmProperties {
         realms = realms == null ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(realms));
+        applications = applications == null ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(applications));
+    }
+
+    /**
+     * Trusted configuration for one logical application.
+     *
+     * @param publicRoot    the public IAC root URL
+     * @param audience      the resource audience
+     * @param machineClient the separate confidential client ID
+     * @param realms        the realms where the application is registered
+     * @param enabled       whether IAM serves this registration
+     */
+    public record ApplicationSettings(String publicRoot, String audience, String machineClient, Set<String> realms,
+                                      @DefaultValue("true") boolean enabled) {
+
+        /** Copies the realm names and gives a missing set the empty value. */
+        public ApplicationSettings {
+            realms = realms == null ? Set.of() : Set.copyOf(realms);
+        }
     }
 
     /**

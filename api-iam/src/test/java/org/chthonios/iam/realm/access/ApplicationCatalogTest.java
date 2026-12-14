@@ -1,0 +1,175 @@
+package org.chthonios.iam.realm.access;
+
+import com.zaxxer.hikari.HikariDataSource;
+import org.chthonios.iam.realm.Realms;
+import org.chthonios.iam.realm.RealmsConfiguration;
+import org.chthonios.iam.realm.user.DbSourceFactory;
+import org.chthonios.iam.realm.user.IamTestDatabase;
+import org.chthonios.iam.realm.user.UserSourceFactory;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+import java.util.Set;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class ApplicationCatalogTest {
+
+    private static final String IAM = "chthonios.service.iam.";
+    private static final String APPS = IAM + "applications.";
+    private static final String AUDIENCE = "https://services.example.org/shared";
+    private static final HikariDataSource DATABASE = IamTestDatabase.migrated();
+
+    private final ApplicationContextRunner runner = new ApplicationContextRunner()
+            .withUserConfiguration(RealmsConfiguration.class)
+            .withBean("db", UserSourceFactory.class, () -> new DbSourceFactory(new JdbcTemplate(DATABASE)) {})
+            .withPropertyValues("chthonios.base-url=https://platform.example.org",
+                    IAM + "realms.default.sources=file");
+
+    @AfterAll
+    static void closeDatabase() {
+        DATABASE.close();
+    }
+
+    @Test
+    void replicasShareOneRegistration() {
+        runner.withPropertyValues(application("compute", "https://compute.example.org/iac", "iac-compute"))
+                .withPropertyValues(application("context", "https://context.example.org/iac", "iac-context"))
+                .run(context -> {
+                    ApplicationCatalog catalog = context.getBean(ApplicationCatalog.class);
+                    ApplicationCatalog sharedAudienceCatalog = catalog;
+                    ApplicationCatalog.Application compute = catalog.require("default", "compute");
+                    assertEquals("iac-browser-compute", catalog.require("default","compute").browserClient());
+                    assertEquals("https://compute.example.org/iac/login/callback", compute.callback().toString());
+                    assertEquals(1, sharedAudienceCatalog.iacAudiences().size());
+                    assertEquals("https://context.example.org/iac/login/callback",
+                            catalog.require("default", "context").callback().toString());
+                    assertEquals("iac-compute", compute.machineClient());
+                    assertThrows(UnsupportedOperationException.class, () -> compute.realms().clear());
+                    assertThrows(UnsupportedOperationException.class, () -> catalog.iacAudiences().clear());
+                });
+    }
+
+    @Test
+    void implicitApplicationUsesConfiguredPathsWithoutRequiringAnIacClientRecord() {
+        runner.withPropertyValues(IAM + "api.path=/signin", "chthonios.service.iac.api.path=resources",
+                        "chthonios.service.iac.audience=https://resources.example.org",
+                        IAM + "realms.partners.sources=file")
+                .run(context -> {
+                    ApplicationCatalog catalog = context.getBean(ApplicationCatalog.class);
+                    for (String realm : Set.of("default", "partners")) {
+                        ApplicationCatalog.Application app = catalog.require(realm, "iac");
+                        assertEquals("iac-browser", app.browserClient());
+                        assertEquals("chth-cli", catalog.cliClient(realm));
+                        assertEquals("iac", app.machineClient());
+                        assertEquals("https://platform.example.org/resources/login/callback", app.callback().toString());
+                        assertEquals("https://platform.example.org/signin/realms/" + realm,
+                                context.getBean(Realms.class).find(realm).orElseThrow().issuer());
+                    }
+                    assertEquals(Set.of("https://resources.example.org"), catalog.iacAudiences());
+                });
+    }
+
+    @Test
+    void explicitServiceRootsOverrideTheCommonBase() {
+        runner.withPropertyValues(IAM + "base-url=https://id.example.org/iam",
+                        "chthonios.service.iac.base-url=https://compute.example.org/api",
+                        "chthonios.service.iac.client.id=custom-machine@local")
+                .run(context -> {
+                    assertEquals("https://id.example.org/iam/realms/default",
+                            context.getBean(Realms.class).find("default").orElseThrow().issuer());
+                    ApplicationCatalog.Application app = context.getBean(ApplicationCatalog.class).require("default", "iac");
+                    assertEquals("https://compute.example.org/api/login/callback", app.callback().toString());
+                    assertEquals("custom-machine@local", app.machineClient());
+                });
+    }
+
+    @Test
+    void acceptsAnExplicitLoopbackDevelopmentRoot() {
+        runner.withPropertyValues(application("compute", "http://localhost:18123/iac", "iac-compute"))
+                .run(context -> assertEquals("http://localhost:18123/iac/login/callback",
+                        context.getBean(ApplicationCatalog.class).require("default", "compute").callback().toString()));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "https://compute.example.org/iac?return=secret",
+            "https://compute.example.org/iac#secret",
+            "https://secret@compute.example.org/iac",
+            "http://compute.example.org/iac",
+            "//compute.example.org/iac",
+            "https://compute.example.org/internal/../iac"
+    })
+    void rejectsUnsafePublicRoots(String root) {
+        runner.withPropertyValues(application("compute", root, "iac-compute"))
+                .run(context -> assertRefused(context.getStartupFailure(), APPS + "compute.public-root"));
+    }
+
+    @Test
+    void rejectsUnknownConfiguredRealms() {
+        runner.withPropertyValues(application("compute", "https://compute.example.org/iac", "iac-compute"))
+                .withPropertyValues(APPS + "compute.realms=missing")
+                .run(context -> assertRefused(context.getStartupFailure(), APPS + "compute.realms"));
+    }
+
+    @Test
+    void refusesUnregisteredApplicationsAndRealms() {
+        runner.withPropertyValues(application("compute", "https://compute.example.org/iac", "iac-compute"))
+                .withPropertyValues(IAM + "realms.partners.sources=file")
+                .run(context -> {
+                    ApplicationCatalog catalog = context.getBean(ApplicationCatalog.class);
+                    assertThrows(IllegalArgumentException.class, () -> catalog.require("default", "other"));
+                    assertThrows(IllegalArgumentException.class, () -> catalog.require("partners", "compute"));
+                    assertThrows(IllegalArgumentException.class, () -> catalog.cliClient("missing"));
+                });
+    }
+
+    @Test
+    void rejectsCallbackCollisionsAfterNormalizingHostAndDefaultPort() {
+        runner.withPropertyValues(application("compute", "https://compute.example.org/iac", "iac-compute"))
+                .withPropertyValues(application("context", "https://COMPUTE.example.org:443/iac/", "iac-context"))
+                .run(context -> assertRefused(context.getStartupFailure(), ".public-root"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"shared-machine", "iac-browser-compute", "chth-cli", ""})
+    void rejectsMissingOrCollidingMachineClientMappings(String machine) {
+        runner.withPropertyValues(application("compute", "https://compute.example.org/iac", "shared-machine"))
+                .withPropertyValues(application("context", "https://context.example.org/iac", machine))
+                .run(context -> assertRefused(context.getStartupFailure(), ".machine-client"));
+    }
+
+    @Test
+    void disabledApplicationsDoNotRegisterBrowserClients() {
+        runner.withPropertyValues(APPS + "compute.enabled=false")
+                .run(context -> {
+                    ApplicationCatalog catalog = context.getBean(ApplicationCatalog.class);
+                    assertThrows(IllegalArgumentException.class, () -> catalog.require("default", "compute"));
+                    assertTrue(catalog.iacAudiences().isEmpty());
+                    assertEquals("chth-cli", catalog.cliClient("default"));
+                });
+    }
+
+    private static String[] application(String id, String root, String machine) {
+        String prefix = APPS + id + ".";
+        return new String[]{prefix + "public-root=" + root, prefix + "machine-client=" + machine,
+                prefix + "audience=" + AUDIENCE, prefix + "realms=default"};
+    }
+
+    private static void assertRefused(Throwable failure, String property) {
+        assertNotNull(failure);
+        while (failure.getCause() != null) {
+            failure = failure.getCause();
+        }
+        assertTrue(failure.getMessage().contains(property), failure.getMessage());
+        assertFalse(failure.getMessage().contains("secret"), failure.getMessage());
+    }
+}

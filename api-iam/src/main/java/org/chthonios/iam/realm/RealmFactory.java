@@ -43,8 +43,10 @@ final class RealmFactory {
         this.shipped = shipped;
     }
 
-    Realms build() {
-        String baseUrl = requireBaseUrl(properties.baseUrl());
+    Realms build(String commonBase, String apiPath) {
+        String configured = properties.baseUrl();
+        String baseUrl = requireBaseUrl(configured == null && !commonBase.isBlank()
+                ? serviceRoot(commonBase, apiPath) : configured);
         Map<String, RealmSettings> settings = new LinkedHashMap<>(properties.realms());
         settings.computeIfAbsent(DEFAULT_REALM, name -> new RealmSettings(null, null, null, null, null, null, null));
         List<Realm> realms = new ArrayList<>();
@@ -103,6 +105,12 @@ final class RealmFactory {
         return names;
     }
 
+    static String serviceRoot(String base, String apiPath) {
+        String path = apiPath.replaceFirst("^/+", "").replaceFirst("/+$", "");
+        String root = base.replaceFirst("/+$", "");
+        return path.isEmpty() ? root : root + "/" + path;
+    }
+
     private static String requireBaseUrl(String baseUrl) {
         String property = PREFIX + ".base-url";
         if (baseUrl == null || baseUrl.isBlank()) {
@@ -112,13 +120,13 @@ final class RealmFactory {
         try {
             uri = new URI(baseUrl);
         } catch (URISyntaxException e) {
-            throw new IllegalStateException(property + " '" + baseUrl + "' is not a URL", e);
+            throw new IllegalStateException(property + " is not a URL");
         }
         boolean web = "http".equals(uri.getScheme()) || "https".equals(uri.getScheme());
-        if (!web || uri.getHost() == null || uri.getRawQuery() != null || uri.getRawFragment() != null
-                || baseUrl.endsWith("/")) {
-            throw new IllegalStateException(property + " '" + baseUrl
-                    + "' must be an absolute http or https URL with no trailing slash, query or fragment");
+        if (!web || uri.getHost() == null || uri.getRawUserInfo() != null || uri.getRawQuery() != null
+                || uri.getRawFragment() != null || baseUrl.endsWith("/")) {
+            throw new IllegalStateException(property
+                    + " must be an absolute http or https URL with no trailing slash, user info, query or fragment");
         }
         return baseUrl;
     }

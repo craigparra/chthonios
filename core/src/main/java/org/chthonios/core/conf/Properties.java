@@ -37,6 +37,9 @@ public class Properties {
     public static final String AUDIENCE_IAM = "${chthonios.service.iam.audience:https://service-iam-v1.dev.chthonios.org}";
     public static final String AUDIENCE_JWT = "${chthonios.service.jwt.audience:https://service-jwt-v1.dev.chthonios.org}";
 
+    /** Optional common public base from which individual service roots are derived. */
+    public static final String BASE_URL = "${chthonios.base-url:}";
+
     public static final String BOM_SERVICE_NAME = "${chthonios.service.name.bom:service-attestation}";
 
     public static final String CACHE_API_PATH = "${chthonios.service.cache.api.path:}";
@@ -130,6 +133,12 @@ public class Properties {
     public static final String HTTP_PARALLEL_QUEUE_SUFFIX = "${chthonios.adapter.http.parallel.queue.suffix:.BATCH}";
 
     public static final String IAC_API_PATH = "${chthonios.service.iac.api.path:}";
+    /** Logical application ID that the IAC replicas share. */
+    public static final String IAC_APPLICATION_ID = "${chthonios.service.iac.application-id:iac}";
+
+    /** Optional public root override for the implicit IAC application. */
+    public static final String IAC_BASE_URL = "${chthonios.service.iac.base-url:}";
+
     public static final String IAC_BASIC_AUTH = "${chthonios.service.iac.basic-auth:false}";
     public static final String IAC_CLIENT_ID = "${chthonios.service.iac.client.id:}";
     public static final String IAC_CLIENT_SECRET = "${chthonios.service.iac.client.secret:}";

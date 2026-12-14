@@ -1,6 +1,7 @@
 package org.chthonios.iam.realm;
 
 import org.chthonios.iam.realm.access.AccessService;
+import org.chthonios.iam.realm.access.ApplicationCatalog;
 import org.chthonios.iam.realm.user.GroupService;
 import org.chthonios.iam.realm.user.UserSourceFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -9,8 +10,18 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
+import java.net.URI;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
+
 import static org.chthonios.core.conf.Properties.AUDIENCE_IAC;
 import static org.chthonios.core.conf.Properties.AUDIENCE_IAM;
+import static org.chthonios.core.conf.Properties.BASE_URL;
+import static org.chthonios.core.conf.Properties.IAC_API_PATH;
+import static org.chthonios.core.conf.Properties.IAC_BASE_URL;
+import static org.chthonios.core.conf.Properties.IAC_CLIENT_ID;
+import static org.chthonios.core.conf.Properties.IAM_API_PATH;
 
 /**
  * Builds the realms at start-up, so a mistake in their settings stops IAM from starting.
@@ -36,12 +47,44 @@ public class RealmsConfiguration {
      * @param properties the realm settings
      * @param factories  the suppliers of the sources a realm may name besides {@code file}
      * @param shipped    the default realm's grants when its settings hold none
+     * @param commonBase the public base shared by both services, if set
+     * @param apiPath    the configured IAM service path
      * @return every realm this instance serves
      */
     @Bean
     public Realms realms(RealmProperties properties, ObjectProvider<UserSourceFactory> factories,
-                         ShippedGrants shipped) {
-        return new RealmFactory(properties, factories.orderedStream().toList(), shipped).build();
+                         ShippedGrants shipped, @Value(BASE_URL) String commonBase,
+                         @Value(IAM_API_PATH) String apiPath) {
+        return new RealmFactory(properties, factories.orderedStream().toList(), shipped).build(commonBase, apiPath);
+    }
+
+    /**
+     * @param properties the configured application registrations
+     * @param realms     the realms available to applications
+     * @param commonBase the public base shared by both services, if set
+     * @param iacBase    the explicit public IAC root, if set
+     * @param iacPath    the configured IAC service path
+     * @param audience   the IAC audience for a single installation
+     * @param machine    the existing IAC confidential client ID, if set
+     * @return the logical applications served by these realms
+     */
+    @Bean
+    public ApplicationCatalog applicationCatalog(RealmProperties properties, Realms realms,
+                                                 @Value(BASE_URL) String commonBase, @Value(IAC_BASE_URL) String iacBase,
+                                                 @Value(IAC_API_PATH) String iacPath, @Value(AUDIENCE_IAC) String audience,
+                                                 @Value(IAC_CLIENT_ID) String machine) {
+        Set<String> names = realms.all().stream().map(Realm::name).collect(Collectors.toUnmodifiableSet());
+        if (!properties.applications().isEmpty()) {
+            return new ApplicationCatalog(properties.applications(), names);
+        }
+        // Existing installations may set only the IAM root. Use its origin, without reusing IAM's service path.
+        String base = commonBase.isBlank()
+                ? URI.create(realms.find(RealmFactory.DEFAULT_REALM).orElseThrow().issuer()).resolve("/").toString()
+                : commonBase;
+        String root = iacBase.isBlank() ? RealmFactory.serviceRoot(base, iacPath) : iacBase;
+        return new ApplicationCatalog(Map.of(ApplicationCatalog.DEFAULT_APPLICATION,
+                new RealmProperties.ApplicationSettings(root, audience,
+                        machine.isBlank() ? ApplicationCatalog.DEFAULT_APPLICATION : machine, names, true)), names);
     }
 
     /**
