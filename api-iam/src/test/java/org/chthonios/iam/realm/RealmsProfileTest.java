@@ -3,9 +3,11 @@ package org.chthonios.iam.realm;
 import org.chthonios.iam.conf.SwitchableSource;
 import org.chthonios.iam.realm.access.Grant;
 import org.chthonios.iam.realm.key.RealmKeys;
+import org.chthonios.iam.realm.user.DbSourceFactory;
 import org.chthonios.iam.realm.user.RealmUser;
 import org.chthonios.iam.realm.user.SourceUnavailableException;
 import org.chthonios.iam.realm.user.UserChain;
+import org.chthonios.iam.realm.user.UserSourceFactory;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -13,6 +15,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
 
@@ -24,6 +27,7 @@ import static org.chthonios.core.conf.Components.JDBC_TEMPLATE_IAM;
 import static org.chthonios.core.conf.Properties.PROFILE_IN_MEMORY;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -44,6 +48,25 @@ class RealmsProfileTest {
     private ConfigurableApplicationContext context;
     @Value("${chthonios.service.iam.audience}")
     private String iamAudience;
+
+    @Test
+    void onlyDevelopmentProfilesMayOmitProviderAdmission() {
+        String iam = "chthonios.service.iam.";
+        String provider = iam + "realms.default.providers.example.";
+        var runner = new ApplicationContextRunner().withUserConfiguration(RealmsConfiguration.class)
+                .withBean(UserSourceFactory.class, () -> new DbSourceFactory(iamJdbc) {})
+                .withPropertyValues(iam + "base-url=https://iam.example", iam + "realms.default.sources=db",
+                        provider + "client-id=sample", provider + "issuer-uri=https://issuer.example",
+                        provider + "groups-from=claim");
+        for (String profile : List.of("standalone", "in-memory", "compose", "ide-to-compose")) {
+            runner.withPropertyValues("spring.profiles.active=" + profile)
+                    .run(app -> assertNull(app.getStartupFailure()));
+        }
+        runner.withPropertyValues("spring.profiles.active=standalone,production")
+                .run(app -> assertTrue(app.getStartupFailure().toString().contains("admission")));
+        runner.withInitializer(app -> app.getEnvironment().setDefaultProfiles("standalone"))
+                .run(app -> assertNull(app.getStartupFailure()));
+    }
 
     @Test
     void theDefaultRealmHasItsFileUsersGroupsClientsAndGrants() {

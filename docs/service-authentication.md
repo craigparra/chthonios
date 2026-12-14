@@ -35,6 +35,9 @@ Set these properties under `chthonios.service.iac`.
 | `client.id` | Required | IAC's own client in each trusted realm |
 | `client.secret` | Required | Its secret, supplied from your secret store |
 | `basic-auth` | `false` | Offer [HTTP Basic sign-in](#basic-sign-in) |
+| `interactive-auth` | `true` | Allow browser login for eligible resource navigations |
+| `application-id` | `iac` | Logical application shared by replicas |
+| `base-url` | Derived from the common base or IAM origin | Public IAC root including its path |
 
 Set `chthonios.service.iam.base-url` to the same public URL on IAC and IAM, including IAM's path and no trailing slash.
 IAC constructs the exact issuer for each realm by appending `/realms/{name}`. It refuses an empty list, duplicates
@@ -42,7 +45,7 @@ and the reserved names `client` and `system`.
 
 **IAC will not start without a client ID and secret.** Register the same ID and secret in each trusted realm.
 Give it IAM's audience (`chthonios.service.iam.audience`) and `iam:groups` so it can look up memberships.
-Any registered client can check PATs. Leave `acts-for-users` off for IAC.
+Any registered confidential client can check PATs. Leave `acts-for-users` off for IAC.
 
 For example, add this entry to IAM's `chthonios.service.iam.realms.default.clients` list. Preserve other entries
 when replacing a list. Use `htpasswd -nBC 10 iac` and replace `<hash>` with everything after the colon.
@@ -58,6 +61,19 @@ Set `CHTHONIOS_SERVICE_IAC_CLIENT_ID=iac` and supply the **original secret** to 
 
 The local development profiles `standalone`, `in-memory`, `compose` and `ide-to-compose` set up this client with
 a published secret, enable Basic and allow everyone to exchange a password for a token. Keep these servers private.
+
+## Browser requests
+
+An anonymous HTML navigation to a protected resource can start [interactive login](iam-interactive-login.md).
+Public access stays public. A machine-only or Cryptograph-only rule cannot initiate human login.
+A mixed rule can offer login when the caller supplied no credential. Explicit credentials take
+precedence, including a bad bearer or passphrase. There is no retry with cookies or another identity.
+API requests, previews, writes and messages retain their existing authentication requirements.
+
+IAC checks each browser handle with IAM, then verifies a local request JWT lasting at most ten seconds.
+It requires its own audience and permits only IAM as an additional audience. This check applies to
+cached results too. The default `TokenChecker` constructor rejects all additional audiences.
+Configure companions explicitly only for services that need them.
 
 ## Scopes and RoleBindings
 
@@ -92,8 +108,10 @@ adding a realm. `system:unauthenticated` matches callers without a token. Direct
 count too, so a binding to a parent group can give access to more people.
 
 IAC checks direct matches first, including a matching user or passphrase. Only if it still needs a group does it
-ask IAM, using its own service token and the caller's subject. Clients have no groups. For a PAT, IAC intersects
-the answer with the PAT's `group_limit` after reading the cache. An empty limit allows no groups. An absent limit
+ask IAM, using its own service token, the caller's subject and any verified membership evidence
+reference. Keep that reference with the identity on trusted events. Never substitute another
+sign-in's groups for the same subject. Both caches respect the evidence deadline. Clients have no groups.
+For a PAT, IAC intersects the answer with the PAT's `group_limit` after reading the cache. An empty limit allows no groups. An absent limit
 allows all current memberships. A named group only counts if the owner still belongs to it.
 
 ### Events and custom advice
@@ -138,7 +156,8 @@ IAC asks the trusted realms in order to introspect it until one confirms it is a
 | --- | --- | --- |
 | JWT | A known key still works for a direct user rule. A required key that cannot be fetched gives 503. | IAC refreshes keys on use after 1 minute and can refresh early for an unknown key ID. IAM can publish a deleted key for **about 1 minute**. IAC can accept it for **another minute**, or **up to 1 hour from IAC's last successful fetch** if IAM is down. Token expiry still applies. |
 | PAT | An active result cached by token digest still works until cache or token expiry. A required introspection that cannot complete gives 503. | Revocation can take **1 minute** to reach IAC. |
-| Group | A cached membership still counts. If a binding needs a lookup and it fails, IAC returns 503. Only a confirmed `404 user_not_found` counts as no groups. | With IAM's default 5 minutes and IAC's 1 minute, a lost group can count for **6 minutes**. |
+| Group | A cached membership still counts. If a binding needs a lookup and it fails, IAC returns 503. Only a confirmed `404 user_not_found` for a lookup without external evidence counts as no groups. | With IAM's default 5 minutes and IAC's 1 minute, a lost group can count for **6 minutes**. |
+| Browser handle | An unavailable resolver gives 503. | Sign-out revokes the handle. The next eligible read clears a stale cookie. |
 | Basic | Each request needs IAM. Failure to reach it gives 503. | Each request signs in again. |
 
 A rejected credential gives 401. A valid token with the wrong audience or insufficient access gives 403.

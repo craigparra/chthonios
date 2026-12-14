@@ -68,7 +68,8 @@ public class RealmsConfiguration {
     public Realms realms(RealmProperties properties, ObjectProvider<UserSourceFactory> factories,
                          ShippedGrants shipped, @Value(BASE_URL) String commonBase,
                          @Value(IAM_API_PATH) String apiPath, Environment environment) {
-        RealmFactory.validateProviders(properties, environment.getActiveProfiles());
+        String[] active = environment.getActiveProfiles();
+        RealmFactory.validateProviders(properties, active.length == 0 ? environment.getDefaultProfiles() : active);
         return new RealmFactory(properties, factories.orderedStream().toList(), shipped).build(commonBase, apiPath);
     }
 

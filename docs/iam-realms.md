@@ -4,6 +4,9 @@ A realm is a set of users, groups and rules with its own issuer and signing keys
 
 IAC accepts realm access tokens and PATs over HTTP and the bus. See [Service authentication](service-authentication.md) for IAC's scopes, RoleBindings, setup and cache times.
 
+For browser sign-in, `chth login`, external identity providers and session limits, see
+[Interactive IAM login](iam-interactive-login.md).
+
 ## Try it
 
 For local development, run the all-in-one server. Neither mode needs Docker.
@@ -43,7 +46,7 @@ Keep this Bash session for the later examples. After a server restart, repeat th
 Do these on every server that others can reach.
 
 1. **Set `chthonios.service.iam.base-url`** to the address callers use, including the API path, such as `https://chthonios.example.org/iam`. Every token's issuer is this address, then `/realms/` and the realm's name. The request's `Host` header never changes it. Changing it later makes every token already issued invalid.
-2. **Set `chthonios.service.iam.keys.passphrase`**, the same on every instance, and keep a copy. It encrypts the signing keys in the database. The default is `changeit`, and the log has a warning when a realm's first key is made with it. Changing it after the first key exists has the same effect as losing it: see [Keys](#keys).
+2. **Set `chthonios.service.iam.keys.passphrase`**, the same on every instance, and keep a copy. It protects signing keys, interactive grants, external identity mappings and membership snapshots in the database. The default is `changeit`, and the log has a warning when a realm's first key is made with it. Changing it after the first key exists has the same effect as losing it: see [Keys](#keys).
 3. **Set `chthonios.adapter.ldap.active-directory=false` if your directory is not Active Directory.** Outside the development and Compose profiles it is `true`, which adds a search rule that only Active Directory knows. With OpenLDAP no user is then found: every directory user gets a 401, and the log says nothing. Expect the same from any other directory.
 4. **Set the search bases of your directory**, above all `chthonios.adapter.ldap.user.searchbase.service.accounts`. Its default is a base in the development directory. If a search base does not exist, every realm request that has to ask the directory gets a 503, and the log names the property to check.
 5. **Grant `iam:admin` to someone** if you want to use the [administration](#administration) endpoints. Nobody has it at first. Read [what it allows](#grants-and-scopes) before you do.
@@ -109,7 +112,7 @@ Settings for all realms, under `chthonios.service.iam`:
 | `password-for-token` | `service-accounts` (`everyone` in `standalone`, `in-memory`, `compose` and `ide-to-compose`) | Who may swap a password for a token: `nobody`, `service-accounts` or `everyone` |
 | `access-token-ttl` | `30m` | How long an access token lasts |
 | `groups-cache-ttl` | `5m` | How long a user's groups are remembered |
-| `keys.passphrase` | `changeit` | Encrypts the signing keys |
+| `keys.passphrase` | `changeit` | Protects signing keys and interactive state |
 | `audience` | `https://service-iam-v1.dev.chthonios.org` | IAM's own audience. IAC's is `chthonios.service.iac.audience` |
 
 Settings for one realm, under `chthonios.service.iam.realms.<name>`. A name has only `a` to `z`, `0` to `9` and `-`.
@@ -181,13 +184,21 @@ Only `default` has grants at first. In another realm no user gets a token until 
 
 **Put the service's name in every scope, such as `iac:read`.** A token has one list of scopes for all its audiences, so a plain `read` meant for one service would also count at another.
 
-A token request can ask for less with `scope` (several, separated by spaces) and `resource` (an audience, repeated for several). It gets what was both asked for and granted. If you leave one out, you get everything granted. If nothing is left, the request is refused.
+A client credentials request can ask for less with `scope` (space-separated) and `resource`
+(an audience, repeated for several). IAM returns the intersection with the grants and refuses
+an empty result. A request spanning two distinct IAC audiences fails with `invalid_target`,
+even when omitting `resource` would select both. Select one application explicitly.
+IAM's own audience can accompany it.
 
 With `grant_type=client_credentials`, send `token_lifetime=10` for a token that lasts 10 seconds. The value must be a whole number of seconds from 1 up to `access-token-ttl`. An invalid value, a repeated field or a lifetime on a token exchange gives a 400 `invalid_request`. An exchange always gives a 10-second token.
 
 ## Clients
 
-A client is a program with its own ID and secret, not a user. It gets tokens with the same request as in [Try it](#try-it). Its tokens have the subject `client:` and its ID, and can hold all of the client's `audiences` and `scopes`.
+A confidential client uses its own ID and secret with the request in [Try it](#try-it).
+Its tokens have the subject `client:` followed by its ID. The same target restriction applies.
+A client's scope ceiling applies across all its allowed IAC audiences. Use separate registrations
+for different privileges. Configure [public clients](iam-interactive-login.md#realm-controls)
+separately.
 
 **A client with a user's name stops that user swapping a password for a token**, because clients are checked first. A client ID has only printable ASCII characters, and its capitals count.
 
@@ -223,19 +234,21 @@ These are under `{base-url}/realms/{realm}`. The operation is the name to use [o
 
 | HTTP | Operation | Who may call it |
 | --- | --- | --- |
-| `POST /oauth2/token` | `token` | Clients, and users whom `password-for-token` allows |
-| `POST /oauth2/introspect` | `introspect` | Any client of the realm |
-| `POST /oauth2/revoke` | `revoke` | Any client of the realm. See the note below |
-| `GET /userinfo` | `userinfo` | Any valid token of the realm |
+| `POST /oauth2/token` | `token` | Confidential clients, eligible password users and registered public clients redeeming a code or refresh token |
+| `POST /oauth2/device_authorization` | `device.authorize` | Registered device clients |
+| `POST /browser/start`, `/browser/complete`, `/browser/resolve` | `browser.start`, `browser.complete`, `browser.resolve` | The application's registered machine client |
+| `POST /oauth2/introspect` | `introspect` | Any confidential client of the realm |
+| `POST /oauth2/revoke` | `revoke` | A public client revoking its refresh family or an authenticated client as described below |
+| `GET /userinfo` | `userinfo` | Realm credentials. Interactive access tokens require `openid`. External sign-ins return only `sub` |
 | `GET /groups` | `groups` | Any valid token, for its own subject. Another `subject` needs IAM's audience and `iam:groups` |
 | `GET /oauth2/jwks` | `jwks` | Everyone |
 | `GET /.well-known/openid-configuration` | `discovery` | Everyone |
 | `GET /tokens`, `POST /tokens`, `DELETE /tokens/{id}` | `tokens.list`, `tokens.issue`, `tokens.revoke` | A user's token with IAM's audience and `iam:tokens` |
 | `/admin/...` | `admin.*` | A token with IAM's audience and `iam:admin`. See [Administration](#administration) |
 
-`POST /oauth2/revoke` refuses any token that still works. Access tokens cannot be withdrawn, and the owner revokes a PAT with `DELETE /tokens/{id}`.
+To revoke a public refresh family, post `client_id`, `token` and `token_type_hint=refresh_token` to `/oauth2/revoke`. Access tokens cannot be withdrawn, and the owner revokes a PAT with `DELETE /tokens/{id}`.
 
-Send client IDs and secrets in a Basic header or in the form. The token, introspect and revoke endpoints refuse a request with a query string, so a secret cannot end up in an access log.
+Confidential clients send IDs and secrets in a Basic header or in the form. Public clients send only their ID for identification. The token, introspect and revoke endpoints refuse a request with a query string, so a secret cannot end up in an access log.
 
 A request body may have up to 1 MiB, over HTTP and over the bus. That is enough for a group with 5,000 members. Over HTTP, a form needs a `Content-Length` header, which `curl` and most clients send, and an upload (`multipart/...`, as `curl -F` sends) is always refused. Both are a 400.
 
@@ -286,11 +299,15 @@ An access token is a JWT. This is what one for `chthonios` holds:
 ```
 
 1. Check the signature with the keys from `GET /oauth2/jwks`, and accept only the realm's algorithm.
-2. Check `iss`, `exp` and that `aud` has your audience. `aud` is a list, or plain text when there is only one.
+2. Check `iss`, `exp` and every entry in `aud`. Require your audience and reject unapproved companions.
+   IAC permits only IAM alongside its own audience. Reject ID tokens as service credentials.
 3. **Check `scope` too.** A token can carry your audience and no scopes at all.
 4. For group rules, [look up the subject as a service](#endpoints) and apply any PAT limit.
+   When the verified credential includes `evidence_id` and `evidence_exp`, pass `evidence_id`
+   with the subject, verify the echoed ID and reject expired evidence even on cache hits.
+   A missing or mismatched reference must never trigger a password-source lookup.
 
-A PAT starts with `pat-` and is not a JWT. Send it to `/oauth2/introspect` as a client, then check `active`, `aud` and `scope` in the reply. Any client may do this, and it works for access tokens too. Here it is with the one from [Try it](#try-it):
+A PAT starts with `pat-` and is not a JWT. Send it to `/oauth2/introspect` as a client, then check `active`, `aud` and `scope` in the reply. Any authenticated confidential client may do this for PATs and access tokens. Here it is with the one from [Try it](#try-it):
 
 ```sh
 printf %s "$TOKEN" | curl -fsS -u iac --data-urlencode token@- $REALM/oauth2/introspect
@@ -298,11 +315,15 @@ printf %s "$TOKEN" | curl -fsS -u iac --data-urlencode token@- $REALM/oauth2/int
 
 For a PAT with a group limit, introspection also returns `group_limit`. If you look up groups as a service, count only the user's current groups that are in this list. Compare the names without regard to capitals. An empty list allows no groups. An absent field means there is no limit. This applies to PATs made before realms too.
 
-**An access token cannot be withdrawn. It works until it expires**, even if its user or client is deleted or loses a grant.
+**A locally checked access token can retain its scopes until expiry**, even if its user or
+client is deleted or loses a grant. External credentials are also bounded by evidence expiry.
 
 ## Personal access tokens
 
-A PAT is a long-lived token that a user makes for a script. It can never do more than the token that made it, nor more than its owner is granted at the moment it is used. If it is limited to some groups, only those groups count. It stops working while its owner cannot be found.
+A PAT is a token that a user makes for a script. An external sign-in binds a PAT and its
+children to [the same provider and membership evidence](iam-interactive-login.md#access-changes-and-errors).
+Check the returned expiry, particularly for short-lived claim snapshots.
+A PAT can never do more than the token that made it, nor more than its owner is granted at the moment it is used. If it is limited to some groups, only those groups count. It stops working while its owner cannot be found.
 
 ```sh
 PAT_REPLY=$(bearer "$TOKEN" -H 'Content-Type: application/json' $REALM/tokens -d '{
@@ -397,12 +418,17 @@ The new key is published at once and signs after 2 minutes, when every instance 
 
 - **After a leak, delete the realm's keys** with the statement below. Rotation leaves the leaked key valid for `access-token-ttl` plus 5 minutes, long enough to make `iam:admin` tokens. Deleting needs no restart. IAM instances may still publish the deleted key for about a minute. During that minute one instance can refuse a token from another. IAM makes a new key when next needed. The realm's access tokens stop working as caches refresh. PATs are unaffected.
 - After IAM stops publishing a deleted key, [IAC can accept it for another minute](service-authentication.md#when-iam-is-down). If IAM is down, IAC can accept it for up to an hour from IAC's last successful fetch.
-- **If the passphrase leaked too, change it** as described for a lost one.
+- If the passphrase leaked too, isolate the deployment. Treat encrypted data as compromised and plan recovery of all affected state before restoring service.
 - After any leak, look for users, grants, clients and PATs you do not know. They outlive the key. [Check each affected user's PATs](#find-and-revoke-pats).
 - **If you lower `access-token-ttl` and then rotate, the old key can be withdrawn early.** IAM uses the present setting to decide how long to keep it, so longer tokens it signed before stop working. Wait for the old `access-token-ttl` to pass before you rotate, unless stopping those tokens is what you want.
-- **If you lose the passphrase, or change it after the first key exists**, the token endpoint answers 500 and rotation is refused too. No new key is made while any key of the realm cannot be read, also after you change `algorithm`. The only way back is to delete the keys of each realm, which ends every access token the realm issued. PATs are not affected. Stop every instance, run the statement below on IAM's database for each realm, set the new passphrase and start again.
+- **If the passphrase is lost or changed accidentally**, restore the correct secret on every replica.
+  A wrong passphrase can prevent signing, rotation, external login and refresh. Deleting signing
+  keys cannot recover encrypted identity mappings or membership snapshots. If recovery is
+  impossible, isolate the deployment and plan a rebuild from trusted records. Revalidate links,
+  grants and RoleBindings and replace affected credentials before admitting users.
 
-Replace `default` with the name of the realm:
+The following statement removes only the signing keys for a compromised realm.
+Replace `default` with the name of the realm.
 
 ```sql
 delete from realm_keys where realm = 'default';
@@ -429,7 +455,7 @@ A 204 means IAM now refuses the PAT. IAC can keep a cached result for one more m
 
 ## Use the bus
 
-Services can call every operation over the bus. The parameters, replies and refusals are those of HTTP. The bus gives no extra trust: a call without credentials is an anonymous one.
+Services can call the named API operations over the bus. Sign-in, authorization, device approval, callbacks and logout pages require a browser over HTTP. The API parameters, replies and refusals match HTTP. A call without credentials is anonymous.
 
 ```java
 import org.chthonios.core.sdk.Iam;
@@ -477,27 +503,17 @@ For operators:
 
 ## Upgrade
 
-Follow the [upgrade steps in order](../CHANGELOG.md#upgrade-notes). IAM now creates its entire schema in one Flyway migration. Start with an empty IAM database or a new standalone home. Earlier proof-of-concept Flyway histories are incompatible. A reset removes IAM users, grants, keys and PATs stored in that database. Sign in again and issue new PATs.
+A Stage 3 database with the original `V1.0.0.001__schema.sql` upgrades in place.
+Back it up with the matching IAM key passphrase and follow the [ordered rollout](iam-interactive-login.md#roll-out-and-monitor).
+Earlier proof-of-concept Flyway histories remain incompatible. Preserve the old database for recovery
+and provision a separate empty schema or standalone home. Plan how to restore users and grants,
+re-register clients, sign in and replace PATs before switching traffic.
 
-The top-level `./chth login` still calls the removed UUID endpoint and cannot sign you in. Until stage 4, put a bare realm access token or PAT in `$X_CHTH_HOME/credential` (default `~/.chth/credential`, mode `0600`). For a local test, use a fresh private directory and the token from [Try it](#try-it).
+Ship the [CLI helpers and launcher](iam-interactive-login.md#use-the-cli) together. Legacy UUID
+credentials are rejected. Review every automation job that overrides the default endpoint.
 
-```sh
-(
-  umask 077
-  X_CHTH_HOME=$(mktemp -d) || exit 1
-  export X_CHTH_HOME
-  trap 'rm -f "$X_CHTH_HOME/credential" && rmdir "$X_CHTH_HOME"' EXIT
-  printf %s "$TOKEN" > "$X_CHTH_HOME/credential"
-  X_CHTH_BASE_URL="$BASE/cli/" ./chth ctl get Namespace
-)
-```
+## Protocol limits
 
-Keep secrets out of command arguments. The current shell client itself passes its header as a curl argument. On a shared machine, use the Bash examples above instead.
-
-## What this release does not do
-
-- There are no refresh tokens. Ask for a new token instead.
-- There are no sign-in pages and no external providers. The discovery document names an authorization endpoint, because the format needs one, but it is a 404.
 - `POST /userinfo` is a 404. Use `GET`.
 - DPoP and mutual TLS are not offered. Every token is a plain bearer token, so send it over HTTPS only.
 - Exchanging one token for another is refused.

@@ -45,6 +45,8 @@ class OldPathsAreGoneTest {
     static void freePort(DynamicPropertyRegistry properties) {
         int port = TestSocketUtils.findAvailableTcpPort();
         properties.add("spring.ldap.embedded.port", () -> port);
+        int http = TestSocketUtils.findAvailableTcpPort();
+        properties.add("server.port", () -> http);
     }
 
     private RestClient client() {

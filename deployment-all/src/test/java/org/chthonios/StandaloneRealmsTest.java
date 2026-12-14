@@ -63,7 +63,6 @@ class StandaloneRealmsTest {
         properties.add("spring.ldap.embedded.port", () -> port);
         int http = TestSocketUtils.findAvailableTcpPort();
         properties.add("server.port", () -> http);
-        properties.add("chthonios.service.iam.base-url", () -> "http://localhost:" + http + "/iam");
     }
 
     @Test

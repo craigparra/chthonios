@@ -18,6 +18,14 @@ For a disposable run, follow [Try it](iam-realms.md#try-it). For a blank persist
 `standalone` with `--chthonios.home=/path/to/new-directory`. Flyway creates the IAM schema on first
 start. An [older proof-of-concept database](iam-realms.md#upgrade) needs a fresh schema.
 
+The development issuer defaults to `http://localhost:8080/iam/realms/default`. In the all-in-one
+deployment a configured `server.port` sets the local port. If the published port differs, supply
+`chthonios.base-url` with the origin visible to the browser, without a trailing slash,
+or configure both service roots [explicitly](iam-interactive-login.md#register-an-application).
+When `server.port=0` lets the OS pick the port, configure a stable public URL separately.
+Standalone preserves browser sessions on restart with the same home, public URLs and keys.
+In-memory loses them at JVM exit. Both Compose profiles use the same platform settings.
+
 All four profiles log **DO NOT USE IN PRODUCTION**. They include two public development identities.
 
 | Identity | Where it comes from | What it does |
@@ -37,6 +45,8 @@ The property names below all start with `chthonios.service.`.
 | `iam.password-for-token` | `everyone` | `service-accounts` |
 | `iac.basic-auth` | `true` | `false` |
 | `cli.basic-auth` | `true` | `false` |
+| `iac.interactive-auth` | `true` | `true` |
+| `iam.realms.<realm>.providers.<id>.admission` | Omission permits all provider users | Explicit policy required |
 
 IAM controls who may [exchange a password for a token](directory-client-credentials.md#turn-it-on-or-off).
 Use `nobody` to disable password exchange for all users, including service accounts. Registered OAuth
@@ -77,12 +87,13 @@ chthonios.service.cli.basic-auth=false
 - Set `IAM_BASE_URL` to IAM's public HTTPS URL including its path, with no trailing slash.
   Use the same URL and audience identifiers on IAM and IAC.
 - Set a stable `IAM_KEY_PASSPHRASE` before the first start. All IAM instances in that environment
-  need the same value to read the signing keys. Keep a backup.
+  need the same value to read signing keys, refresh grants and encrypted external identity data. Keep a backup.
 - Generate a different `IAC_SECRET` per environment. Put its [encoded hash](service-authentication.md#configure-iac),
   including the `{bcrypt}` prefix, in `IAC_SECRET_HASH`. IAC requires its client ID and secret at startup.
   Register the client in each trusted realm and preserve any other entries in the client list.
 - Review [grants](iam-realms.md#grants-and-scopes) and [RoleBindings](service-authentication.md#scopes-and-rolebindings).
   The default realm grants authenticated users both `iac:read` and `iac:write` unless you replace its defaults.
 
-**Until Stage 4**, people who need to obtain new tokens with a password require `everyone` in their
-realm. Both Basic switches can stay off. If you rely on Entra sign-in, wait for Stage 4 before upgrading.
+Browser and CLI device login work with both Basic switches off and with password exchange
+disabled. Follow the [Stage 4 rollout](iam-interactive-login.md#roll-out-and-monitor) before
+adding another application. Never deploy Stage 3 alone where Entra sign-in is required.
