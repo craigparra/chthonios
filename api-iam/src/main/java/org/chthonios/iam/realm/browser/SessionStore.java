@@ -1,0 +1,199 @@
+package org.chthonios.iam.realm.browser;
+
+import org.chthonios.iam.realm.RealmProperties;
+import org.chthonios.iam.realm.RealmProperties.Interactive;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
+import org.springframework.jdbc.support.JdbcTransactionManager;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.util.Objects;
+import java.util.Optional;
+
+import static org.chthonios.core.conf.Components.JDBC_TEMPLATE_IAM;
+
+/**
+ * Realm SSO sessions shared by IAM replicas. Application references use the stable internal ID and must
+ * check the parent on every use. A rotated or deleted cookie cannot authenticate by that ID.
+ *
+ * @since 1.0.0
+ */
+@Component
+public final class SessionStore {
+
+    private static final RowMapper<Session> ROW = (rs, n) -> new Session(rs.getString("id"), rs.getString("realm"),
+            rs.getString("subject"), rs.getBoolean("remembered"), Instant.ofEpochMilli(rs.getLong("created_at")),
+            Instant.ofEpochMilli(rs.getLong("idle_expires")), Instant.ofEpochMilli(rs.getLong("expires_at")));
+
+    private final JdbcTemplate jdbc;
+    private final Clock clock;
+    private final RealmProperties properties;
+    private final TransactionTemplate transaction;
+
+    /**
+     * @param jdbc the IAM database
+     * @param clock the time source for expiry checks
+     * @param properties the configured realm policies
+     */
+    public SessionStore(@Qualifier(JDBC_TEMPLATE_IAM) JdbcTemplate jdbc, @Qualifier("iamBrowserClock") Clock clock,
+                        RealmProperties properties) {
+        this.jdbc = jdbc;
+        this.clock = clock;
+        this.properties = properties;
+        transaction = new TransactionTemplate(new JdbcTransactionManager(Objects.requireNonNull(jdbc.getDataSource())));
+    }
+
+    /**
+     * @param realm the authenticating realm
+     * @param subject the authenticated subject
+     * @param remember whether persistence was requested
+     * @return a new opaque realm cookie, persistent only if allowed
+     */
+    public String open(String realm, String subject, boolean remember) {
+        cleanup();
+        Interactive settings = settings(realm);
+        boolean persistent = remember && settings.rememberMe();
+        SessionPolicy policy = persistent ? settings.remembered() : settings.normal();
+        String handle = BrowserSecrets.random();
+        Instant now = Instant.ofEpochMilli(clock.millis());
+        jdbc.update("""
+                insert into browser_sessions(id, realm, subject, handle_digest, remembered, created_at, idle_expires, expires_at)
+                values (?, ?, ?, ?, ?, ?, ?, ?)
+                """, BrowserSecrets.random(), realm, subject, BrowserSecrets.digest(handle), persistent,
+                now.toEpochMilli(), now.plus(policy.idle()).toEpochMilli(), now.plus(policy.maximum()).toEpochMilli());
+        return handle;
+    }
+
+    /**
+     * @param realm the expected realm
+     * @param handle the realm cookie
+     * @param touch whether authenticated activity should extend idle time
+     * @return the live session, if any
+     */
+    public Optional<Session> resolve(String realm, String handle, boolean touch) {
+        return handle == null ? Optional.empty() : resolve(realm, "handle_digest", BrowserSecrets.digest(handle), touch);
+    }
+
+    /**
+     * @param realm the expected realm
+     * @param id a trusted internal reference from another IAM record
+     * @param touch whether authenticated activity should extend idle time
+     * @return the live parent session, if any
+     */
+    public Optional<Session> resolveById(String realm, String id, boolean touch) {
+        return resolve(realm, "id", id, touch);
+    }
+
+    private Optional<Session> resolve(String realm, String column, String value, boolean touch) {
+        return transaction.execute(status -> locked(realm, column, value).map(session -> {
+            if (!touch) {
+                return session;
+            }
+            Interactive settings = settings(realm);
+            SessionPolicy policy = session.remembered() ? settings.remembered() : settings.normal();
+            long deadline = Math.min(session.expiresAt().toEpochMilli(), clock.instant().plus(policy.idle()).toEpochMilli());
+            if (deadline <= session.idleExpiresAt().toEpochMilli()) {
+                return session;
+            }
+            jdbc.update("update browser_sessions set idle_expires = ? where id = ?", deadline, session.id());
+            return new Session(session.id(), realm, session.subject(), session.remembered(), session.createdAt(),
+                    Instant.ofEpochMilli(deadline), session.expiresAt());
+        }));
+    }
+
+    /**
+     * @param realm the expected realm
+     * @param handle the current realm cookie
+     * @return a replacement for a live cookie without changing the session's deadlines
+     */
+    public Optional<String> rotate(String realm, String handle) {
+        if (handle == null) {
+            return Optional.empty();
+        }
+        return transaction.execute(status -> locked(realm, "handle_digest", BrowserSecrets.digest(handle)).map(session -> {
+            String replacement = BrowserSecrets.random();
+            jdbc.update("update browser_sessions set handle_digest = ? where id = ?",
+                    BrowserSecrets.digest(replacement), session.id());
+            return replacement;
+        }));
+    }
+
+    /**
+     * @param realm the expected realm
+     * @param handle the current realm cookie
+     * @param all whether to sign out all of this subject's browsers in this realm
+     * @return the number of sessions removed
+     */
+    public int revoke(String realm, String handle, boolean all) {
+        return handle == null ? 0 : revoke(realm, "handle_digest", BrowserSecrets.digest(handle), all);
+    }
+
+    /**
+     * @param realm the expected realm
+     * @param id a trusted internal reference from another IAM record
+     * @param all whether to sign out all of this subject's browsers in this realm
+     * @return the number of sessions removed
+     */
+    public int revokeById(String realm, String id, boolean all) {
+        return revoke(realm, "id", id, all);
+    }
+
+    private int revoke(String realm, String column, String value, boolean all) {
+        return transaction.execute(status -> {
+            if (!all) {
+                return locked(realm, column, value)
+                        .map(session -> jdbc.update("delete from browser_sessions where id = ?", session.id()))
+                        .orElse(0);
+            }
+            // Take the same lock order for two simultaneous sign-outs from different devices.
+            jdbc.query("select id from browser_sessions where realm = ? and subject = "
+                    + "(select subject from browser_sessions where realm = ? and " + column + " = ?) order by id for update",
+                    rs -> { }, realm, realm, value);
+            var current = locked(realm, column, value);
+            if (current.isEmpty()) {
+                return 0;
+            }
+            return jdbc.update("delete from browser_sessions where realm = ? and subject = ?",
+                    realm, current.get().subject());
+        });
+    }
+
+    private Optional<Session> locked(String realm, String column, String value) {
+        return jdbc.query("select * from browser_sessions where realm = ? and " + column + " = ? for update",
+                        ROW, realm, value).stream().findFirst()
+                .filter(session -> clock.instant().isBefore(session.idleExpiresAt()));
+    }
+
+    /** @return how many sessions expired through inactivity or absolute age */
+    public int cleanup() {
+        return jdbc.update("delete from browser_sessions where idle_expires <= ?", clock.millis());
+    }
+
+    private Interactive settings(String realm) {
+        var configured = properties.realms().get(realm);
+        return configured == null ? Interactive.DEFAULT : configured.interactive();
+    }
+
+    /**
+     * @param id stable internal parent ID, never a browser credential
+     * @param realm the authenticating realm
+     * @param subject the authenticated subject
+     * @param remembered whether the cookie may persist
+     * @param createdAt original authentication time
+     * @param idleExpiresAt current exclusive deadline, capped by absolute expiry
+     * @param expiresAt absolute exclusive deadline
+     */
+    public record Session(String id, String realm, String subject, boolean remembered, Instant createdAt,
+                          Instant idleExpiresAt, Instant expiresAt) {
+
+        /** Omit identity and session data from logs. */
+        @Override
+        public String toString() {
+            return "Session[]";
+        }
+    }
+}

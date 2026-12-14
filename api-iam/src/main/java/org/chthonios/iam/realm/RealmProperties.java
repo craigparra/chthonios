@@ -1,5 +1,6 @@
 package org.chthonios.iam.realm;
 
+import org.chthonios.iam.realm.browser.SessionPolicy;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.ConstructorBinding;
 import org.springframework.boot.context.properties.bind.DefaultValue;
@@ -117,15 +118,27 @@ public record RealmProperties(
      * @param browserEnabled whether to register its built-in application browsers
      * @param deviceEnabled  whether to register the built-in CLI
      * @param clients        additional public registrations
+     * @param rememberMe     whether to allow persistent browser sessions
+     * @param normal         limits on ordinary browser sessions
+     * @param remembered     limits when the user opts in to persistence
      */
     public record Interactive(@DefaultValue("true") boolean enabled, @DefaultValue("true") boolean browserEnabled,
-                              @DefaultValue("true") boolean deviceEnabled, List<InteractiveClient> clients) {
+                              @DefaultValue("true") boolean deviceEnabled, List<InteractiveClient> clients,
+                              boolean rememberMe, SessionPolicy normal, SessionPolicy remembered) {
 
         /** Registers both built-ins. */
         public static final Interactive DEFAULT = new Interactive(true, true, true, List.of());
 
-        /** Copies additional registrations. */
+        /** Registers clients without enabling persistent sessions. */
+        public Interactive(boolean enabled, boolean browserEnabled, boolean deviceEnabled, List<InteractiveClient> clients) {
+            this(enabled, browserEnabled, deviceEnabled, clients, false, null, null);
+        }
+
+        /** Copies additional registrations and supplies default browser deadlines. */
+        @ConstructorBinding
         public Interactive {
+            normal = normal == null ? SessionPolicy.NORMAL : normal;
+            remembered = remembered == null ? SessionPolicy.REMEMBERED : remembered;
             clients = clients == null ? List.of() : List.copyOf(clients);
         }
     }

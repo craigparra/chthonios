@@ -231,9 +231,12 @@ class DbSourceTest {
     }
 
     @Test
-    void oneMigrationCreatesTheWholeSchemaAndRestartIsANoOp() {
+    void migrationsPreserveTheOriginalSchemaAndRestartIsANoOp() {
         Flyway flyway = Flyway.configure().dataSource(dataSource).locations(IamTestDatabase.LOCATION).load();
-        assertEquals(1, flyway.info().applied().length);
+        var applied = flyway.info().applied();
+        assertEquals("V1.0.0.001__schema.sql", applied[0].getScript());
+        assertEquals("V1.0.0.002__sessions.sql", applied[1].getScript());
+        assertEquals(0, flyway.info().pending().length);
         assertEquals(0, flyway.migrate().migrationsExecuted);
 
         jdbc.update("insert into tokens (id, subject, name, digest, expires, revoked) values (?,?,?,?,?,?)",

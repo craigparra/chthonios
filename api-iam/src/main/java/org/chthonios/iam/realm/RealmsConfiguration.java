@@ -12,6 +12,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 import java.net.URI;
+import java.time.Clock;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -32,6 +33,12 @@ import static org.chthonios.core.conf.Properties.IAM_API_PATH;
 @Configuration
 @EnableConfigurationProperties(RealmProperties.class)
 public class RealmsConfiguration {
+
+    /** @return the time source for interactive IAM grants and sessions */
+    @Bean
+    public Clock iamBrowserClock() {
+        return Clock.systemUTC();
+    }
 
     /**
      * @param iamAudience the audience of IAM
