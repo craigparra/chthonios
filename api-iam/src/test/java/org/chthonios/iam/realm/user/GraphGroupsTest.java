@@ -37,6 +37,8 @@ class GraphGroupsTest extends ExternalFixture {
                 } else if (!uri.getPath().equals(groups) || next.get() == null) {
                     exchange.sendResponseHeaders(503, -1);
                     return;
+                } else if (count.get() == null) {
+                    body = "{\"value\":[{\"id\":\"first\"}]}";
                 } else if ("page=2".equals(uri.getQuery())) {
                     body = "{\"value\":[{\"id\":\"second\"}]}";
                 } else {
@@ -49,7 +51,8 @@ class GraphGroupsTest extends ExternalFixture {
         server.start();
         try {
             var ids = identities("groups-from=graph", "graph.base-uri=" + root, "graph.token-uri=" + root + "/token",
-                    "graph.client-id=reader", "graph.client-secret=read-secret");
+                    "graph.client-id=reader", "graph.client-secret=read-secret",
+                    "admission.allow-all=false", "admission.allowed-groups=first");
             var access = admission(ids, NOW);
             var userLink = ids.resolve("corp", ISSUER, "one", Map.of("oid", oid));
             var evidence = access.check(userLink);
@@ -60,6 +63,8 @@ class GraphGroupsTest extends ExternalFixture {
             enabled.set(false);
             assertThrows(ProviderAdmission.Denied.class, () -> access.recheck("corp", userLink.subject(), evidence.version()));
             enabled.set(true);
+            count.set(null);
+            assertThrows(SourceUnavailableException.class, () -> access.check(userLink));
             count.set(3);
             assertThrows(SourceUnavailableException.class, () -> access.recheck("corp", userLink.subject(), evidence.version()));
             count.set(2);

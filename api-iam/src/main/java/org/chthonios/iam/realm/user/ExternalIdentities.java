@@ -164,6 +164,9 @@ public final class ExternalIdentities implements ExternalGroups {
     }
 
     private LdapLink.Match match(String realm, DirectoryMapping mapping, String stable) {
+        if (!LdapLink.valid(mapping)) {
+            throw new Denied();
+        }
         var ldap = directory.apply(realm);
         if (ldap == null) {
             throw unavailable();

@@ -69,9 +69,10 @@ final class GraphGroups implements ExternalGroups {
             if (!result.path("value").isArray()) {
                 throw unavailable();
             }
-            if (result.has("@odata.count")) {
-                var count = result.get("@odata.count");
-                if (!count.isIntegralNumber() || count.asLong() < 0 || expected >= 0 && count.asLong() != expected) {
+            if (expected < 0 || result.has("@odata.count")) {
+                var count = result.path("@odata.count");
+                if (!count.isIntegralNumber() || !count.canConvertToInt() || count.asLong() < 0
+                        || expected >= 0 && count.asLong() != expected) {
                     throw unavailable();
                 }
                 expected = count.asLong();
@@ -83,7 +84,7 @@ final class GraphGroups implements ExternalGroups {
                 }
             }
             if (!result.has("@odata.nextLink")) {
-                if (expected >= 0 && expected != ids.size()) {
+                if (expected != ids.size()) {
                     throw unavailable();
                 }
                 return Set.copyOf(ids);

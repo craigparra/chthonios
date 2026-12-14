@@ -58,6 +58,13 @@ class ProviderAdmissionTest extends ExternalFixture {
     @Test void mutableDirectoryAliasesAreRejected() {
         assertFalse(LdapLink.valid(new DirectoryMapping("email", "mail", true)));
         assertFalse(LdapLink.valid(new DirectoryMapping("name", "objectSid", true)));
+        for (String attribute : List.of("display-name", "mailAlternateAddress", "employeeNumber")) {
+            assertFalse(LdapLink.valid(new DirectoryMapping("onprem_sid", attribute, true)));
+        }
+        for (String claim : List.of("nickname", "sid", "email", "preferred_username")) {
+            assertFalse(LdapLink.valid(new DirectoryMapping(claim, "objectSid", true)));
+        }
+        assertTrue(LdapLink.valid(new DirectoryMapping("employee_number", "employeeNumber", false)));
         assertTrue(LdapLink.valid(new DirectoryMapping("onprem_sid", "objectSid", true)));
     }
 

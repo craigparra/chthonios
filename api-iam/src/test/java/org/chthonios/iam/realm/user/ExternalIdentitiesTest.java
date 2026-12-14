@@ -99,15 +99,21 @@ class ExternalIdentitiesTest extends ExternalFixture {
             context.afterPropertiesSet();
             ldap = new LdapSource(context, new LdapSource.Settings(List.of("dc=test"), null, "uid", "dc=test", "member", false));
             realm = new Realm("corp", null, null, null, new UserChain(List.of(ldap)), List.of());
-            var claims = Map.<String,Object>of("email", "a@test", "sid", "42", "groups", List.of());
+            var claims = Map.<String,Object>of("email", "a@test", "employee_number", "42", "groups", List.of());
             var separate = identities().resolve("corp", ISSUER, "Alice", claims);
             assertNotEquals("Alice", separate.subject());
             assertTrue(realm.users().find(separate.subject()).isEmpty());
-            var linked = identities("groups-from=ldap", "ldap.claim=sid", "ldap.attribute=employeeNumber", "ldap.link=true");
+            for (String alias : List.of("nickname", "sid")) {
+                var unsafe = identities("groups-from=ldap", "ldap.claim=" + alias, "ldap.attribute=employeeNumber",
+                        "ldap.link=true");
+                assertThrows(ProviderAdmission.Denied.class, () ->
+                        unsafe.resolve("corp", ISSUER, "alias", Map.of(alias, "42")));
+            }
+            var linked = identities("groups-from=ldap", "ldap.claim=employee_number", "ldap.attribute=employeeNumber", "ldap.link=true");
             var alice = linked.resolve("corp", ISSUER, "one", claims);
             assertEquals("Alice", alice.subject());
             assertThrows(ProviderAdmission.Denied.class, () -> linked.resolve("corp", ISSUER, "Alice", claims));
-            var distinct = identities("groups-from=ldap", "ldap.claim=sid", "ldap.attribute=employeeNumber");
+            var distinct = identities("groups-from=ldap", "ldap.claim=employee_number", "ldap.attribute=employeeNumber");
             var user = distinct.resolve("corp", ISSUER, "two", claims);
             assertNotEquals("Alice", user.subject());
             var admission = admission(distinct, NOW);
@@ -116,7 +122,7 @@ class ExternalIdentitiesTest extends ExternalFixture {
             var later = admission(distinct, Clock.offset(NOW, java.time.Duration.ofHours(2)));
             assertEquals(evidence, later.recheck("corp", user.subject(), evidence.version()));
             assertThrows(ProviderAdmission.Denied.class, () ->
-                    linked.resolve("corp", ISSUER, "one", Map.of("sid", "unmatched")));
+                    linked.resolve("corp", ISSUER, "one", Map.of("employee_number", "unmatched")));
             server.add("dn: uid=Bob,dc=test", "objectClass: person", "uid: Bob", "employeeNumber: 42");
             assertThrows(ProviderAdmission.Denied.class, () -> linked.resolve("corp", ISSUER, "one", claims));
             assertThrows(ProviderAdmission.Denied.class, () -> later.recheck("corp", user.subject(), evidence.version()));
