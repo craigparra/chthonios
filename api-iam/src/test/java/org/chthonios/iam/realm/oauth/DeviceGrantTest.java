@@ -153,9 +153,17 @@ class DeviceGrantTest {
             String code = first.deviceCode();
             assertEquals("invalid_grant", error(() -> replica(0).poll("other", code)));
             realm("partners");
-            replica(0).begin(CLI, RESOURCE, Set.of("iac:read"), false);
-            assertEquals("invalid_grant", error(() -> replica(0).poll(CLI, code)));
-            assertEquals("invalid_grant", error(() -> replica(0).decide(first.userCode(), cookie, true)));
+            var partnerCookie = sessions.open("partners", "bob", false);
+            try {
+                var own = replica(0).begin(CLI, RESOURCE, Set.of("iac:read"), false);
+                assertEquals("invalid_grant", error(() -> replica(0).poll(CLI, code)));
+                assertEquals("invalid_grant", error(() -> replica(0).decide(first.userCode(), partnerCookie, true)));
+                assertEquals("invalid_grant", error(() -> replica(0).decide(first.userCode(), partnerCookie, false)));
+                replica(0).decide(own.userCode(), partnerCookie, false);
+                assertEquals("access_denied", error(() -> replica(0).poll(CLI, own.deviceCode())));
+            } finally {
+                sessions.revoke("partners", partnerCookie, false);
+            }
             realm("default");
             assertEquals("authorization_pending", error(() -> replica(0).poll(CLI, code)));
             assertEquals("slow_down", error(() -> replica(4).poll(CLI, code)));

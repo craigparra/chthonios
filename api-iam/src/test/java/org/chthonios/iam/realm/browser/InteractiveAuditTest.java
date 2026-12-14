@@ -15,7 +15,10 @@ class InteractiveAuditTest {
 
     @Test
     void neverReportSuccessForRolledBackChanges() {
-        var audit = new InteractiveAudit(new SimpleMeterRegistry());
+        var registry = new SimpleMeterRegistry();
+        var audit = new InteractiveAudit(registry);
+        var counter = registry.counter("iam.interactive.events", "operation", "revocation",
+                "application", "context", "status", "success");
         try (var log = new CapturedLog(InteractiveAudit.class); var db = IamTestDatabase.empty()) {
             var transaction = new TransactionTemplate(new JdbcTransactionManager(db));
             transaction.executeWithoutResult(status -> {
@@ -24,9 +27,11 @@ class InteractiveAuditTest {
                 status.setRollbackOnly();
             });
             assertTrue(log.all().isEmpty());
+            assertEquals(0, counter.count());
             transaction.executeWithoutResult(status ->
                     audit.record("revocation", "corporate", "alice", "context", "success", null));
             assertEquals(1, log.all().size());
+            assertEquals(1, counter.count());
         }
     }
 

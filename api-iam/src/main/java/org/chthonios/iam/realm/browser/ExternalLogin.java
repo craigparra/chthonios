@@ -16,6 +16,7 @@ import org.springframework.web.context.annotation.RequestScope;
 import java.util.ArrayList;
 import java.util.Map;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.chthonios.iam.realm.browser.OidcProvider.encode;
 
 /** A callback's consumed correlation and verified result live only for the current request. */
@@ -25,6 +26,7 @@ class ExternalLogin {
     private final InteractiveAudit audit;
     private final RealmProperties properties;
     private final BrowserCookies cookies;
+    private final BrowserSecrets secrets;
     private final SessionStore sessions;
     private final ExternalIdentities identities;
     private final ProviderAdmission admission;
@@ -35,12 +37,13 @@ class ExternalLogin {
     private String consumed;
     private String identityId;
 
-    ExternalLogin(RealmProperties properties, BrowserCookies cookies, SessionStore sessions,
+    ExternalLogin(RealmProperties properties, BrowserCookies cookies, BrowserSecrets secrets, SessionStore sessions,
                   ExternalIdentities identities, ProviderAdmission admission, OidcProvider oidc,
                   HttpServletRequest request, HttpServletResponse response, InteractiveAudit audit) {
         this.audit = audit;
         this.properties = properties;
         this.cookies = cookies;
+        this.secrets = secrets;
         this.sessions = sessions;
         this.identities = identities;
         this.admission = admission;
@@ -67,16 +70,19 @@ class ExternalLogin {
             return start(enabled.getFirst().getKey(), continuation, false, false);
         }
         var options = new ArrayList<Option>();
-        enabled.forEach(entry -> {
-            String key = entry.getKey();
-            var provider = entry.getValue();
+        if (!enabled.isEmpty()) {
+            // One single-use attempt per tab. Each link can only recover it for its own registration.
             String binding = BrowserSecrets.random();
-            String state = cookies.correlate(response, new AttemptStore.Attempt(realm.name(), "choice/" + key,
-                    continuation, realm.issuer(), null, null, provider.issuerUri().toString(),
-                    switching ? "switch" : null, binding), binding);
-            options.add(new Option(provider.displayName() == null ? key : provider.displayName(),
-                    cookies.path() + "/providers/" + key + "?state=" + state));
-        });
+            String state = cookies.correlate(response, new AttemptStore.Attempt(realm.name(), "choice",
+                    continuation, realm.issuer(), null, null, null, switching ? "switch" : null, binding), binding);
+            for (var entry : enabled) {
+                String key = entry.getKey();
+                var provider = entry.getValue();
+                String ticket = secrets.encrypt(choiceContext(key, provider), state.getBytes(UTF_8));
+                options.add(new Option(provider.displayName() == null ? key : provider.displayName(),
+                        cookies.path() + "/providers/" + key + "?state=" + ticket));
+            }
+        }
         model.addAttribute("providers", options);
         model.addAttribute("passwords", passwords());
         model.addAttribute("remember", policy.rememberMe());
@@ -84,16 +90,23 @@ class ExternalLogin {
         return "iam/login";
     }
 
+    private static String choiceContext(String key, Provider provider) {
+        return "choice\n" + RealmContext.current().issuer() + "\n" + key + "\n" + provider.issuerUri();
+    }
+
     String select(String registration) {
         var realm = RealmContext.current();
-        var choice = cookies.consume(request, response, request.getParameter("state"));
         var provider = registrations().get(registration);
+        String ticket = request.getParameter("state");
         String remember = request.getParameter("remember");
-        if (choice == null || provider == null || !provider.enabled() || !LoginPages.valid(request, "state", "remember")
-                || !realm.name().equals(choice.realm()) || !realm.issuer().equals(choice.issuer())
-                || !("choice/" + registration).equals(choice.client())
-                || !provider.issuerUri().toString().equals(choice.callback())
+        if (provider == null || !provider.enabled() || ticket == null || !LoginPages.valid(request, "state", "remember")
                 || remember != null && !"true".equals(remember)) {
+            throw new Denied();
+        }
+        byte[] state = secrets.decrypt(choiceContext(registration, provider), ticket).orElseThrow(Denied::new);
+        var choice = cookies.consume(request, response, new String(state, UTF_8));
+        if (choice == null || !"choice".equals(choice.client()) || !realm.name().equals(choice.realm())
+                || !realm.issuer().equals(choice.issuer())) {
             throw new Denied();
         }
         return start(registration, choice.target(), "switch".equals(choice.localPath()),

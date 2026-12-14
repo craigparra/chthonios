@@ -85,6 +85,24 @@ class ExternalLoginTest {
             properties.add(prefix + "groups-from", () -> "claim");
             properties.add(prefix + "admission.allowed-groups", () -> "staff");
         }
+        for (int i = 1; i <= 17; i++) {
+            String name = "p" + i;
+            String prefix = "chthonios.service.iam.realms.many.providers." + name + ".";
+            String origin = issuer + "/" + name;
+            properties.add(prefix + "issuer-uri", () -> origin);
+            properties.add(prefix + "client-id", () -> "iam");
+            properties.add(prefix + "groups-from", () -> "claim");
+            server.createContext("/" + name + "/.well-known/openid-configuration", exchange -> {
+                try (exchange) {
+                    byte[] metadata = """
+                            {"issuer":"%1$s","authorization_endpoint":"%1$s/auth"}
+                            """.formatted(origin).getBytes(UTF_8);
+                    exchange.getResponseHeaders().set("Content-Type", "application/json");
+                    exchange.sendResponseHeaders(200, metadata.length);
+                    exchange.getResponseBody().write(metadata);
+                }
+            });
+        }
         var key = new RSAKeyGenerator(2048).keyID("test").generate();
         server.createContext("/", exchange -> {
             try (exchange) {
@@ -189,6 +207,34 @@ class ExternalLoginTest {
             assertFalse(log.withCauses().toString().contains("sensitive"));
             assertFalse(audit.withCauses().toString().contains("sensitive"));
         }
+    }
+
+    @Test
+    void largeChoosersKeepTheFirstAndLastChoicesUsableAcrossTabs() throws Exception {
+        var firstTab = providerLinks();
+        var secondTab = providerLinks();
+        for (String link : List.of(secondTab.getLast(), firstTab.getFirst())) {
+            String name = link.substring(link.lastIndexOf('/') + 1, link.indexOf('?'));
+            assertTrue(location(send(link, null)).startsWith(issuer + "/" + name + "/auth?"));
+            assertEquals(403, send(link, null).statusCode());
+        }
+        assertEquals(403, send(firstTab.getLast(), null).statusCode());
+    }
+
+    @Test
+    void aChoiceCannotBeReassignedToAnotherEnabledProvider() throws Exception {
+        var links = providerLinks();
+        var swapped = links.getLast().split("[?]")[0] + "?" + links.getFirst().split("[?]")[1];
+        assertEquals(403, send(swapped, null).statusCode());
+    }
+
+    private List<String> providerLinks() throws Exception {
+        var page = send("/realms/many/login", null);
+        assertEquals(200, page.statusCode(), page::body);
+        var links = Pattern.compile("href=\"(/realms/many/providers/[^\"]+)\"").matcher(page.body())
+                .results().map(link -> link.group(1)).toList();
+        assertEquals(17, links.size());
+        return links;
     }
 
     @Test

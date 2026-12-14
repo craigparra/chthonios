@@ -104,7 +104,7 @@ final class BrowserCookies implements CsrfTokenRepository {
     }
 
     // Browsers normally send older cookies first for the same path. Keep recent tabs
-    // independent, accounting also for provider choices already added to this response.
+    // independent, accounting for cookies already set or consumed in this response.
     private void pending(HttpServletRequest request, HttpServletResponse response, String prefix,
                          String state, String binding) {
         var names = new LinkedHashSet<String>();
