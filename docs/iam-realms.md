@@ -6,10 +6,15 @@ IAC accepts realm access tokens and PATs over HTTP and the bus. See [Service aut
 
 ## Try it
 
-Start the all-in-one server with nothing outside its JVM:
+For local development, run the all-in-one server. Neither mode needs Docker.
+
+- `in-memory` uses H2 in memory and starts empty each time.
+- `standalone` is the default. Omit the profile argument to keep H2 files under `~/.chthonios/data`. For a blank instance use a new directory with `--chthonios.home=/path/to/new-directory`.
+
+Both modes start an embedded directory and log **DO NOT USE IN PRODUCTION** because the development credentials are public.
 
 ```sh
-mvn -pl deployment-all -am package -DskipTests
+mvn -pl deployment-all -am clean package -DskipTests
 java -jar deployment-all/target/deployment-all-*-exec.jar --spring.profiles.active=in-memory
 ```
 
@@ -472,7 +477,7 @@ For operators:
 
 ## Upgrade
 
-Follow the [upgrade steps in order](../CHANGELOG.md#upgrade-notes). Existing PATs still work in `default` with their original audiences and the shipped scopes for those audiences. Users with old session tokens must sign in again.
+Follow the [upgrade steps in order](../CHANGELOG.md#upgrade-notes). IAM now creates its entire schema in one Flyway migration. Start with an empty IAM database or a new standalone home. Earlier proof-of-concept Flyway histories are incompatible. A reset removes IAM users, grants, keys and PATs stored in that database. Sign in again and issue new PATs.
 
 The top-level `./chth login` still calls the removed UUID endpoint and cannot sign you in. Until stage 4, put a bare realm access token or PAT in `$X_CHTH_HOME/credential` (default `~/.chth/credential`, mode `0600`). For a local test, use a fresh private directory and the token from [Try it](#try-it).
 

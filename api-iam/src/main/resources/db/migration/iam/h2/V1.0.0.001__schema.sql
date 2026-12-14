@@ -84,10 +84,33 @@ CREATE TABLE realm_keys
     CONSTRAINT realm_keys_one_active UNIQUE (realm, algorithm, active)
 );
 
--- Additive, so the previous release keeps running beside this one. The defaults describe an old token exactly.
-ALTER TABLE tokens ADD COLUMN realm VARCHAR(64) NOT NULL DEFAULT 'default';
-ALTER TABLE tokens ADD COLUMN scopes_from_audience BOOLEAN NOT NULL DEFAULT TRUE;
-ALTER TABLE tokens ADD COLUMN groups_limited BOOLEAN NOT NULL DEFAULT TRUE;
+CREATE TABLE tokens
+(
+    id                   VARCHAR(512) NOT NULL,
+    subject              VARCHAR(256) NOT NULL,
+    name                 VARCHAR(256) NOT NULL,
+    digest               VARCHAR(1024) NOT NULL,
+    expires              BIGINT NOT NULL,
+    revoked              BOOLEAN NOT NULL,
+    realm                VARCHAR(64) NOT NULL DEFAULT 'default',
+    scopes_from_audience BOOLEAN NOT NULL DEFAULT TRUE,
+    groups_limited       BOOLEAN NOT NULL DEFAULT TRUE,
+    PRIMARY KEY (id)
+);
+
+CREATE TABLE token_roles
+(
+    id    VARCHAR(512) NOT NULL,
+    role  VARCHAR(256) NOT NULL,
+    PRIMARY KEY (id, role)
+);
+
+CREATE TABLE token_audience
+(
+    id    VARCHAR(512) NOT NULL,
+    url   VARCHAR(256) NOT NULL,
+    PRIMARY KEY (id, url)
+);
 
 -- Every use of a personal access token looks it up by its digest.
 CREATE INDEX tokens_by_digest ON tokens (digest);

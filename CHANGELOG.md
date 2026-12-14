@@ -401,6 +401,10 @@ ends that branch because `boundedObject` is false.
 
 ### Upgrade notes
 
+**Breaking change for development databases.** IAM now installs one schema on an empty H2 or PostgreSQL
+database. The old proof-of-concept migrations cannot be upgraded in place. Use a fresh IAM database or a new
+standalone home. Back up any data you need before a reset.
+
 Follow these steps in order for IAM and IAC.
 
 1. **If you use Entra tokens, wait for stage 4 before upgrading.** This release removes the gateway that accepted
@@ -413,7 +417,7 @@ Follow these steps in order for IAM and IAC.
    and `iam:groups`. Set `chthonios.service.iac.client.id` and `chthonios.service.iac.client.secret` on every IAC
    instance. Both are required at startup.
 3. If people need new tokens before the stage 4 sign-in page, set `chthonios.service.iam.password-for-token=everyone`
-   in IAM. Check realm overrides too. The default, `service-accounts`, leaves people with only existing PATs.
+   in IAM. Check realm overrides too. The default, `service-accounts`, prevents people from exchanging passwords for tokens.
 4. Check custom grants for IAC's audience and `iac:read` or `iac:write`. Keep `iac:write` for callers that change
    resources. Replacing a realm's grant list also replaces its defaults.
 5. Enable Basic where you use it with `chthonios.service.iac.basic-auth=true` for IAC or
@@ -426,9 +430,8 @@ Follow these steps in order for IAM and IAC.
    exactly, including capitals. IAC ignores memberships in `default` groups whose names contain `:`. Rename those
    groups, update RoleBindings and grants, and replace PATs limited to the old names.
 8. **Upgrade IAC instances together.** An old instance refuses group-based access for an event written by a new
-   one. New realm tokens fail on old instances and old sessions fail on new ones. IAM adds its database tables
-   and columns at startup.
-9. **Sign in again.** Old sessions end at the upgrade. Existing PATs keep working in `default`.
+   one. New realm tokens fail on old instances and old sessions fail on new ones. IAM creates its schema at startup.
+9. **Sign in again.** Old sessions end at the upgrade. Issue new PATs after resetting IAM.
    The top-level `./chth login` still uses the removed UUID endpoint. Use the
    [credential file](docs/iam-realms.md#upgrade) with a realm token or PAT until stage 4.
 

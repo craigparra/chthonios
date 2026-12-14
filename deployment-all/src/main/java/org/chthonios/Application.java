@@ -1,13 +1,18 @@
 package org.chthonios;
 
+import org.slf4j.LoggerFactory;
+import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Profile;
 import org.springframework.core.env.AbstractEnvironment;
 import org.springframework.stereotype.Component;
 
 import java.util.Map;
 
 import static org.chthonios.core.conf.Components.DEPLOYMENT_BUNDLE_STANDALONE;
+import static org.chthonios.core.conf.Properties.PROFILE_IN_MEMORY;
 import static org.chthonios.core.conf.Properties.PROFILE_STANDALONE;
 
 /**
@@ -25,6 +30,13 @@ import static org.chthonios.core.conf.Properties.PROFILE_STANDALONE;
 @SpringBootApplication
 @Component(DEPLOYMENT_BUNDLE_STANDALONE)
 public class Application {
+
+    @Bean
+    @Profile({PROFILE_STANDALONE, PROFILE_IN_MEMORY, "compose", "ide-to-compose"})
+    ApplicationRunner developmentWarning() {
+        return args -> LoggerFactory.getLogger(Application.class).warn(
+                "DO NOT USE IN PRODUCTION. This development profile includes public credentials and enables Basic sign-in.");
+    }
 
     /**
      * Application entry point.

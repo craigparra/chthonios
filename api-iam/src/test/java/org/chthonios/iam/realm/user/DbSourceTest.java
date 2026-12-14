@@ -231,26 +231,18 @@ class DbSourceTest {
     }
 
     @Test
-    void existingTokensBecomeDefaultRealmTokensWithTheirLimits() {
-        try (HikariDataSource old = IamTestDatabase.empty()) {
-            Flyway.configure().dataSource(old).locations(IamTestDatabase.LOCATION).target("1.7.0.001").load().migrate();
-            JdbcTemplate oldJdbc = new JdbcTemplate(old);
-            oldJdbc.update("insert into tokens (id, subject, name, digest, expires, revoked) values (?,?,?,?,?,?)",
-                    "t1", "bob", "my pat", "digest", 4102444800L, false);
+    void oneMigrationCreatesTheWholeSchemaAndRestartIsANoOp() {
+        Flyway flyway = Flyway.configure().dataSource(dataSource).locations(IamTestDatabase.LOCATION).load();
+        assertEquals(1, flyway.info().applied().length);
+        assertEquals(0, flyway.migrate().migrationsExecuted);
 
-            Flyway.configure().dataSource(old).locations(IamTestDatabase.LOCATION).load().migrate();
-
-            Map<String, Object> row = oldJdbc.queryForMap(
-                    "select realm, scopes_from_audience, groups_limited, subject from tokens where id = 't1'");
-            assertEquals("default", row.get("REALM"));
-            assertEquals(true, row.get("SCOPES_FROM_AUDIENCE"));
-            assertEquals(true, row.get("GROUPS_LIMITED"));
-            assertEquals("bob", row.get("SUBJECT"));
-            oldJdbc.update("insert into token_scopes (id, scope) values ('t1', 'iac:read')");
-            // The previous release writes tokens without the new columns and must keep working.
-            oldJdbc.update("insert into tokens (id, subject, name, digest, expires, revoked) values (?,?,?,?,?,?)",
-                    "t2", "bob", "second", "digest2", 4102444800L, false);
-            assertEquals("default", oldJdbc.queryForObject("select realm from tokens where id = 't2'", String.class));
-        }
+        jdbc.update("insert into tokens (id, subject, name, digest, expires, revoked) values (?,?,?,?,?,?)",
+                "t1", "bob", "my pat", "digest", 4102444800L, false);
+        Map<String, Object> row = jdbc.queryForMap(
+                "select realm, scopes_from_audience, groups_limited from tokens where id = 't1'");
+        assertEquals("default", row.get("REALM"));
+        assertEquals(true, row.get("SCOPES_FROM_AUDIENCE"));
+        assertEquals(true, row.get("GROUPS_LIMITED"));
+        jdbc.update("insert into token_scopes (id, scope) values ('t1', 'iac:read')");
     }
 }
