@@ -42,6 +42,7 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -76,7 +77,7 @@ class TokenCheckerTest {
 
     private TokenChecker checker(String... realms) {
         return new TokenChecker(iam, new TrustedRealms(BASE, List.of(realms)), "a", "id", "secret",
-                clock, () -> TimeUnit.SECONDS.toNanos(clock.seconds));
+                Set.of("b"), clock, () -> TimeUnit.SECONDS.toNanos(clock.seconds));
     }
 
     @Test
@@ -161,6 +162,33 @@ class TokenCheckerTest {
             assertThrows(AccessDeniedException.class,
                     () -> tokens.authenticate(new BearerTokenAuthenticationToken(token)));
         }
+    }
+
+    @Test
+    void extraAudiencesAreRejectedEvenWithWarmKeysAndNeverCachedForPats() throws Exception {
+        tokens.check(signed(claims().build()));
+        String jwt = signed(claims().audience(List.of("a", "b", "other")).build());
+        assertThrows(UnauthorisedAccessException.class, () -> tokens.check(jwt));
+        iam.active().putArray("aud").add("a").add("b").add("other");
+        assertThrows(UnauthorisedAccessException.class, () -> tokens.check("pat-test"));
+        iam.active();
+        assertEquals("bob", tokens.check("pat-test").name());
+        assertEquals(2, iam.introspections.size());
+    }
+
+    @Test
+    void noCompanionsAreAllowedByDefault() throws Exception {
+        var strict = new TokenChecker(iam, new TrustedRealms(BASE, List.of("default")), "a", "id", "secret");
+        String jwt = signed(claims().expirationTime(Date.from(Instant.now().plusSeconds(60))).build());
+        assertThrows(UnauthorisedAccessException.class, () -> strict.check(jwt));
+    }
+
+    @Test
+    void refusedPatsAreNeverCached() throws Exception {
+        iam.active().put("aud", "other");
+        assertThrows(UnauthorisedAccessException.class, () -> tokens.check("pat-test"));
+        iam.active();
+        assertEquals("bob", tokens.check("pat-test").name());
     }
 
     @Test

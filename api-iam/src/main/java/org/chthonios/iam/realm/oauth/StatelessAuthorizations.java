@@ -1,7 +1,6 @@
 package org.chthonios.iam.realm.oauth;
 
 import org.chthonios.iam.realm.RealmContext;
-import org.chthonios.iam.realm.key.RealmKeys;
 import org.chthonios.iam.realm.pat.PatService;
 import org.chthonios.iam.realm.pat.PatService.ActivePat;
 import org.chthonios.iam.realm.web.Caller;
@@ -10,7 +9,6 @@ import org.springframework.security.oauth2.core.OAuth2AccessToken;
 import org.springframework.security.oauth2.core.OAuth2TokenIntrospectionClaimNames;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtClaimNames;
-import org.springframework.security.oauth2.jwt.JwtException;
 import org.springframework.security.oauth2.server.authorization.OAuth2Authorization;
 import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationService;
 import org.springframework.security.oauth2.server.authorization.OAuth2TokenType;
@@ -26,12 +24,12 @@ import java.util.Map;
  */
 class StatelessAuthorizations implements OAuth2AuthorizationService {
 
-    private final RealmKeys keys;
+    private final RealmTokens bearers;
     private final RealmClients clients;
     private final PatService pats;
 
-    StatelessAuthorizations(RealmKeys keys, RealmClients clients, PatService pats) {
-        this.keys = keys;
+    StatelessAuthorizations(RealmTokens bearers, RealmClients clients, PatService pats) {
+        this.bearers = bearers;
         this.clients = clients;
         this.pats = pats;
     }
@@ -47,10 +45,8 @@ class StatelessAuthorizations implements OAuth2AuthorizationService {
         if (PatService.isPat(token)) {
             return pats.find(RealmContext.current(), token).map(pat -> authorization(token, pat)).orElse(null);
         }
-        Jwt jwt;
-        try {
-            jwt = keys.decoder(RealmContext.current()).decode(token);
-        } catch (JwtException e) {
+        Jwt jwt = bearers.verifiedJwt(token).orElse(null);
+        if (jwt == null) {
             return null;
         }
         // The decoder has checked the times, allowing for clocks that differ. Spring would check this one again

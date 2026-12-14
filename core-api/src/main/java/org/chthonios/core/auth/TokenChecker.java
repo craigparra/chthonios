@@ -33,6 +33,7 @@ import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Checks bearer tokens for a service over HTTP and the bus. A service applies its own scope and access rules
@@ -45,6 +46,7 @@ public class TokenChecker implements AuthenticationManager {
     private final Iam iam;
     private final TrustedRealms realms;
     private final String audience;
+    private final Set<String> allowedCompanions;
     private final String basic;
     private final Clock clock;
     private final Map<String, RealmJwts> issuers = new HashMap<>();
@@ -53,19 +55,33 @@ public class TokenChecker implements AuthenticationManager {
     /**
      * @param iam          the bus client for public keys and PAT introspection
      * @param realms       IAM's base URL and the realms the service trusts
-     * @param audience     the audience every token must include
+     * @param audience     the only audience permitted on the token
      * @param clientId     the service's own client ID
      * @param clientSecret its secret for introspection
      */
     public TokenChecker(Iam iam, TrustedRealms realms, String audience, String clientId, String clientSecret) {
-        this(iam, realms, audience, clientId, clientSecret, Clock.systemUTC(), Ticker.systemTicker());
+        this(iam, realms, audience, clientId, clientSecret, Set.of());
+    }
+
+    /**
+     * @param iam               the bus client for public keys and PAT introspection
+     * @param realms            IAM's base URL and the realms the service trusts
+     * @param audience          the audience every token must include
+     * @param clientId          the service's own client ID
+     * @param clientSecret      its secret for introspection
+     * @param allowedCompanions other audiences that may accompany the required audience
+     */
+    public TokenChecker(Iam iam, TrustedRealms realms, String audience, String clientId, String clientSecret,
+                        Set<String> allowedCompanions) {
+        this(iam, realms, audience, clientId, clientSecret, allowedCompanions, Clock.systemUTC(), Ticker.systemTicker());
     }
 
     TokenChecker(Iam iam, TrustedRealms realms, String audience, String clientId, String clientSecret,
-                 Clock clock, Ticker ticker) {
+                 Set<String> allowedCompanions, Clock clock, Ticker ticker) {
         this.iam = iam;
         this.realms = realms;
         this.audience = audience;
+        this.allowedCompanions = Set.copyOf(allowedCompanions);
         this.basic = Iam.basic(clientId, clientSecret);
         this.clock = clock;
         for (String realm : realms.names()) {
@@ -95,7 +111,7 @@ public class TokenChecker implements AuthenticationManager {
      * @param token a JWT or personal access token, without the Bearer prefix
      * @return the checked identity and its grants
      * @throws InvalidCredentialException  for an invalid or expired token
-     * @throws UnauthorisedAccessException for a token without the required audience
+     * @throws UnauthorisedAccessException for a missing required audience or a forbidden extra audience
      * @throws ServiceUnavailableException when the check needs IAM and IAM cannot answer
      */
     public AuthenticationDetails check(String token)
@@ -103,8 +119,12 @@ public class TokenChecker implements AuthenticationManager {
         if (token == null || token.isBlank()) {
             throw new InvalidCredentialException();
         }
-        AuthenticationDetails details = token.startsWith("pat-") ? pat(token) : jwt(token);
-        if (!details.audience().contains(audience)) {
+        return token.startsWith("pat-") ? pat(token) : requireAudience(jwt(token));
+    }
+
+    private AuthenticationDetails requireAudience(AuthenticationDetails details) throws UnauthorisedAccessException {
+        if (!details.audience().contains(audience) || details.audience().stream()
+                .anyMatch(other -> !audience.equals(other) && !allowedCompanions.contains(other))) {
             throw new UnauthorisedAccessException();
         }
         return details;
@@ -134,14 +154,15 @@ public class TokenChecker implements AuthenticationManager {
         }
     }
 
-    private AuthenticationDetails pat(String token) throws InvalidCredentialException, ServiceUnavailableException {
+    private AuthenticationDetails pat(String token)
+            throws InvalidCredentialException, UnauthorisedAccessException, ServiceUnavailableException {
         String digest = digest(token);
         AuthenticationDetails cached = pats.getIfPresent(digest);
         if (cached != null) {
             if (cached.expires() <= clock.millis()) {
                 throw new InvalidCredentialException();
             }
-            return cached;
+            return requireAudience(cached);
         }
         boolean unavailable = false;
         for (String realm : realms.names()) {
@@ -159,7 +180,7 @@ public class TokenChecker implements AuthenticationManager {
                 if (details.expires() <= clock.millis()) {
                     throw new InvalidCredentialException();
                 }
-                pats.put(digest, details);
+                pats.put(digest, requireAudience(details));
                 return details;
             }
         }

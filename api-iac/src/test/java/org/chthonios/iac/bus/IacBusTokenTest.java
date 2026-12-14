@@ -71,7 +71,7 @@ class IacBusTokenTest extends AbstractIacServiceTest {
     }
 
     private enum Case {
-        VALID(200), EXPIRED(401), WRONG_AUDIENCE(403), OTHER_REALM(401), PAT(200), LIMITED_PAT(403),
+        VALID(200), MULTI_TARGET(403), WITH_IAM(200), EXPIRED(401), WRONG_AUDIENCE(403), OTHER_REALM(401), PAT(200), LIMITED_PAT(403),
         ANONYMOUS(401), PASSPHRASE(200), READ_ONLY(403), IAM_DOWN(503);
 
         final int status;
@@ -112,7 +112,7 @@ class IacBusTokenTest extends AbstractIacServiceTest {
             case PASSPHRASE -> Map.of(IAM_PASSPHRASE, passphrase);
             case VALID -> Map.of(IAM_TOKEN, token("ben", "benspassword", iacAudience));
             case WRONG_AUDIENCE -> Map.of(IAM_TOKEN, token("ben", "benspassword", iamAudience));
-            case OTHER_REALM, EXPIRED, READ_ONLY -> Map.of(IAM_TOKEN, signed(scenario));
+            case MULTI_TARGET, WITH_IAM, OTHER_REALM, EXPIRED, READ_ONLY -> Map.of(IAM_TOKEN, signed(scenario));
             case PAT, LIMITED_PAT -> Map.of(IAM_TOKEN, pat(scenario));
             case IAM_DOWN -> Map.of(IAM_TOKEN, "pat-outage");
         };
@@ -146,7 +146,7 @@ class IacBusTokenTest extends AbstractIacServiceTest {
             };
             assertEquals(expected, reply.getMessage().getHeader(EXCEPTION));
             assertEquals(switch (scenario) {
-                case EXPIRED, WRONG_AUDIENCE, OTHER_REALM, IAM_DOWN -> 0;
+                case MULTI_TARGET, EXPIRED, WRONG_AUDIENCE, OTHER_REALM, IAM_DOWN -> 0;
                 default -> 1;
             }, forwarded.get());
         } finally {
@@ -236,7 +236,11 @@ class IacBusTokenTest extends AbstractIacServiceTest {
         var realm = realms.find("default").orElseThrow();
         var key = keys.signingKey(realm);
         var jwt = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.parse(realm.algorithm())).keyID(key.getKeyID()).build(),
-                new JWTClaimsSet.Builder().subject("ben").audience(iacAudience)
+                new JWTClaimsSet.Builder().subject("ben").audience(switch (scenario) {
+                    case MULTI_TARGET -> List.of(iacAudience, "https://other.example.org");
+                    case WITH_IAM -> List.of(iacAudience, iamAudience);
+                    default -> List.of(iacAudience);
+                })
                         .issuer(scenario == Case.OTHER_REALM ? realm.issuer() + "-other" : realm.issuer())
                         .expirationTime(Date.from(Instant.now().plusSeconds(scenario == Case.EXPIRED ? -60 : 60)))
                         .claim("scope", scenario == Case.READ_ONLY ? "iac:read" : "iac:write").build());

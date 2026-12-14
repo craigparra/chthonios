@@ -59,6 +59,13 @@ class IacTokenTest extends AbstractIacServiceTest {
     }
 
     @Test
+    void iamCanAccompanyTheApplicationAudience() throws Exception {
+        String token = token("bob", "bobspassword", iamAudience, iacAudience);
+        mvc.perform(get("/kinds/Namespace").header("Authorization", Iam.bearer(token)))
+                .andExpect(status().isOk());
+    }
+
+    @Test
     void aPatWithOneGroupGetsNoOtherGroupsAccess() throws Exception {
         String owner = token("ben", "benspassword", iamAudience, iacAudience);
         var reply = iam.call("default", "tokens.issue", Iam.bearer(owner), Map.of(

@@ -15,6 +15,7 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.web.SecurityFilterChain;
 
 import java.util.List;
+import java.util.Set;
 
 import static org.chthonios.core.conf.Properties.*;
 
@@ -46,8 +47,9 @@ public class IacSecurity {
     }
 
     @Bean
-    TokenChecker iacTokens(Iam iam, TrustedRealms realms, @Value(AUDIENCE_IAC) String audience) {
-        return new TokenChecker(iam, realms, audience, clientId, clientSecret);
+    TokenChecker iacTokens(Iam iam, TrustedRealms realms, @Value(AUDIENCE_IAC) String audience,
+                           @Value(AUDIENCE_IAM) String iamAudience) {
+        return new TokenChecker(iam, realms, audience, clientId, clientSecret, Set.of(iamAudience));
     }
 
     @Bean

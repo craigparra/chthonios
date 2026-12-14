@@ -267,8 +267,8 @@ public class PatService {
      *
      * @param realm the realm
      * @param token the token
-     * @return the owner, or empty if it is unknown, revoked, expired or from another realm, or the owner no longer
-     *         exists or is granted none of its audiences
+     * @return the owner, or empty if the PAT is unknown, revoked, expired, ambiguous or from another realm,
+     *         or the owner no longer exists or is granted none of its audiences
      * @throws org.chthonios.iam.realm.user.SourceUnavailableException when the database or the owner's source could
      *                                                                 not answer
      */
@@ -286,6 +286,7 @@ public class PatService {
      */
     public Optional<ActivePat> find(Realm realm, String token) {
         return stored(realm, token)
+                .filter(pat -> !targets.ambiguous(Set.copyOf(pat.audience())))
                 .flatMap(pat -> realm.users().find(pat.subject()).flatMap(owner -> active(realm, owner, pat)));
     }
 

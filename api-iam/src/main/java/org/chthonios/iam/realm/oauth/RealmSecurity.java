@@ -7,6 +7,7 @@ import org.chthonios.iam.realm.RealmContext;
 import org.chthonios.iam.realm.RealmProperties;
 import org.chthonios.iam.realm.Realms;
 import org.chthonios.iam.realm.access.AccessService;
+import org.chthonios.iam.realm.access.TargetPolicy;
 import org.chthonios.iam.realm.admin.AdminApi;
 import org.chthonios.iam.realm.key.RealmKeys;
 import org.chthonios.iam.realm.pat.PatApi;
@@ -60,6 +61,7 @@ public class RealmSecurity {
      * @param realms     the realms served
      * @param keys       their signing keys
      * @param access     the decider of tokens' audiences and scopes
+     * @param targets    the audience policy for existing tokens
      * @param pats       the checker of personal access tokens
      * @param properties the realm settings, for how long an access token lasts
      * @param apiPath    the path IAM's API is served under, or blank
@@ -68,7 +70,7 @@ public class RealmSecurity {
     @Bean
     @Order(1)
     SecurityFilterChain realmSecurityFilterChain(HttpSecurity http, Realms realms, RealmKeys keys,
-                                                 AccessService access, PatService pats,
+                                                 AccessService access, TargetPolicy targets, PatService pats,
                                                  RealmProperties properties,
                                                  @Value(IAM_API_PATH) String apiPath) {
         String root = root(apiPath);
@@ -92,7 +94,8 @@ public class RealmSecurity {
                 paths.forEach(path -> endpoints.add(realm.matcher(method, path))));
 
         RealmClients clients = new RealmClients(properties.accessTokenTtl());
-        StatelessAuthorizations authorizations = new StatelessAuthorizations(keys, clients, pats);
+        RealmTokens bearers = new RealmTokens(keys, pats, targets);
+        StatelessAuthorizations authorizations = new StatelessAuthorizations(bearers, clients, pats);
         JWKSource<SecurityContext> signingKeys = (selector, context) ->
                 selector.select(new JWKSet(keys.signingKey(RealmContext.current())));
         JWKSource<SecurityContext> publishedKeys = (selector, context) ->
@@ -144,7 +147,7 @@ public class RealmSecurity {
                                         .errorResponseHandler(UserInfoProvider::refused))))
                 .oauth2ResourceServer(bearer -> bearer.authenticationEntryPoint(OAuthErrors::write)
                         .bearerTokenResolver(bearerTokens(forClients))
-                        .jwt(jwt -> jwt.authenticationManager(new RealmTokens(keys, pats))));
+                        .jwt(jwt -> jwt.authenticationManager(bearers)));
         return http.build();
     }
 

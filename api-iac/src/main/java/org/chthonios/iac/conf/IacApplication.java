@@ -11,6 +11,6 @@ import static org.chthonios.core.conf.Properties.IAC_APPLICATION_ID;
  * @param id the application ID shared by replicas and registered with IAM
  * @since 1.0.0
  */
-@Component
+@Component("iacApplicationIdentity")
 public record IacApplication(@Value(IAC_APPLICATION_ID) String id) {
 }

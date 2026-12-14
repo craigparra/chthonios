@@ -2,6 +2,7 @@ package org.chthonios.iam.realm.oauth;
 
 import org.chthonios.iam.realm.Realm;
 import org.chthonios.iam.realm.RealmContext;
+import org.chthonios.iam.realm.access.TargetPolicy;
 import org.chthonios.iam.realm.key.RealmKeys;
 import org.chthonios.iam.realm.pat.PatService;
 import org.chthonios.iam.realm.web.Caller;
@@ -20,12 +21,12 @@ import org.springframework.util.StringUtils;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 /**
- * Checks a bearer token, with the current realm's keys or as a personal access token, and says whose it is. Any
- * audience will do here, so an endpoint that tells callers about more than themselves must check the audience and scope
- * it needs.
+ * Checks a bearer token against the current realm and rejects conflicting application audiences.
+ * Endpoints that disclose more than the caller's own details must also require their audience and scope.
  *
  * @since 1.0.0
  */
@@ -33,8 +34,10 @@ class RealmTokens implements AuthenticationManager {
 
     private final RealmKeys keys;
     private final PatService pats;
+    private final TargetPolicy targets;
 
-    RealmTokens(RealmKeys keys, PatService pats) {
+    RealmTokens(RealmKeys keys, PatService pats, TargetPolicy targets) {
+        this.targets = targets;
         this.keys = keys;
         this.pats = pats;
     }
@@ -56,15 +59,23 @@ class RealmTokens implements AuthenticationManager {
         if (PatService.isPat(token)) {
             return pats.check(realm, token).orElseThrow(() -> OAuthErrors.refused(OAuth2ErrorCodes.INVALID_TOKEN));
         }
-        Jwt jwt;
-        try {
-            jwt = keys.decoder(realm).decode(token);
-        } catch (JwtException e) {
-            throw OAuthErrors.refused(OAuth2ErrorCodes.INVALID_TOKEN);
-        }
+        Jwt jwt = verifiedJwt(token).orElseThrow(() -> OAuthErrors.refused(OAuth2ErrorCodes.INVALID_TOKEN));
         String[] scopes = StringUtils.tokenizeToStringArray(jwt.getClaimAsString(OAuth2ParameterNames.SCOPE), " ");
         return new Caller(realm, jwt.getSubject(), RealmClients.isClient(jwt.getSubject()),
                 Set.copyOf(jwt.getAudience()), Set.copyOf(Arrays.asList(scopes)), null, null, actor(jwt));
+    }
+
+    Optional<Jwt> verifiedJwt(String token) {
+        try {
+            Jwt jwt = keys.decoder(RealmContext.current()).decode(token);
+            if (jwt.getAudience() == null || jwt.getAudience().isEmpty()
+                    || targets.ambiguous(Set.copyOf(jwt.getAudience()))) {
+                return Optional.empty();
+            }
+            return Optional.of(jwt);
+        } catch (JwtException e) {
+            return Optional.empty();
+        }
     }
 
     private static String actor(Jwt jwt) {

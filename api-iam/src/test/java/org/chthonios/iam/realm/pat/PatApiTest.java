@@ -1,8 +1,12 @@
 package org.chthonios.iam.realm.pat;
 
+import com.nimbusds.jose.crypto.factories.DefaultJWSSignerFactory;
+import com.nimbusds.jwt.JWTClaimsSet;
+import com.nimbusds.jwt.SignedJWT;
 import org.chthonios.encryption.service.EncryptionService;
 import org.chthonios.iam.conf.SwitchableSource;
 import org.chthonios.iam.realm.Realms;
+import org.chthonios.iam.realm.key.RealmKeys;
 import org.chthonios.iam.realm.oauth.CapturedLog;
 import org.chthonios.iam.realm.oauth.OAuthCalls;
 import org.chthonios.iam.realm.oauth.OAuthCalls.Reply;
@@ -228,6 +232,31 @@ class PatApiTest {
     private String acting(String scope) throws Exception {
         return calls.form("/realms/default/oauth2/token", basic("pat-service", "secret"), "grant_type", EXCHANGE,
                 "subject_token_type", USERNAME, "subject_token", "bob", "scope", scope).token();
+    }
+
+    @Test
+    void oldMultiTargetBearerIsRefused(@Autowired RealmKeys keys) throws Exception {
+        var original = SignedJWT.parse(bob());
+        var audiences = List.of(IAM, IAC, "https://compute.example.org");
+        var jwt = new SignedJWT(original.getHeader(),
+                new JWTClaimsSet.Builder(original.getJWTClaimsSet()).audience(audiences).build());
+        jwt.sign(new DefaultJWSSignerFactory().createJWSSigner(keys.signingKey(realms.find("default").orElseThrow())));
+        String legacy = oldPat("ambiguous", "bob", later(), audiences, List.of("DG-USERS"));
+        for (String token : List.of(jwt.serialize(), legacy)) {
+            assertEquals(INACTIVE, introspect("default", token));
+            calls.asBearer("/realms/default/tokens", token).refused(401, "invalid_token");
+            issue("default", token, "audience", List.of(IAC)).refused(401, "invalid_token");
+        }
+    }
+
+    @Test
+    void ambiguousStoredPatIsInactiveEvenWithoutItsOwnerSource() throws Exception {
+        String token = pat("flaky", dora(), "audience", List.of(IAM));
+        for (String target : List.of(IAC, "https://compute.example.org")) {
+            jdbc.update("insert into token_audience (id, url) select id, ? from tokens", target);
+        }
+        switchable.available(false);
+        assertEquals(INACTIVE, introspect("flaky", token));
     }
 
     @Test
