@@ -8,6 +8,7 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -79,6 +80,17 @@ public final class ApplicationCatalog {
             throw new IllegalArgumentException("CLI client is unavailable in this realm");
         }
         return CLI_CLIENT;
+    }
+
+    /**
+     * @param realm requesting realm
+     * @param audience requested resource
+     * @return all enabled application IDs sharing this audience in the realm, in display order
+     */
+    public List<String> applicationsFor(String realm, String audience) {
+        return applications.values().stream()
+                .filter(app -> app.realms().contains(realm) && app.audience().equals(audience))
+                .map(Application::id).sorted().toList();
     }
 
     /**

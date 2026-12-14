@@ -3,6 +3,8 @@ package org.chthonios.iam.realm.browser;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.chthonios.iam.realm.RealmContext;
+import org.chthonios.iam.realm.ShippedGrants;
+import org.chthonios.iam.realm.access.ApplicationCatalog;
 import org.chthonios.iam.realm.oauth.DeviceGrant;
 import org.chthonios.iam.realm.user.ProviderAdmission;
 import org.chthonios.iam.realm.user.SourceUnavailableException;
@@ -15,6 +17,7 @@ import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 
+import java.util.List;
 import java.util.TreeSet;
 
 import static org.chthonios.core.conf.Properties.IAM_API_PATH;
@@ -27,6 +30,8 @@ class DevicePages {
     // A fixed marker, distinct from serialized authorization parameters. Never accept a return URL.
     static final String CONTINUATION = "device";
     private final InteractiveAudit audit;
+    private final ApplicationCatalog catalog;
+    private final ShippedGrants shipped;
     private final DeviceGrant devices;
     private final ExternalLogin external;
     private final BrowserCookies cookies;
@@ -34,7 +39,10 @@ class DevicePages {
     private final AttemptStore attempts;
 
     DevicePages(DeviceGrant devices, ExternalLogin external, BrowserCookies cookies,
-                SessionStore sessions, AttemptStore attempts, InteractiveAudit audit) {
+                SessionStore sessions, AttemptStore attempts, InteractiveAudit audit,
+                ApplicationCatalog catalog, ShippedGrants shipped) {
+        this.catalog = catalog;
+        this.shipped = shipped;
         this.audit = audit;
         this.devices = devices;
         this.external = external;
@@ -85,6 +93,8 @@ class DevicePages {
             model.addAttribute("code", code);
             model.addAttribute("client", pending.clientId());
             model.addAttribute("resource", pending.resource());
+            model.addAttribute("applications", shipped.iamAudience().equals(pending.resource())
+                    ? List.of("IAM") : catalog.applicationsFor(realm.name(), pending.resource()));
             model.addAttribute("scopes", new TreeSet<>(pending.scopes()));
             model.addAttribute("remember", pending.remember());
         }

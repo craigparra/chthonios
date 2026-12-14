@@ -16,8 +16,11 @@
     <section th:if="${code != null}">
         <h1>Approve device access</h1>
         <p>Only approve if you started this request and your device shows <strong th:text="${code}"></strong>.</p>
-        <p><strong th:text="${client}"></strong> requests access to <strong th:text="${resource}"></strong>
-            as <strong th:text="${subject}"></strong> with these permissions, limited by your account.</p>
+        <p><strong th:text="${client}"></strong> requests access as <strong th:text="${subject}"></strong>
+            to the following applications.</p>
+        <ul><li th:each="app : ${applications}" th:text="${app}"></li></ul>
+        <p>Audience <strong th:text="${resource}"></strong></p>
+        <p>Requested permissions are limited by your account.</p>
         <ul><li th:each="scope : ${scopes}" th:text="${scope}"></li></ul>
         <p th:if="${remember}">This device requested an extended sign-in.</p>
         <form method="post" th:action="${root + '/device'}">

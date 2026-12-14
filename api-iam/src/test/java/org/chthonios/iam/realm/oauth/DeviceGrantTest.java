@@ -47,6 +47,15 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "spring.ldap.embedded.port=0",
+        "chthonios.service.iam.applications.context.public-root=https://context.example.org/iac",
+        "chthonios.service.iam.applications.context.machine-client=context",
+        "chthonios.service.iam.applications.context.audience=https://compute.example.org",
+        "chthonios.service.iam.applications.context.realms=default",
+        "chthonios.service.iam.applications.compute.realms=default,partners",
+        "chthonios.service.iam.applications.storage.public-root=https://storage.example.org/iac",
+        "chthonios.service.iam.applications.storage.machine-client=storage",
+        "chthonios.service.iam.applications.storage.audience=" + OAuthCalls.IAC,
+        "chthonios.service.iam.applications.storage.realms=default",
         "chthonios.service.iam.api.path="
 })
 @ActiveProfiles({PROFILE_IN_MEMORY, "realms"})
@@ -61,7 +70,6 @@ class DeviceGrantTest {
     private static final String RESOURCE = "https://compute.example.org";
     private static final String GRANT = "urn:ietf:params:oauth:grant-type:device_code";
 
-    @Autowired DeviceGrant devices;
     @Autowired Realms realms;
     @Autowired ObjectMapper json;
     @Autowired @Qualifier(JDBC_TEMPLATE_IAM) JdbcTemplate jdbc;
@@ -99,20 +107,21 @@ class DeviceGrantTest {
 
     @Test
     void ssoNeverApprovesADevice() throws Exception {
+        var fixed = replica(0);
         realm("default");
         var cookie = sessions.open("default", "dual", false);
         try {
-            var codes = devices.begin(CLI, RESOURCE, Set.of("iac:read"), false);
-            assertEquals("authorization_pending", error(() -> devices.poll(CLI, codes.deviceCode())));
-            assertEquals("slow_down", error(() -> devices.poll(CLI, codes.deviceCode())));
-            devices.decide(codes.userCode(), cookie, true);
-            assertEquals("slow_down", error(() -> devices.poll(CLI, codes.deviceCode())));
-            var fresh = devices.begin(CLI, RESOURCE, Set.of("iac:read"), false);
-            devices.decide(fresh.userCode(), cookie, true);
+            var codes = fixed.begin(CLI, RESOURCE, Set.of("iac:read"), false);
+            assertEquals("authorization_pending", error(() -> fixed.poll(CLI, codes.deviceCode())));
+            assertEquals("slow_down", error(() -> fixed.poll(CLI, codes.deviceCode())));
+            fixed.decide(codes.userCode(), cookie, true);
+            assertEquals("slow_down", error(() -> fixed.poll(CLI, codes.deviceCode())));
+            var fresh = fixed.begin(CLI, RESOURCE, Set.of("iac:read"), false);
+            fixed.decide(fresh.userCode(), cookie, true);
             Callable<String> poll = () -> {
                 realm("default");
                 try {
-                    return devices.poll(CLI, fresh.deviceCode()).subject();
+                    return fixed.poll(CLI, fresh.deviceCode()).subject();
                 } catch (OAuth2AuthenticationException ex) {
                     return ex.getError().getErrorCode();
                 } finally {
@@ -123,7 +132,7 @@ class DeviceGrantTest {
                 var results = pool.invokeAll(List.of(poll, poll));
                 assertEquals(Set.of("dual", "invalid_grant"), Set.of(results.getFirst().get(), results.getLast().get()));
             }
-            assertEquals("invalid_grant", error(() -> devices.poll(CLI, fresh.deviceCode())));
+            assertEquals("invalid_grant", error(() -> fixed.poll(CLI, fresh.deviceCode())));
         } finally {
             sessions.revoke("default", cookie, false);
             AuthorizationServerContextHolder.resetContext();
@@ -143,9 +152,10 @@ class DeviceGrantTest {
             var first = replica(0).begin(CLI, RESOURCE, Set.of("iac:read"), false);
             String code = first.deviceCode();
             assertEquals("invalid_grant", error(() -> replica(0).poll("other", code)));
-            realm("closed");
+            realm("partners");
+            replica(0).begin(CLI, RESOURCE, Set.of("iac:read"), false);
             assertEquals("invalid_grant", error(() -> replica(0).poll(CLI, code)));
-            assertEquals("invalid_grant", error(() -> devices.decide(first.userCode(), cookie, true)));
+            assertEquals("invalid_grant", error(() -> replica(0).decide(first.userCode(), cookie, true)));
             realm("default");
             assertEquals("authorization_pending", error(() -> replica(0).poll(CLI, code)));
             assertEquals("slow_down", error(() -> replica(4).poll(CLI, code)));
@@ -186,6 +196,26 @@ class DeviceGrantTest {
 
     private String error(Runnable call) {
         return assertThrows(OAuth2AuthenticationException.class, call::run).getError().getErrorCode();
+    }
+
+    @Test
+    void reviewShowsEveryApplicationSharingTheAudienceAndNoOtherTargets() throws Exception {
+        assertEquals(PAGE, header(send(LOGIN, csrf(send(PAGE, null)) + CREDENTIALS), "Location"));
+        for (String audience : List.of(RESOURCE, OAuthCalls.IAC, OAuthCalls.IAM)) {
+            String scope = audience.equals(OAuthCalls.IAM) ? "iam:tokens" : "iac:read";
+            var response = send(ROOT + "/oauth2/device_authorization",
+                    "client_id=chth-cli&resource=" + audience + "&scope=" + scope);
+            assertEquals(200, response.statusCode(), response::body);
+            String code = json.readTree(response.body()).get("user_code").asString();
+            var enter = send(PAGE, csrf(send(PAGE, null)) + "&user_code=" + code);
+            var review = send(header(enter, "Location"), null);
+            assertEquals(200, review.statusCode(), review::body);
+            assertTrue(review.body().contains(audience));
+            assertEquals(RESOURCE.equals(audience), review.body().contains(">compute<"));
+            assertEquals(RESOURCE.equals(audience), review.body().contains(">context<"));
+            assertEquals(OAuthCalls.IAC.equals(audience), review.body().contains(">storage<"));
+            assertEquals(OAuthCalls.IAM.equals(audience), review.body().contains(">IAM<"));
+        }
     }
 
     @Test
