@@ -48,7 +48,8 @@ class UserInfoProvider implements AuthenticationProvider {
     private static Map<String, Object> describe(Caller caller) {
         Map<String, Object> claims = new LinkedHashMap<>();
         claims.put(StandardClaimNames.SUB, caller.subject());
-        if (!caller.client()) {
+        // External sign-ins assert only the canonical subject. A password profile is a separate source.
+        if (!caller.client() && caller.evidenceId() == null) {
             RealmUser user = caller.realm().users().find(caller.subject())
                     .orElseThrow(() -> OAuthErrors.refused(OAuth2ErrorCodes.INVALID_TOKEN));
             claims.put(StandardClaimNames.PREFERRED_USERNAME, user.username());

@@ -1,5 +1,7 @@
 package org.chthonios.iam.realm.pat;
 
+import org.chthonios.iam.realm.user.MembershipEvidence;
+import org.chthonios.iam.realm.user.ProviderAdmission.Binding;
 import org.chthonios.iam.realm.user.SourceUnavailableException;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -9,6 +11,7 @@ import org.springframework.jdbc.support.JdbcTransactionManager;
 import org.springframework.transaction.TransactionException;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -31,10 +34,13 @@ import java.util.stream.Stream;
 final class PatStore {
 
     private static final String COLUMNS =
-            "select id, subject, name, expires, scopes_from_audience, groups_limited from tokens ";
+            "select id, subject, name, expires, scopes_from_audience, groups_limited, "
+                    + "provider, identity_id, evidence_id, evidence_exp from tokens ";
     private static final RowMapper<Row> ROW = (rs, number) -> new Row(rs.getString("id"), rs.getString("subject"),
             rs.getString("name"), rs.getLong("expires"), rs.getBoolean("scopes_from_audience"),
-            rs.getBoolean("groups_limited"));
+            rs.getBoolean("groups_limited"), rs.getString("evidence_id") == null ? null :
+                    new Binding(rs.getString("identity_id"), new MembershipEvidence(rs.getString("provider"),
+                            rs.getString("evidence_id"), Instant.ofEpochSecond(rs.getLong("evidence_exp")))));
 
     private final JdbcTemplate jdbc;
     private final TransactionTemplate transaction;
@@ -118,10 +124,17 @@ final class PatStore {
             ps.setString(6, realm);
             ps.setBoolean(7, pat.scopesFromAudience());
             ps.setBoolean(8, pat.groups() != null);
+            Binding binding = pat.binding();
+            MembershipEvidence evidence = binding == null ? null : binding.evidence();
+            ps.setString(9, evidence == null ? null : evidence.source());
+            ps.setString(10, binding == null ? null : binding.identityId());
+            ps.setString(11, evidence == null ? null : evidence.version());
+            ps.setObject(12, evidence == null ? null : evidence.validUntil().getEpochSecond());
         };
         available(realm, () -> transaction.execute(status -> {
             jdbc.update("insert into tokens (id, subject, name, digest, expires, revoked, realm, scopes_from_audience, "
-                    + "groups_limited) values (?, ?, ?, ?, ?, false, ?, ?, ?)", values);
+                    + "groups_limited, provider, identity_id, evidence_id, evidence_exp) "
+                    + "values (?, ?, ?, ?, ?, false, ?, ?, ?, ?, ?, ?, ?)", values);
             insertEach("insert into token_audience (id, url) values (?, ?)", pat.id(), pat.audience());
             insertEach("insert into token_scopes (id, scope) values (?, ?)", pat.id(), pat.scope());
             insertEach("insert into token_roles (id, role) values (?, ?)", pat.id(),
@@ -221,17 +234,18 @@ final class PatStore {
      * @param scope              its stored scopes, in order
      * @param groups             the only groups it may show and use, in order, or null for no limit; for an old PAT,
      *                           only those it may show
+     * @param binding            original sign-in authority, null only for local owners
      */
     record StoredPat(String id, String subject, String name, long expires, boolean scopesFromAudience,
-                     List<String> audience, List<String> scope, List<String> groups) {
+                     List<String> audience, List<String> scope, List<String> groups, Binding binding) {
     }
 
     private record Row(String id, String subject, String name, long expires, boolean scopesFromAudience,
-                       boolean groupsLimited) {
+                       boolean groupsLimited, Binding binding) {
 
         private StoredPat with(Map<String, List<String>> parts) {
             return new StoredPat(id, subject, name, expires, scopesFromAudience, sorted(parts.get("audience")),
-                    sorted(parts.get("scope")), groupsLimited ? sorted(parts.get("group")) : null);
+                    sorted(parts.get("scope")), groupsLimited ? sorted(parts.get("group")) : null, binding);
         }
 
         private static List<String> sorted(List<String> values) {

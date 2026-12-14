@@ -3,15 +3,25 @@ package org.chthonios.iam.realm.pat;
 import com.nimbusds.jose.crypto.factories.DefaultJWSSignerFactory;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
+import com.unboundid.ldap.listener.InMemoryDirectoryServer;
+import com.unboundid.ldap.sdk.Modification;
+import com.unboundid.ldap.sdk.ModificationType;
 import org.chthonios.encryption.service.EncryptionService;
 import org.chthonios.iam.conf.SwitchableSource;
+import org.chthonios.iam.realm.RealmContext;
 import org.chthonios.iam.realm.Realms;
+import org.chthonios.iam.realm.browser.BrowserSecrets;
+import org.chthonios.iam.realm.browser.SessionStore;
 import org.chthonios.iam.realm.key.RealmKeys;
 import org.chthonios.iam.realm.oauth.CapturedLog;
+import org.chthonios.iam.realm.oauth.CodeGrant;
+import org.chthonios.iam.realm.oauth.InteractiveTokens;
 import org.chthonios.iam.realm.oauth.OAuthCalls;
 import org.chthonios.iam.realm.oauth.OAuthCalls.Reply;
 import org.chthonios.iam.realm.user.DuplicateUserException;
+import org.chthonios.iam.realm.user.ExternalIdentities;
 import org.chthonios.iam.realm.user.GroupService;
+import org.chthonios.iam.realm.user.ProviderAdmission;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -26,14 +36,21 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.HttpHeaders;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.oauth2.server.authorization.context.AuthorizationServerContextHolder;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.util.TestSocketUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.web.servlet.mvc.support.DefaultHandlerExceptionResolver;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
+import java.net.URI;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -54,16 +71,37 @@ import static org.chthonios.iam.realm.oauth.OAuthCalls.basic;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.doReturn;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
-@SpringBootTest
+@SpringBootTest(properties = {
+        "chthonios.service.iam.realms.default.interactive.clients[0].id=personal",
+        "chthonios.service.iam.realms.default.interactive.clients[0].grants=authorization_code",
+        "chthonios.service.iam.realms.default.interactive.clients[0].redirect-uris=https://personal.test/login",
+        "chthonios.service.iam.realms.default.interactive.clients[0].resources=" + IAM,
+        "chthonios.service.iam.realms.default.interactive.clients[0].scopes=iam:tokens",
+        "chthonios.service.iam.realms.default.providers.work.issuer-uri=https://work.test",
+        "chthonios.service.iam.realms.default.providers.work.client-id=iam",
+        "chthonios.service.iam.realms.default.providers.work.groups-from=claim",
+        "chthonios.service.iam.realms.default.providers.work.admission.allowed-groups=staff",
+        "chthonios.service.iam.realms.default.providers.work.claim-ttl=5m",
+        "chthonios.service.iam.realms.default.providers.linked.issuer-uri=https://linked.test",
+        "chthonios.service.iam.realms.default.providers.linked.client-id=iam",
+        "chthonios.service.iam.realms.default.providers.linked.groups-from=claim",
+        "chthonios.service.iam.realms.default.providers.linked.admission.allowed-groups=staff",
+        "chthonios.service.iam.realms.default.providers.linked.claim-ttl=5m",
+        "chthonios.service.iam.realms.default.providers.linked.ldap.claim=employee_number",
+        "chthonios.service.iam.realms.default.providers.linked.ldap.attribute=employeeNumber",
+        "chthonios.service.iam.realms.default.providers.linked.ldap.link=true"
+})
 @AutoConfigureMockMvc
 @ActiveProfiles({PROFILE_IN_MEMORY, "realms"})
 @DirtiesContext
 class PatApiTest {
 
+    private static final int LDAP_PORT = TestSocketUtils.findAvailableTcpPort();
     private static final String REPORTS = "https://reports.example.org";
     private static final List<String> BOBS = List.of("DG-Admins", "DG-Developers", "DG-Users", "file-admins");
     private static final Map<String, Object> INACTIVE = Map.of("active", false);
@@ -90,6 +128,99 @@ class PatApiTest {
     @Value(IAM_DIGEST_ITERATIONS)
     private int iterations;
     private OAuthCalls calls;
+
+    @DynamicPropertySource
+    static void ldap(DynamicPropertyRegistry properties) {
+        properties.add("spring.ldap.embedded.port", () -> LDAP_PORT);
+    }
+
+    @Autowired ExternalIdentities identities;
+    @Autowired ProviderAdmission admission;
+    @Autowired SessionStore sessions;
+    @Autowired CodeGrant codes;
+    @Autowired InteractiveTokens interactive;
+
+    @Autowired InMemoryDirectoryServer directory;
+    @MockitoSpyBean(name = "iamBrowserClock") Clock clock;
+
+    private String personalGrant(String handle) {
+        var verifier = BrowserSecrets.random();
+        var request = new CodeGrant.Request("personal", "https://personal.test/login", IAM,
+                Set.of("iam:tokens"), BrowserSecrets.digest(verifier), null, "state");
+        AuthorizationServerContextHolder.setContext(new RealmContext(realms.find("default").orElseThrow(), null));
+        try {
+            var code = codes.issue(request, sessions.resolve("default", handle, false).orElseThrow(), true);
+            return interactive.issue(codes.redeem(code, "personal", URI.create(request.redirect()), verifier))
+                    .getTokenValue();
+        } finally {
+            AuthorizationServerContextHolder.resetContext();
+        }
+    }
+
+    @Test
+    void linkedPatNeverUsesPasswordMembershipOrOutlivesSnapshot() throws Exception {
+        String dn = "uid=bob,ou=people,dc=dev,dc=chthonios,dc=org";
+        directory.modify(dn, new Modification(ModificationType.REPLACE, "employeeNumber", "42"));
+        var user = identities.resolve("default", URI.create("https://linked.test"), "linked-id",
+                Map.of("groups", List.of("staff"), "employee_number", "42"));
+        assertEquals("bob", user.subject());
+        var evidence = admission.check(user);
+        var handle = sessions.open("default", user.subject(), false, evidence);
+        var grant = personalGrant(handle);
+        var token = pat("default", grant, "audience", List.of(IAM));
+        assertEquals(BOBS, groups("default", bob()));
+        assertEquals(List.of("file-admins", "staff"), groups("default", token));
+        issue("default", grant, "audience", List.of(IAM), "groups", List.of("DG-Users"))
+                .refused(403, "access_denied");
+        directory.shutDown(true);
+        try (CapturedLog ignored = CapturedLog.ofFailures()) {
+            everyEndpointIsA503("default", token);
+        } finally {
+            directory.startListening();
+        }
+        assertEquals("bob", introspect("default", token).get("sub"));
+        assertEquals(Map.of("sub", "bob"), calls.asBearer("/realms/default/userinfo", token).body());
+        var child = issued(issue("default", token, "audience", List.of(IAM)));
+        jdbc.update("update tokens set provider = null, identity_id = null, evidence_id = null, evidence_exp = null "
+                + "where id = ?", child.get("id"));
+        assertEquals(INACTIVE, introspect("default", (String) child.get("token")));
+        doReturn(evidence.validUntil()).when(clock).instant();
+        doReturn(evidence.validUntil().toEpochMilli()).when(clock).millis();
+        assertEquals(BOBS, groups("default", bob()));
+        assertEquals(INACTIVE, introspect("default", token));
+        issue("default", token, "audience", List.of(IAM)).refused(401, "invalid_token");
+    }
+
+    @Test
+    void childPatCannotExtendEvidence() throws Exception {
+        var user = identities.resolve("default", URI.create("https://work.test"), UUID.randomUUID().toString(),
+                Map.of("groups", List.of("staff", "finance")));
+        var evidence = admission.check(user);
+        var handle = sessions.open("default", user.subject(), false, evidence);
+        String jwt = personalGrant(handle);
+        var parent = issued(issue("default", jwt, "audience", List.of(IAM), "groups", List.of("staff"),
+                "expires", Instant.now().plusSeconds(3600).toEpochMilli()));
+        assertEquals(evidence.validUntil().toEpochMilli(), parent.get("expires"));
+        String token = (String) parent.get("token");
+        var child = issued(issue("default", token, "audience", List.of(IAM)));
+        assertEquals(parent.get("expires"), child.get("expires"));
+        issue("default", token, "audience", List.of(IAC)).refused(403, "access_denied");
+        issue("default", token, "audience", List.of(IAM), "scope", List.of("iam:admin")).refused(403, "access_denied");
+        issue("default", token, "audience", List.of(IAM), "groups", List.of("finance")).refused(403, "access_denied");
+        sessions.revoke("default", handle, false);
+        String derived = (String) child.get("token");
+        assertEquals(List.of("staff"), groups("default", derived));
+        var info = calls.asBearer("/realms/default/userinfo", derived);
+        assertEquals(200, info.status());
+        assertEquals(Map.of("sub", user.subject()), info.body());
+        var active = introspect("default", derived);
+        assertEquals(evidence.version(), active.get("evidence_id"));
+        assertEquals(evidence.validUntil().getEpochSecond(), ((Number) active.get("evidence_exp")).longValue());
+        jdbc.update("update tokens set identity_id = 'different' where id = ?", parent.get("id"));
+        assertEquals(INACTIVE, introspect("default", token));
+        jdbc.update("update external_identities set subject = 'bob' where id = ?", user.id());
+        assertEquals(INACTIVE, introspect("default", derived));
+    }
 
     @BeforeEach
     void setUp() {

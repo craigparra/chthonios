@@ -44,6 +44,16 @@ public final class ProviderAdmission implements MembershipEvidence.Resolver, Mem
      * @throws SourceUnavailableException on a dependency failure
      */
     public MembershipEvidence recheck(String realm, String subject, String version) {
+        return binding(realm, subject, version).evidence();
+    }
+
+    /**
+     * @param realm authenticating realm
+     * @param subject canonical account
+     * @param version original sign-in reference
+     * @return the verified link and evidence from the same admission check
+     */
+    public Binding binding(String realm, String subject, String version) {
         var stored = identities.restore(version);
         if (!stored.user().realm().equals(realm) || !stored.user().subject().equals(subject)) {
             throw new Denied();
@@ -51,8 +61,14 @@ public final class ProviderAdmission implements MembershipEvidence.Resolver, Mem
         fresh(stored.evidence());
         admitted(stored.user());
         fresh(stored.evidence());
-        return stored.evidence();
+        return new Binding(stored.user().id(), stored.evidence());
     }
+
+    /**
+     * @param identityId immutable external link
+     * @param evidence the provider, version and exclusive expiry for that link
+     */
+    public record Binding(String identityId, MembershipEvidence evidence) {}
 
     @Override
     public MembershipEvidence.Resolved resolve(String version) {

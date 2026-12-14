@@ -12,7 +12,6 @@ import org.chthonios.iam.realm.web.StrictJson;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
-import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -42,7 +41,6 @@ public class PatApi {
     public static final String PATH = "/tokens";
 
     private static final String REALM_PATH = "/realms/{realm}" + PATH;
-    private static final String SCOPE = "iam:tokens";
 
     private final PatService pats;
     private final String audience;
@@ -70,7 +68,7 @@ public class PatApi {
      * Issues a token. This is the only time the token itself is returned.
      *
      * @param body a {@link PatRequest} as JSON
-     * @return the new token
+     * @return the new token with its effective expiry, including any provider evidence deadline
      */
     @Operation(summary = "Issue a personal access token", parameters =
             @Parameter(name = "realm", in = ParameterIn.PATH, required = true, description = "The realm's name"),
@@ -100,11 +98,7 @@ public class PatApi {
 
     private Caller owner() {
         Caller caller = Caller.current();
-        caller.requireNoActor();
-        if (caller.client()) {
-            throw OAuthErrors.refused(OAuth2ErrorCodes.ACCESS_DENIED);
-        }
-        caller.require(audience, SCOPE);
+        PatService.requireOwner(caller, audience);
         return caller;
     }
 }

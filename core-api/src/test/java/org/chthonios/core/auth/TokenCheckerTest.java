@@ -88,6 +88,7 @@ class TokenCheckerTest {
         assertEquals(deadline, tokens.check(token).evidenceExp());
         iam.active().put("evidence_id", "version-b").put("evidence_exp", deadline);
         assertEquals("version-b", tokens.check("pat-test").evidenceId());
+        assertEquals(deadline * 1000, tokens.check("pat-test").expires());
         clock.seconds = 10;
         assertThrows(InvalidCredentialException.class, () -> tokens.check(token));
         assertThrows(InvalidCredentialException.class, () -> tokens.check("pat-test"));

@@ -13,7 +13,7 @@ import java.util.List;
  * @param audience the audiences it is for
  * @param scope    the scopes it holds; what it can do now may be less, because its owner's grants may have changed
  * @param groups   the only groups it may show and use, or null for no limit. An empty list means no groups
- * @param expires  when it stops working, in epoch milliseconds
+ * @param expires  effective deadline in epoch milliseconds, capped by any parent PAT and membership evidence
  * @since 1.0.0
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)

@@ -10,6 +10,8 @@ import org.chthonios.iam.realm.access.TargetPolicy;
 import org.chthonios.iam.realm.pat.PatStore.Digests;
 import org.chthonios.iam.realm.pat.PatStore.StoredPat;
 import org.chthonios.iam.realm.user.GroupService;
+import org.chthonios.iam.realm.user.ProviderAdmission;
+import org.chthonios.iam.realm.user.ProviderAdmission.Binding;
 import org.chthonios.iam.realm.user.RealmUser;
 import org.chthonios.iam.realm.web.Caller;
 import org.chthonios.iam.realm.web.OAuthErrors;
@@ -21,6 +23,7 @@ import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
 import org.springframework.stereotype.Service;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -53,9 +56,14 @@ public class PatService {
     // The release before realms knows nothing of scopes or realms, and may still run on the same database. It digests
     // the token alone, so it can never find a token that is stored under the digest of something else.
     private static final String DIGEST_DOMAIN = "realm-pat:";
+    // Older realm replicas must not authenticate a linked PAT as its password owner.
+    private static final String EXTERNAL_PREFIX = "pat-external-";
+    private static final String EXTERNAL_DOMAIN = "external-pat:";
     private static final int MAX_VALUE = 256;
     private static final int MAX_ID = 512;
 
+    private final Clock clock;
+    private final ProviderAdmission admission;
     private final PatStore store;
     private final EncryptionService encryption;
     private final AccessService access;
@@ -74,13 +82,17 @@ public class PatService {
      * @param groups     the finder of an owner's groups
      * @param shipped    the scopes of PATs that predate scopes
      * @param properties the realm settings, for how long a PAT lasts when its owner does not say
+     * @param admission  checks the original provider and identity link
+     * @param clock      time source for PAT and evidence deadlines
      * @param salt       the salt of the digests
      * @param iterations the rounds of the digests
      */
     public PatService(@Qualifier(JDBC_TEMPLATE_IAM) JdbcTemplate jdbc, EncryptionService encryption,
                       AccessService access, TargetPolicy targets, GroupService groups, ShippedGrants shipped,
-                      RealmProperties properties,
+                      RealmProperties properties, ProviderAdmission admission, @Qualifier("iamBrowserClock") Clock clock,
                       @Value(IAM_DIGEST_SALT) String salt, @Value(IAM_DIGEST_ITERATIONS) int iterations) {
+        this.clock = clock;
+        this.admission = admission;
         this.store = new PatStore(jdbc);
         this.encryption = encryption;
         this.access = access;
@@ -113,7 +125,8 @@ public class PatService {
      *                                       {@code invalid_token} for a missing or ambiguous caller
      */
     public Pat issue(Caller caller, PatRequest request) {
-        Instant now = Instant.now();
+        requireOwner(caller, shipped.iamAudience());
+        Instant now = clock.instant();
         requireText(request.name());
         requireValues(request.audience());
         if (request.audience().isEmpty()) {
@@ -131,6 +144,9 @@ public class PatService {
                 .toEpochMilli()) {
             throw invalid();
         }
+        if (caller.evidenceId() != null) {
+            expires = Math.min(expires, caller.evidenceExpiresAt().toEpochMilli());
+        }
         if (caller.patExpires() != null && expires > caller.patExpires().toEpochMilli()) {
             throw denied();
         }
@@ -143,12 +159,25 @@ public class PatService {
         requireWithin(request.audience(), caller.audiences());
 
         Realm realm = caller.realm();
-        RealmUser owner = realm.users().find(caller.subject())
-                .orElseThrow(() -> OAuthErrors.refused(OAuth2ErrorCodes.INVALID_TOKEN));
-        List<String> groupLimit = groupLimit(caller, owner, request.groups());
-        Access allowed = access.stillGranted(realm, owner.username(), request.audience().stream()
+        Binding binding = null;
+        String subject = caller.subject();
+        if (caller.evidenceId() == null) {
+            subject = realm.users().find(subject).map(RealmUser::username)
+                    .orElseThrow(() -> OAuthErrors.refused(OAuth2ErrorCodes.INVALID_TOKEN));
+        } else {
+            try {
+                binding = admission.binding(realm.name(), subject, caller.evidenceId());
+            } catch (ProviderAdmission.Denied refused) {
+                throw OAuthErrors.refused(OAuth2ErrorCodes.INVALID_TOKEN);
+            }
+            if (!binding.evidence().validUntil().equals(caller.evidenceExpiresAt())) {
+                throw OAuthErrors.refused(OAuth2ErrorCodes.INVALID_TOKEN);
+            }
+        }
+        List<String> groupLimit = groupLimit(caller, subject, request.groups());
+        Access allowed = access.stillGranted(realm, subject, request.audience().stream()
                         .collect(Collectors.toMap(Function.identity(), audience -> caller.scopes())),
-                        groupLimit == null ? null : Set.copyOf(groupLimit))
+                        groupLimit == null ? null : Set.copyOf(groupLimit), caller.evidenceId())
                 .orElseThrow(PatService::denied);
         requireWithin(request.audience(), allowed.audiences());
         if (request.scope() != null) {
@@ -158,25 +187,36 @@ public class PatService {
         // Granted scopes may be longer than a PAT can store.
         requireValues(scope);
 
-        String token = PREFIX + Base64.getEncoder()
+        if (expires <= clock.millis()) {
+            throw OAuthErrors.refused(OAuth2ErrorCodes.INVALID_TOKEN);
+        }
+        String token = (binding == null ? PREFIX : EXTERNAL_PREFIX) + Base64.getEncoder()
                 .encodeToString(UUID.randomUUID().toString().getBytes(StandardCharsets.UTF_8));
-        StoredPat pat = new StoredPat(UUID.randomUUID().toString(), owner.username(), request.name(), expires, false,
-                sorted(request.audience()), scope, groupLimit);
-        store.insert(realm.name(), pat, digest(DIGEST_DOMAIN + token));
+        StoredPat pat = new StoredPat(UUID.randomUUID().toString(), subject, request.name(), expires, false,
+                sorted(request.audience()), scope, groupLimit, binding);
+        store.insert(realm.name(), pat, currentDigest(token));
         return shown(pat, token);
+    }
+
+    static void requireOwner(Caller caller, String audience) {
+        caller.requireNoActor();
+        if (caller.client()) {
+            throw denied();
+        }
+        caller.require(audience, "iam:tokens");
     }
 
     private static Instant earlier(Instant one, Instant other) {
         return other == null || one.isBefore(other) ? one : other;
     }
 
-    private List<String> groupLimit(Caller caller, RealmUser owner, List<String> asked) {
+    private List<String> groupLimit(Caller caller, String subject, List<String> asked) {
         Set<String> limit = caller.groupLimit();
         Collection<String> wanted = asked != null ? asked : limit;
         if (wanted == null || wanted.isEmpty()) {
             return wanted == null ? null : List.of();
         }
-        Set<String> held = groups.groups(caller.realm(), owner.username());
+        Set<String> held = groups.groups(caller.realm(), subject, caller.evidenceId());
         if (limit == null) {
             requireWithin(wanted, held);
             return sorted(wanted);
@@ -287,25 +327,47 @@ public class PatService {
     public Optional<ActivePat> find(Realm realm, String token) {
         return stored(realm, token)
                 .filter(pat -> !targets.ambiguous(Set.copyOf(pat.audience())))
-                .flatMap(pat -> realm.users().find(pat.subject()).flatMap(owner -> active(realm, owner, pat)));
+                .flatMap(pat -> active(realm, pat))
+                .filter(pat -> clock.instant().isBefore(pat.expires()));
     }
 
     private Optional<StoredPat> stored(Realm realm, String token) {
-        return isPat(token) ? store.findActive(realm.name(), new Digests(digest(DIGEST_DOMAIN + token), digest(token)),
-                System.currentTimeMillis()) : Optional.empty();
+        if (!isPat(token)) {
+            return Optional.empty();
+        }
+        return store.findActive(realm.name(), new Digests(currentDigest(token), digest(token)), clock.millis())
+                .filter(pat -> pat.scopesFromAudience() || token.startsWith(EXTERNAL_PREFIX) == (pat.binding() != null));
     }
 
-    private Optional<ActivePat> active(Realm realm, RealmUser owner, StoredPat pat) {
+    private String currentDigest(String token) {
+        return digest((token.startsWith(EXTERNAL_PREFIX) ? EXTERNAL_DOMAIN : DIGEST_DOMAIN) + token);
+    }
+
+    private Optional<ActivePat> active(Realm realm, StoredPat pat) {
+        if (pat.binding() == null) {
+            return realm.users().find(pat.subject()).flatMap(owner -> granted(realm, owner.username(), pat));
+        }
+        try {
+            var checked = admission.binding(realm.name(), pat.subject(), pat.binding().evidence().version());
+            return checked.equals(pat.binding()) ? granted(realm, pat.subject(), pat) : Optional.empty();
+        } catch (ProviderAdmission.Denied refused) {
+            return Optional.empty();
+        }
+    }
+
+    private Optional<ActivePat> granted(Realm realm, String subject, StoredPat pat) {
+        var evidence = pat.binding() == null ? null : pat.binding().evidence();
+        String version = evidence == null ? null : evidence.version();
         Set<String> stored = Set.copyOf(pat.scope());
         Set<String> limit = pat.groups() == null ? null : Set.copyOf(pat.groups());
         Instant expires = Instant.ofEpochMilli(pat.expires());
-        return access.stillGranted(realm, owner.username(), pat.audience().stream().collect(Collectors.toMap(
+        return access.stillGranted(realm, subject, pat.audience().stream().collect(Collectors.toMap(
                         Function.identity(),
                         audience -> pat.scopesFromAudience() ? shipped.scopes(audience) : stored)),
                         // The limit of a PAT that predates scopes has only ever cut the groups it shows.
-                        pat.scopesFromAudience() ? null : limit)
-                .map(now -> new ActivePat(new Caller(realm, owner.username(), false, now.audiences(), now.scopes(),
-                        limit, expires, null), expires));
+                        pat.scopesFromAudience() ? null : limit, version)
+                .map(now -> new ActivePat(new Caller(realm, subject, false, now.audiences(), now.scopes(),
+                        limit, expires, null, version, evidence == null ? null : evidence.validUntil()), expires));
     }
 
     private Pat shown(StoredPat pat, String token) {

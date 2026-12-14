@@ -224,8 +224,9 @@ public class TokenChecker implements AuthenticationManager {
         if (deadline != null && (!deadline.isIntegralNumber() || !deadline.canConvertToLong())) {
             throw new ServiceUnavailableException();
         }
+        long expires = deadline == null ? exp.longValue() : Math.min(exp.longValue(), deadline.longValue());
         return new AuthenticationDetails(realm, text(body.path("sub")), audiences, scopes(scope), limit,
-                List.of(), Math.multiplyExact(exp.longValue(), 1000),
+                List.of(), Math.multiplyExact(expires, 1000),
                 body.has("evidence_id") ? text(body.get("evidence_id")) : null,
                 deadline == null ? null : deadline.longValue());
     }
