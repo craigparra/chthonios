@@ -80,6 +80,8 @@ class AdminApiTest {
 
     /** Every operation, with a body it accepts. */
     private static final List<Operation> OPERATIONS = List.of(
+            new Operation("GET", "/tokens", null),
+            new Operation("DELETE", "/tokens/{id}", null),
             new Operation("GET", "/users", null),
             new Operation("GET", "/users/{username}", null),
             new Operation("PUT", "/users/{username}", "{}"),
@@ -541,6 +543,68 @@ class AdminApiTest {
         assertEquals(List.of("dan"), ok(200, fetch(group("team"))).get("members"));
         assertTrue(list("/grants").stream().anyMatch(grant -> grant.get("id").equals(dans)));
         assertTrue(list("/grants").stream().anyMatch(grant -> "carol".equals(grant.get("group"))));
+    }
+
+    @Test
+    void anAdministratorListsAndRevokesAnotherUsersPats() throws Exception {
+        addUser("Carol");
+        grant("user", "carol", IAM, "iam:tokens");
+        String token = pat(calls.token("staff", "carol", PASSWORD).token(), IAM);
+        pat(head, IAM);
+        String path = "/tokens?user=CAROL";
+        List<Map<String, Object>> pats = list(path);
+        assertEquals(1, pats.size());
+        Map<String, Object> shown = pats.getFirst();
+        assertEquals(Set.of("id", "name", "audience", "scope", "expires"), shown.keySet());
+        assertEquals("ci", shown.get("name"));
+        assertEquals(List.of(IAM), shown.get("audience"));
+        assertEquals(List.of("iam:tokens"), shown.get("scope"));
+        assertEquals(true, active("staff", token));
+        String id = (String) shown.get("id");
+        try (CapturedLog log = new CapturedLog(AdminChanges.class)) {
+            ok(204, send("DELETE", "/tokens/" + id, null));
+            send("DELETE", "/tokens/" + id, null).refused(404, "not_found");
+            assertEquals(List.of("admin.tokens.revoke '" + id + "' in realm 'staff' by 'head'"), log.at(Level.INFO));
+        }
+        assertEquals(false, active("staff", token));
+        assertEquals(List.of(), list(path));
+    }
+
+    private Object active(String realm, String token) throws Exception {
+        Reply reply = calls.form("/realms/" + realm + "/oauth2/introspect", basic("viewer", "viewer-secret"),
+                "token", token);
+        assertEquals(200, reply.status());
+        return reply.body().get("active");
+    }
+
+    @Test
+    void anAdministratorCannotReachAnotherRealmsPats() throws Exception {
+        String token = oldPat("FILEBOB");
+        String bob = calls.token("default", "bob", "bobspassword", "scope", "iam:admin").token();
+        MockHttpServletResponse response = mvc.perform(to("GET", "default", "/tokens?user=filebob", bob, null))
+                .andReturn().getResponse();
+        assertEquals(200, response.getStatus());
+        List<Map<String, Object>> pats = json.readValue(response.getContentAsString(), new TypeReference<>() {
+        });
+        assertEquals(1, pats.size());
+        assertEquals(Set.of("id", "name", "audience", "scope", "groups", "expires"), pats.getFirst().keySet());
+        assertEquals(List.of("iam:tokens"), pats.getFirst().get("scope"));
+        assertEquals(List.of(), pats.getFirst().get("groups"));
+        String path = "/tokens/" + pats.getFirst().get("id");
+        assertEquals(List.of(), list("/tokens?user=filebob"));
+        send("DELETE", path, null).refused(404, "not_found");
+        assertEquals(true, active("default", token));
+        assertEquals(200, verifyOld(token));
+        ok(204, calls.send(to("DELETE", "default", path, bob, null)));
+        assertEquals(false, active("default", token));
+        assertEquals(401, verifyOld(token));
+    }
+
+    @Test
+    void listingPatsNeedsOneUsername() throws Exception {
+        for (String path : List.of("/tokens", "/tokens?user=", "/tokens?user=a&user=b")) {
+            fetch(path).refused(400, "invalid_request");
+        }
     }
 
     @Test

@@ -200,6 +200,10 @@ class ContractTest {
         List<Case> cases = new ArrayList<>(List.of(
                 as(BOB, "a user's password", 200, "token", TOKEN, signIn),
                 as(VIEWER, "a client's secret", 200, "token", TOKEN, signIn),
+                as(BOB, "ten seconds", 200, "token", TOKEN, Map.of("grant_type", "client_credentials",
+                        "token_lifetime", "10")),
+                as(VIEWER, "two lifetimes", 400, "token", TOKEN, Map.of("grant_type", "client_credentials",
+                        "token_lifetime", List.of("10", "20"))),
                 as(null, "a secret in the form", 200, "token", TOKEN, Map.of("grant_type", "client_credentials",
                         "client_id", "viewer", "client_secret", "viewer-secret")),
                 as(BOB, "one scope and resource", 200, "token", TOKEN, Map.of("grant_type", "client_credentials",
@@ -280,6 +284,14 @@ class ContractTest {
                 asBob("one of the caller's", 204, "tokens.revoke", "DELETE /tokens/{id} query",
                         Map.of("id", firstPat)).after(issued),
                 asBob("no such token", 404, "tokens.revoke", "DELETE /tokens/{id} query", Map.of("id", "none")),
+
+                asBob("by user", 200, "admin.tokens.list", "GET /admin/tokens query", Map.of("user", "BOB"))
+                        .after(issued),
+                staff("no user", 400, "admin.tokens.list", "GET /admin/tokens query", Map.of()),
+                asBob("by id", 204, "admin.tokens.revoke", "DELETE /admin/tokens/{id} query",
+                        Map.of("id", firstPat)).after(issued),
+                staff("no such token", 404, "admin.tokens.revoke", "DELETE /admin/tokens/{id} query",
+                        Map.of("id", "none")),
 
                 staff("all", 200, "admin.users.list", "GET /admin/users query", Map.of()).after(carol),
                 staff("one", 200, "admin.users.get", "GET /admin/users/{username} query",
@@ -372,8 +384,8 @@ class ContractTest {
         Reply overHttp = run(c, (credentials, fields) -> overHttp(c.realm(), c.http(), credentials, fields));
         Reply overBus = run(c, (credentials, fields) -> bus.call(c.realm(), c.operation(), credentials, fields));
 
-        assertEquals(c.status(), overHttp.status(), () -> String.valueOf(overHttp.body()));
-        assertEquals(c.status(), overBus.status(), () -> String.valueOf(overBus.body()));
+        assertEquals(c.status(), overHttp.status(), "HTTP status");
+        assertEquals(c.status(), overBus.status(), "Bus status");
         assertEquals(comparable(overHttp.body()), comparable(overBus.body()));
         if (c.status() >= 400) {
             assertEquals(Set.of("error", "error_description"), Set.copyOf(overBus.body().propertyNames()));

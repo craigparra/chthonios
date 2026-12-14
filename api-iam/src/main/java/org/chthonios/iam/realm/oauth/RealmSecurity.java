@@ -127,7 +127,8 @@ public class RealmSecurity {
                                         new OAuth2ClientCredentialsAuthenticationConverter(),
                                         new ActForUser.Converter()))
                                 .authenticationProviders(all -> replace(all,
-                                        new ClientCredentialsProvider(access, authorizations, tokens),
+                                        new ClientCredentialsProvider(access, authorizations, tokens,
+                                                properties.accessTokenTtl()),
                                         new ActForUser.Provider(access, clients, tokens)))
                                 .errorResponseHandler(OAuthErrors::write))
                         .tokenIntrospectionEndpoint(endpoint -> endpoint.errorResponseHandler(OAuthErrors::write))

@@ -62,13 +62,15 @@ class StatelessAuthorizations implements OAuth2AuthorizationService {
         return authorization(jwt.getClaimAsString("azp"), jwt.getSubject(), accessToken, claims);
     }
 
-    // The group limit is left out: groups are only ever in the reply to a groups lookup.
     private OAuth2Authorization authorization(String token, ActivePat pat) {
         Caller owner = pat.caller();
         Map<String, Object> claims = new HashMap<>(Map.of(OAuth2TokenIntrospectionClaimNames.SUB, owner.subject(),
                 OAuth2TokenIntrospectionClaimNames.AUD, owner.audiences().stream().sorted().toList()));
         if (!owner.scopes().isEmpty()) {
             claims.put(OAuth2TokenIntrospectionClaimNames.SCOPE, owner.scopes().stream().sorted().toList());
+        }
+        if (owner.groupLimit() != null) {
+            claims.put("group_limit", owner.groupLimit().stream().sorted().toList());
         }
         return authorization(owner.subject(), owner.subject(),
                 new OAuth2AccessToken(OAuth2AccessToken.TokenType.BEARER, token, null, pat.expires()), claims);

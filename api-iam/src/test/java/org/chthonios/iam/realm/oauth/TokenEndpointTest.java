@@ -104,6 +104,42 @@ class TokenEndpointTest {
         assertNull(AuthorizationServerContextHolder.getContext());
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = {1, 10, 1800})
+    void aTokenCanBeMadeShorterButNeverLonger(int seconds) throws Exception {
+        Reply reply = calls.token("default", "viewer", "viewer-secret", "token_lifetime", String.valueOf(seconds));
+        Map<String, Object> claims = claims(reply.token());
+        assertEquals(seconds, (long) claims.get("exp") - (long) claims.get("iat"));
+        // Spring reports whole seconds remaining at the time of the reply.
+        int remaining = (int) reply.body().get("expires_in");
+        assertTrue(remaining >= 0 && remaining <= seconds);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"0", "-1", "x", "1801", "", "1.5", "+1", "9223372036854775808"})
+    void refusesAnInvalidLifetime(String value) throws Exception {
+        invalidLifetime(calls.token("default", "viewer", "viewer-secret", "token_lifetime", value));
+    }
+
+    @Test
+    void refusesTwoLifetimes() throws Exception {
+        invalidLifetime(calls.token("default", "bob", "bobspassword", "token_lifetime", "10",
+                "token_lifetime", "10"));
+    }
+
+    @Test
+    void exchangeRefusesALifetime() throws Exception {
+        invalidLifetime(calls.form("/realms/default/oauth2/token", AS_IAC, "grant_type",
+                "urn:ietf:params:oauth:grant-type:token-exchange",
+                "subject_token_type", "urn:chthonios:params:oauth:token-type:username", "subject_token", "bob",
+                "token_lifetime", "5"));
+    }
+
+    private static void invalidLifetime(Reply reply) {
+        assertEquals(400, reply.status());
+        assertEquals("invalid_request", reply.body().get("error"));
+    }
+
     @Test
     void aClientMaySendItsSecretInTheForm() throws Exception {
         Reply reply = calls.form("/realms/default/oauth2/token", null, "grant_type", "client_credentials",

@@ -310,11 +310,24 @@ class PatApiTest {
     }
 
     @Test
+    void introspectReportsAGroupLimit() throws Exception {
+        String bob = bob();
+        String limited = pat("default", bob, "audience", List.of(IAC), "groups", List.of("DG-Developers"));
+        String empty = pat("default", bob, "audience", List.of(IAC), "groups", List.of());
+        String unlimited = pat("default", bob, "audience", List.of(IAC));
+        String old = oldPat("o1", "bob", later(), List.of(IAC), List.of("DG-DEVELOPERS", "DG-LEFT"));
+        assertEquals(List.of("DG-Developers"), introspect("default", limited).get("group_limit"));
+        assertEquals(List.of(), introspect("default", empty).get("group_limit"));
+        assertFalse(introspect("default", unlimited).containsKey("group_limit"));
+        assertEquals(List.of("DG-DEVELOPERS", "DG-LEFT"), introspect("default", old).get("group_limit"));
+    }
+
+    @Test
     void aGroupLimitHoldsForTheGroupsLookupAndForWhatGroupsAreGranted() throws Exception {
         String bob = bob();
         String token = pat("default", bob, "audience", List.of(IAM), "groups", List.of("DG-Users"));
         assertEquals(List.of("DG-Users"), groups("default", token));
-        assertFalse(introspect("default", token).toString().contains("DG-"));
+        assertFalse(introspect("default", token).containsKey("groups"));
         // bob holds iam:admin only through file-admins, which the limit leaves out. Everyone is granted the other one.
         assertEquals(Set.of("iam:tokens"), scopes(introspect("default", token)));
         calls.asBearer("/realms/default/admin/users", token).refused(403, "insufficient_scope");

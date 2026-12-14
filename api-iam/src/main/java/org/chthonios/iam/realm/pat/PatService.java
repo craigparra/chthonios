@@ -32,6 +32,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 import static org.chthonios.core.conf.Components.JDBC_TEMPLATE_IAM;
@@ -185,8 +186,16 @@ public class PatService {
      * @return the caller's PATs of this realm that are not revoked, without their tokens
      */
     public List<Pat> list(Caller caller) {
-        return store.ownedBy(caller.realm().name(), caller.subject(), caller::is).stream()
-                .map(pat -> shown(pat, null)).toList();
+        return list(caller.realm(), caller.subject());
+    }
+
+    /**
+     * @param realm    the realm being administered
+     * @param username the owner, whatever the capitals
+     * @return the owner's unrevoked PATs, including those that predate realms, without the tokens themselves
+     */
+    public List<Pat> list(Realm realm, String username) {
+        return store.ownedBy(realm.name(), username, owner(username)).stream().map(pat -> shown(pat, null)).toList();
     }
 
     /**
@@ -195,7 +204,22 @@ public class PatService {
      * @return false when the caller has no such PAT in this realm, or it is already revoked
      */
     public boolean revoke(Caller caller, String id) {
-        return id.length() <= MAX_ID && isClean(id) && store.revoke(caller.realm().name(), id, caller::is);
+        return revoke(caller.realm(), id, caller::is);
+    }
+
+    /**
+     * Revokes a PAT of any owner in this realm as part of the administrator's transaction.
+     *
+     * @param realm the realm being administered
+     * @param id    the PAT's ID
+     * @return false if the realm has no such PAT or it was already revoked
+     */
+    public boolean revoke(Realm realm, String id) {
+        return revoke(realm, id, owner -> true);
+    }
+
+    private boolean revoke(Realm realm, String id, Predicate<String> owner) {
+        return id.length() <= MAX_ID && isClean(id) && store.revoke(realm.name(), id, owner);
     }
 
     /**
@@ -207,8 +231,12 @@ public class PatService {
      * @throws org.chthonios.iam.realm.user.SourceUnavailableException when the database could not be changed
      */
     public void revokeAll(Realm realm, String username) {
+        store.revokeAll(realm.name(), owner(username));
+    }
+
+    private static Predicate<String> owner(String username) {
         String key = username.toLowerCase(Locale.ROOT);
-        store.revokeAll(realm.name(), subject -> subject.toLowerCase(Locale.ROOT).equals(key));
+        return subject -> subject.toLowerCase(Locale.ROOT).equals(key);
     }
 
     /**

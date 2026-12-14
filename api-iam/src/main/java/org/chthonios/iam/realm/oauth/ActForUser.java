@@ -88,6 +88,7 @@ class ActForUser extends OAuth2AuthorizationGrantAuthenticationToken {
             if (!USERNAME.equals(SentCredentials.field(request, OAuth2ParameterNames.SUBJECT_TOKEN_TYPE))
                     || !StringUtils.hasText(username)
                     || StringUtils.hasText(wanted) && !wanted.equals(ACCESS_TOKEN)
+                    || request.getParameter(ClientCredentialsProvider.TOKEN_LIFETIME) != null
                     || request.getParameter(OAuth2ParameterNames.ACTOR_TOKEN) != null
                     || request.getParameter(OAuth2ParameterNames.ACTOR_TOKEN_TYPE) != null
                     || request.getParameter(OAuth2ParameterNames.AUDIENCE) != null) {

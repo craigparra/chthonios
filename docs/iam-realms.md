@@ -170,6 +170,8 @@ Only `default` has grants at first. In another realm no user gets a token until 
 
 A token request can ask for less with `scope` (several, separated by spaces) and `resource` (an audience, repeated for several). It gets what was both asked for and granted. If you leave one out, you get everything granted. If nothing is left, the request is refused.
 
+With `grant_type=client_credentials`, send `token_lifetime=10` for a token that lasts 10 seconds. The value must be a whole number of seconds from 1 up to `access-token-ttl`. An invalid value, a repeated field or a lifetime on a token exchange gives a 400 `invalid_request`. An exchange always gives a 10-second token.
+
 ## Clients
 
 A client is a program with its own ID and secret, not a user. It gets tokens with the same request as in [Try it](#try-it). Its tokens have the subject `client:` and its ID, and can hold all of the client's `audiences` and `scopes`.
@@ -275,7 +277,9 @@ A PAT starts with `pat-` and is not a JWT. Send it to `/oauth2/introspect` as a 
 printf %s "$TOKEN" | curl -s -u iac --data-urlencode token@- $REALM/oauth2/introspect
 ```
 
-**An access token cannot be withdrawn. It works until it expires**, after `access-token-ttl`, even if its user or client is deleted or loses a grant.
+For a PAT with a group limit, introspection also returns `group_limit`. If you look up groups as a service, count only the user's current groups that are in this list. Compare the names without regard to capitals. An empty list allows no groups. An absent field means there is no limit. This applies to PATs made before realms too.
+
+**An access token cannot be withdrawn. It works until it expires**, even if its user or client is deleted or loses a grant.
 
 ## Personal access tokens
 
@@ -316,7 +320,7 @@ The token itself is only in the reply that makes it.
 
 ## Administration
 
-These endpoints change what a realm keeps in the database: users, groups, grants and clients. They neither list nor change what the settings hold. They need a token with IAM's audience and `iam:admin`, which the `realms.yml` above grants to the group `DG-Super`, so start the server with that file for these examples. A client or a PAT may hold it. A token that acts for a user may not administer. Each change is logged with who made it.
+These endpoints administer the users, groups, grants, clients and PATs a realm keeps in the database. They neither list nor change what the settings hold. They need a token with IAM's audience and `iam:admin`, which the `realms.yml` above grants to the group `DG-Super`, so start the server with that file for these examples. A client or a PAT may hold it. A token that acts for a user may not administer. Each change is logged with who made it.
 
 Get a new token after you are granted the scope. Then make a user, a group with the user in it, and a grant for the group. The password is read without showing it, and is not in the command:
 
@@ -348,6 +352,8 @@ curl -s $REALM/admin/grants -H "Authorization: Bearer $TOKEN" -H 'Content-Type: 
 | `PUT /clients/{clientId}` | `admin.clients.put` | `audiences`, `scopes`, `actsForUsers` |
 | `DELETE /clients/{clientId}` | `admin.clients.delete` | |
 | `POST /clients/{clientId}/secret` | `admin.clients.secret` | |
+| `GET /tokens?user={username}` | `admin.tokens.list` | |
+| `DELETE /tokens/{id}` | `admin.tokens.revoke` | |
 | `POST /keys/rotate` | `admin.keys.rotate` | |
 
 A `PUT` creates or replaces the whole entry. Two things are kept: a user's password when you send none, and a client's secret. IAM makes the secret and shows it once, in the reply that creates the client or replaces the secret. To change a grant, delete it and make it again.
@@ -373,7 +379,7 @@ The new key is published at once and signs after 2 minutes, when every instance 
 
 - **After a leak, delete the realm's keys** with the statement below. Rotating is too slow: IAM accepts the leaked key for `access-token-ttl` plus 5 minutes afterwards, which is long enough to make `iam:admin` tokens. Deleting needs no restart. Every instance drops the old key within about a minute, and a new one is made when it is next needed. It ends every access token of the realm, and for that minute one instance can refuse a token from another. PATs are not affected.
 - **If the passphrase leaked too, change it** as described for a lost one.
-- After any leak, look for users, grants, clients and PATs you do not know. They outlive the key. IAM has no operation to list or revoke someone else's PATs yet, so [use SQL](#find-and-revoke-pats). A service that remembers the keys from `/oauth2/jwks` accepts the leaked one until it reads them again.
+- After any leak, look for users, grants, clients and PATs you do not know. They outlive the key. [Check each affected user's PATs](#find-and-revoke-pats). A service that remembers the keys from `/oauth2/jwks` accepts the leaked one until it reads them again.
 - **If you lower `access-token-ttl` and then rotate, the old key can be withdrawn early.** IAM uses the present setting to decide how long to keep it, so longer tokens it signed before stop working. Wait for the old `access-token-ttl` to pass before you rotate, unless stopping those tokens is what you want.
 - **If you lose the passphrase, or change it after the first key exists**, the token endpoint answers 500 and rotation is refused too. No new key is made while any key of the realm cannot be read, also after you change `algorithm`. The only way back is to delete the keys of each realm, which ends every access token the realm issued. PATs are not affected. Stop every instance, run the statement below on IAM's database for each realm, set the new passphrase and start again.
 
@@ -385,26 +391,22 @@ delete from realm_keys where realm = 'default';
 
 ### Find and revoke PATs
 
-Run these on IAM's database, with the name of the realm in place of `default`. The first lists every PAT that still works, with what it may do. One made before realms has `scopes_from_audience` true and no scopes of its own.
+With an [administrator's token](#administration), list one user's PATs in the realm. Give `user` once, in any capitals. You can still do this after the user has left the directory.
 
-```sql
-select t.id, t.subject, t.name, t.expires, t.scopes_from_audience, a.url, s.scope
-from tokens t
-  left join token_audience a on a.id = t.id
-  left join token_scopes s on s.id = t.id
-where t.realm = 'default' and t.revoked = false and t.expires >= extract(epoch from current_timestamp) * 1000
-order by t.subject, t.name, t.id, a.url, s.scope;
+```sh
+curl -s -H "Authorization: Bearer $TOKEN" --get --data-urlencode user=bob "$REALM/admin/tokens"
 ```
 
-`expires` is in epoch milliseconds. The table does not say when a PAT was made. Revoke one PAT, or all of a user's, or all of the realm's:
+The list includes expired PATs and, in `default`, PATs made before realms. It leaves out revoked PATs. Each entry gives the `id`, `name`, `audience`, `scope`, `expires` in epoch milliseconds and, where limited, `groups`. IAM never returns the token or its digest here.
 
-```sql
-update tokens set revoked = true where id = 'the ID from the list';
-update tokens set revoked = true where realm = 'default' and lower(subject) = lower('bob');
-update tokens set revoked = true where realm = 'default';
+To revoke one, use its ID from the list.
+
+```sh
+ID='the ID from the list'
+curl -i -X DELETE -H "Authorization: Bearer $TOKEN" "$REALM/admin/tokens/$ID"
 ```
 
-The realm refuses a revoked PAT from its next use. In `default`, the last two statements also revoke the PATs that people made at `/auth/token/issue`. `lower` may leave letters such as `É` as they are, so check the list again afterwards.
+A 204 means IAM now refuses the PAT. A 404 means the ID is unknown, already revoked or belongs to another realm. Over the bus, call `admin.tokens.list` with `user` and `admin.tokens.revoke` with `id`.
 
 ## Use the bus
 

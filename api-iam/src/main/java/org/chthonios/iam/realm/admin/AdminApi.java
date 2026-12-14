@@ -18,6 +18,7 @@ import org.chthonios.iam.realm.admin.AdminRequests.GrantRequest;
 import org.chthonios.iam.realm.admin.AdminRequests.GroupRequest;
 import org.chthonios.iam.realm.admin.AdminRequests.UserRequest;
 import org.chthonios.iam.realm.key.RealmKeys;
+import org.chthonios.iam.realm.pat.Pat;
 import org.chthonios.iam.realm.web.Caller;
 import org.chthonios.iam.realm.web.StrictJson;
 import org.springframework.beans.factory.annotation.Value;
@@ -25,6 +26,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.util.MultiValueMap;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -32,6 +34,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -46,7 +49,7 @@ import static org.chthonios.core.conf.Properties.AUDIENCE_IAM;
 import static org.chthonios.core.conf.Properties.IAM_API_PATH;
 
 /**
- * Administers the users, groups, grants, clients and keys a realm keeps in the database. What its settings hold is
+ * Administers users, groups, grants, clients, PATs and keys in the database. What the realm's settings hold is
  * neither listed nor changed. Everything needs a token for IAM with the scope {@code iam:admin}, which a service that
  * acts for a user may not use.
  *
@@ -58,6 +61,8 @@ import static org.chthonios.core.conf.Properties.IAM_API_PATH;
 public class AdminApi {
 
     private static final String PATH = "/admin";
+    private static final String TOKENS = PATH + "/tokens";
+    private static final String TOKEN = TOKENS + "/{id}";
     private static final String USERS = PATH + "/users";
     private static final String USER = USERS + "/{username}";
     private static final String GROUPS = PATH + "/groups";
@@ -71,15 +76,16 @@ public class AdminApi {
 
     /** The paths of the endpoints within a realm, by method. */
     public static final Map<HttpMethod, List<String>> ENDPOINTS = Map.of(
-            HttpMethod.GET, List.of(USERS, USER, GROUPS, GROUP, GRANTS, CLIENTS, CLIENT),
+            HttpMethod.GET, List.of(TOKENS, USERS, USER, GROUPS, GROUP, GRANTS, CLIENTS, CLIENT),
             HttpMethod.PUT, List.of(USER, GROUP, CLIENT),
             HttpMethod.POST, List.of(GRANTS, CLIENT_SECRET, ROTATE),
-            HttpMethod.DELETE, List.of(USER, GROUP, GRANT, CLIENT));
+            HttpMethod.DELETE, List.of(TOKEN, USER, GROUP, GRANT, CLIENT));
 
     private static final String REALM = "/realms/{realm}";
     private static final String JSON = MediaType.APPLICATION_JSON_VALUE;
     private static final String SCOPE = "iam:admin";
 
+    private final PatAdmin pats;
     private final UserAdmin users;
     private final GroupAdmin groups;
     private final GrantAdmin grants;
@@ -89,6 +95,7 @@ public class AdminApi {
     private final String audience;
 
     /**
+     * @param pats     the keeper of personal access tokens
      * @param users    the keeper of users
      * @param groups   the keeper of groups
      * @param grants   the keeper of grants
@@ -97,8 +104,9 @@ public class AdminApi {
      * @param changes  what logs the rotation of a key
      * @param audience IAM's own audience
      */
-    AdminApi(UserAdmin users, GroupAdmin groups, GrantAdmin grants, ClientAdmin clients, RealmKeys keys,
-             AdminChanges changes, @Value(AUDIENCE_IAM) String audience) {
+    AdminApi(PatAdmin pats, UserAdmin users, GroupAdmin groups, GrantAdmin grants, ClientAdmin clients,
+             RealmKeys keys, AdminChanges changes, @Value(AUDIENCE_IAM) String audience) {
+        this.pats = pats;
         this.users = users;
         this.groups = groups;
         this.grants = grants;
@@ -106,6 +114,31 @@ public class AdminApi {
         this.keys = keys;
         this.changes = changes;
         this.audience = audience;
+    }
+
+    /**
+     * @param query the query parameters, including the required username in {@code user}
+     * @return the user's unrevoked personal access tokens without their secrets
+     */
+    @InRealm
+    @Operation(summary = "List a user's personal access tokens", parameters =
+            @Parameter(name = "user", in = ParameterIn.QUERY, required = true, description = "The owner's username"))
+    @GetMapping(value = REALM + TOKENS, produces = JSON)
+    public List<Pat> listTokens(@Parameter(hidden = true) @RequestParam MultiValueMap<String, String> query) {
+        return pats.list(realm(), query.getOrDefault("user", List.of()));
+    }
+
+    /**
+     * Revokes one personal access token of any user in this realm.
+     *
+     * @param id the token's ID
+     */
+    @InRealm
+    @Operation(summary = "Revoke a personal access token")
+    @DeleteMapping(REALM + TOKEN)
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void revokeToken(@PathVariable("id") String id) {
+        pats.revoke(admin(), id);
     }
 
     /**

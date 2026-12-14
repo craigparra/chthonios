@@ -10,6 +10,8 @@ import org.springframework.security.oauth2.server.authorization.client.Registere
 import org.springframework.security.oauth2.server.authorization.token.JwtEncodingContext;
 import org.springframework.security.oauth2.server.authorization.token.OAuth2TokenCustomizer;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeSet;
@@ -32,7 +34,8 @@ class AccessTokenClaims implements OAuth2TokenCustomizer<JwtEncodingContext> {
     @Override
     public void customize(JwtEncodingContext context) {
         OAuth2AuthorizationGrantAuthenticationToken grant = context.getAuthorizationGrant();
-        Access access = (Access) grant.getAdditionalParameters().get(ACCESS);
+        Map<String, Object> parameters = grant.getAdditionalParameters();
+        Access access = (Access) parameters.get(ACCESS);
         RegisteredClient client = context.getRegisteredClient();
         context.getJwsHeader().algorithm(SignatureAlgorithm.from(RealmContext.current().algorithm()));
         context.getClaims().subject(client.getId()).claim(AUTHORIZED_PARTY, client.getClientId())
@@ -42,6 +45,11 @@ class AccessTokenClaims implements OAuth2TokenCustomizer<JwtEncodingContext> {
         }
         if (grant instanceof ActForUser acting) {
             context.getClaims().claim(ACTOR, Map.of(JwtClaimNames.SUB, acting.actor()));
+        } else if (parameters.get(ClientCredentialsProvider.TOKEN_LIFETIME) instanceof Duration ttl) {
+            context.getClaims().claims(claims -> {
+                Instant issued = (Instant) claims.get(JwtClaimNames.IAT);
+                claims.put(JwtClaimNames.EXP, issued.plus(ttl));
+            });
         }
     }
 }

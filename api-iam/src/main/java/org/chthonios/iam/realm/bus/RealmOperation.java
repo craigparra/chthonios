@@ -32,6 +32,8 @@ enum RealmOperation {
     TOKENS_ISSUE("tokens.issue", POST, "/tokens", JSON),
     TOKENS_REVOKE("tokens.revoke", DELETE, "/tokens/{id}", QUERY),
 
+    ADMIN_TOKENS_LIST("admin.tokens.list", GET, "/admin/tokens", QUERY),
+    ADMIN_TOKENS_REVOKE("admin.tokens.revoke", DELETE, "/admin/tokens/{id}", QUERY),
     ADMIN_USERS_LIST("admin.users.list", GET, "/admin/users", QUERY),
     ADMIN_USERS_GET("admin.users.get", GET, "/admin/users/{username}", QUERY),
     ADMIN_USERS_PUT("admin.users.put", PUT, "/admin/users/{username}", JSON),
