@@ -6,6 +6,8 @@ import org.chthonios.iac.model.core.ResourceList;
 import org.chthonios.iac.service.ResourceRegistry;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -40,6 +42,37 @@ public class RbacTests extends AbstractIacServiceTest {
         super(objectMapper, yamlFactory);
         this.mvc = mvc;
         this.resourceRegistry = resourceRegistry;
+    }
+
+    @ParameterizedTest
+    @CsvSource({"annotations,true", "annotations,false", "labels,true", "labels,false"})
+    void metadataPreviewsRequireTheUpdateBinding(String field, boolean global) throws Exception {
+        String namespace = "rbac-preview-" + field + "-" + global;
+        mvc.perform(MockMvcRequestBuilders.post("/resources")
+                        .content("""
+                                apiVersion: iac.chthonios.org/v1
+                                kind: Resource
+                                metadata: {namespace: %s, name: widget}
+                                spec: {width: 100}
+                                """.formatted(namespace))
+                        .contentType("application/yaml")
+                        .header(IAM_PASSPHRASE, "changeit"))
+                .andExpect(status().isOk());
+
+        // The reader binding allows get. The super binding requires a passphrase or DG-Super for update.
+        String path = global ? "/namespaces/default/namespaces/" + namespace
+                : "/namespaces/" + namespace + "/resources/widget";
+        String reader = token("space cadet", "spacecadetspassword", iacAudience);
+        mvc.perform(MockMvcRequestBuilders.get(path).header(IAM_TOKEN, reader))
+                .andExpect(status().isOk());
+        for (boolean dryRun : new boolean[]{false, true}) {
+            mvc.perform(MockMvcRequestBuilders.post(path + "/-/" + field)
+                            .queryParam("dryRun", Boolean.toString(dryRun))
+                            .contentType("application/json")
+                            .content("{\"stage\":\"preview\"}")
+                            .header(IAM_TOKEN, reader))
+                    .andExpect(status().isForbidden());
+        }
     }
 
     @Test

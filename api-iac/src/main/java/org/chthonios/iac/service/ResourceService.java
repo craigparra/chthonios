@@ -242,10 +242,18 @@ public class ResourceService {
                 resource.getMetadata().setName(datastore.sequence(iacDatastoreNamespace,iacDatastoreNamespaceSecret,iacDatastoreNamespaceSalt,iacDatastoreNamespaceIterations, iacDatastoreSequenceType,iacDatastoreMnemonic, iacDatastoreMnemonicRandom).getBody());
             resourceRepository.queryResource(resource.getApiVersion(), resource.getKind(), resource.getMetadata().getNamespace(), resource.getMetadata().getName());
 
+            if (dryRun) {
+                // Previews skip the update controller and its persistence, but still need its RoleBinding check.
+                var metadata = resource.getMetadata();
+                String target = metadata instanceof GlobalMetadata ? "default" : metadata.getNamespace();
+                resourceAuthenticator.authenticateResource(controller.getApiVersion(), controller.getKind(),
+                        target, metadata.getName(), "update");
+                return resource;
+            }
             var preRevision = Resource.Annotations.get(resource, Resource.Annotations.REVISION);
-            var result = dryRun ? resource : controller.updateResource(annnotateResourceRelationship(apiVersion, namespace, kind, name, relationship,resource));
+            var result = controller.updateResource(annnotateResourceRelationship(apiVersion, namespace, kind, name, relationship,resource));
             var postRevision = Resource.Annotations.get(result, Resource.Annotations.REVISION);
-            if (!dryRun && preRevision != postRevision) publishEvent(result, "update");
+            if (preRevision != postRevision) publishEvent(result, "update");
             return result;
         } catch (ResourceNotFoundException e) {
             var result = dryRun ? resource : controller.createResource(annnotateResourceRelationship(apiVersion, namespace, kind, name, relationship,resource));
