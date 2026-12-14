@@ -1,13 +1,13 @@
 # Directory-backed client credentials
 
-A script or a service account can swap its directory username and password for a short-lived access token, with one standard OAuth request:
+A script or a service account can exchange its directory username and password for a short-lived access token. On the [in-memory server](iam-realms.md#try-it), use Bash and `jq` to capture the token without printing it.
 
 ```sh
-curl -u chthonios -d grant_type=client_credentials \
-  http://localhost:8080/iam/realms/default/oauth2/token
+TOKEN=$(curl -fsS -u chthonios -d grant_type=client_credentials \
+  http://localhost:8080/iam/realms/default/oauth2/token | jq -er .access_token)
 ```
 
-`curl` asks for the password, so it is not in your shell history. This works on a development server (`standalone` or `in-memory`), where the password of `chthonios` is `chthonios`. The reply is standard too:
+`curl` asks for the password, so it is not in your shell history. In the development directory the password of `chthonios` is `chthonios`. The token comes from a standard OAuth response.
 
 ```json
 {"access_token":"eyJ...","scope":"iac:read iac:write iam:tokens","token_type":"Bearer","expires_in":1799}
@@ -16,8 +16,8 @@ curl -u chthonios -d grant_type=client_credentials \
 In a script, read the password from your secret store and hand it to `curl` on its standard input. It is then neither in a URL nor in the list of running processes:
 
 ```sh
-printf 'user = "%s:%s"\n' "$ACCOUNT" "$PASSWORD" | curl -s -K - -d grant_type=client_credentials \
-  http://localhost:8080/iam/realms/default/oauth2/token
+TOKEN=$(printf 'user = "%s:%s"\n' "$ACCOUNT" "$PASSWORD" | curl -fsS -K - -d grant_type=client_credentials \
+  http://localhost:8080/iam/realms/default/oauth2/token | jq -er .access_token)
 ```
 
 In that form, put a `\` before any `"` or `\` in the password.
@@ -35,12 +35,13 @@ IAM looks for a registered client with that ID first. If there is one, the users
 
 In the token, `sub` and `azp` are both the username. There is no refresh token. Ask again when the token expires, after `access-token-ttl` (30 minutes by default).
 
-Ask for less when you need less:
+For a read-only job, request only the IAC audience and `iac:read`. This permits `get` and `list` subject to [RoleBindings](service-authentication.md#scopes-and-rolebindings).
 
 ```sh
-curl -s -u chthonios -d grant_type=client_credentials -d scope=iac:read \
+TOKEN=$(curl -fsS -u chthonios -d grant_type=client_credentials -d scope=iac:read \
   -d resource=https://service-iac-v1.dev.chthonios.org \
-  http://localhost:8080/iam/realms/default/oauth2/token
+  http://localhost:8080/iam/realms/default/oauth2/token | jq -er .access_token)
+printf 'Authorization: Bearer %s\n' "$TOKEN" | curl -fsS -H @- http://localhost:8080/iac/kinds/Namespace
 ```
 
 ## When to use it
@@ -53,7 +54,7 @@ curl -s -u chthonios -d grant_type=client_credentials -d scope=iac:read \
 | A service of your own | A registered [client](iam-realms.md#clients), so no directory password is involved |
 | A service that acts for its users | A client that [acts for users](iam-realms.md#act-for-a-user) |
 
-Do not use it to sign people in to an application. The application would see their passwords. Sign-in pages come in a later release.
+Do not use it to sign people in to an application. The application would see their passwords. Until sign-in pages arrive in stage 4, people who need new tokens must have `everyone` enabled. Existing PATs keep working.
 
 ## Turn it on or off
 
@@ -63,7 +64,7 @@ Set who may do it with `chthonios.service.iam.password-for-token`:
 | --- | --- |
 | `nobody` | No one. This turns it off |
 | `service-accounts` | Service accounts only. This is the default |
-| `everyone` | Every user. `standalone` and `in-memory` set this |
+| `everyone` | Every user. `standalone`, `in-memory`, `compose` and `ide-to-compose` set this |
 
 To turn it off everywhere:
 
@@ -79,7 +80,9 @@ chthonios.service.iam.realms.partners.password-for-token=nobody
 
 Restart IAM after a change. Registered clients are not affected by this setting, and tokens already issued work until they expire.
 
-A service account is a user marked as one in the file or database, or one in the directory under `chthonios.adapter.ldap.user.searchbase.service.accounts`. If people have the same search base, nobody in the directory counts as a service account. That is so in the development directory, also under the Compose profiles, which keep the default of `service-accounts`.
+A service account is a user marked as one in the file or database, or one in the directory under `chthonios.adapter.ldap.user.searchbase.service.accounts`. If people have the same search base, nobody in the directory counts as a service account. The development directory uses the same base for both.
+
+[HTTP Basic sign-in at IAC](service-authentication.md#basic-sign-in) has a separate switch. Turning it off leaves password exchange at IAM available according to the table above.
 
 ## When it is refused
 

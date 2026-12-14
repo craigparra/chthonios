@@ -15,12 +15,13 @@ and every push to `main` publishes an `unstable` Docker image.
 
 - IAM realms. Each realm is an OAuth provider under `/realms/{realm}`, with its own issuer, signing keys, users, groups,
   grants and clients. It issues, checks and describes tokens, looks up groups, manages personal access tokens (PATs) and
-  has an administration API. The same operations work over the bus, with the `Realms` SDK client. See
+  has an administration API. The same operations work over the bus, with the `org.chthonios.core.sdk.Iam` client. See
   [IAM realms](docs/iam-realms.md) and the [upgrade notes](#upgrade-notes).
 - A user or service account can swap a directory password for an access token with a standard OAuth request.
   `chthonios.service.iam.password-for-token` decides who may: `nobody`, `service-accounts` (the default) or `everyone`.
   See [directory-backed client credentials](docs/directory-client-credentials.md).
-- The `standalone` and `in-memory` profiles ship a development client, `iac`, that can look up groups and act for users.
+- The local development profiles `standalone`, `in-memory`, `compose` and `ide-to-compose` register an `iac` client
+  for group lookups. Its published secret gives it access to anyone's groups. It cannot act for users.
 
 - The JWT service can issue and verify unsigned tokens with the `none` algorithm, only when a request
   asks for it by name. IAM never issues an unsigned token or accepts one as a credential.
@@ -144,9 +145,14 @@ ends that branch because `boundedObject` is false.
 
 ### Changed
 
-- Realms follow directory groups that are inside other groups. The `/auth` paths still see only direct ones. IAC does not
-  use realms yet. When it does, in a later release, some users may match more RoleBindings, because a binding can name a
-  parent group.
+- IAC checks realm access tokens and PATs over HTTP and the bus. `get` and `list` need `iac:read` or `iac:write`.
+  All other verbs need `iac:write`, even without a RoleBinding. Previews check the operation's permissions.
+  Anonymous and passphrase requests still use RoleBindings. See [Service authentication](docs/service-authentication.md).
+- Basic sign-in at IAC and the CLI is off by default. The four development profiles enable it and set IAM's
+  `password-for-token` to `everyone`.
+- **Nested directory groups now count in RoleBindings.** A binding to a parent group may give more users access.
+- The CLI form returns the command result directly on POST. Read the body instead of following a redirect.
+  CLI clients now receive IAC errors as HTTP errors.
 
 - **Breaking JWT API change.** Parameters move from the query string to a JSON body, and query
   parameters are now ignored. `x-chth-jwt-*` headers still work and override the body.
@@ -159,7 +165,7 @@ ends that branch because `boundedObject` is false.
 
   `audience` is now a JSON list, `claims` a JSON object, and times are numbers in epoch milliseconds.
   Message clients must send `x-chth-jwt-operation: issue`, `verify` or `keys`. Java callers of the
-  `Jwt` SDK use `issue`, `verify` and `keys`. Deploy the JWT, IAM and policy services together.
+  `Jwt` SDK use `issue`, `verify` and `keys`.
 - The JWT service keeps the 100 most recently used RSA and elliptic curve key pairs in memory, in place
   of building them again for every request. An RS512 key took about half a second to build.
 - JWT key export returns only the public key. To include the private key, set `includePrivate` and
@@ -175,11 +181,6 @@ ends that branch because `boundedObject` is false.
   or `Resources` drop that suffix, for example `getResource` becomes `get`,
   `listKindredResources` becomes `listKindred` and `deleteResources` becomes `delete`.
   The CLI command remains `ctl apply`.
-
-- IAM HTTP endpoints now authenticate and refresh tokens through `IamService`. Token verification and
-  personal access token issuance, listing and revocation check the policy for the requested IAM
-  operation. PAT management sends only the authorising credential, audience and operation to policy
-  before calling the service locally. HTTP authentication details now come from a verified identity.
 
 - Datastore HTTP endpoints call `DatastoreService` directly for key-value operations, namespace maps,
   sequences and mnemonics. Large values and map results avoid the SDK and Camel request/reply round trip.
@@ -200,8 +201,7 @@ ends that branch because `boundedObject` is false.
   deletes and custom verbs handled by `AbstractResourceApi`. The controllers pass Java objects to
   the service and receive results directly. This removes the extra JSON marshalling and unmarshalling
   on both legs of the SDK's Camel request/reply route, which was a performance bottleneck for very
-  large request and response bodies. Requests with tokens still use the policy bus for authorisation,
-  and resource upserts still use the SDK route.
+  large request and response bodies. Resource upserts still use the SDK route.
 
 - The ready banner and log line show the Maven build's version with its git commit, for example
   `v0.0.0-RC+57e0b06` (`.dirty` for a build with uncommitted changes). Every `*-exec.jar` (through the `bus`
@@ -260,9 +260,6 @@ ends that branch because `boundedObject` is false.
   - `chthonios.service.cache.queue.uri.fwd.versions.{size,list,clear,push}` replace
     `chthonios.service.cache.queue.uri.fwd` and `chthonios.service.cache.queue.sdk.params.versions`
     for the versions cache calls. Overrides of the old properties are ignored.
-  - `chthonios.gateway.policy.queue.uri.fwd.iac` is added for the IAC forward to the policy gateway.
-  - `chthonios.gateway.policy.queue.uri.fwd.iam` is added for the IAM forward to the policy gateway,
-    which used the gateway's consumer URI.
 - Each upload to a file or MinIO store is stored under its own key, the old location plus `.content-` and a
   UUID. The Document records it in `spec.contentId`, and the content's SHA-256 in `spec.sha256`. Content that was
   replaced, refused or deleted is removed after `chthonios.service.iac.document.replaced.retention` (default `60s`),
@@ -302,6 +299,10 @@ ends that branch because `boundedObject` is false.
 
 ### Removed
 
+- The policy gateway (`bus-policy`), IAM's `/auth/*` paths, UUID session tokens and the trusted IAM queue.
+  Use [IAM realms](docs/iam-realms.md) over HTTP or the bus. There is no compatibility endpoint.
+- The `x-chth-iam-auth-roles` header. Events and custom advice calls no longer carry group memberships.
+
 - Custom resource advice rules can no longer reference the Drools `knative` global. Update rules
   that used it before upgrading.
 
@@ -311,13 +312,7 @@ ends that branch because `boundedObject` is false.
   ES256, ES384, ES512 and HS512 were all signed with HS256. **Tokens issued under those names no
   longer verify and must be issued again.** HS256 and HS384 tokens are unaffected. Unknown algorithm
   names return HTTP 400 in place of a token signed with RSA, and so does a malformed token.
-  **Before upgrading, check that `chthonios.service.iam.reserved.issuer.algorithm` and
-  `chthonios.gateway.policy.reserved.issuer.algorithm` name the same algorithm.** Different names that
-  used to work together, such as RS256 and HS512, now reject every token.
-- IAM and the policy gateway no longer start if their algorithm setting is `none` or an unknown name
-  such as `RSA256`.
-- IAM returns HTTP 400 when a caller asks for a signing algorithm other than its configured one.
-  It used to accept any name.
+- IAC annotation and label previews respect `dryRun` and leave the stored resource unchanged.
 - HTTP endpoints return HTTP 400 for a request body they cannot read and HTTP 415 for an unsupported
   content type, in place of HTTP 500.
 - Issuing a content token through the JWT message API or SDK signs the supplied content. It used to
@@ -341,9 +336,6 @@ ends that branch because `boundedObject` is false.
 - Encryption reads the default iteration count from `chthonios.service.encryption.default.iterations`
   (default `1`). Configuring the default passphrase independently now works.
 - Chthonios `BadRequestException` responses use HTTP 400.
-- Fresh standalone servers start both the forwarding policy gateway and the claim-check service on
-  separate Camel endpoints. The policy SDK uses `chthonios.service.policy.queue.uri.sdk` to reach
-  the service, whose listener is configured by `chthonios.service.policy.queue.uri`.
 
 - A module built on its own against installed artifacts (`mvn -pl deployment-all spring-boot:run`)
   failed to resolve its dependencies, for two reasons:
@@ -377,9 +369,6 @@ ends that branch because `boundedObject` is false.
   `.png` entries are `image/jpeg` and `image/png`, instead of `image/x-citrix-jpeg` and
   `image/image/x-png`.
 
-- The secure IAM queue URI reads `chthonios.service.iam.queue.secure.uri` instead of sharing
-  `chthonios.service.iam.queue.trusted.uri` with the trusted queue, so overriding one no longer points
-  both IAM routes at the same queue.
 - A refused or failed upload to a file or MinIO store no longer destroys or hides the existing document.
   Re-applying the YAML of a document that has content keeps that content: only an upload, or YAML that holds the
   content inline, changes it. If no content is found for the document, YAML can still point it to another location.
@@ -412,27 +401,33 @@ ends that branch because `boundedObject` is false.
 
 ### Upgrade notes
 
-For IAM realms. [The guide](docs/iam-realms.md#before-the-first-start) explains each step.
+Follow these steps in order for IAM and IAC.
 
-- Set `chthonios.service.iam.base-url` to the address callers use. Every realm's issuer starts with it.
-- Set `chthonios.service.iam.keys.passphrase` before the first start, the same on every instance. It encrypts the new
-  signing keys. After a lost or changed passphrase the only way back is to delete the keys, which ends every token they
-  signed.
-- Set `chthonios.adapter.ldap.active-directory=false` if the directory is not Active Directory. It is `true` outside the
-  development and Compose profiles, and with OpenLDAP every directory user then gets a 401 from the new endpoints with
-  nothing in the log. The older sign-in paths never needed it.
-- Set `chthonios.adapter.ldap.user.searchbase.service.accounts`. If a search base does not exist, the new endpoints
-  answer 503.
-- `deployment-all` runs `standalone` when no profile is named. Such a server now lets every user swap a password for a
-  token, and has the client `iac`, whose published secret can act for any user and read anyone's groups. If others can
-  reach the server, name another profile, or set `chthonios.service.iam.password-for-token` to `service-accounts` or
-  `nobody` and `chthonios.service.iam.realms.default.clients` to your own list or an empty one.
-- Give the scope `iam:admin` only to people trusted with every account in the realm. It can act as any user.
-- Keep the clocks of the instances together: within 5 seconds for tokens, and within about a minute for keys.
-- Keep the logger `org.apache.camel.component.jms` at `INFO`. At `DEBUG` it prints passwords and tokens.
-- IAM changes its database when it starts. The migration only adds tables, columns and an index, so the previous release
-  can run beside this one.
-- PATs made by a realm do not work with IAC or the `/auth` paths yet. Existing PATs keep working there, and also work in
-  the `default` realm.
+1. **If you use Entra tokens, wait for stage 4 before upgrading.** This release removes the gateway that accepted
+   them. Complete the [IAM first-start checks](docs/iam-realms.md#before-the-first-start) before starting any new
+   instance. Set `chthonios.service.iam.base-url` on both services and the same `chthonios.service.iam.keys.passphrase`
+   on all IAM instances. Check LDAP search bases and set `chthonios.adapter.ldap.active-directory=false` for
+   OpenLDAP. Keep the development profiles private.
+   `deployment-all` defaults to `standalone`.
+2. [Register IAC's client](docs/service-authentication.md#configure-iac) in every trusted realm with IAM's audience
+   and `iam:groups`. Set `chthonios.service.iac.client.id` and `chthonios.service.iac.client.secret` on every IAC
+   instance. Both are required at startup.
+3. If people need new tokens before the stage 4 sign-in page, set `chthonios.service.iam.password-for-token=everyone`
+   in IAM. Check realm overrides too. The default, `service-accounts`, leaves people with only existing PATs.
+4. Check custom grants for IAC's audience and `iac:read` or `iac:write`. Keep `iac:write` for callers that change
+   resources. Replacing a realm's grant list also replaces its defaults.
+5. Enable Basic where you use it with `chthonios.service.iac.basic-auth=true` for IAC or
+   `chthonios.service.cli.basic-auth=true` for the CLI. Check that the first trusted realm allows password
+   exchange for those users.
+6. Update [advice and event handlers](docs/service-authentication.md#events-and-custom-advice) that read roles.
+   Look up groups only when needed and honour PAT limits. External advice gets an empty limit for restricted PATs.
+7. Review RoleBindings naming parent directory groups before nested membership takes effect. Check
+   `system:authenticated` too if you add trusted realms.
+8. **Upgrade IAC instances together.** An old instance refuses group-based access for an event written by a new
+   one. New realm tokens fail on old instances and old sessions fail on new ones. IAM adds its database tables
+   and columns at startup.
+9. **Sign in again.** Old sessions end at the upgrade. Existing PATs keep working in `default`.
+   The top-level `./chth login` still uses the removed UUID endpoint. Use the
+   [credential file](docs/iam-realms.md#upgrade) with a realm token or PAT until stage 4.
 
 [Unreleased]: https://github.com/craigparra/chthonios/commits/HEAD
