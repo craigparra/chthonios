@@ -256,8 +256,14 @@ public class CliController extends AbstractApi {
                         response.setHeader("Content-Type", "text/plain");
                         break;
                     case "text/html":
-                        res = content.toString();
-                        response.setHeader("Content-Type", "text/html");
+                        // A structured result has not passed through the web renderer.
+                        if (content instanceof String text) {
+                            res = text;
+                            response.setHeader("Content-Type", "text/html");
+                        } else {
+                            res = toJson(content);
+                            response.setHeader("Content-Type", "application/json");
+                        }
                 }
             }
             if (res == null) {

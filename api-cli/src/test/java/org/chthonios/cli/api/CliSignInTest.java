@@ -158,6 +158,30 @@ class CliSignInTest {
         assertTrue(refusal.getContentAsString().contains("&lt;em&gt;denied&lt;/em&gt;"));
     }
 
+    @Test
+    void theWebFormDoesNotExposeTheConsoleOutputOption() throws Exception {
+        var response = mvc.perform(form("ctl get Namespace -o json").header(CLI_CHANNEL, "console"))
+                .andReturn().getResponse();
+        assertEquals(200, response.getStatus());
+        assertTrue(response.getContentType().startsWith("text/html"));
+        assertTrue(response.getContentAsString().contains("<pre>"));
+        assertTrue(response.getContentAsString().contains("-o"));
+        verifyNoInteractions(resources);
+    }
+
+    @Test
+    void structuredResourcesStayJsonEvenWhenHtmlIsRequested() throws Exception {
+        when(resources.list(anyMap(), isNull(), isNull(), eq("Namespace"), any()))
+                .thenReturn(new RemoteExchange<>(Map.of("name", "<em>item</em>")));
+        for (var accept : new String[]{"application/json", "text/html"}) {
+            var response = mvc.perform(command("ctl", "get", "Namespace", "-o", "json").accept(accept))
+                    .andReturn().getResponse();
+            assertEquals(200, response.getStatus());
+            assertTrue(response.getContentType().startsWith("application/json"));
+            assertEquals("[{\"name\":\"<em>item</em>\"}]", response.getContentAsString());
+        }
+    }
+
     private MockHttpServletRequestBuilder form(String args) {
         return post("/parse").contentType("application/x-www-form-urlencoded").accept("text/html").param("args", args);
     }
