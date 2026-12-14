@@ -85,8 +85,8 @@ public abstract class AbstractLeaderElectedResourceEventWatcher extends Abstract
     @Override
     public void configure() throws Exception {
         onException(Exception.class)
-                .bean(EXCEPTION_PROCESSOR)
-                .continued(true);
+                .handled(true)
+                .bean(EXCEPTION_PROCESSOR);
 
         from(getEventsTopicUri())
                 .id(getWatcherId().concat(" Topic"))
@@ -97,11 +97,8 @@ public abstract class AbstractLeaderElectedResourceEventWatcher extends Abstract
                 .id(getWatcherId().concat(" Queue"))
                 .description("Chthonios IAC Service - Event Queue - " + getWatcherId())
                 .filter().method(getClass(), "filter")
-                .process(CORRELATION_PROCESSOR)
                 .to(format("log:%s%s",this.getClass(), groupLoggingParameters))
-                .process(AUTHENTICATION_DETAILS_PROCESSOR)
-                .process("ResourceEventUnmarshaller")
-                .process(this)
+                .process(eventProcessor())
                 .end();
     }
 }

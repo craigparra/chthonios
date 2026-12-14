@@ -845,9 +845,19 @@ public class ResourceService {
      * @throws Exception if serialising the authentication details fails
      */
     public ResourceService withContext(ResourceEventContext resourceEventContext) throws Exception {
-        ThreadLocalState.headers.get().put(IAM_AUTH_DETAILS, objectMapper.writeValueAsString(resourceEventContext.getAuthenticationDetails()));
-        ThreadLocalState.headers.get().put(IAM_AUTH_SUBJECT, resourceEventContext.getSubject());
-        ThreadLocalState.headers.get().put(IAM_PASSPHRASE, resourceEventContext.getPassphrase());
+        var state = ThreadLocalState.headers.get();
+        state.remove(IAM_AUTH_DETAILS);
+        state.remove(IAM_AUTH_SUBJECT);
+        state.remove(IAM_PASSPHRASE);
+        state.remove(IAM_CRYPTOGRAPH);
+        var details = resourceEventContext.getAuthenticationDetails();
+        if (details != null) {
+            state.put(IAM_AUTH_DETAILS, objectMapper.writeValueAsString(details));
+            state.put(IAM_AUTH_SUBJECT, details.name());
+        }
+        if (resourceEventContext.getPassphrase() != null) {
+            state.put(IAM_PASSPHRASE, resourceEventContext.getPassphrase());
+        }
         return this;
     }
 }

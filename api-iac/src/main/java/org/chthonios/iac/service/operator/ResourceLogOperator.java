@@ -74,8 +74,8 @@ public class ResourceLogOperator extends AbstractLeaderElectedResourceEventWatch
     @Override
     public void configure() throws Exception {
         onException(Exception.class)
-                .bean(EXCEPTION_PROCESSOR)
-                .continued(true);
+                .handled(true)
+                .bean(EXCEPTION_PROCESSOR);
 
         from(getEventsTopicUri())
                 .id(getWatcherId().concat(" Topic"))
@@ -87,11 +87,8 @@ public class ResourceLogOperator extends AbstractLeaderElectedResourceEventWatch
                 .id(getWatcherId().concat(" Queue"))
                 .description("Chthonios IAC Service - Event Queue - " + getWatcherId())
                 .filter().method(getClass(), "filter")
-                .process(CORRELATION_PROCESSOR)
                 .to(format("log:%s%s",this.getClass(), groupLoggingParameters))
-                .process(AUTHENTICATION_DETAILS_PROCESSOR)
-                .process("ResourceEventUnmarshaller")
-                .process(this)
+                .process(eventProcessor())
                 .end();
 
         from(masterUri("iac/v1/resourceLogOperator/purgeSchedule", "quartz:ResourceLogOperator?cron="+this.purgeCrontab))

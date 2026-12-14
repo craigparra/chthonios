@@ -144,7 +144,6 @@ public class CustomResourceAdviceController extends DelegatingController {
 
     private Object advice (Resource resource, String advice, String verb, Object context, boolean execute) throws Exception {
 
-        // grab the auth, subject and passphrase for authorization
         var authString = ThreadLocalState.headers.get().get(IAM_AUTH_DETAILS);
         var auth = StringUtils.isNotEmpty(authString) ? objectMapper.readValue(authString, AuthenticationDetails.class) : null;
         var subject = ThreadLocalState.headers.get().get(IAM_AUTH_SUBJECT);
@@ -206,6 +205,7 @@ public class CustomResourceAdviceController extends DelegatingController {
         return execute ? context : resource;
     }
 
+    /** Sends advice the subject and grants without any group names. */
     public Object request(String uri, Resource resource, Object body, String verb, String subject, AuthenticationDetails authenticationDetails, boolean execute) throws Exception {
         try {
             Exchange exchange = producerTemplate.request(uri, new Processor() {
@@ -221,9 +221,13 @@ public class CustomResourceAdviceController extends DelegatingController {
                     exchange.getIn().setHeader(IAC_EVENT_NAME, resource.getMetadata().getName());
                     exchange.getIn().setHeader(IAC_EVENT_NAMESPACE, resource.getMetadata().getNamespace());
                     exchange.getIn().setHeader(IAM_AUTH_SUBJECT, subject);
-                    exchange.getIn().setHeader(IAM_AUTH_DETAILS, ThreadLocalState.headers.get().get(IAM_AUTH_DETAILS));
-                    if (ObjectUtils.isNotEmpty(authenticationDetails)){
-                        exchange.getIn().setHeader("x-chth-iam-auth-roles", String.join(",",authenticationDetails.roles()));
+                    if (authenticationDetails != null) {
+                        // Null would turn a restricted PAT into an unrestricted one on a downstream route.
+                        List<String> limit = authenticationDetails.groupLimit() == null ? null : List.of();
+                        var caller = new AuthenticationDetails(authenticationDetails.realm(), authenticationDetails.subject(),
+                                authenticationDetails.audience(), authenticationDetails.scopes(), limit, List.of(),
+                                authenticationDetails.expires());
+                        exchange.getIn().setHeader(IAM_AUTH_DETAILS, objectMapper.writeValueAsString(caller));
                     }
                 }
             });

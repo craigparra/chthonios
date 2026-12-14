@@ -115,7 +115,6 @@ public class Headers {
     public static final String IAC_VERB = "x-chth-iac-verb";
 
     public static final String IAM_AUTH_DETAILS = "x-chth-iam-auth-details";
-    public static final String IAM_AUTH_ROLES = "x-chth-iam-auth-roles";
     public static final String IAM_AUTH_SUBJECT = "x-chth-iam-auth-subject";
     /** The caller's HTTP Authorization value, for an operation of a realm. It is never sent back. */
     public static final String IAM_AUTHORIZATION = "x-chth-iam-authorization";

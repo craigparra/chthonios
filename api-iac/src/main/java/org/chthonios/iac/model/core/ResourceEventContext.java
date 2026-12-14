@@ -1,7 +1,7 @@
 package org.chthonios.iac.model.core;
 
 import org.chthonios.core.model.auth.AuthenticationDetails;
-import net.minidev.json.annotate.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 
 /**
  * Contextual information associated with a resource lifecycle event. Captures the affected
@@ -226,18 +226,10 @@ public class ResourceEventContext {
         this.executeResult = executeResult;
     }
 
+    /** Identifies the event without exposing credentials or execution payloads in logs. */
     @Override
     public String toString() {
-        return "ResourceEventContext{" +
-                "resource=" + resource +
-                ", id='" + id + '\'' +
-                ", timestamp='" + timestamp + '\'' +
-                ", verb='" + verb + '\'' +
-                ", subject='" + subject + '\'' +
-                ", authenticationDetails=" + authenticationDetails +
-                ", passphrase='" + passphrase + '\'' +
-                ", executeContext=" + executeContext +
-                ", executeResult=" + executeResult +
-                '}';
+        return "ResourceEventContext[id=" + id + ", timestamp=" + timestamp + ", verb=" + verb
+                + ", subject=" + subject + "]";
     }
 }

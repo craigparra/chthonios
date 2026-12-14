@@ -1,7 +1,11 @@
 package org.chthonios.iac.bus;
 
 import tools.jackson.core.type.TypeReference;
+import org.chthonios.core.auth.TokenChecker;
 import org.chthonios.core.bus.AbstractProcessor;
+import org.chthonios.core.bus.AuthenticationDetailsProcessor;
+import org.chthonios.core.bus.CorrelationProcessor;
+import org.chthonios.core.lang.InvalidCredentialException;
 import org.chthonios.core.lang.ThreadLocalState;
 import org.chthonios.iac.model.core.CreateResourcesRequest;
 import org.chthonios.iac.service.ResourceService;
@@ -12,21 +16,22 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
+import java.util.Locale;
+
 import static org.chthonios.core.bus.Headers.*;
 import static org.chthonios.core.conf.Components.*;
 import static org.chthonios.core.conf.Properties.*;
-import static org.chthonios.core.conf.Properties.DATABASE_QUERY_LIMIT_DEFAULT;
 import static org.chthonios.iac.sdk.Resources.VERB_INSERT_OR_UPDATE;
 import static java.lang.String.format;
-import static org.apache.camel.language.groovy.GroovyLanguage.groovy;
+import static org.chthonios.core.bus.AuthenticationDetailsProcessor.isolated;
 
 /**
  * Main Apache Camel route and processor for the Chthonios IAC resource service.
  *
  * <p>Defines two routes:
  * <ol>
- *   <li><b>Internal route</b> — receives all IAC requests, applies policy authorization when an
- *       IAM token is present, then forwards to the privileged consumer queue.</li>
+ *   <li><b>Internal route</b> — discards supplied identities and checks any token before
+ *       forwarding to the privileged consumer queue.</li>
  *   <li><b>Privileged route</b> — applies authentication details and dispatches to
  *       {@link #process(Exchange)} which routes each request to the appropriate
  *       {@link ResourceService} method based on the {@code x-chth-iac-verb} header.</li>
@@ -41,21 +46,17 @@ import static org.apache.camel.language.groovy.GroovyLanguage.groovy;
 @Component
 public class ResourceRoutes extends AbstractProcessor {
 
+    private static final Logger logger = LoggerFactory.getLogger(ResourceRoutes.class);
 
-
-    Logger logger = LoggerFactory.getLogger(ResourceRoutes.class);
-
-    @Value(POLICY_QUEUE_URI_FWD_IAC)
-    private String policyGatewayUriFwdIac;
-    @Value(AUDIENCE_IAC)
-    private String iacAudience;
+    @Autowired private TokenChecker tokens;
+    @Autowired private CorrelationProcessor correlation;
+    @Autowired private AuthenticationDetailsProcessor identities;
 
     @Value(IAC_QUEUE_ID) private String internalId;
     @Value(IAC_QUEUE_URI) private String internalUri;
     @Value(IAC_QUEUE_ID_PRIVILEGED) private String privilegedId;
     @Value(IAC_QUEUE_URI_PRIVILEGED_FWD_IAC) private String privilegedProducerUriFwd;
     @Value(IAC_QUEUE_URI_PRIVILEGED) private String privilegedConsumerUri;
-
 
     @Value(DATABASE_QUERY_LIMIT_DEFAULT)
     private int queryLimit;
@@ -64,55 +65,68 @@ public class ResourceRoutes extends AbstractProcessor {
     private ResourceService resourceService;
 
     /**
-     * Configures the internal and privileged Camel routes for the IAC resource service.
-     *
-     * <p>The internal route conditionally applies policy authorization when an IAM token header
-     * is present, then forwards to the privileged producer. The privileged route processes
-     * the authenticated exchange via {@link #process(Exchange)}.</p>
-     *
-     * @throws Exception if route configuration fails
+     * Checks tokens on the internal route. Only the privileged route trusts identity headers.
+     * Handled exceptions return the bus error without continuing to the next processor.
      */
     @Override
-    public void configure() throws Exception {
+    public void configure() {
         onException(Exception.class)
-                .bean(EXCEPTION_PROCESSOR)
-                .continued(true);
+                .handled(true)
+                .process(this::cleanReply)
+                .bean(EXCEPTION_PROCESSOR);
 
         from(internalUri)
                 .id(internalId)
                 .description("Chthonios Resource Service (Internal)")
-                .process(CORRELATION_PROCESSOR)
-                .to(format("log:%s%s",this.getClass(), groupLoggingParameters))
-                .setHeader(POLICY_AUDIENCE).constant(iacAudience)
-                .choice().when(groovy("headers['x-chth-iam-token'] != null"))
-                    // own URI property: with exclusive reply queues (amq-exclusive-reply-to profile) it needs a
-                    // distinct reply queue to avoid crossover when co-bundled with other policy forwarders
-                    .to(policyGatewayUriFwdIac)
-                    .removeHeader(POLICY_AUDIENCE)
-                .otherwise()
-                    .removeHeader(IAM_AUTH_SUBJECT)
-                    .removeHeader(IAM_AUTH_DETAILS)
-                    .to(privilegedProducerUriFwd);
+                .removeHeaders("x-chth-iam-auth-*")
+                .process(isolated(correlation, this::checkToken))
+                .to(privilegedProducerUriFwd)
+                .process(this::cleanReply)
+                .to(format("log:%s%s", getClass(), groupLoggingParameters));
 
-        from(this.privilegedConsumerUri)
-                .id(this.privilegedId)
+        from(privilegedConsumerUri)
+                .id(privilegedId)
                 .description("Chthonios Resource Service")
-                .process(CORRELATION_PROCESSOR)
-                .process(AUTHENTICATION_DETAILS_PROCESSOR)
-                .process(this)
-                .removeHeader(IAM_PASSPHRASE);
+                .process(isolated(correlation, identities, this))
+                .process(this::cleanReply);
+    }
+
+    private void checkToken(Exchange exchange) throws Exception {
+        var message = exchange.getMessage();
+        Object credential = message.removeHeader(IAM_TOKEN);
+        removeCredentials(exchange, true);
+        if (credential != null) {
+            if (!(credential instanceof String token)) throw new InvalidCredentialException();
+            var details = tokens.check(token);
+            message.setHeader(IAM_AUTH_DETAILS, objectMapper.writeValueAsString(details));
+            message.setHeader(IAM_AUTH_SUBJECT, details.name());
+        }
+    }
+
+    private void cleanReply(Exchange exchange) {
+        exchange.getMessage().removeHeaders("x-chth-iam-auth-*");
+        removeCredentials(exchange, false);
+    }
+
+    private void removeCredentials(Exchange exchange, boolean keepPassphrase) {
+        exchange.getMessage().getHeaders().keySet().removeIf(name -> {
+            String key = name.toLowerCase(Locale.ROOT);
+            if (keepPassphrase && IAM_PASSPHRASE.equals(key)) return false;
+            return key.contains("secret") || key.contains("password") || key.contains("passphrase")
+                    || key.contains("authorization") || key.endsWith("-token");
+        });
     }
 
     /**
      * Dispatches the incoming exchange to the appropriate {@link ResourceService} method based on
-     * the {@code x-chth-iac-verb} header. Propagates dry-run and passphrase state via
+     * the {@code x-chth-iac-verb} header. Propagates dry-run state via
      * {@link ThreadLocalState} and logs timing information.
      *
      * @param exchange the Camel exchange carrying IAC verb, namespace, kind, name, and body headers
      * @throws Exception if the dispatched service operation fails
      */
+    @Override
     public void process(Exchange exchange) throws Exception {
-        ThreadLocalState.headers.get().put(IAM_PASSPHRASE, exchange.getMessage().getHeader(IAM_PASSPHRASE, String.class));
         ThreadLocalState.headers.get().put(IAC_DRY_RUN,exchange.getMessage().getHeader(IAC_DRY_RUN, String.class));
         var dryRun = exchange.getMessage().getHeader(IAC_DRY_RUN, String.class) != null && exchange.getMessage().getHeader(IAC_DRY_RUN, String.class).equalsIgnoreCase("true");
         if (exchange.getMessage().getHeader(IAC_VERB) != null) {
@@ -330,8 +344,6 @@ public class ResourceRoutes extends AbstractProcessor {
             exchange.getMessage().setHeader(EXCEPTION_MESSAGE, "Header x-chth-iac-verb not set.");
             exchange.getMessage().setBody(exchange.getMessage().getHeader(EXCEPTION_MESSAGE));
         }
-
-        ThreadLocalState.headers.get().clear();
     }
 
     /**

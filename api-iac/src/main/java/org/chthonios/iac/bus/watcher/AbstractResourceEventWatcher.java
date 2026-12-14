@@ -1,6 +1,9 @@
 package org.chthonios.iac.bus.watcher;
 
 import tools.jackson.databind.ObjectMapper;
+import org.chthonios.core.bus.AuthenticationDetailsProcessor;
+import org.chthonios.core.bus.CorrelationProcessor;
+import org.chthonios.iac.bus.ResourceEventUnmarshaller;
 import org.chthonios.core.model.auth.AuthenticationDetails;
 import org.chthonios.iac.model.core.Resource;
 import org.chthonios.iac.model.core.ResourceEventContext;
@@ -34,6 +37,14 @@ public abstract class AbstractResourceEventWatcher extends RouteBuilder implemen
     @Value(IAC_TOPIC_URI_EVENT) protected String eventsTopicUri;
 
     protected ObjectMapper objectMapper;
+    @Autowired private AuthenticationDetailsProcessor identities;
+    @Autowired private CorrelationProcessor correlation;
+    @Autowired private ResourceEventUnmarshaller unmarshaller;
+
+    /** Shares the trusted event's identity only for the duration of this handler, including unmarshalling. */
+    protected final Processor eventProcessor() {
+        return AuthenticationDetailsProcessor.isolated(correlation, identities, unmarshaller, this);
+    }
 
     /**
      * Returns the API version this watcher handles, used for event filtering.
@@ -93,18 +104,15 @@ public abstract class AbstractResourceEventWatcher extends RouteBuilder implemen
     @Override
     public void configure() throws Exception {
         onException(Exception.class)
-                .bean(EXCEPTION_PROCESSOR)
-                .continued(true);
+                .handled(true)
+                .bean(EXCEPTION_PROCESSOR);
 
         from(getEventsTopicUri())
                 .id(getWatcherId().concat(" Topic"))
                 .description("Chthonios IAC Service - Events Topic - " + getWatcherId())
                 .filter().method(getClass(), "filter")
-                .process(CORRELATION_PROCESSOR)
                 .to(format("log:%s%s",this.getClass(), groupLoggingParameters))
-                .process(AUTHENTICATION_DETAILS_PROCESSOR)
-                .process("ResourceEventUnmarshaller")
-                .process(this)
+                .process(eventProcessor())
                 .end();
     }
 
