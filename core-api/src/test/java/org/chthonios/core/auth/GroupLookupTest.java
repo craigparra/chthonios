@@ -121,6 +121,15 @@ class GroupLookupTest {
         assertEquals(4, iam.lookups.get());
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"{}", "{\"error\":null}", "{\"error\":{}}"})
+    void malformedNotFoundRepliesAreUnavailable(String json) throws Exception {
+        iam.groupReply = new Iam.Reply(404, JSON.readTree(json));
+        assertThrows(ServiceUnavailableException.class, () -> lookup.groups(BOB));
+        iam.groupReply = null;
+        assertEquals(ALL, lookup.groups(BOB));
+    }
+
     @Test
     void renewsTheServiceTokenOnceAfterA401() throws Exception {
         iam.rejections.set(1);
@@ -144,6 +153,16 @@ class GroupLookupTest {
         iam.tokenStatus = 404;
         assertThrows(ServiceUnavailableException.class, () -> lookup.groups(BOB));
         assertEquals(0, iam.lookups.get());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"{}", "{\"token_type\":null}", "{\"token_type\":42}"})
+    void malformedTokenTypesAreUnavailable(String json) throws Exception {
+        iam.tokenReply = new Iam.Reply(200, JSON.readTree(json));
+        assertThrows(ServiceUnavailableException.class, () -> lookup.groups(BOB));
+        assertEquals(0, iam.lookups.get());
+        iam.tokenReply = null;
+        assertEquals(ALL, lookup.groups(BOB));
     }
 
     @Test
@@ -246,6 +265,7 @@ class GroupLookupTest {
         int groupStatus = 200;
         boolean transportFailure;
         List<String> groups = List.of("Ops", "Staff");
+        Reply tokenReply;
         Reply groupReply;
 
         @Override
@@ -256,6 +276,9 @@ class GroupLookupTest {
                 assertEquals(Map.of("grant_type", "client_credentials", "resource", "https://iam.test",
                         "scope", "iam:groups"), parameters);
                 int number = tokens.incrementAndGet();
+                if (tokenReply != null) {
+                    return tokenReply;
+                }
                 if (tokenStatus != 200) {
                     return new Reply(tokenStatus, JSON.valueToTree(Map.of("error", "not_found")));
                 }

@@ -112,7 +112,8 @@ public class GroupLookup {
         }
         JsonNode body = reply.body();
         // A cached service token can outlive its realm, which also gives a 404.
-        if (reply.status() == 404 && body != null && "user_not_found".equals(body.path("error").stringValue())) {
+        if (reply.status() == 404 && body != null && body.path("error").isString()
+                && "user_not_found".equals(body.get("error").stringValue())) {
             return Set.of();
         }
         if (reply.status() != 200 || body == null || !body.path("subject").isString()

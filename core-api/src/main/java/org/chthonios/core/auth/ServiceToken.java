@@ -80,7 +80,8 @@ public class ServiceToken {
             }
             JsonNode body = reply.body();
             if (reply.status() != 200 || body == null
-                    || !"Bearer".equalsIgnoreCase(body.path("token_type").stringValue())) {
+                    || !body.path("token_type").isString()
+                    || !"Bearer".equalsIgnoreCase(body.get("token_type").stringValue())) {
                 throw unavailable(realm, "token", reply.status());
             }
             JsonNode access = body.path("access_token");
