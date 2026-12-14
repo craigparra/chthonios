@@ -20,12 +20,15 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.util.HtmlUtils;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
 import static org.chthonios.core.bus.Headers.CLI_ARGS;
+import static org.chthonios.core.bus.Headers.CLI_CHANNEL;
 import static org.chthonios.core.bus.Headers.CORRELATION_ID;
 import static org.chthonios.core.bus.Headers.IAM_TOKEN;
 import static org.chthonios.core.conf.Properties.*;
@@ -93,7 +96,7 @@ public class CliController extends AbstractApi {
      * @throws Exception if command execution fails
      */
     public Object getExecute(HttpServletRequest request, HttpServletResponse response) throws Exception {
-        return formatResponseContent(request, response, this.execute(request, response, null));
+        return executeAndFormat(request, response, null);
     }
 
     @PostMapping(value = "/", consumes = {MediaType.APPLICATION_FORM_URLENCODED_VALUE, "text/plain", "text/html", "application/json", "application/yaml"}, produces = {"text/html", "text/plain", "application/json", "application/yaml"})
@@ -110,7 +113,7 @@ public class CliController extends AbstractApi {
      * @throws Exception if command execution fails
      */
     public Object postExecute(HttpServletRequest request, HttpServletResponse response, @RequestBody String content) throws Exception {
-        return formatResponseContent(request, response, this.execute(request, response, content));
+        return executeAndFormat(request, response, content);
     }
 
     /**
@@ -152,6 +155,7 @@ public class CliController extends AbstractApi {
                 ThreadLocalState.putCorrelationId(headers.get(CORRELATION_ID));
                 headers.put(IAM_TOKEN, basic.token(authorization));
             }
+            if (formArgs != null) headers.put(CLI_CHANNEL, "web");
             var args = formArgs == null ? getArgs(request, headers) : formArgs;
             return withRequestContext(response,
                     cliServiceAdapter.execute(args, unmarshallRequestContent(request, content), headers)).getBody();
@@ -186,6 +190,27 @@ public class CliController extends AbstractApi {
                 args.add(key);
         }
         return args.toArray(new String[args.size()]);
+    }
+
+    private String executeAndFormat(HttpServletRequest request, HttpServletResponse response, String content)
+            throws Exception {
+        String result = formatResponseContent(request, response, execute(request, response, content));
+        String channel = request.getHeader(CLI_CHANNEL);
+        // Only the web renderer escapes its output for inclusion in an HTML page.
+        return "console".equalsIgnoreCase(channel) || "slack".equalsIgnoreCase(channel)
+                ? escapeIfHtml(response, result) : result;
+    }
+
+    /** Refusals raised outside the command renderer also carry untrusted text. */
+    @Override
+    protected String getExceptionResponse(HttpServletRequest request, HttpServletResponse response, Exception exception)
+            throws Exception {
+        return escapeIfHtml(response, super.getExceptionResponse(request, response, exception));
+    }
+
+    private String escapeIfHtml(HttpServletResponse response, String message) {
+        return response.getContentType() != null && response.getContentType().startsWith(MediaType.TEXT_HTML_VALUE)
+                ? HtmlUtils.htmlEscape(message, StandardCharsets.UTF_8.name()) : message;
     }
 
     @Override
@@ -229,6 +254,7 @@ public class CliController extends AbstractApi {
                     case "text/plain":
                         res = content.toString();
                         response.setHeader("Content-Type", "text/plain");
+                        break;
                     case "text/html":
                         res = content.toString();
                         response.setHeader("Content-Type", "text/html");

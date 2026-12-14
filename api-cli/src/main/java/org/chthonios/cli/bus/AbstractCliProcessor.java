@@ -3,15 +3,14 @@ package org.chthonios.cli.bus;
 import org.chthonios.core.bus.AbstractProcessor;
 import org.apache.camel.Exchange;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
+import org.springframework.web.util.HtmlUtils;
 import org.thymeleaf.context.Context;
 import org.thymeleaf.spring6.SpringTemplateEngine;
 
+import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.Map;
-
-import static org.chthonios.core.conf.Properties.SERVLET_CONTEXT_PATH;
 
 /**
  * Abstract base processor for all Chthonios CLI channel processors.
@@ -28,8 +27,6 @@ public abstract class AbstractCliProcessor extends AbstractProcessor {
 
     @Autowired
     protected SpringTemplateEngine templateEngine;
-    @Value(SERVLET_CONTEXT_PATH)
-    String contextPath;
 
     /**
      * {@inheritDoc}
@@ -82,7 +79,7 @@ public abstract class AbstractCliProcessor extends AbstractProcessor {
      *
      * @param channel the target channel ({@code console}, {@code slack}, or web)
      * @param text    the response body
-     * @param help    {@code true} to apply help-text formatting (e.g., code fences for Slack)
+     * @param help    {@code true} for formatted help. Only trusted picocli help may supply HTML on the web.
      * @return the formatted channel response string
      * @throws Exception if template processing fails
      */
@@ -105,10 +102,8 @@ public abstract class AbstractCliProcessor extends AbstractProcessor {
         }
 
         Context context = new Context();
-        context.setVariable("contextPath", contextPath);
-        context.setVariable("text", text);
-        var out = this.templateEngine.process("html/index.html.txt", context);
-        out = out.replace(">.\n", "").replace(">.", "").replace("\u001B[0m", "");
-        return out;
+        String output = text == null ? "" : text.replace("\u001B[0m", "");
+        context.setVariable("html", help ? output : HtmlUtils.htmlEscape(output, StandardCharsets.UTF_8.name()));
+        return templateEngine.process("html/index.html.txt", context);
     }
 }

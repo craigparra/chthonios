@@ -111,6 +111,58 @@ class CliSignInTest {
     }
 
     @Test
+    void webFormDisplaysDecryptedMarkupLiterallyEvenWithAChannelHeader() throws Exception {
+        var encrypted = encryption.encrypt("example", "<em>one & two</em>");
+        for (var channel : new String[]{"web", "console", "slack"}) {
+            var response = mvc.perform(form("decrypt " + encrypted + " -p example").header(CLI_CHANNEL, channel))
+                    .andReturn().getResponse();
+            assertEquals(200, response.getStatus());
+            assertTrue(response.getContentAsString().contains("<pre>"));
+            assertTrue(response.getContentAsString().contains("&lt;em&gt;one &amp; two&lt;/em&gt;"));
+        }
+    }
+
+    @Test
+    void nonWebChannelsRemainPlainTextUnlessDisplayedAsHtml() throws Exception {
+        var encrypted = encryption.encrypt("example", "<em>one & two</em>");
+        var plain = mvc.perform(command("decrypt", encrypted, "-p", "example")).andReturn().getResponse();
+        assertTrue(plain.getContentType().startsWith("text/plain"));
+        assertEquals("<em>one & two</em>", plain.getContentAsString());
+        for (var channel : new String[]{"console", "slack"}) {
+            var html = mvc.perform(get("/").accept("text/html").header(CLI_CHANNEL, channel)
+                    .header(CLI_ARGS + 1, "decrypt").header(CLI_ARGS + 2, encrypted)
+                    .header(CLI_ARGS + 3, "-p").header(CLI_ARGS + 4, "example")).andReturn().getResponse();
+            assertFalse(html.getContentAsString().contains("<em>"));
+            assertTrue(html.getContentAsString().contains("&lt;em&gt;one &amp; two&lt;/em&gt;"));
+        }
+    }
+
+    @Test
+    void webFormDisplaysCommandErrorsLiterallyButKeepsHelpStyles() throws Exception {
+        var error = mvc.perform(form("<em>unknown</em>")).andReturn().getResponse();
+        assertTrue(error.getContentAsString().contains("&lt;em&gt;unknown&lt;/em&gt;"));
+        var help = mvc.perform(form("--help")).andReturn().getResponse();
+        assertTrue(help.getContentAsString().contains("<strong>ctl</strong>"));
+    }
+
+    @Test
+    void webFormTreatsResourceTextAndRemoteRefusalsAsData() throws Exception {
+        when(resources.list(anyMap(), isNull(), isNull(), eq("Namespace"), any()))
+                .thenReturn(new RemoteExchange<>("<em>item</em>"))
+                .thenThrow(new RemoteException(UnauthorisedAccessException.class.getName(), "<em>denied</em>", null, null));
+        var response = mvc.perform(form("ctl get Namespace")).andReturn().getResponse();
+        assertEquals(200, response.getStatus());
+        assertTrue(response.getContentAsString().contains("&lt;em&gt;item&lt;/em&gt;"));
+        var refusal = mvc.perform(form("ctl get Namespace")).andReturn().getResponse();
+        assertEquals(403, refusal.getStatus());
+        assertTrue(refusal.getContentAsString().contains("&lt;em&gt;denied&lt;/em&gt;"));
+    }
+
+    private MockHttpServletRequestBuilder form(String args) {
+        return post("/parse").contentType("application/x-www-form-urlencoded").accept("text/html").param("args", args);
+    }
+
+    @Test
     void iacRefusalsKeepTheirStatus() throws Exception {
         for (var refusal : Map.of(InvalidCredentialException.class, 401, UnauthorisedAccessException.class, 403,
                 ServiceUnavailableException.class, 503).entrySet()) {

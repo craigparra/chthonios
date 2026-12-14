@@ -149,7 +149,8 @@ public class CtlCliProcessor extends AbstractCliProcessor {
         if (StringUtils.isEmpty(outputFormat) || "text/plain".equals(outputFormat)) {
             String[] array = results.stream().map(Object::toString).toArray(String[]::new);
             result = String.join("\n", array);
-            return formatChannelResponse(channel, result.toString(), true);
+            // Slack uses code fences for tables. On the web the table is untrusted resource text.
+            return formatChannelResponse(channel, result.toString(), "slack".equalsIgnoreCase(channel));
         }
         return result;
     }
