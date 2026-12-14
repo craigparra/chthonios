@@ -91,26 +91,51 @@ class LoginPages {
     }
 
     @GetMapping("/callback/{registration}")
-    String callback(@PathVariable("registration") String registration, HttpServletResponse response, Model model) {
-        return external.callback(registration, authorization, model);
+    String callback(@PathVariable("registration") String registration, HttpServletResponse response) {
+        try {
+            return external.callback(registration, authorization);
+        } catch (ProviderAdmission.Denied | SourceUnavailableException error) {
+            recordFailure(error);
+            return external.failure(reason(error));
+        }
+    }
+
+    @GetMapping("/login/failure/{reason}")
+    String callbackFailure(@PathVariable("reason") String reason, Model model, HttpServletResponse response) {
+        return providerFailure(reason, model, response);
+    }
+
+    private static String providerFailure(String reason, Model model, HttpServletResponse response) {
+        return switch (reason) {
+            case "cancelled" -> denied(model, response, 403, "Provider sign-in was cancelled or unsuccessful.");
+            case "expired" -> denied(model, response, 401, "Your provider sign-in has expired. Sign in again to continue.");
+            case "unavailable" -> denied(model, response, 503, "Your identity provider is unavailable. Please try again later.");
+            case "denied" -> denied(model, response, 403, "Your provider sign-in could not be approved.");
+            default -> denied(model, response, 400, "This sign-in request is invalid or expired.");
+        };
     }
 
     @ExceptionHandler({ProviderAdmission.Denied.class, SourceUnavailableException.class})
     String failure(RuntimeException error, Model model, HttpServletResponse response) {
         page(model);
-        audit.record("admission", RealmContext.current().name(), null, null,
-                error instanceof SourceUnavailableException ? "unavailable" : "denied", null);
+        recordFailure(error);
         return providerFailure(error, model, response);
     }
 
+    private void recordFailure(RuntimeException error) {
+        audit.record("admission", RealmContext.current().name(), null, null,
+                error instanceof SourceUnavailableException ? "unavailable" : "denied", null);
+    }
+
     static String providerFailure(RuntimeException error, Model model, HttpServletResponse response) {
+        return providerFailure(reason(error), model, response);
+    }
+
+    private static String reason(RuntimeException error) {
         if (error instanceof ProviderAdmission.ReauthenticationRequired) {
-            return denied(model, response, 401, "Your provider sign-in has expired. Sign in again to continue.");
+            return "expired";
         }
-        if (error instanceof SourceUnavailableException) {
-            return denied(model, response, 503, "Your identity provider is unavailable. Please try again later.");
-        }
-        return denied(model, response, 403, "Your provider sign-in could not be approved.");
+        return error instanceof SourceUnavailableException ? "unavailable" : "denied";
     }
 
     @PostMapping("/login")

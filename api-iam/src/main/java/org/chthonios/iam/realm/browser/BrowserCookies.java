@@ -18,6 +18,7 @@ import org.springframework.stereotype.Component;
 
 import java.net.URI;
 import java.time.Duration;
+import java.util.LinkedHashSet;
 
 import static org.chthonios.core.conf.Properties.IAM_API_PATH;
 
@@ -33,11 +34,15 @@ final class BrowserCookies implements CsrfTokenRepository {
     private static final String ACTION = BrowserCookies.class.getName() + ".action";
     private static final String CONTINUATION = BrowserCookies.class.getName() + ".continuation";
     private static final String BINDING = BrowserCookies.class.getName() + ".binding";
+    private static final int MAX_PENDING = 16;
+    private final HttpServletRequest currentRequest;
     private final RealmProperties properties;
     private final AttemptStore attempts;
     private final String root;
 
-    BrowserCookies(RealmProperties properties, AttemptStore attempts, @Value(IAM_API_PATH) String apiPath) {
+    BrowserCookies(RealmProperties properties, AttemptStore attempts, @Value(IAM_API_PATH) String apiPath,
+                   HttpServletRequest currentRequest) {
+        this.currentRequest = currentRequest;
         this.properties = properties;
         this.attempts = attempts;
         root = RealmSecurity.root(apiPath);
@@ -88,14 +93,42 @@ final class BrowserCookies implements CsrfTokenRepository {
     @Override
     public void saveToken(CsrfToken token, HttpServletRequest request, HttpServletResponse response) {
         if (token != null && request.getAttribute(BINDING) instanceof String binding) {
-            write(response, formCookie(token.getToken()), binding, Duration.ofMinutes(5));
+            pending(request, response, "form-", token.getToken(), binding);
         }
     }
 
     String correlate(HttpServletResponse response, AttemptStore.Attempt attempt, String binding) {
         String state = attempts.save(attempt);
-        write(response, "oidc-" + BrowserSecrets.digest(state), binding, Duration.ofMinutes(5));
+        pending(currentRequest, response, "oidc-", state, binding);
         return state;
+    }
+
+    // Browsers normally send older cookies first for the same path. Keep recent tabs
+    // independent, accounting also for provider choices already added to this response.
+    private void pending(HttpServletRequest request, HttpServletResponse response, String prefix,
+                         String state, String binding) {
+        var names = new LinkedHashSet<String>();
+        if (request.getCookies() != null) {
+            for (Cookie cookie : request.getCookies()) {
+                if (cookie.getName().matches(prefix + "[A-Za-z0-9_-]{43}")) {
+                    names.add(cookie.getName());
+                }
+            }
+        }
+        for (String header : response.getHeaders("Set-Cookie")) {
+            if (header.startsWith(prefix)) {
+                String name = header.substring(0, header.indexOf('='));
+                if (header.startsWith(name + "=;")) {
+                    names.remove(name);
+                } else {
+                    names.add(name);
+                }
+            }
+        }
+        while (names.size() >= MAX_PENDING) {
+            write(response, names.removeFirst(), null, Duration.ZERO);
+        }
+        write(response, prefix + BrowserSecrets.digest(state), binding, Duration.ofMinutes(5));
     }
 
     AttemptStore.Attempt consume(HttpServletRequest request, HttpServletResponse response, String state) {

@@ -117,7 +117,7 @@ class ExternalLogin {
         return null;
     }
 
-    String callback(String registration, AuthorizationPages authorization, Model model) {
+    String callback(String registration, AuthorizationPages authorization) {
         var realm = RealmContext.current();
         String state = request.getParameter("state");
         pending = cookies.consume(request, response, state);
@@ -130,11 +130,11 @@ class ExternalLogin {
                 || !(realm.issuer() + "/callback/" + registration).equals(pending.callback())
                 || issuer != null && !pending.issuer().equals(issuer)
                 || !LoginPages.valid(request, "code", "state", "iss", "session_state", "error", "error_description", "error_uri")) {
-            return LoginPages.denied(model, response, 400, "This sign-in request is invalid or expired.");
+            return failure("invalid");
         }
         String code = request.getParameter("code");
         if (request.getParameter("error") != null || code == null || code.isBlank()) {
-            return LoginPages.denied(model, response, 403, "Provider sign-in was cancelled or unsuccessful.");
+            return failure("cancelled");
         }
         consumed = state;
         String handle = finish(realm.name(), registration, oidc.exchange(provider, pending, code), state);
@@ -142,6 +142,12 @@ class ExternalLogin {
         response.setStatus(303);
         response.setHeader("Location", cookies.path() + (pending.target() == null ? "/login"
                 : authorization.resumeExternal(pending.target(), identityId, response)));
+        return null;
+    }
+
+    String failure(String reason) {
+        response.setStatus(303);
+        response.setHeader("Location", cookies.path() + "/login/failure/" + reason);
         return null;
     }
 

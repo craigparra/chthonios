@@ -7,6 +7,7 @@ import com.nimbusds.jose.jwk.gen.RSAKeyGenerator;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 import com.sun.net.httpserver.HttpServer;
+import org.chthonios.iam.realm.oauth.CapturedLog;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -62,6 +63,7 @@ class ExternalLoginTest {
     private static HttpServer server;
     private static String issuer;
     private static volatile String request;
+    private static volatile boolean malformed;
     private static volatile boolean outage;
     private final CookieManager cookies = new CookieManager();
     private final HttpClient browser = HttpClient.newBuilder().cookieHandler(cookies).build();
@@ -91,7 +93,7 @@ class ExternalLoginTest {
                     case "/.well-known/openid-configuration" -> result = """
                             {"issuer":"%1$s","authorization_endpoint":"%1$s/auth","token_endpoint":"%1$s/token",
                              "jwks_uri":"%1$s/keys","end_session_endpoint":"%1$s/logout"}
-                            """.formatted(issuer);
+                            """.formatted(issuer).replace("/token", malformed ? "/broken endpoint" : "/token");
                     case "/keys" -> result = "{\"keys\":[" + key.toPublicJWK() + "]}";
                     case "/token" -> {
                         var body = "&" + new String(exchange.getRequestBody().readAllBytes(), UTF_8);
@@ -128,7 +130,7 @@ class ExternalLoginTest {
     }
 
     @AfterAll static void stop() { server.stop(0); }
-    @AfterEach void close() { outage = false; browser.close(); }
+    @AfterEach void close() { malformed = outage = false; browser.close(); }
 
     @Test
     void deviceLoginReturnsToCodeEntryAndPreservesAdmission() throws Exception {
@@ -156,12 +158,47 @@ class ExternalLoginTest {
     void providerErrorsAreTerminalAndStateIsSingleUse() throws Exception {
         for (String code : List.of("issuer", "nonce", "aud", "expired", "signature", "removed", "cancel")) {
             String callback = start("/login");
-            var failure = send(callback + (code.equals("cancel") ? "&error=access_denied" : "&code=" + code), null);
-            assertTrue(failure.statusCode() >= 400 && failure.statusCode() < 500);
-            assertTrue(failure.headers().firstValue("Location").isEmpty());
-            assertTrue(failure.body().contains("login?switch=true"));
-            assertEquals(400, send(callback + "&code=good", null).statusCode());
+            failure(send(callback + (code.equals("cancel")
+                    ? "&error=access_denied&error_description=sensitive" : "&code=" + code), null), 403);
+            failure(send(callback + "&code=good", null), 400);
         }
+    }
+
+    private void failure(HttpResponse<String> callback, int status) throws Exception {
+        var target = location(callback);
+        assertTrue(target.matches(ROOT + "/login/failure/[a-z]+"));
+        assertTrue(callback.body().isEmpty());
+        var page = send(target, null);
+        assertEquals(status, page.statusCode(), page::body);
+        assertTrue(page.headers().firstValue("Location").isEmpty());
+        assertTrue(page.body().contains("login?switch=true"));
+        assertFalse(page.body().contains("sensitive"));
+    }
+
+    @Test
+    void callbackErrorsStripParametersEvenWhenDiscoveryFails() throws Exception {
+        try (var log = CapturedLog.ofFailures(); var audit = new CapturedLog(InteractiveAudit.class)) {
+            failure(send(ROOT + "/callback/work?state=sensitive&code=sensitive", null), 400);
+            String callback = start("/login");
+            malformed = true;
+            failure(send(callback + "&code=sensitive", null), 403);
+            malformed = false;
+            callback = start("/login");
+            outage = true;
+            failure(send(callback + "&code=sensitive", null), 503);
+            assertFalse(log.withCauses().toString().contains("sensitive"));
+            assertFalse(audit.withCauses().toString().contains("sensitive"));
+        }
+    }
+
+    @Test
+    void abandonedChooserVisitsDoNotExhaustTheRequestHeaderBudget() throws Exception {
+        for (int i = 0; i < 36; i++) {
+            assertEquals(200, send("/realms/mixed/login", null).statusCode());
+        }
+        var active = cookies.getCookieStore().getCookies();
+        assertTrue(active.stream().filter(c -> c.getName().startsWith("form-")).count() <= 16);
+        assertTrue(active.stream().filter(c -> c.getName().startsWith("oidc-")).count() <= 16);
     }
 
     @Test
@@ -171,8 +208,7 @@ class ExternalLoginTest {
                 + "&redirect_uri=https://reader.test/login&state=original&code_challenge_method=S256&code_challenge="
                 + BrowserSecrets.digest(verifier)) + "&code=good";
         try (var other = HttpClient.newHttpClient()) {
-            assertEquals(400, other.send(HttpRequest.newBuilder(uri(callback)).build(),
-                    HttpResponse.BodyHandlers.discarding()).statusCode());
+            failure(other.send(HttpRequest.newBuilder(uri(callback)).build(), HttpResponse.BodyHandlers.ofString()), 400);
         }
         var resume = location(send(callback, null));
         assertTrue(resume.startsWith(ROOT + "/oauth2/authorize?resume="));
@@ -190,7 +226,7 @@ class ExternalLoginTest {
                 + param(redirect, "code") + "&code_verifier=" + verifier + "&redirect_uri=https://reader.test/login");
         assertEquals(200, token.statusCode());
         assertTrue(token.body().contains("access_token"));
-        assertEquals(400, send(callback, null).statusCode());
+        failure(send(callback, null), 400);
     }
 
     @Test
@@ -270,8 +306,8 @@ class ExternalLoginTest {
     @Test
     void rejectsWrongRegistrationAndIssuerBeforeExchange() throws Exception {
         String path = start("/login") + "&code=good";
-        assertEquals(400, send(path.replace("callback/work", "callback/unregistered"), null).statusCode());
-        assertEquals(400, send(start("/login") + "&code=good&iss=other", null).statusCode());
+        failure(send(path.replace("callback/work", "callback/unregistered"), null), 400);
+        failure(send(start("/login") + "&code=good&iss=other", null), 400);
     }
 
     @Test

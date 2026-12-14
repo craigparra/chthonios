@@ -55,8 +55,15 @@ final class OidcProvider {
     }
 
     URI endpoint(Provider provider, JsonNode metadata, String name) {
-        URI uri = URI.create(metadata.path(name).asString(""));
-        if (!PublicOrigin.allows(uri) || uri.getRawUserInfo() != null || uri.getRawFragment() != null
+        URI uri;
+        try {
+            uri = URI.create(metadata.path(name).asString(""));
+        } catch (IllegalArgumentException malformed) {
+            // The exception message includes untrusted provider data.
+            throw new Denied();
+        }
+        if (!PublicOrigin.allows(uri) || uri.getPort() == 0 || uri.getPort() > 65535
+                || uri.getRawUserInfo() != null || uri.getRawFragment() != null
                 || uri.getRawQuery() != null || !"https".equalsIgnoreCase(uri.getScheme())
                 && !("http".equalsIgnoreCase(provider.issuerUri().getScheme())
                 && provider.issuerUri().getAuthority().equals(uri.getAuthority()))) {
