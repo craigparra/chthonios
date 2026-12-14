@@ -97,6 +97,13 @@ class DeviceTests(unittest.TestCase):
             subject="alice", access_token="private-old", refresh_token="private-original",
             expires_at=expires, binding=self.ctx.binding)).encode())
 
+    def test_launcher_rejects_old_python_before_loading_helpers(self):
+        interpreter = self.home / "python3"
+        interpreter.write_text('#!/bin/bash\n[[ "$2" == "-c" && "$3" == *"sys.version_info"* ]] && exit 1\nexit 42\n')
+        interpreter.chmod(0o700)
+        self.assertIn(b"Python 3.9+", self.run_cli("login", ok=False))
+        self.assertFalse(self.requests)
+
     def test_two_processes_rotate_once(self):
         self.seed()
         first, second = self.start("ctl"), self.start("ctl")

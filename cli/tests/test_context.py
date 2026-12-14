@@ -125,7 +125,7 @@ with store.locked('same'):
         with self.store.locked("same"):
             child = subprocess.Popen([sys.executable, "-c", script, str(self.home)],
                                      cwd=Path(__file__).resolve().parents[1], stdout=subprocess.PIPE)
-            self.assertEqual(b"ready\n", child.stdout.readline())
+            self.assertEqual(b"ready", child.stdout.readline().rstrip(b"\r\n"))
             with self.assertRaises(subprocess.TimeoutExpired):
                 child.wait(timeout=.15)
         self.assertEqual(b"done", child.communicate(timeout=5)[0].strip())

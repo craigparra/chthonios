@@ -110,6 +110,12 @@ Explicit service roots take precedence. Set `chthonios.service.iam.base-url` con
 on all services. The exact realm issuer adds `/realms/<realm>`. Set
 `chthonios.service.iac.base-url` to the browser-facing IAC root.
 
+Set custom API paths without leading or trailing slashes. For example,
+`chthonios.service.iam.api.path=identity` serves the default realm under
+`/identity/realms/default`, and `chthonios.service.iac.api.path=compute` serves the
+callback at `/compute/login/callback`. Include the corresponding path in each explicit
+service root and application public root.
+
 For named applications, define the complete map on every IAM replica. An explicit map
 replaces the implicit registration. This example grants Compute read access to one group.
 Merge it into the existing client and grant lists before deployment. Spring replaces lists.

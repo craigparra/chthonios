@@ -10,7 +10,8 @@ while [[ -L "$script" ]]; do
   fi
 done
 helper=$(CDPATH= cd -P "$(dirname "$script")/cli" && pwd)/chth_auth.py
-if ! command -v python3 >/dev/null || ! command -v curl >/dev/null || [[ ! -r "$helper" ]]; then
+if ! command -v python3 >/dev/null || ! command -v curl >/dev/null || [[ ! -r "$helper" ]] ||
+    ! python3 -ISB -c 'import sys; sys.exit(sys.version_info < (3, 9))'; then
   echo 'chth requires Python 3.9+, curl and the installed cli/ helpers.' >&2
   exit 1
 fi
