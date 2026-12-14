@@ -55,6 +55,24 @@ class EventIdentityTest extends AbstractIacServiceTest {
     }
 
     @Test
+    void eventReplaysKeepTheOriginalEvidenceEvenWhenItHasExpired() throws Exception {
+        var details = new AuthenticationDetails("default", "ben", List.of(iacAudience), List.of("iac:read"),
+                null, List.of(), 1, "version-a", 2L);
+        var context = new ResourceEventContext();
+        context.setResource(resource());
+        context.setSubject("ben");
+        context.setAuthenticationDetails(details);
+        var publisher = new CapturingPublisher();
+        publisher.setObjectMapper(objectMapper);
+        publisher.publishEvent(context, "create");
+        String json = publisher.exchange.getHeader(IAM_AUTH_DETAILS);
+        assertEquals("version-a", objectMapper.readTree(json).path("evidence_id").stringValue());
+        service.withContext(deliver(json));
+        assertEquals(details, currentCaller());
+        assertThrows(org.chthonios.core.lang.ServiceUnavailableException.class, () -> groups.groups(currentCaller()));
+    }
+
+    @Test
     void anEventHandlerKeepsThePatsGroupLimit() throws Exception {
         var details = new AuthenticationDetails("default", "ben", List.of(iacAudience), List.of("iac:write"),
                 List.of("DG-Editors"), List.of(), Long.MAX_VALUE);

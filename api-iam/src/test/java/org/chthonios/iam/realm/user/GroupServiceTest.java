@@ -3,13 +3,20 @@ package org.chthonios.iam.realm.user;
 import com.github.benmanes.caffeine.cache.Ticker;
 import org.chthonios.iam.realm.PasswordForToken;
 import org.chthonios.iam.realm.Realm;
+import org.chthonios.iam.realm.ShippedGrants;
+import org.chthonios.iam.realm.access.AccessService;
 import org.chthonios.iam.realm.access.Grant;
+import org.chthonios.iam.realm.access.TargetPolicy;
 import org.chthonios.iam.realm.access.RealmClient;
 import org.chthonios.iam.realm.access.RealmStore;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
+import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -33,6 +40,39 @@ class GroupServiceTest {
     private final Ticker ticker = nanos::get;
     private final CountingSource source = new CountingSource();
     private final GroupService service = new GroupService(Duration.ofMinutes(5), 1000, ticker);
+
+    @Test
+    void aVersionBelongsOnlyToItsRealmAndUserAndExpiresEvenOnCacheHits() {
+        Realm realm = realm("r", source, new StubStore(Set.of()) {
+            @Override
+            public List<Grant> grants(String username, Set<String> groups) {
+                return groups.contains("Ops") ? List.of(new Grant(null, "Ops", "iac", Set.of("iac:write")))
+                        : List.of(new Grant(null, "Billing", "iac", Set.of("iac:read")));
+            }
+        });
+        source.groups = Set.of("Ops");
+        var clock = new Clock() {
+            Instant now = Instant.EPOCH;
+            @Override public Instant instant() { return now; }
+            @Override public ZoneId getZone() { return ZoneOffset.UTC; }
+            @Override public Clock withZone(ZoneId zone) { return Clock.fixed(now, zone); }
+        };
+        var deadline = clock.instant().plusSeconds(120);
+        var evidence = new MembershipEvidence("entra", "version-a", deadline);
+        var resolved = new MembershipEvidence.Resolved("r", "alice", evidence, () -> Set.of("Billing"));
+        var linked = new GroupService(Duration.ofMinutes(5), 1000, ticker, clock, id -> resolved);
+        var access = new AccessService(linked, new TargetPolicy(new ShippedGrants("iam", "iac"), Set.of()));
+        assertEquals(Set.of("Ops"), linked.groups(realm, "alice"));
+        assertEquals(Set.of("Billing"), linked.groups(realm, "ALICE", "version-a"));
+        assertEquals(Set.of("Ops"), linked.groups(realm, "alice"));
+        assertEquals(Set.of("iac:write"), access.forUser(realm, "alice", Set.of(), Set.of("iac")).scopes());
+        assertEquals(Set.of("iac:read"), access.forUser(realm, "alice", Set.of(), Set.of("iac"), "version-a").scopes());
+        assertThrows(SourceUnavailableException.class, () -> linked.groups(realm, "bob", "version-a"));
+        assertThrows(SourceUnavailableException.class, () -> linked.groups(realm("other", source), "alice", "version-a"));
+        assertThrows(SourceUnavailableException.class, () -> linked.groups(realm, "alice", "other"));
+        clock.now = deadline;
+        assertThrows(SourceUnavailableException.class, () -> linked.groups(realm, "alice", "version-a"));
+    }
 
     @Test
     void addsFileAndDbGroupsToTheSourcesOwn() {

@@ -5,6 +5,7 @@ import org.chthonios.iam.realm.RealmProperties;
 import org.chthonios.iam.realm.RealmProperties.Interactive;
 import org.chthonios.iam.realm.RealmProperties.RealmSettings;
 import org.chthonios.iam.realm.user.IamTestDatabase;
+import org.chthonios.iam.realm.user.MembershipEvidence;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -60,6 +61,17 @@ class SessionStoreTest {
         var realm = new RealmSettings(null, null, null, null, null, null, null, enabled);
         var properties = new RealmProperties(null, null, null, null, Map.of("extended", realm), null);
         return new SessionStore(jdbc, Clock.fixed(start.plusSeconds(seconds), ZoneOffset.UTC), properties);
+    }
+
+    @Test
+    void rotationAndTouchKeepTheSameEvidenceAcrossReplicas() {
+        var evidence = new MembershipEvidence("entra", "version-a", start.plusSeconds(2000));
+        var cookie = at(0).open("default", "alice", false, evidence);
+        var next = at(1).rotate("default", cookie).orElseThrow();
+        var session = at(300).resolve("default", next, true).orElseThrow();
+        assertEquals("version-a", session.evidenceId());
+        assertEquals(start.plusSeconds(2000), session.evidenceExpiresAt());
+        assertTrue(at(2000).resolveById("default", session.id(), false).isEmpty());
     }
 
     @Test

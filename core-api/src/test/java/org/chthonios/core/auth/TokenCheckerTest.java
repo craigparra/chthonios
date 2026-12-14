@@ -81,6 +81,21 @@ class TokenCheckerTest {
     }
 
     @Test
+    void checksTheEvidencePairIncludingOnCachedPersonalTokens() throws Exception {
+        long deadline = NOW.plusSeconds(10).getEpochSecond();
+        String token = signed(claims().claim("evidence_id", "version-a").claim("evidence_exp", deadline).build());
+        assertEquals("version-a", tokens.check(token).evidenceId());
+        assertEquals(deadline, tokens.check(token).evidenceExp());
+        iam.active().put("evidence_id", "version-b").put("evidence_exp", deadline);
+        assertEquals("version-b", tokens.check("pat-test").evidenceId());
+        clock.seconds = 10;
+        assertThrows(InvalidCredentialException.class, () -> tokens.check(token));
+        assertThrows(InvalidCredentialException.class, () -> tokens.check("pat-test"));
+        assertThrows(InvalidCredentialException.class, () -> tokens.check(signed(claims()
+                .claim("evidence_id", "version-a").build())));
+    }
+
+    @Test
     void refusesIdTokensEvenWhenTheClientIsNamedAfterTheAudience() throws Exception {
         String id = signed(claims().claim("token_use", "id").build());
         assertThrows(InvalidCredentialException.class, () -> tokens.check(id));

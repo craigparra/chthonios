@@ -77,6 +77,7 @@ public class AuthenticationDetailsProcessor implements Processor {
         if (StringUtils.isNotEmpty(auth)) {
             var details = objectMapper.readValue(auth, AuthenticationDetails.class);
             if (details != null) {
+                // Preserve the signed evidence reference for later lookup, even after token expiry.
                 // Reserialising also upgrades old events, whose roles now limit group lookups.
                 exchange.setProperty(EXCHANGE_PROPERTY_AUTH_DETAILS, details);
                 state.put(IAM_AUTH_DETAILS, objectMapper.writeValueAsString(details));

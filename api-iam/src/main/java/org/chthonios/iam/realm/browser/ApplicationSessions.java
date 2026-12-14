@@ -140,12 +140,12 @@ final class ApplicationSessions {
             Set<String> scopes;
             try {
                 scopes = access.forUser(realm, parent.subject(), Set.of("iac:read", "iac:write"),
-                        Set.of(app.audience())).scopes();
+                        Set.of(app.audience()), parent.evidenceId()).scopes();
             } catch (OAuth2AuthenticationException e) {
                 throw refused(ACCESS_DENIED);
             }
             var grant = new ApprovedGrant(realm.name(), parent.subject(), app.browserClient(), app.audience(),
-                    scopes, parent.id(), parent.createdAt());
+                    scopes, parent.id(), parent.createdAt(), parent.evidenceId(), parent.evidenceExpiresAt());
             return tokens.forRequest(grant, parent.idleExpiresAt());
         });
     }

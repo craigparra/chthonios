@@ -59,7 +59,12 @@ public class AccessService {
      * @throws org.chthonios.iam.realm.user.SourceUnavailableException when the user's groups cannot be found
      */
     public List<Grant> granted(Realm realm, String username, Set<String> groupLimit) {
-        Set<String> held = groups.groups(realm, username);
+        return granted(realm, username, groupLimit, null);
+    }
+
+    /** As {@link #granted(Realm, String, Set)} with the verified sign-in reference. */
+    public List<Grant> granted(Realm realm, String username, Set<String> groupLimit, String evidenceId) {
+        Set<String> held = groups.groups(realm, username, evidenceId);
         Set<String> all = new HashSet<>(groupLimit == null ? held : GroupService.named(held, groupLimit));
         all.add(GroupService.AUTHENTICATED);
         Set<String> immutable = Set.copyOf(all);
@@ -83,7 +88,12 @@ public class AccessService {
      *                                       {@code invalid_scope} for invalid grants or no matching scopes
      */
     public Access forUser(Realm realm, String username, Set<String> scopes, Set<String> audiences) {
-        return targets.select(byAudience(granted(realm, username)), audiences, scopes);
+        return forUser(realm, username, scopes, audiences, null);
+    }
+
+    /** As {@link #forUser(Realm, String, Set, Set)} with the verified sign-in reference. */
+    public Access forUser(Realm realm, String username, Set<String> scopes, Set<String> audiences, String evidenceId) {
+        return targets.select(byAudience(granted(realm, username, null, evidenceId)), audiences, scopes);
     }
 
     /**
@@ -139,10 +149,16 @@ public class AccessService {
      */
     public Optional<Access> stillGranted(Realm realm, String username, Map<String, Set<String>> held,
                                          Set<String> groupLimit) {
+        return stillGranted(realm, username, held, groupLimit, null);
+    }
+
+    /** Rechecks a prior grant using only its original sign-in's memberships. */
+    public Optional<Access> stillGranted(Realm realm, String username, Map<String, Set<String>> held,
+                                         Set<String> groupLimit, String evidenceId) {
         if (targets.ambiguous(held.keySet())) {
             return Optional.empty();
         }
-        Map<String, Set<String>> granted = byAudience(granted(realm, username, groupLimit));
+        Map<String, Set<String>> granted = byAudience(granted(realm, username, groupLimit, evidenceId));
         if (!targets.validGrants(granted)) {
             return Optional.empty();
         }

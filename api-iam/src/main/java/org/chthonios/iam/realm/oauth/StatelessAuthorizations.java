@@ -65,6 +65,10 @@ class StatelessAuthorizations implements OAuth2AuthorizationService {
         if (!owner.scopes().isEmpty()) {
             claims.put(OAuth2TokenIntrospectionClaimNames.SCOPE, owner.scopes().stream().sorted().toList());
         }
+        if (owner.evidenceId() != null) {
+            claims.put(AccessTokenClaims.EVIDENCE_ID, owner.evidenceId());
+            claims.put(AccessTokenClaims.EVIDENCE_EXP, owner.evidenceExpiresAt().getEpochSecond());
+        }
         if (owner.groupLimit() != null) {
             claims.put("group_limit", owner.groupLimit().stream().sorted().toList());
         }

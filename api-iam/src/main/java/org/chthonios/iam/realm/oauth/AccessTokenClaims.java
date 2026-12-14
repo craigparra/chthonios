@@ -27,6 +27,8 @@ class AccessTokenClaims implements OAuth2TokenCustomizer<JwtEncodingContext> {
     /** The parameter of a grant that holds the {@link Access} worked out for it. */
     static final String ACCESS = Access.class.getName();
 
+    static final String EVIDENCE_ID = "evidence_id";
+    static final String EVIDENCE_EXP = "evidence_exp";
     static final String AUTHORIZED_PARTY = "azp";
     /** The claim that names the service acting for the user. */
     static final String ACTOR = "act";

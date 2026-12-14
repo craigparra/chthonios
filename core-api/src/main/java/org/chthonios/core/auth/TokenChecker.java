@@ -142,8 +142,13 @@ public class TokenChecker implements AuthenticationManager {
                     && !"access".equals(jwt.getClaims().get("token_use"))) {
                 throw new InvalidCredentialException();
             }
+            Long deadline = jwt.getClaim("evidence_exp");
+            if (deadline != null && deadline <= clock.instant().getEpochSecond()) {
+                throw new InvalidCredentialException();
+            }
             return new AuthenticationDetails(realm.realm(), jwt.getSubject(), jwt.getAudience(),
-                    scopes(jwt.getClaim("scope")), null, List.of(), jwt.getExpiresAt().toEpochMilli());
+                    scopes(jwt.getClaim("scope")), null, List.of(), jwt.getExpiresAt().toEpochMilli(),
+                    jwt.getClaim("evidence_id"), deadline);
         } catch (JwtException e) {
             if (e.getCause() instanceof KeySourceException) {
                 throw new ServiceUnavailableException();
@@ -160,7 +165,7 @@ public class TokenChecker implements AuthenticationManager {
         String digest = digest(token);
         AuthenticationDetails cached = pats.getIfPresent(digest);
         if (cached != null) {
-            if (cached.expires() <= clock.millis()) {
+            if (expired(cached)) {
                 throw new InvalidCredentialException();
             }
             return requireAudience(cached);
@@ -178,7 +183,7 @@ public class TokenChecker implements AuthenticationManager {
                 continue;
             }
             if (details != null) {
-                if (details.expires() <= clock.millis()) {
+                if (expired(details)) {
                     throw new InvalidCredentialException();
                 }
                 pats.put(digest, requireAudience(details));
@@ -189,6 +194,11 @@ public class TokenChecker implements AuthenticationManager {
             throw new ServiceUnavailableException();
         }
         throw new InvalidCredentialException();
+    }
+
+    private boolean expired(AuthenticationDetails details) {
+        return details.expires() <= clock.millis()
+                || details.evidenceExp() != null && details.evidenceExp() <= clock.instant().getEpochSecond();
     }
 
     // Only an explicit active=false is a negative answer. A malformed reply is a failed lookup.
@@ -210,8 +220,14 @@ public class TokenChecker implements AuthenticationManager {
         List<String> audiences = aud.isString() ? List.of(text(aud)) : strings(aud);
         List<String> limit = body.has("group_limit") ? strings(body.get("group_limit")) : null;
         String scope = body.has("scope") ? body.get("scope").stringValue() : null;
+        JsonNode deadline = body.get("evidence_exp");
+        if (deadline != null && (!deadline.isIntegralNumber() || !deadline.canConvertToLong())) {
+            throw new ServiceUnavailableException();
+        }
         return new AuthenticationDetails(realm, text(body.path("sub")), audiences, scopes(scope), limit,
-                List.of(), Math.multiplyExact(exp.longValue(), 1000));
+                List.of(), Math.multiplyExact(exp.longValue(), 1000),
+                body.has("evidence_id") ? text(body.get("evidence_id")) : null,
+                deadline == null ? null : deadline.longValue());
     }
 
     private static List<String> scopes(String scope) {

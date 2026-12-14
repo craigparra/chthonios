@@ -4,7 +4,11 @@ import org.chthonios.iam.realm.Realm;
 import org.chthonios.iam.realm.RealmContext;
 import org.chthonios.iam.realm.RealmProperties;
 import org.chthonios.iam.realm.Realms;
+import com.github.benmanes.caffeine.cache.Ticker;
 import org.chthonios.iam.realm.access.AccessService;
+import org.chthonios.iam.realm.access.TargetPolicy;
+import org.chthonios.iam.realm.user.GroupService;
+import org.chthonios.iam.realm.user.MembershipEvidence;
 import org.chthonios.iam.realm.browser.BrowserSecrets;
 import org.chthonios.iam.realm.browser.SessionStore;
 import org.chthonios.iam.realm.oauth.CodeGrant.ApprovedGrant;
@@ -24,6 +28,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -97,6 +102,24 @@ class RefreshGrantTest {
 
     private String errorOnRefresh(String token) {
         return assertThrows(OAuth2AuthenticationException.class, () -> rotate(token)).getError().getErrorCode();
+    }
+
+    @Test
+    void rotationOnAnotherReplicaPreservesEvidenceAndItsDeadline(@Autowired TargetPolicy targets) {
+        var evidence = new MembershipEvidence("entra", "version-a", NOW.plusSeconds(120));
+        var external = new ApprovedGrant("default", "dual", CLI, RESOURCE, grant.scopes(), grant.sessionId(),
+                NOW, evidence.version(), evidence.validUntil());
+        var token = replica(0, realms).start(external, false);
+        var clock = Clock.fixed(NOW.plusSeconds(60), ZoneOffset.UTC);
+        var groups = new GroupService(Duration.ofMinutes(5), 100, Ticker.systemTicker(), clock,
+                id -> new MembershipEvidence.Resolved("default", "dual", evidence, Set::of));
+        var other = new RefreshFamilies(jdbc, clock, properties, secrets, realms, clients,
+                new AccessService(groups, targets), consent);
+        var rotated = other.rotate("default", CLI, token);
+        assertEquals("version-a", rotated.grant().evidenceId());
+        assertEquals(evidence.validUntil(), rotated.grant().evidenceExpiresAt());
+        assertThrows(OAuth2AuthenticationException.class, () -> replica(2, realms)
+                .rotate("default", CLI, rotated.token()));
     }
 
     @Test

@@ -226,7 +226,8 @@ public class CustomResourceAdviceController extends DelegatingController {
                         List<String> limit = authenticationDetails.groupLimit() == null ? null : List.of();
                         var caller = new AuthenticationDetails(authenticationDetails.realm(), authenticationDetails.subject(),
                                 authenticationDetails.audience(), authenticationDetails.scopes(), limit, List.of(),
-                                authenticationDetails.expires());
+                                authenticationDetails.expires(), authenticationDetails.evidenceId(),
+                                authenticationDetails.evidenceExp());
                         exchange.getIn().setHeader(IAM_AUTH_DETAILS, objectMapper.writeValueAsString(caller));
                     }
                 }

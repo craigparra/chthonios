@@ -6,6 +6,7 @@ import com.github.benmanes.caffeine.cache.Ticker;
 import org.chthonios.iam.realm.Realm;
 import org.chthonios.iam.realm.access.RealmStore;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.util.Collection;
 import java.util.HashSet;
@@ -32,6 +33,8 @@ public class GroupService {
     /** The group every user is in as far as grants go. It is added for grants only and never listed. */
     public static final String AUTHENTICATED = "system:authenticated";
 
+    private final Clock clock;
+    private final MembershipEvidence.Resolver resolver;
     private final Cache<Key, Set<String>> cache;
     private final ConcurrentMap<Key, CompletableFuture<Set<String>>> inFlight = new ConcurrentHashMap<>();
     private final ConcurrentMap<String, AtomicLong> generations = new ConcurrentHashMap<>();
@@ -50,6 +53,19 @@ public class GroupService {
      * @param ticker        the clock the time to live is measured by
      */
     public GroupService(Duration ttl, long maxGroupNames, Ticker ticker) {
+        this(ttl, maxGroupNames, ticker, Clock.systemUTC(), id -> null);
+    }
+
+    /**
+     * @param ttl maximum cache duration
+     * @param maxGroupNames maximum combined membership count
+     * @param ticker elapsed time for local cache entries
+     * @param clock wall clock for evidence deadlines
+     * @param resolver trusted lookup by opaque evidence version
+     */
+    public GroupService(Duration ttl, long maxGroupNames, Ticker ticker, Clock clock, MembershipEvidence.Resolver resolver) {
+        this.clock = clock;
+        this.resolver = resolver;
         this.cache = Caffeine.newBuilder()
                 .ticker(ticker)
                 .expireAfterWrite(ttl)
@@ -70,8 +86,48 @@ public class GroupService {
      *                                    kept from a failed lookup
      */
     public Set<String> groups(Realm realm, String username) {
+        return groups(realm, username, null);
+    }
+
+    /**
+     * @param realm the realm
+     * @param username the canonical subject
+     * @param evidenceId trusted version, or null for local membership
+     * @return only this sign-in's memberships
+     */
+    public Set<String> groups(Realm realm, String username, String evidenceId) {
+        if (evidenceId == null) {
+            return cached(realm, username, null);
+        }
+        var record = resolve(realm, username, evidenceId);
+        return fromEvidence(realm, record);
+    }
+
+    MembershipEvidence.Resolved resolve(Realm realm, String username, String evidenceId) {
+        var record = resolver.resolve(evidenceId);
+        if (record == null || !realm.name().equals(record.realm()) || !key(username).equals(key(record.subject()))
+                || !evidenceId.equals(record.evidence().version())) {
+            throw new SourceUnavailableException("Membership evidence unavailable");
+        }
+        return record;
+    }
+
+    Set<String> fromEvidence(Realm realm, MembershipEvidence.Resolved record) {
+        requireFresh(record.evidence());
+        var groups = cached(realm, record.subject(), record);
+        requireFresh(record.evidence());
+        return groups;
+    }
+
+    private void requireFresh(MembershipEvidence evidence) {
+        if (!clock.instant().isBefore(evidence.validUntil())) {
+            throw new SourceUnavailableException("Membership evidence expired");
+        }
+    }
+
+    private Set<String> cached(Realm realm, String username, MembershipEvidence.Resolved record) {
         long generation = generation(realm.name()).get();
-        Key key = new Key(realm.name(), generation, username.toLowerCase(Locale.ROOT));
+        Key key = new Key(realm.name(), generation, key(username), record == null ? null : record.evidence());
         Set<String> known = cache.getIfPresent(key);
         if (known != null) {
             return known;
@@ -86,7 +142,7 @@ public class GroupService {
         try {
             known = cache.getIfPresent(key);
             if (known == null) {
-                known = load(realm, username);
+                known = load(realm, username, record);
                 cache.put(key, known);
             }
             mine.complete(known);
@@ -152,9 +208,10 @@ public class GroupService {
         return generations.computeIfAbsent(realm, r -> new AtomicLong());
     }
 
-    private Set<String> load(Realm realm, String username) {
+    private Set<String> load(Realm realm, String username, MembershipEvidence.Resolved record) {
         try {
-            Set<String> all = new HashSet<>(realm.users().sourceGroups(username));
+            Set<String> source = record == null ? realm.users().sourceGroups(username) : record.groups().get();
+            Set<String> all = new HashSet<>(source);
             for (RealmStore store : realm.stores()) {
                 all.addAll(store.groupsListing(username));
             }
@@ -169,6 +226,6 @@ public class GroupService {
 
     // The generation is part of the key so a lookup that began before forget() stores its answer where no later
     // call looks.
-    private record Key(String realm, long generation, String username) {
+    private record Key(String realm, long generation, String username, MembershipEvidence evidence) {
     }
 }

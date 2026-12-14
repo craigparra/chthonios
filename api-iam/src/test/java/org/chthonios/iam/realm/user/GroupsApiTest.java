@@ -13,6 +13,8 @@ import org.chthonios.iam.realm.RealmContext;
 import org.chthonios.iam.realm.Realms;
 import org.chthonios.iam.realm.key.RealmKeys;
 import org.chthonios.iam.realm.oauth.CapturedLog;
+import org.chthonios.iam.realm.oauth.CodeGrant.ApprovedGrant;
+import org.chthonios.iam.realm.oauth.InteractiveTokens;
 import org.chthonios.iam.realm.oauth.OAuthCalls;
 import org.chthonios.iam.realm.oauth.OAuthCalls.Reply;
 import org.chthonios.iam.realm.web.Caller;
@@ -35,6 +37,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.util.MultiValueMap;
 import tools.jackson.databind.ObjectMapper;
 
+import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Date;
 import java.util.List;
@@ -113,6 +117,30 @@ class GroupsApiTest {
     }
 
     @Test
+    void aSignedReferenceNeverFallsBackToTheLinkedUsersLocalGroups(@Autowired InteractiveTokens tokens) throws Exception {
+        var deadline = Instant.now().plusSeconds(100);
+        var grant = new ApprovedGrant("default", "bob", "reader", IAC, Set.of("iac:read"), "session",
+                Instant.now(), "version-a", deadline);
+        var token = tokens.issue(grant).getTokenValue();
+        var claims = OAuthCalls.claims(token);
+        assertEquals("version-a", claims.get("evidence_id"));
+        assertEquals(deadline.getEpochSecond(), claims.get("evidence_exp"));
+        assertEquals(deadline.getEpochSecond(), claims.get("exp"));
+        assertFalse(claims.containsKey("groups"));
+        assertEquals(503, calls.asBearer(GROUPS, token).status());
+    }
+
+    @Test
+    void noCallerCanSubstituteEvidenceAndNoServiceCanFallBackToLocalGroups() throws Exception {
+        var response = calls.send(get(GROUPS).header(HttpHeaders.AUTHORIZATION, "Bearer " + bob())
+                .header("evidence_id", "other").header("evidence_exp", "1"));
+        assertEquals(answer("bob", BOBS), response.body());
+        calls.asBearer(GROUPS + "?evidence_id=other", bob()).refused(400, "invalid_request");
+        calls.asBearer(GROUPS + "?subject=ben&evidence_id=a&evidence_id=b", iac()).refused(400, "invalid_request");
+        assertEquals(503, calls.asBearer(GROUPS + "?subject=ben&evidence_id=missing", iac()).status());
+    }
+
+    @Test
     void aUserSeesTheirOwnGroupsWhateverTheTokensAudience() throws Exception {
         for (String audience : List.of(IAC, IAM)) {
             String token = bob("resource", audience);
@@ -169,6 +197,27 @@ class GroupsApiTest {
         assertEquals(List.of("DG-Users"), groupsFor(Set.of("DG-Users", "DG-Managers"), "BOB"));
         assertEquals(List.of("DG-Developers", "DG-Users"), groupsFor(Set.of("DG-DEVELOPERS", "dg-users"), null));
         assertEquals(BENS, groupsFor(Set.of("DG-Users"), "ben"));
+    }
+
+    @Test
+    void onlyTheServiceGetsTheFullMembershipOfTheVerifiedSource() {
+        Realm realm = realms.find("default").orElseThrow();
+        AuthorizationServerContextHolder.setContext(
+                new RealmContext(realm, AuthorizationServerSettings.builder().build()));
+        var deadline = Instant.now().plusSeconds(120);
+        var evidence = new MembershipEvidence("entra", "version-a", deadline);
+        var source = new GroupService(Duration.ofMinutes(5), 100, System::nanoTime, Clock.systemUTC(),
+                id -> new MembershipEvidence.Resolved("default", "alice", evidence, () -> Set.of("Staff", "Billing")));
+        var endpoint = new GroupsApi(source, IAM);
+        var service = new Caller(realm, "client:iac", true, Set.of(IAM), Set.of("iam:groups"), null, null, null);
+        SecurityContextHolder.getContext().setAuthentication(new TestingAuthenticationToken(service, null));
+        var reply = endpoint.groups(MultiValueMap.fromSingleValue(Map.of("subject", "ALICE", "evidence_id", "version-a")));
+        assertEquals(List.of("Billing", "Staff"), reply.groups());
+        assertEquals("version-a", reply.evidenceId());
+        var owner = new Caller(realm, "alice", false, Set.of(IAC), Set.of(), Set.of("billing"), null, null,
+                "version-a", deadline);
+        SecurityContextHolder.getContext().setAuthentication(new TestingAuthenticationToken(owner, null));
+        assertEquals(List.of("Billing"), endpoint.groups(MultiValueMap.fromSingleValue(Map.of())).groups());
     }
 
     private List<String> groupsFor(Set<String> limit, String subject) {

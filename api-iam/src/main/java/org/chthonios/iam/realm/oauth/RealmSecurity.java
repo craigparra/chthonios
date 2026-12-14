@@ -14,6 +14,7 @@ import org.chthonios.iam.realm.pat.PatApi;
 import org.chthonios.iam.realm.pat.PatService;
 import org.chthonios.iam.realm.user.GroupsApi;
 import org.chthonios.iam.realm.web.OAuthErrors;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.servlet.filter.OrderedHiddenHttpMethodFilter;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
@@ -44,6 +45,7 @@ import org.springframework.security.web.util.matcher.AnyRequestMatcher;
 import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
 
+import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -72,6 +74,7 @@ public class RealmSecurity {
      * @param codes single-use authorization codes
      * @param issued interactive token signer
      * @param families rotating refresh credentials
+     * @param clock time source for exclusive membership deadlines
      * @param apiPath    the path IAM's API is served under, or blank
      * @return the chain
      */
@@ -81,6 +84,7 @@ public class RealmSecurity {
                                                  AccessService access, TargetPolicy targets, PatService pats,
                                                  RealmProperties properties, InteractiveClients interactive,
                                                  CodeGrant codes, InteractiveTokens issued, RefreshFamilies families,
+                                                 @Qualifier("iamBrowserClock") Clock clock,
                                                  @Value(IAM_API_PATH) String apiPath) {
         String root = root(apiPath);
         AuthorizationServerSettings settings = AuthorizationServerSettings.builder().multipleIssuersAllowed(true)
@@ -113,7 +117,7 @@ public class RealmSecurity {
         machine.setBeanName("browserMachineAuthentication");
         machine.setAuthenticationConverter(new DirectoryCredentials.Converter(clients, token));
         machine.setAuthenticationFailureHandler(OAuthErrors::write);
-        RealmTokens bearers = new RealmTokens(keys, pats, targets);
+        RealmTokens bearers = new RealmTokens(keys, pats, targets, clock);
         StatelessAuthorizations authorizations = new StatelessAuthorizations(bearers, clients, pats);
         JWKSource<SecurityContext> signingKeys = (selector, context) ->
                 selector.select(new JWKSet(keys.signingKey(RealmContext.current())));

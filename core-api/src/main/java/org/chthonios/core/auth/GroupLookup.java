@@ -8,6 +8,7 @@ import org.chthonios.core.model.auth.AuthenticationDetails;
 import org.chthonios.core.sdk.Iam;
 import tools.jackson.databind.JsonNode;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.util.HashSet;
 import java.util.Locale;
@@ -20,14 +21,15 @@ import java.util.concurrent.ExecutionException;
 import java.util.stream.Collectors;
 
 /**
- * Reads group membership as the service. Callers for one user share the same memberships for a minute, even when
- * their tokens have different group limits. In the default realm, names containing a colon are excluded
+ * Reads group membership as the service. Callers for the same user and evidence version share memberships for
+ * up to a minute, even when their tokens have different group limits. In the default realm, names containing a colon are excluded
  * because they could match a RoleBinding for another realm.
  *
  * @since 1.0.0
  */
 public class GroupLookup {
 
+    private final Clock clock;
     private final Iam iam;
     private final ServiceToken tokens;
     private final Cache<Key, Set<String>> cache;
@@ -42,6 +44,11 @@ public class GroupLookup {
     }
 
     GroupLookup(Iam iam, ServiceToken tokens, Ticker ticker) {
+        this(iam, tokens, ticker, Clock.systemUTC());
+    }
+
+    GroupLookup(Iam iam, ServiceToken tokens, Ticker ticker, Clock clock) {
+        this.clock = clock;
         this.iam = iam;
         this.tokens = tokens;
         cache = Caffeine.newBuilder().ticker(ticker).maximumSize(10_000).expireAfterWrite(Duration.ofMinutes(1)).build();
@@ -57,7 +64,9 @@ public class GroupLookup {
             return Set.of();
         }
         String realm = caller.realm();
-        Set<String> groups = all(new Key(realm, lower(caller.subject())), caller.subject());
+        requireFresh(caller);
+        Set<String> groups = all(new Key(realm, lower(caller.subject()), caller.evidenceId()), caller.subject());
+        requireFresh(caller);
         if (caller.groupLimit() != null) {
             Set<String> limit = caller.groupLimit().stream().map(GroupLookup::lower).collect(Collectors.toSet());
             groups = groups.stream().filter(g -> limit.contains(lower(g))).collect(Collectors.toUnmodifiableSet());
@@ -66,6 +75,12 @@ public class GroupLookup {
             return groups;
         }
         return groups.stream().map(g -> realm + ":" + g).collect(Collectors.toUnmodifiableSet());
+    }
+
+    private void requireFresh(AuthenticationDetails caller) throws ServiceUnavailableException {
+        if (caller.evidenceExp() != null && clock.instant().getEpochSecond() >= caller.evidenceExp()) {
+            throw new ServiceUnavailableException();
+        }
     }
 
     private static String lower(String name) {
@@ -93,7 +108,7 @@ public class GroupLookup {
         try {
             known = cache.getIfPresent(key);
             if (known == null) {
-                known = load(key.realm(), subject);
+                known = load(key.realm(), subject, key.evidenceId());
                 cache.put(key, known);
             }
             mine.complete(known);
@@ -106,18 +121,19 @@ public class GroupLookup {
         }
     }
 
-    private Set<String> load(String realm, String subject) throws ServiceUnavailableException {
-        Iam.Reply reply = request(realm, subject);
+    private Set<String> load(String realm, String subject, String evidenceId) throws ServiceUnavailableException {
+        Iam.Reply reply = request(realm, subject, evidenceId);
         if (reply.status() == 401) {
-            reply = request(realm, subject);
+            reply = request(realm, subject, evidenceId);
         }
         JsonNode body = reply.body();
         // A cached service token can outlive its realm, which also gives a 404.
-        if (reply.status() == 404 && body != null && body.path("error").isString()
+        if (evidenceId == null && reply.status() == 404 && body != null && body.path("error").isString()
                 && "user_not_found".equals(body.get("error").stringValue())) {
             return Set.of();
         }
         if (reply.status() != 200 || body == null || !body.path("subject").isString()
+                || !matchesEvidence(body, evidenceId)
                 || !lower(subject).equals(lower(body.get("subject").stringValue())) || !body.path("groups").isArray()) {
             throw tokens.unavailable(realm, "groups", reply.status());
         }
@@ -134,11 +150,19 @@ public class GroupLookup {
         return Set.copyOf(groups);
     }
 
-    private Iam.Reply request(String realm, String subject) throws ServiceUnavailableException {
+    private static boolean matchesEvidence(JsonNode body, String evidenceId) {
+        if (evidenceId == null) {
+            return !body.has("evidence_id");
+        }
+        return body.path("evidence_id").isString() && evidenceId.equals(body.get("evidence_id").stringValue());
+    }
+
+    private Iam.Reply request(String realm, String subject, String evidenceId) throws ServiceUnavailableException {
         String token = tokens.get(realm);
         Iam.Reply reply;
         try {
-            reply = iam.call(realm, "groups", Iam.bearer(token), Map.of("subject", subject));
+            reply = iam.call(realm, "groups", Iam.bearer(token), evidenceId == null
+                    ? Map.of("subject", subject) : Map.of("subject", subject, "evidence_id", evidenceId));
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw tokens.unavailable(realm, "groups", null);
@@ -151,6 +175,6 @@ public class GroupLookup {
         return reply;
     }
 
-    private record Key(String realm, String user) {
+    private record Key(String realm, String user, String evidenceId) {
     }
 }

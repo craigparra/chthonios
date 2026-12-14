@@ -85,7 +85,7 @@ public final class CodeGrant {
             throw invalid();
         }
         var grant = new ApprovedGrant(session.realm(), session.subject(), request.clientId(), request.resource(),
-                request.scopes(), session.id(), clock.instant());
+                request.scopes(), session.id(), clock.instant(), session.evidenceId(), session.evidenceExpiresAt());
         requireAccess(grant);
         if (clients.requiresConsent(grant.realm(), grant.clientId()) && !consent.approved(grant)) {
             if (!approved) {
@@ -112,7 +112,7 @@ public final class CodeGrant {
         // means "all" to AccessService, so never copy that result into the approved scopes.
         var requested = new HashSet<>(grant.scopes());
         requested.remove("openid");
-        var granted = access.forUser(realm, grant.subject(), requested, Set.of(grant.resource()));
+        var granted = access.forUser(realm, grant.subject(), requested, Set.of(grant.resource()), grant.evidenceId());
         if (!granted.scopes().containsAll(requested)) {
             throw invalid();
         }
@@ -178,7 +178,10 @@ public final class CodeGrant {
                 throw invalid();
             }
             sessions.resolveById(grant.realm(), grant.sessionId(), false)
-                    .filter(session -> grant.subject().equals(session.subject())).orElseThrow(CodeGrant::invalid);
+                    .filter(session -> grant.subject().equals(session.subject())
+                            && Objects.equals(session.evidenceId(), grant.evidenceId())
+                            && Objects.equals(session.evidenceExpiresAt(), grant.evidenceExpiresAt()))
+                    .orElseThrow(CodeGrant::invalid);
             if (jdbc.update("delete from browser_codes where code_digest = ? and expires_at > ?",
                     digest, clock.millis()) != 1) {
                 throw invalid();
@@ -224,11 +227,22 @@ public final class CodeGrant {
      * @param scopes approved scopes
      * @param sessionId internal parent session ID
      * @param approvedAt time this authorization was granted
+     * @param evidenceId opaque sign-in reference or null for a local sign-in
+     * @param evidenceExpiresAt exclusive evidence deadline or null for a local sign-in
      */
     public record ApprovedGrant(String realm, String subject, String clientId, String resource, Set<String> scopes,
-                                String sessionId, Instant approvedAt) {
+                                String sessionId, Instant approvedAt, String evidenceId, Instant evidenceExpiresAt) {
+        /** Creates an approval for a local sign-in. */
+        public ApprovedGrant(String realm, String subject, String clientId, String resource, Set<String> scopes,
+                             String sessionId, Instant approvedAt) {
+            this(realm, subject, clientId, resource, scopes, sessionId, approvedAt, null, null);
+        }
+
         /** Freeze the approved scope set. */
         public ApprovedGrant {
+            if ((evidenceId == null) != (evidenceExpiresAt == null) || evidenceId != null && evidenceId.isBlank()) {
+                throw new IllegalArgumentException("Invalid membership evidence");
+            }
             scopes = Set.copyOf(scopes);
         }
 

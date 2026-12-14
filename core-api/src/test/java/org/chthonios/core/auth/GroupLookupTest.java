@@ -13,6 +13,9 @@ import org.slf4j.LoggerFactory;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -44,6 +47,39 @@ class GroupLookupTest {
 
     private static AuthenticationDetails user(String realm, String name, List<String> limit) {
         return new AuthenticationDetails(realm, name, List.of("app"), List.of(), limit, List.of(), 0);
+    }
+
+    @Test
+    void linkedUserNeverBorrowsAnotherSessionGroups() throws Exception {
+        var lookup = new GroupLookup(iam, tokens, nanos::get, Clock.fixed(Instant.ofEpochSecond(10), ZoneOffset.UTC));
+        var ldapAlice = user("default", "alice", null);
+        var entraAlice = new AuthenticationDetails("default", "alice", List.of("app"), List.of(), null,
+                List.of(), 1, "version-a", 2000000000L);
+        iam.groups = List.of("Ops");
+        assertEquals(Set.of("Ops"), lookup.groups(ldapAlice));
+        iam.groups = List.of("Billing");
+        assertEquals(Set.of("Billing"), lookup.groups(entraAlice));
+        var replayedLdapEvent = JSON.readValue(JSON.writeValueAsString(ldapAlice), AuthenticationDetails.class);
+        assertEquals(Set.of("Ops"), lookup.groups(replayedLdapEvent));
+        assertEquals(2, iam.lookups.get());
+        var limited = new AuthenticationDetails("default", "alice", List.of("app"), List.of(), List.of("Ops"),
+                List.of(), 1, "version-a", 2000000000L);
+        assertEquals(Set.of(), lookup.groups(limited));
+        var stale = new AuthenticationDetails("default", "alice", List.of("app"), List.of(), null,
+                List.of(), 1, "version-a", 1L);
+        assertThrows(ServiceUnavailableException.class, () -> lookup.groups(stale));
+    }
+
+    @Test
+    void refusesLocalOrMisdirectedAnswersToAnEvidenceLookup() {
+        var lookup = new GroupLookup(iam, tokens, nanos::get, Clock.fixed(Instant.EPOCH, ZoneOffset.UTC));
+        var alice = new AuthenticationDetails("default", "alice", List.of("app"), List.of(), null,
+                List.of(), 1, "version-a", 100L);
+        iam.groupReply = new Iam.Reply(200, JSON.valueToTree(Map.of("subject", "alice", "groups", List.of("Ops"))));
+        assertThrows(ServiceUnavailableException.class, () -> lookup.groups(alice));
+        iam.groupReply = new Iam.Reply(200, JSON.valueToTree(Map.of("subject", "alice", "groups", List.of("Ops"),
+                "evidence_id", "version-b")));
+        assertThrows(ServiceUnavailableException.class, () -> lookup.groups(alice));
     }
 
     @Test
@@ -295,7 +331,11 @@ class GroupLookupTest {
             }
             assertEquals("groups", operation);
             assertTrue(Iam.bearer(realm + "-sensitive-" + tokens.get()).equals(authorization));
-            assertEquals(Set.of("subject"), parameters.keySet());
+            if (parameters.containsKey("evidence_id")) {
+                assertEquals(Map.of("subject", "alice", "evidence_id", "version-a"), parameters);
+            } else {
+                assertEquals(Set.of("subject"), parameters.keySet());
+            }
             String subject = (String) parameters.get("subject");
             assertTrue(List.of("Bob", "bob", "alice").contains(subject));
             lookups.incrementAndGet();
@@ -311,7 +351,9 @@ class GroupLookupTest {
             if (status != 200) {
                 return new Reply(status, JSON.valueToTree(Map.of("error", "sensitive")));
             }
-            return new Reply(200, JSON.valueToTree(Map.of("subject", subject, "groups", groups)));
+            return new Reply(200, JSON.valueToTree(parameters.containsKey("evidence_id")
+                    ? Map.of("subject", subject, "groups", groups, "evidence_id", "version-a")
+                    : Map.of("subject", subject, "groups", groups)));
         }
     }
 }

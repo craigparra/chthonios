@@ -20,13 +20,24 @@ import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
  *                   set means no groups at all.
  * @param patExpires when the personal access token that was sent stops working, or null when it was an access token
  * @param actor      the subject of the service that acts for the user, or null when the user, or client, acts itself
+ * @param evidenceId opaque sign-in reference or null for a local sign-in
+ * @param evidenceExpiresAt exclusive evidence deadline or null for a local sign-in
  * @since 1.0.0
  */
 public record Caller(Realm realm, String subject, boolean client, Set<String> audiences, Set<String> scopes,
-                     Set<String> groupLimit, Instant patExpires, String actor) {
+                     Set<String> groupLimit, Instant patExpires, String actor, String evidenceId, Instant evidenceExpiresAt) {
+
+    /** Creates a caller for a local user or client. */
+    public Caller(Realm realm, String subject, boolean client, Set<String> audiences, Set<String> scopes,
+                  Set<String> groupLimit, Instant patExpires, String actor) {
+        this(realm, subject, client, audiences, scopes, groupLimit, patExpires, actor, null, null);
+    }
 
     /** Copies the sets so a caller cannot change after it is made. */
     public Caller {
+        if ((evidenceId == null) != (evidenceExpiresAt == null) || evidenceId != null && (client || evidenceId.isBlank())) {
+            throw new IllegalArgumentException("Invalid membership evidence");
+        }
         audiences = Set.copyOf(audiences);
         scopes = Set.copyOf(scopes);
         groupLimit = groupLimit == null ? null : Set.copyOf(groupLimit);

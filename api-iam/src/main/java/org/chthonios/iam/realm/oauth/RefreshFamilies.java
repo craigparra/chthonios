@@ -92,12 +92,18 @@ public final class RefreshFamilies {
         String token = BrowserSecrets.random();
         String digest = BrowserSecrets.digest(token);
         var now = clock.instant();
+        var maximum = now.plus(policy.maximum());
+        var expiry = grant.evidenceExpiresAt() != null && grant.evidenceExpiresAt().isBefore(maximum)
+                ? grant.evidenceExpiresAt() : maximum;
+        if (!expiry.isAfter(now)) {
+            throw invalid();
+        }
         transaction.executeWithoutResult(status -> {
             jdbc.update("""
                     insert into refresh_families(id, current_digest, idle_expires, expires_at, payload)
                     values (?, ?, ?, ?, ?)
-                    """, id, digest, now.plus(policy.idle()).toEpochMilli(), now.plus(policy.maximum()).toEpochMilli(),
-                    protect(id, saved));
+                    """, id, digest, Math.min(now.plus(policy.idle()).toEpochMilli(), expiry.toEpochMilli()),
+                    expiry.toEpochMilli(), protect(id, saved));
             record(id, digest);
         });
         return token;
@@ -185,7 +191,8 @@ public final class RefreshFamilies {
             throw invalid();
         }
         var held = Map.of(grant.resource(), grant.scopes());
-        var current = access.stillGranted(realm, grant.subject(), held, null).orElseThrow(RefreshFamilies::invalid);
+        var current = access.stillGranted(realm, grant.subject(), held, null, grant.evidenceId())
+                .orElseThrow(RefreshFamilies::invalid);
         var scopes = new HashSet<>(current.scopes());
         if (grant.scopes().contains("openid")) {
             scopes.add("openid");
@@ -198,7 +205,8 @@ public final class RefreshFamilies {
             throw OAuthErrors.refused(OAuth2ErrorCodes.INVALID_SCOPE);
         }
         return new ApprovedGrant(grant.realm(), grant.subject(), grant.clientId(), grant.resource(),
-                requested.isEmpty() ? scopes : requested, grant.sessionId(), grant.approvedAt());
+                requested.isEmpty() ? scopes : requested, grant.sessionId(), grant.approvedAt(),
+                grant.evidenceId(), grant.evidenceExpiresAt());
     }
 
     /**

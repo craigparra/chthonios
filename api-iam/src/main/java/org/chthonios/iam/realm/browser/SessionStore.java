@@ -2,6 +2,7 @@ package org.chthonios.iam.realm.browser;
 
 import org.chthonios.iam.realm.RealmProperties;
 import org.chthonios.iam.realm.RealmProperties.Interactive;
+import org.chthonios.iam.realm.user.MembershipEvidence;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
@@ -27,7 +28,9 @@ public final class SessionStore {
 
     private static final RowMapper<Session> ROW = (rs, n) -> new Session(rs.getString("id"), rs.getString("realm"),
             rs.getString("subject"), rs.getBoolean("remembered"), Instant.ofEpochMilli(rs.getLong("created_at")),
-            Instant.ofEpochMilli(rs.getLong("idle_expires")), Instant.ofEpochMilli(rs.getLong("expires_at")));
+            Instant.ofEpochMilli(rs.getLong("idle_expires")), Instant.ofEpochMilli(rs.getLong("expires_at")),
+            rs.getString("evidence_id"), rs.getObject("evidence_exp") == null ? null
+                    : Instant.ofEpochSecond(rs.getLong("evidence_exp")));
 
     private final JdbcTemplate jdbc;
     private final Clock clock;
@@ -54,17 +57,39 @@ public final class SessionStore {
      * @return a new opaque realm cookie, persistent only if allowed
      */
     public String open(String realm, String subject, boolean remember) {
+        return open(realm, subject, remember, null);
+    }
+
+    /**
+     * @param realm authenticating realm
+     * @param subject canonical subject
+     * @param remember whether persistence was requested
+     * @param evidence verified membership evidence or null for local authentication
+     * @return new opaque realm cookie
+     */
+    public String open(String realm, String subject, boolean remember, MembershipEvidence evidence) {
         cleanup();
         Interactive settings = settings(realm);
         boolean persistent = remember && settings.rememberMe();
         SessionPolicy policy = persistent ? settings.remembered() : settings.normal();
         String handle = BrowserSecrets.random();
         Instant now = Instant.ofEpochMilli(clock.millis());
+        Instant expiry = now.plus(policy.maximum());
+        Instant deadline = evidence == null ? null : Instant.ofEpochSecond(evidence.validUntil().getEpochSecond());
+        if (deadline != null && deadline.isBefore(expiry)) {
+            expiry = deadline;
+        }
+        if (!expiry.isAfter(now)) {
+            throw new IllegalArgumentException("Expired membership evidence");
+        }
         jdbc.update("""
-                insert into browser_sessions(id, realm, subject, handle_digest, remembered, created_at, idle_expires, expires_at)
-                values (?, ?, ?, ?, ?, ?, ?, ?)
+                insert into browser_sessions(id, realm, subject, handle_digest, remembered, created_at,
+                                             idle_expires, expires_at, evidence_id, evidence_exp)
+                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, BrowserSecrets.random(), realm, subject, BrowserSecrets.digest(handle), persistent,
-                now.toEpochMilli(), now.plus(policy.idle()).toEpochMilli(), now.plus(policy.maximum()).toEpochMilli());
+                now.toEpochMilli(), Math.min(now.plus(policy.idle()).toEpochMilli(), expiry.toEpochMilli()),
+                expiry.toEpochMilli(), evidence == null ? null : evidence.version(),
+                deadline == null ? null : deadline.getEpochSecond());
         return handle;
     }
 
@@ -101,7 +126,7 @@ public final class SessionStore {
             }
             jdbc.update("update browser_sessions set idle_expires = ? where id = ?", deadline, session.id());
             return new Session(session.id(), realm, session.subject(), session.remembered(), session.createdAt(),
-                    Instant.ofEpochMilli(deadline), session.expiresAt());
+                    Instant.ofEpochMilli(deadline), session.expiresAt(), session.evidenceId(), session.evidenceExpiresAt());
         }));
     }
 
@@ -194,9 +219,17 @@ public final class SessionStore {
      * @param createdAt original authentication time
      * @param idleExpiresAt current exclusive deadline, capped by absolute expiry
      * @param expiresAt absolute exclusive deadline
+     * @param evidenceId verified sign-in reference, null for local users
+     * @param evidenceExpiresAt exclusive evidence deadline, null for local users
      */
     public record Session(String id, String realm, String subject, boolean remembered, Instant createdAt,
-                          Instant idleExpiresAt, Instant expiresAt) {
+                          Instant idleExpiresAt, Instant expiresAt, String evidenceId, Instant evidenceExpiresAt) {
+
+        /** Creates a session for a local sign-in. */
+        public Session(String id, String realm, String subject, boolean remembered, Instant createdAt,
+                       Instant idleExpiresAt, Instant expiresAt) {
+            this(id, realm, subject, remembered, createdAt, idleExpiresAt, expiresAt, null, null);
+        }
 
         /** Omit identity and session data from logs. */
         @Override

@@ -1,5 +1,7 @@
 package org.chthonios.iam.realm.user;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.enums.ParameterIn;
@@ -37,6 +39,7 @@ public class GroupsApi {
     /** The path of the endpoint within a realm. */
     public static final String PATH = "/groups";
 
+    private static final String EVIDENCE = "evidence_id";
     private static final String SUBJECT = "subject";
     private static final String SCOPE = "iam:groups";
 
@@ -61,30 +64,45 @@ public class GroupsApi {
      */
     @Operation(summary = "Groups of the caller or of a user", parameters = {
             @Parameter(name = "realm", in = ParameterIn.PATH, required = true, description = "The realm's name"),
+            @Parameter(name = EVIDENCE, in = ParameterIn.QUERY, description = "Verified sign-in reference for a service lookup"),
             @Parameter(name = SUBJECT, in = ParameterIn.QUERY, description = "Whose groups to list. The caller's when "
                     + "left out. Anyone else's need a token for IAM with the scope iam:groups")})
     @GetMapping(value = "/realms/{realm}" + PATH, produces = MediaType.APPLICATION_JSON_VALUE)
     public Groups groups(@Parameter(hidden = true) @RequestParam MultiValueMap<String, String> query) {
         Caller caller = Caller.current();
         List<String> named = query.getOrDefault(SUBJECT, List.of());
-        if (named.size() > 1) {
+        List<String> references = query.getOrDefault(EVIDENCE, List.of());
+        if (named.size() > 1 || references.size() > 1 || query.containsKey("evidence_exp")) {
             throw OAuthErrors.refused(OAuth2ErrorCodes.INVALID_REQUEST);
         }
-        if (named.isEmpty() || caller.is(named.getFirst())) {
+        boolean self = named.isEmpty() || caller.is(named.getFirst());
+        if (!references.isEmpty() && (self || !caller.client() || references.getFirst() == null
+                || references.getFirst().isBlank())) {
+            throw OAuthErrors.refused(OAuth2ErrorCodes.INVALID_REQUEST);
+        }
+        if (self) {
             return caller.client() ? new Groups(caller.subject(), List.of())
-                    : of(caller.subject(), caller.groupLimit());
+                    : of(caller.subject(), caller.groupLimit(), caller.evidenceId());
         }
         caller.require(audience, SCOPE);
-        return of(named.getFirst(), null);
+        return of(named.getFirst(), null, references.isEmpty() ? null : references.getFirst());
     }
 
-    private Groups of(String username, Set<String> limit) {
+    private Groups of(String username, Set<String> limit, String evidenceId) {
         Realm realm = RealmContext.current();
-        RealmUser user = realm.users().find(username)
-                .orElseThrow(() -> OAuthErrors.refused(OAuthErrors.USER_NOT_FOUND));
-        Set<String> all = groups.groups(realm, user.username());
-        return new Groups(user.username(), (limit == null ? all : GroupService.named(all, limit)).stream()
-                .sorted().toList());
+        Set<String> all;
+        String subject;
+        if (evidenceId == null) {
+            subject = realm.users().find(username).orElseThrow(() -> OAuthErrors.refused(OAuthErrors.USER_NOT_FOUND))
+                    .username();
+            all = groups.groups(realm, subject);
+        } else {
+            var record = groups.resolve(realm, username, evidenceId);
+            subject = record.subject();
+            all = groups.fromEvidence(realm, record);
+        }
+        return new Groups(subject, (limit == null ? all : GroupService.named(all, limit)).stream()
+                .sorted().toList(), evidenceId);
     }
 
     /**
@@ -92,7 +110,13 @@ public class GroupsApi {
      *
      * @param subject whose they are
      * @param groups  their names, in order; empty for a registered client
+     * @param evidenceId resolved version, omitted for local lookups
      */
-    public record Groups(String subject, List<String> groups) {
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record Groups(String subject, List<String> groups, @JsonProperty(EVIDENCE) String evidenceId) {
+        /** A local membership reply. */
+        public Groups(String subject, List<String> groups) {
+            this(subject, groups, null);
+        }
     }
 }

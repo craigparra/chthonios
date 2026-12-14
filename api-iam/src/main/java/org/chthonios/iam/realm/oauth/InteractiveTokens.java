@@ -84,6 +84,9 @@ public final class InteractiveTokens {
         if (limit.isBefore(expiry)) {
             expiry = limit;
         }
+        if (grant.evidenceExpiresAt() != null && grant.evidenceExpiresAt().isBefore(expiry)) {
+            expiry = grant.evidenceExpiresAt();
+        }
         if (expiry.getEpochSecond() <= now.getEpochSecond()) {
             throw OAuthErrors.refused(OAuth2ErrorCodes.INVALID_TOKEN);
         }
@@ -93,6 +96,10 @@ public final class InteractiveTokens {
         if (nonce == null) {
             claims.audience(List.of(grant.resource())).claim("token_use", "access")
                     .claim("grant_type", type.getValue());
+            if (grant.evidenceId() != null) {
+                claims.claim(AccessTokenClaims.EVIDENCE_ID, grant.evidenceId())
+                        .claim(AccessTokenClaims.EVIDENCE_EXP, grant.evidenceExpiresAt().getEpochSecond());
+            }
             if (!grant.scopes().isEmpty()) {
                 claims.claim("scope", String.join(" ", new TreeSet<>(grant.scopes())));
             }

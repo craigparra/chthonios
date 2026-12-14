@@ -18,6 +18,8 @@ import org.springframework.security.oauth2.server.resource.authentication.Bearer
 import org.springframework.security.web.authentication.preauth.PreAuthenticatedAuthenticationToken;
 import org.springframework.util.StringUtils;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -36,7 +38,10 @@ class RealmTokens implements AuthenticationManager {
     private final PatService pats;
     private final TargetPolicy targets;
 
-    RealmTokens(RealmKeys keys, PatService pats, TargetPolicy targets) {
+    private final Clock clock;
+
+    RealmTokens(RealmKeys keys, PatService pats, TargetPolicy targets, Clock clock) {
+        this.clock = clock;
         this.targets = targets;
         this.keys = keys;
         this.pats = pats;
@@ -58,8 +63,10 @@ class RealmTokens implements AuthenticationManager {
         }
         Jwt jwt = verifiedJwt(token).orElseThrow(() -> OAuthErrors.refused(OAuth2ErrorCodes.INVALID_TOKEN));
         String[] scopes = StringUtils.tokenizeToStringArray(jwt.getClaimAsString(OAuth2ParameterNames.SCOPE), " ");
+        Long deadline = jwt.getClaim(AccessTokenClaims.EVIDENCE_EXP);
         Caller caller = new Caller(realm, jwt.getSubject(), RealmClients.isClient(jwt.getSubject()),
-                Set.copyOf(jwt.getAudience()), Set.copyOf(Arrays.asList(scopes)), null, null, actor(jwt));
+                Set.copyOf(jwt.getAudience()), Set.copyOf(Arrays.asList(scopes)), null, null, actor(jwt),
+                jwt.getClaim(AccessTokenClaims.EVIDENCE_ID), deadline == null ? null : Instant.ofEpochSecond(deadline));
         var result = new PreAuthenticatedAuthenticationToken(caller, null, List.of());
         if (jwt.hasClaim("token_use")) {
             result.setDetails(InteractiveTokens.class);
@@ -70,7 +77,7 @@ class RealmTokens implements AuthenticationManager {
     Optional<Jwt> verifiedJwt(String token) {
         try {
             Jwt jwt = keys.decoder(RealmContext.current()).decode(token);
-            if (jwt.hasClaim("token_use") && !"access".equals(jwt.getClaims().get("token_use"))
+            if (!validEvidence(jwt) || jwt.hasClaim("token_use") && !"access".equals(jwt.getClaims().get("token_use"))
                     || jwt.getAudience() == null || jwt.getAudience().isEmpty()
                     || targets.ambiguous(Set.copyOf(jwt.getAudience()))) {
                 return Optional.empty();
@@ -79,6 +86,16 @@ class RealmTokens implements AuthenticationManager {
         } catch (JwtException e) {
             return Optional.empty();
         }
+    }
+
+    private boolean validEvidence(Jwt jwt) {
+        if (!jwt.hasClaim(AccessTokenClaims.EVIDENCE_ID) && !jwt.hasClaim(AccessTokenClaims.EVIDENCE_EXP)) {
+            return true;
+        }
+        return jwt.getClaims().get(AccessTokenClaims.EVIDENCE_ID) instanceof String id && !id.isBlank()
+                && jwt.getClaims().get(AccessTokenClaims.EVIDENCE_EXP) instanceof Long deadline
+                && deadline > clock.instant().getEpochSecond() && deadline <= Instant.MAX.getEpochSecond()
+                && !RealmClients.isClient(jwt.getSubject());
     }
 
     private static String actor(Jwt jwt) {

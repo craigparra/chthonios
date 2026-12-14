@@ -71,7 +71,8 @@ public class ResourceEvent extends AbstractClient {
         if (details != null) {
             // A limit restricts later lookups. Resolved memberships never travel with the event.
             var grants = new AuthenticationDetails(details.realm(), details.subject(), details.audience(),
-                    details.scopes(), details.groupLimit(), List.of(), details.expires());
+                    details.scopes(), details.groupLimit(), List.of(), details.expires(),
+                    details.evidenceId(), details.evidenceExp());
             remoteExchange.setHeader(IAM_AUTH_DETAILS, objectMapper.writeValueAsString(grants));
             remoteExchange.setHeader(IAM_AUTH_SUBJECT, grants.name());
         } else if (subject != null) {
