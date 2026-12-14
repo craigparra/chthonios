@@ -52,6 +52,17 @@ class IacTokenTest extends AbstractIacServiceTest {
     }
 
     @Test
+    void browserCookieCannotOverrideAnExplicitBasicFailure() throws Exception {
+        var reply = mvc.perform(get("/kinds/Namespace").accept("text/html")
+                        .cookie(new jakarta.servlet.http.Cookie("iac-iac", "default." + "x".repeat(43)))
+                        .header("Authorization", Iam.basic("bob", "incorrect")))
+                .andExpect(status().isUnauthorized()).andReturn().getResponse();
+        assertTrue(reply.getHeaders("WWW-Authenticate").stream().anyMatch(value -> value.startsWith("Basic ")));
+        assertTrue(reply.getHeaders("Location").isEmpty());
+        assertTrue(reply.getHeaders("Set-Cookie").isEmpty());
+    }
+
+    @Test
     void aTokenForIamIsRefused() throws Exception {
         String token = token("bob", "bobspassword", iamAudience);
         mvc.perform(get("/kinds/Namespace").header("Authorization", Iam.bearer(token)))

@@ -57,7 +57,7 @@ public class ResourceApi extends AbstractResourceApi {
         return formatResponseContent(request, response, result);
     }
 
-    @GetMapping(value = "/namespaces/{namespace}/{kind}/{name}", produces = {"application/json", "application/yaml", "text/plain"})
+    @GetMapping(value = "/namespaces/{namespace}/{kind}/{name}", produces = {"application/json", "application/yaml", "text/plain", "text/html"})
     @Operation(summary = "Gets a resource by namespace, kind and name",
             description = "Gets a resource by namespace, kind and name")
     @ApiResponses(value = {
@@ -117,7 +117,7 @@ public class ResourceApi extends AbstractResourceApi {
         return formatResponseContent(request, response, this.executeResource(request, response, apiVersion, namespace, kind, name, verb, input, dryRun));
     }
 
-    @GetMapping(value = "/namespaces/{namespace}/{kind}/{name}/-/revisions", produces = {"application/json", "application/yaml", "text/plain"})
+    @GetMapping(value = "/namespaces/{namespace}/{kind}/{name}/-/revisions", produces = {"application/json", "application/yaml", "text/plain", "text/html"})
     @Operation(summary = "Gets resource revisions by namespace, kind and name",
             description = "Gets a resource revisions by namespace, kind and name")
     @ApiResponses(value = {
@@ -235,7 +235,7 @@ public class ResourceApi extends AbstractResourceApi {
     }
 
 
-    @GetMapping(value = "/namespaces/{namespace}/{kind}/{name}/{subkind}", produces = {"application/json", "application/yaml", "text/plain"})
+    @GetMapping(value = "/namespaces/{namespace}/{kind}/{name}/{subkind}", produces = {"application/json", "application/yaml", "text/plain", "text/html"})
     @Operation(summary = "Lists a resources' sub-resources by kind",
             description = "Lists a resources' sub-resources by kind")
     @ApiResponses(value = {
@@ -256,7 +256,7 @@ public class ResourceApi extends AbstractResourceApi {
         return formatResponseContent(request, response, this.listSubResources(request, response, apiVersion, namespace, name, kind, subkind, offset, limit));
     }
 
-    @GetMapping(value = "/namespaces/{namespace}/{kind}/{name}/-/parent", produces = {"application/json", "application/yaml", "text/plain"})
+    @GetMapping(value = "/namespaces/{namespace}/{kind}/{name}/-/parent", produces = {"application/json", "application/yaml", "text/plain", "text/html"})
     @Operation(summary = "Lists parent resource for a given resources",
             description = "Lists parent resource for a given resources")
     @ApiResponses(value = {
@@ -321,7 +321,7 @@ public class ResourceApi extends AbstractResourceApi {
     // Operations for resource collections: listing and deleting
     // =========
 
-    @GetMapping(value = "/namespaces/{namespace}/{kind}", produces = {"application/json", "application/yaml", "text/plain"})
+    @GetMapping(value = "/namespaces/{namespace}/{kind}", produces = {"application/json", "application/yaml", "text/plain", "text/html"})
     @Operation(summary = "Lists namespaced resources by kind",
             description = "Lists namespaced resources by kind")
     @ApiResponses(value = {
@@ -343,7 +343,7 @@ public class ResourceApi extends AbstractResourceApi {
         return formatResponseContent(request, response, this.listResources(request, response, apiVersion, namespace, kind, offset, limit));
     }
 
-    @GetMapping(value = "/namespaces/{namespace}/-/resources", produces = {"application/json", "application/yaml", "text/plain"})
+    @GetMapping(value = "/namespaces/{namespace}/-/resources", produces = {"application/json", "application/yaml", "text/plain", "text/html"})
     @Operation(summary = "Lists all resources within the namespace provided",
             description = "Lists all resources within the namespace provided")
     @ApiResponses(value = {
@@ -360,7 +360,7 @@ public class ResourceApi extends AbstractResourceApi {
         return formatResponseContent(request, response, this.listNamespaceResources(request, response, namespace, offset, limit));
     }
 
-    @GetMapping(value = "/kinds/{kind}", produces = {"application/json", "application/yaml", "text/plain"})
+    @GetMapping(value = "/kinds/{kind}", produces = {"application/json", "application/yaml", "text/plain", "text/html"})
     @Operation(summary = "Lists kindred resources across all namespaces",
             description = "Lists kindred resources across all namespaces")
     @ApiResponses(value = {
@@ -381,7 +381,7 @@ public class ResourceApi extends AbstractResourceApi {
         return formatResponseContent(request, response, this.listKindredResources(request, response, apiVersion, kind, offset, limit));
     }
 
-    @GetMapping(value = "/kinds/{kind}/{name}", produces = {"application/json", "application/yaml", "text/plain"})
+    @GetMapping(value = "/kinds/{kind}/{name}", produces = {"application/json", "application/yaml", "text/plain", "text/html"})
     @Operation(summary = "Lists kindred resources across all namespaces with the name provided",
             description = "Lists kindred resources across all namespaces with the name provided")
     @ApiResponses(value = {
@@ -443,7 +443,7 @@ public class ResourceApi extends AbstractResourceApi {
     // Operation for exposing JSON schemas from ResourcerSchemas
     // =========
 
-    @GetMapping(value = "/json-schemas/{name}", produces = {"application/json", "application/yaml", "text/plain"})
+    @GetMapping(value = "/json-schemas/{name}", produces = {"application/json", "application/yaml", "text/plain", "text/html"})
     @Operation(summary = "Gets a JSON schema by name (from a resource schema)",
             description = "Gets a JSON schema by name (from a resource schema)")
     @ApiResponses(value = {

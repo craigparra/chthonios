@@ -6,7 +6,10 @@ import org.chthonios.core.auth.ServiceChains;
 import org.chthonios.core.auth.ServiceToken;
 import org.chthonios.core.auth.TokenChecker;
 import org.chthonios.core.auth.TrustedRealms;
+import org.chthonios.core.sdk.BrowserIam;
 import org.chthonios.core.sdk.Iam;
+import org.chthonios.iac.api.BrowserNavigation;
+import org.springframework.web.servlet.handler.MappedInterceptor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -14,6 +17,7 @@ import org.springframework.core.annotation.Order;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.web.SecurityFilterChain;
 
+import java.time.Clock;
 import java.util.List;
 import java.util.Set;
 
@@ -44,6 +48,21 @@ public class IacSecurity {
     @Bean
     TrustedRealms iacRealms(@Value(IAM_BASE_URL) String baseUrl, @Value(IAC_REALMS) List<String> names) {
         return new TrustedRealms(baseUrl, names);
+    }
+
+    @Bean
+    BrowserIam iacBrowserIam(Iam iam) {
+        return new BrowserIam(iam, clientId, clientSecret);
+    }
+
+    @Bean
+    Clock iacBrowserClock() {
+        return Clock.systemUTC();
+    }
+
+    @Bean
+    MappedInterceptor iacBrowserReads(BrowserNavigation navigation) {
+        return new MappedInterceptor(null, navigation);
     }
 
     @Bean

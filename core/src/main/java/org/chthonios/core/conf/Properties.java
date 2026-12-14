@@ -140,6 +140,7 @@ public class Properties {
     public static final String IAC_BASE_URL = "${chthonios.service.iac.base-url:}";
 
     public static final String IAC_BASIC_AUTH = "${chthonios.service.iac.basic-auth:false}";
+    public static final String IAC_INTERACTIVE_AUTH = "${chthonios.service.iac.interactive-auth:true}";
     public static final String IAC_CLIENT_ID = "${chthonios.service.iac.client.id:}";
     public static final String IAC_CLIENT_SECRET = "${chthonios.service.iac.client.secret:}";
     public static final String IAC_DATASTORE_ITERATIONS = "${chthonios.service.datastore.namespace.iterations.iac:1}";

@@ -196,6 +196,14 @@ class ServiceChainsTest {
     }
 
     @Test
+    void htmlAcceptDoesNotChangeExplicitAuthenticationErrors() throws Exception {
+        var reply = send("/enabled/open", AUTHORIZATION, "Bearer wrong", "Accept", "text/html",
+                "Cookie", "iac-iac=stale");
+        refused(reply, 401, "Bearer", BASIC_CHALLENGE);
+        assertTrue(reply.headers().firstValue("Location").isEmpty());
+    }
+
+    @Test
     void aWrongAudienceIsForbiddenWithoutABasicChallenge() throws Exception {
         refused(send("/enabled/open", IAM_TOKEN, "pat-other"), 403, "Bearer");
         refused(send("/enabled/open", AUTHORIZATION, basicHeader("wrong-target")), 403, "Bearer");

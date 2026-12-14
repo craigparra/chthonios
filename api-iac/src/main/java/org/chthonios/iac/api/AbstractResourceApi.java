@@ -40,6 +40,16 @@ import static org.chthonios.core.conf.Properties.IAC_BASIC_AUTH;
 public class AbstractResourceApi extends AbstractApi {
 
     @Autowired
+    private BrowserNavigation navigation;
+
+    // Both resource and document reads share this single decision point, before any Basic challenge.
+    @Override
+    protected String getExceptionResponse(HttpServletRequest request, HttpServletResponse response,
+                                          Exception failure) throws Exception {
+        return navigation.onDenial(request, response, failure) ? null : super.getExceptionResponse(request, response, failure);
+    }
+
+    @Autowired
     protected ResourceService resourceService;
 
     @Autowired
