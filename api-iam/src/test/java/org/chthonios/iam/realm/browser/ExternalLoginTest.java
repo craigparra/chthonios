@@ -131,6 +131,28 @@ class ExternalLoginTest {
     @AfterEach void close() { outage = false; browser.close(); }
 
     @Test
+    void deviceLoginReturnsToCodeEntryAndPreservesAdmission() throws Exception {
+        var json = tools.jackson.databind.json.JsonMapper.builder().build();
+        var codes = json.readTree(send(ROOT + "/oauth2/device_authorization",
+                "client_id=chth-cli&resource=" + IAC + "&scope=iac:read").body());
+        String page = ROOT + "/device";
+        assertEquals(page, location(send(start("/device") + "&code=good", null)));
+        String handle = cookies.getCookieStore().getCookies().stream().filter(c -> c.getName().equals("iam-default"))
+                .findFirst().orElseThrow().getValue();
+        var session = sessions.resolve("default", handle, false).orElseThrow();
+        String review = location(send(page, csrf(send(page, null)) + "&user_code=" + codes.get("user_code").asString()));
+        assertEquals(200, send(page, csrf(send(review, null)) + "&decision=allow").statusCode());
+        var response = send(ROOT + "/oauth2/token", "grant_type=urn:ietf:params:oauth:grant-type:device_code"
+                + "&client_id=chth-cli&device_code=" + codes.get("device_code").asString());
+        assertEquals(200, response.statusCode(), response::body);
+        var tokens = json.readTree(response.body());
+        assertEquals(session.subject(), tokens.get("subject").asString());
+        var claims = SignedJWT.parse(tokens.get("access_token").asString()).getJWTClaimsSet();
+        assertEquals(session.evidenceId(), claims.getStringClaim("evidence_id"));
+        assertEquals(session.evidenceExpiresAt().getEpochSecond(), claims.getLongClaim("evidence_exp"));
+    }
+
+    @Test
     void providerErrorsAreTerminalAndStateIsSingleUse() throws Exception {
         for (String code : List.of("issuer", "nonce", "aud", "expired", "signature", "removed", "cancel")) {
             String callback = start("/login");

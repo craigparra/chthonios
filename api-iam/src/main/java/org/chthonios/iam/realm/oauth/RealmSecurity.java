@@ -33,6 +33,7 @@ import org.springframework.security.oauth2.server.authorization.token.JwtGenerat
 import org.springframework.security.oauth2.server.authorization.web.OAuth2ClientAuthenticationFilter;
 import org.springframework.security.oauth2.server.authorization.web.authentication.OAuth2AuthorizationCodeAuthenticationConverter;
 import org.springframework.security.oauth2.server.authorization.web.authentication.OAuth2ClientCredentialsAuthenticationConverter;
+import org.springframework.security.oauth2.server.authorization.web.authentication.OAuth2DeviceCodeAuthenticationConverter;
 import org.springframework.security.oauth2.server.authorization.web.authentication.OAuth2RefreshTokenAuthenticationConverter;
 import org.springframework.security.oauth2.server.resource.web.BearerTokenResolver;
 import org.springframework.security.oauth2.server.resource.web.DefaultBearerTokenResolver;
@@ -72,6 +73,7 @@ public class RealmSecurity {
      * @param properties the realm settings, for how long an access token lasts
      * @param interactive the public clients in each realm
      * @param codes single-use authorization codes
+     * @param devices explicit browser device approvals
      * @param issued interactive token signer
      * @param families rotating refresh credentials
      * @param clock time source for exclusive membership deadlines
@@ -83,7 +85,8 @@ public class RealmSecurity {
     SecurityFilterChain realmSecurityFilterChain(HttpSecurity http, Realms realms, RealmKeys keys,
                                                  AccessService access, TargetPolicy targets, PatService pats,
                                                  RealmProperties properties, InteractiveClients interactive,
-                                                 CodeGrant codes, InteractiveTokens issued, RefreshFamilies families,
+                                                 CodeGrant codes, DeviceGrant devices, InteractiveTokens issued,
+                                                 RefreshFamilies families,
                                                  @Qualifier("iamBrowserClock") Clock clock,
                                                  @Value(IAM_API_PATH) String apiPath) {
         String root = root(apiPath);
@@ -94,12 +97,14 @@ public class RealmSecurity {
         PathPatternRequestMatcher introspect = realm.matcher(HttpMethod.POST,
                 settings.getTokenIntrospectionEndpoint());
         PathPatternRequestMatcher revoke = realm.matcher(HttpMethod.POST, settings.getTokenRevocationEndpoint());
+        var device = realm.matcher(HttpMethod.POST, settings.getDeviceAuthorizationEndpoint());
         var start = realm.matcher(HttpMethod.POST, "/browser/start");
         var complete = realm.matcher(HttpMethod.POST, "/browser/complete");
         var resolve = realm.matcher(HttpMethod.POST, "/browser/resolve");
         RequestMatcher backChannel = new OrRequestMatcher(start, complete, resolve);
         RequestMatcher forClients = new OrRequestMatcher(token, introspect, revoke, backChannel);
-        List<PathPatternRequestMatcher> endpoints = new ArrayList<>(List.of(token, introspect, revoke, start, complete, resolve,
+        List<PathPatternRequestMatcher> endpoints = new ArrayList<>(List.of(
+                token, introspect, revoke, device, start, complete, resolve,
                 realm.matcher(HttpMethod.GET, settings.getJwkSetEndpoint()),
                 realm.matcher(HttpMethod.GET, "/.well-known/openid-configuration"),
                 realm.matcher(HttpMethod.GET, settings.getOidcUserInfoEndpoint()),
@@ -131,6 +136,7 @@ public class RealmSecurity {
         http.getSharedObject(AuthenticationManagerBuilder.class).parentAuthenticationManager(null);
         http.securityMatcher(root + "/**")
                 .addFilterAfter(new RealmContextFilter(realms, endpoints, settings), HeaderWriterFilter.class)
+                .addFilterAfter(new DeviceExchange.Begin(device, devices), CsrfFilter.class)
                 .addFilterAfter(machine, CsrfFilter.class)
                 // Spring's authorization server turns this back on when it is disabled, and it would then answer a
                 // change sent without a token before anything could ask for one.
@@ -153,10 +159,12 @@ public class RealmSecurity {
                                 .accessTokenRequestConverters(all -> replace(all,
                                         new OAuth2ClientCredentialsAuthenticationConverter(),
                                         new OAuth2AuthorizationCodeAuthenticationConverter(),
+                                        new OAuth2DeviceCodeAuthenticationConverter(),
                                         new OAuth2RefreshTokenAuthenticationConverter(), new ActForUser.Converter()))
                                 .authenticationProviders(all -> replace(all,
                                         new ClientCredentialsProvider(access, authorizations, tokens,
                                                 properties.accessTokenTtl()),
+                                        new DeviceExchange(devices, issued, families),
                                         new CodeExchange(codes, issued, families), new RefreshGrant(families, issued),
                                         new ActForUser.Provider(access, clients, tokens)))
                                 .errorResponseHandler(OAuthErrors::write))

@@ -20,6 +20,7 @@ import static org.springframework.http.HttpMethod.PUT;
  */
 enum RealmOperation {
 
+    DEVICE_AUTHORIZE("device.authorize", POST, "/oauth2/device_authorization", FORM),
     TOKEN("token", POST, "/oauth2/token", FORM),
     INTROSPECT("introspect", POST, "/oauth2/introspect", FORM),
     REVOKE("revoke", POST, "/oauth2/revoke", FORM),

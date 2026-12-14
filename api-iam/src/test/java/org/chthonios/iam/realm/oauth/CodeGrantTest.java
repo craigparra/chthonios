@@ -92,7 +92,7 @@ class CodeGrantTest {
         var response = send(ROOT + "/.well-known/openid-configuration", null);
         assertEquals(200, response.statusCode());
         var scopes = json.readTree(response.body()).path("scopes_supported");
-        assertEquals(List.of("custom:report", "iac:read", "iac:write", "openid"),
+        assertEquals(List.of("custom:report", "iac:read", "iac:write", "iam:tokens", "openid"),
                 scopes.valueStream().map(value -> value.asString()).toList());
     }
 

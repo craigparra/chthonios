@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 
 /**
  * Cuts Spring's discovery document down to what a realm offers.
@@ -38,27 +39,35 @@ final class Discovery {
      */
     static void describe(OidcProviderConfiguration.Builder document, InteractiveClients clients) {
         document.claims(claims -> {
-            // Device-only registrations do not provide scopes through authorization code.
-            var scopes = clients.scopes(RealmContext.current().name(), AuthorizationGrantType.AUTHORIZATION_CODE);
+            String realm = RealmContext.current().name();
+            var scopes = new TreeSet<>(clients.scopes(realm, AuthorizationGrantType.AUTHORIZATION_CODE));
             boolean code = !scopes.isEmpty();
-            boolean refresh = !clients.scopes(RealmContext.current().name(), AuthorizationGrantType.REFRESH_TOKEN).isEmpty();
+            var device = clients.scopes(realm, AuthorizationGrantType.DEVICE_CODE);
+            boolean refresh = !clients.scopes(realm, AuthorizationGrantType.REFRESH_TOKEN).isEmpty();
             var grants = new ArrayList<>(List.of(AuthorizationGrantType.CLIENT_CREDENTIALS.getValue(),
                     AuthorizationGrantType.TOKEN_EXCHANGE.getValue()));
             if (code) {
                 grants.add(AuthorizationGrantType.AUTHORIZATION_CODE.getValue());
+            }
+            if (!device.isEmpty()) {
+                grants.add(AuthorizationGrantType.DEVICE_CODE.getValue());
+                scopes.addAll(device);
+                claims.put("device_authorization_endpoint", RealmContext.current().issuer() + "/oauth2/device_authorization");
             }
             if (refresh) {
                 grants.add(AuthorizationGrantType.REFRESH_TOKEN.getValue());
             }
             var publicMethods = List.of("client_secret_basic", "client_secret_post", "none");
             claims.keySet().removeAll(NOT_OFFERED);
+            if (!scopes.isEmpty()) {
+                claims.put(OidcProviderMetadataClaimNames.SCOPES_SUPPORTED, List.copyOf(scopes));
+            }
             if (code) {
-                claims.put(OidcProviderMetadataClaimNames.SCOPES_SUPPORTED, scopes);
                 claims.put(OidcProviderMetadataClaimNames.CODE_CHALLENGE_METHODS_SUPPORTED, List.of("S256"));
             }
             claims.putAll(Map.of(
                     OidcProviderMetadataClaimNames.TOKEN_ENDPOINT_AUTH_METHODS_SUPPORTED,
-                    code || refresh ? publicMethods : CLIENT_AUTHENTICATION,
+                    !scopes.isEmpty() || refresh ? publicMethods : CLIENT_AUTHENTICATION,
                     OidcProviderMetadataClaimNames.INTROSPECTION_ENDPOINT_AUTH_METHODS_SUPPORTED, CLIENT_AUTHENTICATION,
                     OidcProviderMetadataClaimNames.REVOCATION_ENDPOINT_AUTH_METHODS_SUPPORTED,
                     refresh ? publicMethods : CLIENT_AUTHENTICATION,

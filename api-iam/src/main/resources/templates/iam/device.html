@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{iam/login :: head('Connect a device')}"></head>
+<body>
+<main>
+    <header th:replace="~{iam/login :: brand}"></header>
+    <section th:if="${decision == null and code == null}">
+        <h1>Connect a device</h1>
+        <p>Signed in as <strong th:text="${subject}"></strong>.</p>
+        <form method="post" th:action="${root + '/device'}">
+            <label for="user_code">Enter the code shown on your device</label>
+            <input id="user_code" name="user_code" autocomplete="off" spellcheck="false" maxlength="16" required>
+            <button>Review request</button>
+        </form>
+    </section>
+    <section th:if="${code != null}">
+        <h1>Approve device access</h1>
+        <p>Only approve if you started this request and your device shows <strong th:text="${code}"></strong>.</p>
+        <p><strong th:text="${client}"></strong> requests access to <strong th:text="${resource}"></strong>
+            as <strong th:text="${subject}"></strong> with these permissions, limited by your account.</p>
+        <ul><li th:each="scope : ${scopes}" th:text="${scope}"></li></ul>
+        <p th:if="${remember}">This device requested an extended sign-in.</p>
+        <form method="post" th:action="${root + '/device'}">
+            <button name="decision" value="allow">Allow access</button>
+            <button class="secondary" name="decision" value="deny">Deny access</button>
+        </form>
+    </section>
+    <section th:if="${decision != null}">
+        <h1 th:text="${decision == 'allow' ? 'Device approved' : 'Device denied'}"></h1>
+        <p>You can close this tab and return to your device.</p>
+    </section>
+</main>
+</body>
+</html>

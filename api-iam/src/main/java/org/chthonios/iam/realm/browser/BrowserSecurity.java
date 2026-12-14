@@ -49,6 +49,7 @@ class BrowserSecurity {
         pages = List.of(realm.matcher(HttpMethod.GET, "/login"), realm.matcher(HttpMethod.POST, "/login"),
                 realm.matcher(HttpMethod.GET, "/providers/{registration}"), realm.matcher(HttpMethod.GET, "/callback/{registration}"),
                 realm.matcher(HttpMethod.GET, "/oauth2/authorize"), realm.matcher(HttpMethod.POST, "/consent"),
+                realm.matcher(HttpMethod.GET, "/device"), realm.matcher(HttpMethod.POST, "/device"),
                 realm.matcher(HttpMethod.POST, "/logout"), realm.matcher(HttpMethod.GET, "/signed-out"),
                 realm.matcher(HttpMethod.GET, "/assets/login.css"), realm.matcher(HttpMethod.GET, "/assets/tentacles.jpeg"));
     }

@@ -10,9 +10,12 @@ import org.chthonios.core.sdk.Iam;
 import org.chthonios.core.sdk.Iam.Reply;
 import org.chthonios.iam.conf.SwitchableSource;
 import org.chthonios.iam.realm.Realm;
+import org.chthonios.iam.realm.RealmContext;
+import org.chthonios.iam.realm.browser.SessionStore;
 import org.chthonios.iam.realm.key.RealmKeys;
 import org.chthonios.iam.realm.oauth.CapturedLog;
 import org.chthonios.iam.realm.oauth.CodeGrant.ApprovedGrant;
+import org.chthonios.iam.realm.oauth.DeviceGrant;
 import org.chthonios.iam.realm.oauth.RefreshFamilies;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -29,6 +32,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.oauth2.server.authorization.context.AuthorizationServerContextHolder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.test.annotation.DirtiesContext;
@@ -80,10 +84,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ContractTest {
 
     private static final Set<String> VARYING = Set.of("access_token", "token", "id", "iat", "nbf", "exp", "jti",
-            "secret", "refresh_token", "authorization_url", "state");
+            "device_code", "user_code", "secret", "refresh_token", "authorization_url", "state");
     private static final List<String> TABLES = List.of("realm_users", "realm_groups", "realm_group_members",
             "realm_grants", "realm_grant_scopes", "realm_clients", "realm_client_access", "tokens", "token_audience",
-            "token_roles", "token_scopes", "refresh_families");
+            "token_roles", "token_scopes", "refresh_families", "device_grants");
     private static final String EXCHANGE = "urn:ietf:params:oauth:grant-type:token-exchange";
     private static final String USERNAME = "urn:chthonios:params:oauth:token-type:username";
     private static final String VIEWER = basic("viewer", "viewer-secret");
@@ -129,6 +133,10 @@ class ContractTest {
     @Autowired
     private RefreshFamilies families;
     @Autowired
+    private DeviceGrant devices;
+    @Autowired
+    private SessionStore sessions;
+    @Autowired
     private org.chthonios.iam.realm.Realms realms;
     @Autowired
     private RealmKeys keys;
@@ -143,6 +151,19 @@ class ContractTest {
     @Qualifier(JDBC_TEMPLATE_IAM)
     private JdbcTemplate jdbc;
     private RestClient http;
+
+    private String approvedDevice() {
+        String handle = sessions.open("default", "dual", false);
+        AuthorizationServerContextHolder.setContext(new RealmContext(realms.find("default").orElseThrow(), null));
+        try {
+            var codes = devices.begin("chth-cli", "https://compute.example.org", Set.of("iac:read"), false);
+            devices.decide(codes.userCode(), handle, true);
+            return codes.deviceCode();
+        } finally {
+            AuthorizationServerContextHolder.resetContext();
+            sessions.revoke("default", handle, false);
+        }
+    }
 
     private String fresh() {
         return families.start(new ApprovedGrant("default", "dual", "chth-cli", "https://compute.example.org",
@@ -207,7 +228,19 @@ class ContractTest {
         Lazy<String> viewerToken = test -> test.token("default", VIEWER);
         Map<String, Object> signIn = Map.of("grant_type", "client_credentials");
 
+        String device = "POST /oauth2/device_authorization form";
+        Map<String, Object> request = Map.of("client_id", "chth-cli", "resource", "https://compute.example.org",
+                "scope", "iac:read");
         List<Case> cases = new ArrayList<>(List.of(
+                as(null, "device authorization", 200, "device.authorize", device, request),
+                as(BOB, "no credentials accepted", 400, "device.authorize", device, request),
+                as(null, "approved device", 200, "token", TOKEN, Map.of("client_id", "chth-cli",
+                        "grant_type", "urn:ietf:params:oauth:grant-type:device_code",
+                        "device_code", (Lazy<String>) ContractTest::approvedDevice)),
+                as(null, "pending device", 400, "token", TOKEN, Map.of("client_id", "chth-cli",
+                        "grant_type", "urn:ietf:params:oauth:grant-type:device_code",
+                        "device_code", (Lazy<String>) test -> test.done(test.overHttp("default", device, null, request))
+                        .body().get("device_code").asString())),
                 as(basic("iac", "iac-secret"), "registered machine", 200, "browser.start", "POST /browser/start json",
                         Map.of("app", "compute", "path", "/iac/documents/dev/readme", "binding", "a".repeat(43))),
                 as(VIEWER, "unmapped machine", 403, "browser.start", "POST /browser/start json",
@@ -468,6 +501,7 @@ class ContractTest {
 
     @Test
     void everyOperationHasACase() {
+        assertFalse(Arrays.stream(RealmOperation.values()).anyMatch(op -> op.path.equals("/device")));
         assertEquals(Arrays.stream(RealmOperation.values()).map(operation -> operation.operation)
                 .collect(Collectors.toSet()), cases().stream().map(Case::operation).collect(Collectors.toSet()));
     }

@@ -21,6 +21,7 @@ import java.util.Map;
 import java.util.Set;
 
 import static org.springframework.security.oauth2.core.AuthorizationGrantType.AUTHORIZATION_CODE;
+import static org.springframework.security.oauth2.core.AuthorizationGrantType.DEVICE_CODE;
 import static org.springframework.security.oauth2.core.AuthorizationGrantType.REFRESH_TOKEN;
 
 /** Exchanges a public client's single-use authorization code using PKCE. */
@@ -83,6 +84,7 @@ final class CodeExchange implements AuthenticationProvider {
 
     static final class Client implements AuthenticationConverter, AuthenticationProvider {
         private static final Set<String> FIELDS = Set.of("grant_type", "client_id", "redirect_uri", "code", "code_verifier");
+        private static final Set<String> DEVICE_FIELDS = Set.of("grant_type", "client_id", "device_code");
         private static final Set<String> REFRESH_FIELDS = Set.of("grant_type", "client_id", "refresh_token",
                 "resource", "scope");
         private static final Set<String> REVOCATION_FIELDS = Set.of("client_id", "token", "token_type_hint");
@@ -104,11 +106,13 @@ final class CodeExchange implements AuthenticationProvider {
             String grant = request.getParameter("grant_type");
             boolean code = endpoint.matches(request) && AUTHORIZATION_CODE.getValue().equals(grant);
             boolean refresh = endpoint.matches(request) && REFRESH_TOKEN.getValue().equals(grant);
-            if (!code && !refresh && !revoke.matches(request)) {
+            boolean device = endpoint.matches(request) && DEVICE_CODE.getValue().equals(grant);
+            if (!code && !device && !refresh && !revoke.matches(request)) {
                 return null;
             }
             var fields = request.getParameterMap().keySet();
             boolean valid = code ? FIELDS.equals(fields)
+                    : device ? DEVICE_FIELDS.equals(fields)
                     : refresh ? REFRESH_FIELDS.containsAll(fields) && fields.contains("refresh_token")
                     : REVOCATION_FIELDS.containsAll(fields) && fields.contains("token");
             if (request.getQueryString() != null || !valid || !fields.contains("client_id")
@@ -116,7 +120,7 @@ final class CodeExchange implements AuthenticationProvider {
                     || values[0].isBlank())) {
                 throw OAuthErrors.refused(OAuth2ErrorCodes.INVALID_REQUEST);
             }
-            return new PublicId(request.getParameter("client_id"), code ? AUTHORIZATION_CODE : REFRESH_TOKEN);
+            return new PublicId(request.getParameter("client_id"), code ? AUTHORIZATION_CODE : device ? DEVICE_CODE : REFRESH_TOKEN);
         }
 
         @Override

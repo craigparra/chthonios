@@ -59,6 +59,9 @@ class AuthorizationPages {
     }
 
     String resume(String continuation, String handle) {
+        if (DevicePages.CONTINUATION.equals(continuation)) {
+            return "/device";
+        }
         var realm = RealmContext.current();
         String state = attempts.save(new AttemptStore.Attempt(realm.name(), "authorization", continuation,
                 realm.issuer(), null, null, null, null, handle));
@@ -68,6 +71,9 @@ class AuthorizationPages {
     // Another tab can complete its own sign-in before this tab follows the redirect. Keep
     // the browser proof independent of the rotating SSO cookie, and require both on return.
     String resumeExternal(String continuation, String identityId, HttpServletResponse response) {
+        if (DevicePages.CONTINUATION.equals(continuation)) {
+            return "/device";
+        }
         var realm = RealmContext.current();
         String binding = BrowserSecrets.random();
         String state = cookies.correlate(response, new AttemptStore.Attempt(realm.name(), "external-authorization",
