@@ -19,6 +19,7 @@ import org.springframework.stereotype.Component;
 import java.net.URI;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -140,9 +141,10 @@ public final class InteractiveClients {
         return applications.getOrDefault(realm, Set.of()).contains(client);
     }
 
-    boolean offersCode(String realm) {
+    List<String> scopes(String realm, AuthorizationGrantType grant) {
         return registrations.getOrDefault(realm, Map.of()).values().stream()
-                .anyMatch(client -> client.getAuthorizationGrantTypes().contains(AUTHORIZATION_CODE));
+                .filter(client -> client.getAuthorizationGrantTypes().contains(grant))
+                .flatMap(client -> client.getScopes().stream()).distinct().sorted().toList();
     }
 
     private static void register(Realm realm, Map<String, RegisteredClient> clients, InteractiveClient client,

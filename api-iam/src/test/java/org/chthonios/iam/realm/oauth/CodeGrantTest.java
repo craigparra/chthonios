@@ -50,7 +50,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
         "chthonios.service.iam.realms.default.interactive.clients[1].grants=authorization_code",
         "chthonios.service.iam.realms.default.interactive.clients[1].redirect-uris=https://reader.test/login",
         "chthonios.service.iam.realms.default.interactive.clients[1].resources=" + IAC,
-        "chthonios.service.iam.realms.default.interactive.clients[1].scopes=iac:read,iac:write,openid"
+        "chthonios.service.iam.realms.default.interactive.clients[1].scopes=iac:read,iac:write,openid,custom:report"
 })
 @ActiveProfiles({PROFILE_IN_MEMORY, "realms"})
 @DirtiesContext
@@ -85,6 +85,15 @@ class CodeGrantTest {
     void close() {
         browser.close();
         jdbc.update("delete from browser_consents");
+    }
+
+    @Test
+    void discoveryIncludesAdditionalCodeClientScopesOnce() throws Exception {
+        var response = send(ROOT + "/.well-known/openid-configuration", null);
+        assertEquals(200, response.statusCode());
+        var scopes = json.readTree(response.body()).path("scopes_supported");
+        assertEquals(List.of("custom:report", "iac:read", "iac:write", "openid"),
+                scopes.valueStream().map(value -> value.asString()).toList());
     }
 
     @Test

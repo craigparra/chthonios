@@ -206,12 +206,15 @@ class TokenEndpointTest {
         // The authorization endpoint and response types are there because OpenID Connect requires them.
         assertEquals(Set.of("issuer", "authorization_endpoint", "response_types_supported", "subject_types_supported",
                 "id_token_signing_alg_values_supported", "token_endpoint", "token_endpoint_auth_methods_supported",
-                "code_challenge_methods_supported", "jwks_uri", "grant_types_supported", "revocation_endpoint",
+                "scopes_supported", "code_challenge_methods_supported", "jwks_uri", "grant_types_supported", "revocation_endpoint",
                 "revocation_endpoint_auth_methods_supported", "introspection_endpoint",
                 "introspection_endpoint_auth_methods_supported", "userinfo_endpoint"), found.keySet());
         assertEquals(ISSUER + "/userinfo", found.get("userinfo_endpoint"));
         List<String> methods = List.of("client_secret_basic", "client_secret_post");
         assertEquals(List.of("S256"), found.get("code_challenge_methods_supported"));
+        assertEquals(List.of("iac:read", "iac:write", "openid"), found.get("scopes_supported"));
+        assertFalse(calls.fetch("/realms/closed/.well-known/openid-configuration").body()
+                .containsKey("scopes_supported"));
         assertEquals(List.of("client_secret_basic", "client_secret_post", "none"),
                 found.get("token_endpoint_auth_methods_supported"));
         assertEquals(methods, found.get("revocation_endpoint_auth_methods_supported"));

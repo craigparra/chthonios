@@ -37,9 +37,12 @@ final class Discovery {
      */
     static void describe(OidcProviderConfiguration.Builder document, InteractiveClients clients) {
         document.claims(claims -> {
-            boolean code = clients.offersCode(RealmContext.current().name());
+            // Device-only registrations do not provide scopes through authorization code.
+            var scopes = clients.scopes(RealmContext.current().name(), AuthorizationGrantType.AUTHORIZATION_CODE);
+            boolean code = !scopes.isEmpty();
             claims.keySet().removeAll(NOT_OFFERED);
             if (code) {
+                claims.put(OidcProviderMetadataClaimNames.SCOPES_SUPPORTED, scopes);
                 claims.put(OidcProviderMetadataClaimNames.CODE_CHALLENGE_METHODS_SUPPORTED, List.of("S256"));
             }
             claims.putAll(Map.of(
