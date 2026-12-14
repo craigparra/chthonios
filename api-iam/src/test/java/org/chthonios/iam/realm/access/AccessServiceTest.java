@@ -3,6 +3,7 @@ package org.chthonios.iam.realm.access;
 import com.github.benmanes.caffeine.cache.Ticker;
 import org.chthonios.iam.realm.PasswordForToken;
 import org.chthonios.iam.realm.Realm;
+import org.chthonios.iam.realm.ShippedGrants;
 import org.chthonios.iam.realm.user.GroupService;
 import org.chthonios.iam.realm.user.RealmUser;
 import org.chthonios.iam.realm.user.UserChain;
@@ -31,7 +32,19 @@ class AccessServiceTest {
             new Grant("bob", null, IAC, Set.of("iac:read", "iac:write")),
             new Grant("bob", null, "reports", Set.of())));
     private final AccessService service = new AccessService(new GroupService(Duration.ofMinutes(5), 1000,
-            Ticker.systemTicker()));
+            Ticker.systemTicker()), new TargetPolicy(new ShippedGrants(IAM, IAC), Set.of("compute")));
+
+    @Test
+    void aStoredScopeCannotIntroduceASecondScopeWhenSerialized() {
+        grants.add(new Grant("bob", null, "reports", Set.of("reports:read iac:write")));
+        assertInvalid("invalid_scope", () -> service.forUser(realm(), "bob", Set.of(), Set.of("reports")));
+    }
+
+    @Test
+    void aStaleMachineRegistrationCannotSupplyAnIacScope() {
+        RealmClient client = new RealmClient("app", "{noop}x", Set.of("retired"), Set.of("iac:write"), false);
+        assertInvalid("invalid_scope", () -> service.forClient(client, Set.of(), Set.of()));
+    }
 
     @Test
     void givesEverythingGrantedWhenNothingIsAskedFor() {
@@ -66,14 +79,14 @@ class AccessServiceTest {
     }
 
     @Test
-    void aScopeGrantedUnderTwoAudiencesStaysWhileEitherStays() {
-        grants.add(new Grant("bob", null, "other", Set.of("iac:read")));
+    void distinctIacAudiencesNeedSelection() {
+        grants.add(new Grant("bob", null, "compute", Set.of("iac:read")));
 
-        Access access = service.forUser(realm(), "bob", Set.of("iac:read"), Set.of("other"));
-
-        assertEquals(Set.of("other"), access.audiences());
-        assertEquals(Set.of("iac:read"), access.scopes());
-        assertEquals(Set.of(IAC, "other"), service.forUser(realm(), "bob", Set.of("iac:read"), Set.of()).audiences());
+        assertInvalid("invalid_target", () -> service.forUser(realm(), "bob", Set.of(), Set.of()));
+        assertInvalid("invalid_target", () -> service.forUser(realm(), "bob", Set.of("iac:write"),
+                Set.of(IAC, "compute")));
+        assertEquals(new Access(Set.of("compute"), Set.of("iac:read")),
+                service.forUser(realm(), "bob", Set.of(), Set.of("compute")));
     }
 
     @Test
@@ -145,7 +158,7 @@ class AccessServiceTest {
 
     @Test
     void aClientCapsWhatAUserGetsThroughIt() {
-        RealmClient client = new RealmClient("c", "{noop}x", Set.of(IAC, "reports"), Set.of("iac:read", "iam:tokens"),
+        RealmClient client = new RealmClient("c", "{noop}x", Set.of(IAC, "reports"), Set.of("iac:read"),
                 false);
 
         Access all = service.forUserThrough(realm(), "bob", client, Set.of(), Set.of());

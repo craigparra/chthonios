@@ -3,8 +3,6 @@ package org.chthonios.iam.realm.access;
 import org.chthonios.iam.realm.Realm;
 import org.chthonios.iam.realm.user.GroupService;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
-import org.springframework.security.oauth2.core.OAuth2Error;
-import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -14,6 +12,9 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
+import static org.chthonios.iam.realm.web.OAuthErrors.refused;
+import static org.springframework.security.oauth2.core.OAuth2ErrorCodes.INVALID_SCOPE;
+
 /**
  * Decides the audiences and scopes of a token from what its user, or its client, is granted and what was asked
  * for. Scopes belong to the audience that grants them, so dropping an audience drops the scopes only it gave.
@@ -22,14 +23,15 @@ import java.util.Set;
  */
 public class AccessService {
 
-    private static final String INVALID_TARGET = "invalid_target";
-
     private final GroupService groups;
+    private final TargetPolicy targets;
 
     /**
-     * @param groups where a user's groups come from
+     * @param groups  where a user's groups come from
+     * @param targets the audience and scope policy
      */
-    public AccessService(GroupService groups) {
+    public AccessService(GroupService groups, TargetPolicy targets) {
+        this.targets = targets;
         this.groups = groups;
     }
 
@@ -77,11 +79,11 @@ public class AccessService {
      * @param scopes    the scopes asked for; empty means everything granted
      * @param audiences the audiences asked for; empty means everything granted
      * @return the audiences and scopes for the token
-     * @throws OAuth2AuthenticationException {@code invalid_target} when audiences were asked for and none is
-     *                                       granted, otherwise {@code invalid_scope} when nothing is left
+     * @throws OAuth2AuthenticationException {@code invalid_target} for conflicting or ungranted targets,
+     *                                       {@code invalid_scope} for invalid grants or no matching scopes
      */
     public Access forUser(Realm realm, String username, Set<String> scopes, Set<String> audiences) {
-        return apply(byAudience(granted(realm, username)), scopes, audiences);
+        return targets.select(byAudience(granted(realm, username)), audiences, scopes);
     }
 
     /**
@@ -99,20 +101,18 @@ public class AccessService {
      */
     public Access forUserThrough(Realm realm, String username, RealmClient client, Set<String> scopes,
                                  Set<String> audiences) {
-        Map<String, Set<String>> capped = new LinkedHashMap<>();
-        byAudience(granted(realm, username)).forEach((audience, granted) -> {
-            if (client.audiences().contains(audience)) {
-                Set<String> kept = new HashSet<>(granted);
-                kept.retainAll(client.scopes());
-                capped.put(audience, kept);
-            }
-        });
-        return apply(capped, scopes, audiences);
+        Map<String, Set<String>> capped = targets.clientGrants(client);
+        Map<String, Set<String>> user = byAudience(granted(realm, username));
+        if (!targets.validGrants(user)) {
+            throw refused(INVALID_SCOPE);
+        }
+        capped.keySet().retainAll(user.keySet());
+        capped.forEach((audience, scopesForClient) -> scopesForClient.retainAll(user.get(audience)));
+        return targets.select(capped, audiences, scopes);
     }
 
     /**
-     * What a client may get for itself: its own audiences and scopes are what it is granted, and a scope is not
-     * tied to one audience.
+     * What a client may get for itself. Its scope ceiling applies to every matching audience.
      *
      * @param client    the client
      * @param scopes    the scopes asked for; empty means all of the client's
@@ -121,9 +121,7 @@ public class AccessService {
      * @throws OAuth2AuthenticationException as for {@link #forUser}
      */
     public Access forClient(RealmClient client, Set<String> scopes, Set<String> audiences) {
-        Map<String, Set<String>> own = new LinkedHashMap<>();
-        client.audiences().forEach(audience -> own.put(audience, client.scopes()));
-        return apply(own, scopes, audiences);
+        return targets.select(targets.clientGrants(client), audiences, scopes);
     }
 
     /**
@@ -136,12 +134,18 @@ public class AccessService {
      * @param held       the audiences given, each with the scopes given for it
      * @param groupLimit the only groups that count, as for {@link #granted(Realm, String, Set)}
      * @return the audiences the user is still granted, with the scopes still granted for the same audience, or empty
-     *         when no audience is left
+     *         when no audience is left, targets conflict or current grants are invalid
      * @throws org.chthonios.iam.realm.user.SourceUnavailableException when the user's groups cannot be found
      */
     public Optional<Access> stillGranted(Realm realm, String username, Map<String, Set<String>> held,
                                          Set<String> groupLimit) {
+        if (targets.ambiguous(held.keySet())) {
+            return Optional.empty();
+        }
         Map<String, Set<String>> granted = byAudience(granted(realm, username, groupLimit));
+        if (!targets.validGrants(granted)) {
+            return Optional.empty();
+        }
         granted.keySet().retainAll(held.keySet());
         if (granted.isEmpty()) {
             return Optional.empty();
@@ -157,36 +161,5 @@ public class AccessService {
             result.computeIfAbsent(grant.audience(), a -> new HashSet<>()).addAll(grant.scopes());
         }
         return result;
-    }
-
-    private static Access apply(Map<String, Set<String>> granted, Set<String> scopes, Set<String> audiences) {
-        Map<String, Set<String>> left = new LinkedHashMap<>(granted);
-        if (!audiences.isEmpty()) {
-            left.keySet().retainAll(audiences);
-            if (left.isEmpty()) {
-                throw refused(INVALID_TARGET);
-            }
-        }
-        if (!scopes.isEmpty()) {
-            Map<String, Set<String>> asked = new LinkedHashMap<>();
-            left.forEach((audience, given) -> {
-                Set<String> both = new HashSet<>(given);
-                both.retainAll(scopes);
-                if (!both.isEmpty()) {
-                    asked.put(audience, both);
-                }
-            });
-            left = asked;
-        }
-        if (left.isEmpty()) {
-            throw refused(OAuth2ErrorCodes.INVALID_SCOPE);
-        }
-        Set<String> allScopes = new HashSet<>();
-        left.values().forEach(allScopes::addAll);
-        return new Access(left.keySet(), allScopes);
-    }
-
-    private static OAuth2AuthenticationException refused(String code) {
-        return new OAuth2AuthenticationException(new OAuth2Error(code));
     }
 }

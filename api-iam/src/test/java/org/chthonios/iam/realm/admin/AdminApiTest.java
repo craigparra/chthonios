@@ -263,6 +263,14 @@ class AdminApiTest {
     }
 
     @Test
+    void rejectsMisplacedScopes() throws Exception {
+        send("POST", "/grants", Map.of("user", "head", "audience", IAC, "scopes", List.of("iam:admin")))
+                .refused(400, "invalid_request");
+        send("PUT", client("app"), Map.of("audiences", List.of(IAM), "scopes", List.of("iac:read")))
+                .refused(400, "invalid_request");
+    }
+
+    @Test
     void theListOfOperationsIsComplete() {
         Set<String> mapped = mappings.getHandlerMethods().keySet().stream()
                 .flatMap(info -> info.getPatternValues().stream().filter(path -> path.contains(ADMIN))

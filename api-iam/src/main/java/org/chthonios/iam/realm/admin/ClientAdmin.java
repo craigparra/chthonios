@@ -1,6 +1,7 @@
 package org.chthonios.iam.realm.admin;
 
 import org.chthonios.iam.realm.Realm;
+import org.chthonios.iam.realm.access.TargetPolicy;
 import org.chthonios.iam.realm.admin.AdminReplies.AdminClient;
 import org.chthonios.iam.realm.admin.AdminReplies.AdminClientSecret;
 import org.chthonios.iam.realm.admin.AdminReplies.Saved;
@@ -40,12 +41,15 @@ class ClientAdmin {
 
     private final JdbcTemplate jdbc;
     private final AdminChanges changes;
+    private final TargetPolicy targets;
 
     /**
      * @param jdbc    the IAM database
      * @param changes what makes each change
+     * @param targets the audience policy
      */
-    ClientAdmin(@Qualifier(JDBC_TEMPLATE_IAM) JdbcTemplate jdbc, AdminChanges changes) {
+    ClientAdmin(@Qualifier(JDBC_TEMPLATE_IAM) JdbcTemplate jdbc, AdminChanges changes, TargetPolicy targets) {
+        this.targets = targets;
         this.jdbc = jdbc;
         this.changes = changes;
     }
@@ -65,6 +69,9 @@ class ClientAdmin {
         AdminRules.requireClientId(clientId);
         AdminRules.requireAudiences(request.audiences());
         AdminRules.requireScopes(request.scopes());
+        if (!targets.validClient(request.audiences(), request.scopes())) {
+            throw AdminRules.invalid();
+        }
         requireNotInFile(admin.realm(), clientId);
         String realm = admin.realm().name();
         boolean acts = Boolean.TRUE.equals(request.actsForUsers());

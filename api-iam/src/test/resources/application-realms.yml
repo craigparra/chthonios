@@ -3,10 +3,18 @@
 chthonios:
   service:
     iam:
+      applications:
+        compute:
+          public-root: https://compute.example.org/iac
+          audience: https://compute.example.org
+          machine-client: compute
+          realms: [default]
       realms:
         default:
           sources: [file, ldap]
           users:
+            - username: dual
+              password: "{bcrypt}$2a$10$7hVuolZ56ZSJdRPRJEbrxeblduB/K9r/L7r.dl.XvNsKA6Fj/.XD6"   # filepass
             - username: filebob
               password: "{bcrypt}$2a$10$7hVuolZ56ZSJdRPRJEbrxeblduB/K9r/L7r.dl.XvNsKA6Fj/.XD6"   # filepass
             - username: svc-file
@@ -16,6 +24,11 @@ chthonios:
             - name: file-admins
               members: [bob]
           clients:
+            - id: dual-reader
+              secret: "{bcrypt}$2a$10$dgNDlu6gozMo4Q4.yqoW5.XXUkvX0gZnzZpXCPHaa0sGXH5pTxEwq"       # viewer-secret
+              audiences: ["${chthonios.service.iam.audience}", "${chthonios.service.iac.audience:https://service-iac-v1.dev.chthonios.org}", "https://compute.example.org"]
+              scopes: [iac:read, iac:write, iam:tokens]
+              acts-for-users: true
             - id: iac
               secret: "{bcrypt}$2a$10$ANzPFKV8vqgxkQVmRVthKOMneMfUqz3tYXrXh9FdzwSAfiJb8fmX6"       # iac-secret
               audiences: ["${chthonios.service.iam.audience}"]
@@ -26,6 +39,9 @@ chthonios:
               audiences: ["${chthonios.service.iac.audience:https://service-iac-v1.dev.chthonios.org}"]
               scopes: [iac:read]
           grants:
+            - user: dual
+              audience: https://compute.example.org
+              scopes: [iac:read]
             - group: system:authenticated
               audience: ${chthonios.service.iam.audience}
               scopes: [iam:tokens]
@@ -93,7 +109,7 @@ chthonios:
               scopes: [iam:admin, iam:tokens]
             - user: head
               audience: ${chthonios.service.iac.audience:https://service-iac-v1.dev.chthonios.org}
-              scopes: [iam:admin]
+              scopes: [iac:read]
         closed:
           sources: [file]
           algorithm: ES256

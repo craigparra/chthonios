@@ -6,6 +6,7 @@ import org.chthonios.iam.realm.RealmProperties;
 import org.chthonios.iam.realm.ShippedGrants;
 import org.chthonios.iam.realm.access.Access;
 import org.chthonios.iam.realm.access.AccessService;
+import org.chthonios.iam.realm.access.TargetPolicy;
 import org.chthonios.iam.realm.pat.PatStore.Digests;
 import org.chthonios.iam.realm.pat.PatStore.StoredPat;
 import org.chthonios.iam.realm.user.GroupService;
@@ -58,6 +59,7 @@ public class PatService {
     private final PatStore store;
     private final EncryptionService encryption;
     private final AccessService access;
+    private final TargetPolicy targets;
     private final GroupService groups;
     private final ShippedGrants shipped;
     private final Duration defaultTtl;
@@ -68,6 +70,7 @@ public class PatService {
      * @param jdbc       the IAM database
      * @param encryption what digests tokens
      * @param access     the decider of what an owner is granted
+     * @param targets    the audience policy
      * @param groups     the finder of an owner's groups
      * @param shipped    the scopes of PATs that predate scopes
      * @param properties the realm settings, for how long a PAT lasts when its owner does not say
@@ -75,11 +78,13 @@ public class PatService {
      * @param iterations the rounds of the digests
      */
     public PatService(@Qualifier(JDBC_TEMPLATE_IAM) JdbcTemplate jdbc, EncryptionService encryption,
-                      AccessService access, GroupService groups, ShippedGrants shipped, RealmProperties properties,
+                      AccessService access, TargetPolicy targets, GroupService groups, ShippedGrants shipped,
+                      RealmProperties properties,
                       @Value(IAM_DIGEST_SALT) String salt, @Value(IAM_DIGEST_ITERATIONS) int iterations) {
         this.store = new PatStore(jdbc);
         this.encryption = encryption;
         this.access = access;
+        this.targets = targets;
         this.groups = groups;
         this.shipped = shipped;
         this.defaultTtl = properties.accessTokenTtl();
@@ -104,7 +109,8 @@ public class PatService {
      * @return the PAT, with its token
      * @throws OAuth2AuthenticationException {@code invalid_request} when the request makes no sense,
      *                                       {@code access_denied} when it asks for more than the calling token allows,
-     *                                       {@code invalid_token} when the caller no longer exists
+     *                                       {@code invalid_target} for conflicting application audiences,
+     *                                       {@code invalid_token} for a missing or ambiguous caller
      */
     public Pat issue(Caller caller, PatRequest request) {
         Instant now = Instant.now();
@@ -127,6 +133,12 @@ public class PatService {
         }
         if (caller.patExpires() != null && expires > caller.patExpires().toEpochMilli()) {
             throw denied();
+        }
+        if (targets.ambiguous(caller.audiences())) {
+            throw OAuthErrors.refused(OAuth2ErrorCodes.INVALID_TOKEN);
+        }
+        if (targets.ambiguous(Set.copyOf(request.audience()))) {
+            throw OAuthErrors.refused(OAuthErrors.INVALID_TARGET);
         }
         requireWithin(request.audience(), caller.audiences());
 

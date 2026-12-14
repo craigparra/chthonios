@@ -1,6 +1,7 @@
 package org.chthonios.iam.realm.admin;
 
 import org.chthonios.iam.realm.Realm;
+import org.chthonios.iam.realm.access.TargetPolicy;
 import org.chthonios.iam.realm.admin.AdminReplies.AdminGrant;
 import org.chthonios.iam.realm.admin.AdminRequests.GrantRequest;
 import org.chthonios.iam.realm.web.Caller;
@@ -41,12 +42,15 @@ class GrantAdmin {
 
     private final JdbcTemplate jdbc;
     private final AdminChanges changes;
+    private final TargetPolicy targets;
 
     /**
      * @param jdbc    the IAM database
      * @param changes what makes each change
+     * @param targets the audience policy
      */
-    GrantAdmin(@Qualifier(JDBC_TEMPLATE_IAM) JdbcTemplate jdbc, AdminChanges changes) {
+    GrantAdmin(@Qualifier(JDBC_TEMPLATE_IAM) JdbcTemplate jdbc, AdminChanges changes, TargetPolicy targets) {
+        this.targets = targets;
         this.jdbc = jdbc;
         this.changes = changes;
     }
@@ -67,6 +71,9 @@ class GrantAdmin {
         }
         AdminRules.requireAudience(request.audience());
         AdminRules.requireScopes(request.scopes());
+        if (!targets.validGrant(request.audience(), request.scopes())) {
+            throw AdminRules.invalid();
+        }
         String realm = admin.realm().name();
         String kind = forUser ? USER : GROUP;
         String name = forUser ? AdminRules.key(request.user()) : request.group();

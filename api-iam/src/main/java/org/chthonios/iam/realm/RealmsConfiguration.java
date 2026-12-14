@@ -2,6 +2,7 @@ package org.chthonios.iam.realm;
 
 import org.chthonios.iam.realm.access.AccessService;
 import org.chthonios.iam.realm.access.ApplicationCatalog;
+import org.chthonios.iam.realm.access.TargetPolicy;
 import org.chthonios.iam.realm.user.GroupService;
 import org.chthonios.iam.realm.user.UserSourceFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -97,11 +98,25 @@ public class RealmsConfiguration {
     }
 
     /**
+     * @param shipped the original service audiences
+     * @param catalog the registered IAC applications
+     * @param properties the realm settings to validate
+     * @return the audience policy for every realm
+     */
+    @Bean
+    public TargetPolicy targetPolicy(ShippedGrants shipped, ApplicationCatalog catalog, RealmProperties properties) {
+        TargetPolicy targets = new TargetPolicy(shipped, catalog.iacAudiences());
+        RealmFactory.validateTargets(properties, targets);
+        return targets;
+    }
+
+    /**
+     * @param targets the audience policy
      * @param groups the finder of users' groups
      * @return the decider of tokens' audiences and scopes
      */
     @Bean
-    public AccessService accessService(GroupService groups) {
-        return new AccessService(groups);
+    public AccessService accessService(GroupService groups, TargetPolicy targets) {
+        return new AccessService(groups, targets);
     }
 }

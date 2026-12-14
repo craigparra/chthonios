@@ -40,6 +40,14 @@ class ApplicationCatalogTest {
     }
 
     @Test
+    void refusesAnIamGrantOnIac() {
+        String grant = IAM + "realms.default.grants[0]";
+        runner.withPropertyValues("chthonios.service.iac.audience=" + AUDIENCE, grant + ".user=head",
+                        grant + ".audience=" + AUDIENCE, grant + ".scopes=iam:admin")
+                .run(context -> assertRefused(context.getStartupFailure(), IAM + "realms.default.grants"));
+    }
+
+    @Test
     void replicasShareOneRegistration() {
         runner.withPropertyValues(application("compute", "https://compute.example.org/iac", "iac-compute"))
                 .withPropertyValues(application("context", "https://context.example.org/iac", "iac-context"))

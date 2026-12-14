@@ -2,6 +2,7 @@ package org.chthonios.iam.realm;
 
 import org.chthonios.iam.realm.RealmProperties.RealmSettings;
 import org.chthonios.iam.realm.access.RealmStore;
+import org.chthonios.iam.realm.access.TargetPolicy;
 import org.chthonios.iam.realm.user.DbSource;
 import org.chthonios.iam.realm.user.FileSource;
 import org.chthonios.iam.realm.user.UserChain;
@@ -41,6 +42,23 @@ final class RealmFactory {
         this.factories = new LinkedHashMap<>();
         factories.forEach(f -> this.factories.put(f.name(), f));
         this.shipped = shipped;
+    }
+
+    // The application catalog needs the realm names, so this check runs once both have been built.
+    static void validateTargets(RealmProperties properties, TargetPolicy targets) {
+        properties.realms().forEach((name, settings) -> {
+            String property = PREFIX + ".realms." + name;
+            for (var grant : settings.grants()) {
+                if (!targets.validGrant(grant.audience(), grant.scopes())) {
+                    throw new IllegalStateException(property + ".grants: scope assigned to the wrong audience");
+                }
+            }
+            for (var client : settings.clients()) {
+                if (!targets.validClient(client.audiences(), client.scopes())) {
+                    throw new IllegalStateException(property + ".clients: scope without a matching audience");
+                }
+            }
+        });
     }
 
     Realms build(String commonBase, String apiPath) {

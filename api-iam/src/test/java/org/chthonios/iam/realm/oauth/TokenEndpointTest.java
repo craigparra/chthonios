@@ -89,6 +89,21 @@ class TokenEndpointTest {
     }
 
     @Test
+    void passwordAndMachineGrantsRequireOneTargetBeforeApplyingScopes() throws Exception {
+        String compute = "https://compute.example.org";
+        calls.token("default", "dual", "filepass").refused(400, "invalid_target");
+        calls.token("default", "dual", "filepass", "resource", IAC, "resource", compute)
+                .refused(400, "invalid_target");
+        assertEquals("iac:read", claims(calls.token("default", "dual", "filepass", "resource", compute,
+                "resource", compute).token()).get("scope"));
+
+        calls.token("default", "dual-reader", "viewer-secret").refused(400, "invalid_target");
+        String machine = calls.token("default", "dual-reader", "viewer-secret", "resource", compute).token();
+        assertEquals(List.of(compute), audience(machine));
+        assertEquals(Set.of("iac:read", "iac:write"), Set.of(claims(machine).get("scope").toString().split(" ")));
+    }
+
+    @Test
     void aRegisteredClientGetsAToken() throws Exception {
         Reply reply = calls.token("default", "viewer", "viewer-secret");
         Map<String, Object> claims = claims(reply.token());

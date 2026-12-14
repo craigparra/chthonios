@@ -231,6 +231,27 @@ class PatApiTest {
     }
 
     @Test
+    void aPatCannotCombineApplicationsOrInheritWriteFromAnotherTarget() throws Exception {
+        String compute = "https://compute.example.org";
+        String user = calls.token("default", "dual", "filepass", "resource", IAM, "resource", compute).token();
+        issue("default", user, "audience", List.of(compute, IAC)).refused(400, "invalid_target");
+        issue("default", user, "audience", List.of(compute), "scope", List.of("iac:write"))
+                .refused(403, "access_denied");
+        String token = pat("default", user, "audience", List.of(compute));
+        assertEquals(Set.of("iac:read"), scopes(introspect("default", token)));
+        jdbc.update("insert into token_audience (id, url) select id, ? from tokens", IAC);
+        assertEquals(INACTIVE, introspect("default", token));
+    }
+
+    @Test
+    void aStaleDatabaseGrantCannotSupplyApplicationScopes() throws Exception {
+        String token = pat("default", bob(), "audience", List.of(IAC));
+        grantReports("bob", "iac:write");
+        calls.token("default", "bob", "bobspassword").refused(400, "invalid_scope");
+        assertEquals(INACTIVE, introspect("default", token));
+    }
+
+    @Test
     void issuesListsAndRevokes() throws Exception {
         String bob = bob();
         long before = System.currentTimeMillis();

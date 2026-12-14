@@ -83,6 +83,15 @@ class ActForUserTest {
     }
 
     @Test
+    void aClientCannotCombineTheUsersApplicationGrants() throws Exception {
+        String client = basic("dual-reader", "viewer-secret");
+        act("default", client, "dual").refused(400, "invalid_target");
+        String token = act("default", client, "dual", "resource", "https://compute.example.org").token();
+        assertEquals(List.of("https://compute.example.org"), audience(token));
+        assertEquals("iac:read", claims(token).get("scope"));
+    }
+
+    @Test
     void aNamedServiceActsForAUserForTenSeconds() throws Exception {
         Reply reply = act("default", AS_IAC, "BOB");
         Map<String, Object> claims = claims(reply.token());
