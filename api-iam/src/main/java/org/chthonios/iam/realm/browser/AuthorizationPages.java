@@ -65,11 +65,21 @@ class AuthorizationPages {
         return "/oauth2/authorize?resume=" + state;
     }
 
+    // Another tab can complete its own sign-in before this tab follows the redirect. Keep
+    // the browser proof independent of the rotating SSO cookie, and require both on return.
+    String resumeExternal(String continuation, String identityId, HttpServletResponse response) {
+        var realm = RealmContext.current();
+        String binding = BrowserSecrets.random();
+        String state = cookies.correlate(response, new AttemptStore.Attempt(realm.name(), "external-authorization",
+                continuation, realm.issuer(), null, null, null, identityId, binding), binding);
+        return "/oauth2/authorize?resume=" + state;
+    }
+
     @GetMapping("/oauth2/authorize")
     String authorize(HttpServletRequest request, HttpServletResponse response, Model model) {
         var realm = RealmContext.current();
         String handle = cookies.handle(request);
-        Request parameters = parameters(request, handle);
+        Request parameters = parameters(request, response, handle);
         if (parameters == null || !codes.allowed(parameters)) {
             return invalid(response, model);
         }
@@ -99,13 +109,23 @@ class AuthorizationPages {
         return "iam/consent";
     }
 
-    private Request parameters(HttpServletRequest request, String handle) {
+    private Request parameters(HttpServletRequest request, HttpServletResponse response, String handle) {
         var realm = RealmContext.current();
         boolean switching = request.getParameter("switch") != null;
         String field = switching ? "switch" : "resume";
         String purpose = switching ? "switch" : "authorization";
         if (request.getParameter(field) != null && LoginPages.valid(request, field)) {
-            return attempts.consume(request.getParameter(field), handle)
+            String state = request.getParameter(field);
+            var externalResume = switching ? null : cookies.consume(request, response, state);
+            if (externalResume != null) {
+                if (!"external-authorization".equals(externalResume.client())
+                        || !realm.name().equals(externalResume.realm()) || !realm.issuer().equals(externalResume.issuer())
+                        || sessions.identity(realm.name(), handle).filter(i -> i.id().equals(externalResume.localPath())).isEmpty()) {
+                    return null;
+                }
+                return JSON.readValue(externalResume.target(), Request.class);
+            }
+            return attempts.consume(state, handle)
                     .filter(a -> purpose.equals(a.client()) && realm.name().equals(a.realm())
                             && realm.issuer().equals(a.issuer()))
                     .map(a -> JSON.readValue(a.target(), Request.class)).orElse(null);

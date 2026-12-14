@@ -201,18 +201,31 @@ public final class SessionStore {
         return revoke(realm, "id", id, all);
     }
 
+    // A new sign-in can replace both the handle and the evidence version. Match the immutable
+    // identity link, never a local username that could also have signed in through another source.
+    Optional<Identity> identity(String realm, String handle) {
+        if (handle == null) {
+            return Optional.empty();
+        }
+        return jdbc.query("""
+                select i.id, i.provider from browser_sessions s join external_evidence e on s.evidence_id = e.version
+                join external_identities i on i.id = e.identity_id
+                where s.realm = ? and s.handle_digest = ? and s.idle_expires > ?
+                  and i.realm = s.realm and i.subject = s.subject
+                """, (rs, n) -> new Identity(rs.getString(1), rs.getString(2)),
+                realm, BrowserSecrets.digest(handle), clock.millis()).stream().findFirst();
+    }
+
+    record Identity(String id, String provider) {}
+
     // Logout must work without a live upstream connection, even when the directory is down.
     String logout(String realm, String handle, boolean all) {
         if (handle == null) {
             return null;
         }
         return transaction.execute(status -> {
-            var provider = jdbc.query("""
-                    select i.provider from browser_sessions s join external_evidence e on s.evidence_id = e.version
-                    join external_identities i on i.id = e.identity_id
-                    where s.realm = ? and s.handle_digest = ? and s.idle_expires > ? and i.realm = s.realm
-                    """, (rs, n) -> rs.getString(1), realm, BrowserSecrets.digest(handle), clock.millis());
-            return revoke(realm, handle, all) == 0 ? null : provider.stream().findFirst().orElse(null);
+            var provider = identity(realm, handle).map(Identity::provider);
+            return revoke(realm, handle, all) == 0 ? null : provider.orElse(null);
         });
     }
 

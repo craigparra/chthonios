@@ -32,6 +32,7 @@ class ExternalLogin {
     private final HttpServletResponse response;
     private AttemptStore.Attempt pending;
     private String consumed;
+    private String identityId;
 
     ExternalLogin(RealmProperties properties, BrowserCookies cookies, SessionStore sessions,
                   ExternalIdentities identities, ProviderAdmission admission, OidcProvider oidc,
@@ -138,7 +139,7 @@ class ExternalLogin {
         cookies.session(response, handle, remember());
         response.setStatus(303);
         response.setHeader("Location", cookies.path() + (pending.target() == null ? "/login"
-                : authorization.resume(pending.target(), handle)));
+                : authorization.resumeExternal(pending.target(), identityId, response)));
         return null;
     }
 
@@ -156,6 +157,7 @@ class ExternalLogin {
         var linked = identities.resolve(realm, registrations().get(registration).issuerUri(),
                 user.getSubject(), user.getIdToken().getClaims());
         var evidence = admission.check(linked);
+        identityId = linked.id();
         sessions.revoke(realm, cookies.handle(request), false);
         return sessions.open(realm, linked.subject(), remember(), evidence);
     }

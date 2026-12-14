@@ -104,7 +104,8 @@ class ExternalLoginTest {
                         var now = Instant.now();
                         var jwt = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.RS256).keyID("test").build(),
                                 new JWTClaimsSet.Builder().issuer(code.equals("issuer") ? issuer + "/other" : issuer)
-                                        .subject("id").audience(code.equals("aud") ? "other" : "iam")
+                                        .subject(code.startsWith("tab") ? code : "id")
+                                        .audience(code.equals("aud") ? "other" : "iam")
                                         .issueTime(Date.from(now.minusSeconds(30)))
                                         .expirationTime(Date.from(now.plusSeconds(code.equals("expired") ? -1 : 120)))
                                         .claim("nonce", code.equals("nonce") ? "wrong" : param(request, "nonce"))
@@ -168,6 +169,48 @@ class ExternalLoginTest {
         assertEquals(200, token.statusCode());
         assertTrue(token.body().contains("access_token"));
         assertEquals(400, send(callback, null).statusCode());
+    }
+
+    @Test
+    void bothTabsResumeExactlyOnceWhenCallbacksFinishInReverseOrder() throws Exception {
+        var first = tab("first");
+        var second = tab("second");
+        var secondResume = second.finish("tab-shared");
+        var firstResume = first.finish("tab-shared");
+        var secondConsent = send(secondResume, null);
+        var firstConsent = send(firstResume, null);
+        assertEquals(200, secondConsent.statusCode(), secondConsent::body);
+        assertEquals(200, firstConsent.statusCode(), firstConsent::body);
+        assertEquals("second", param(location(send(ROOT + "/consent", csrf(secondConsent) + "&decision=allow")), "state"));
+        assertEquals("first", param(location(send(ROOT + "/consent", csrf(firstConsent) + "&decision=allow")), "state"));
+        assertEquals(400, send(secondResume, null).statusCode());
+        assertEquals(400, send(firstResume, null).statusCode());
+    }
+
+    @Test
+    void oneAccountCannotResumeAnotherAccountsAuthorization() throws Exception {
+        var first = tab("first");
+        var second = tab("second");
+        var old = second.finish("tab-second");
+        var current = first.finish("tab-first");
+        assertEquals(400, send(old, null).statusCode());
+        var consent = send(current, null);
+        assertEquals("first", param(location(send(ROOT + "/consent", csrf(consent) + "&decision=allow")), "state"));
+    }
+
+    private Tab tab(String state) throws Exception {
+        String callback = start("/oauth2/authorize?response_type=code&client_id=reader&scope=iac:read&resource=" + IAC
+                + "&redirect_uri=https://reader.test/login&state=" + state + "&code_challenge_method=S256&code_challenge="
+                + BrowserSecrets.digest(BrowserSecrets.random()));
+        String authorization = request;
+        return code -> {
+            request = authorization;
+            return location(send(callback + "&code=" + code, null));
+        };
+    }
+
+    private interface Tab {
+        String finish(String code) throws Exception;
     }
 
     @Test
