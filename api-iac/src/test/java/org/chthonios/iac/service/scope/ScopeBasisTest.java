@@ -86,7 +86,7 @@ class ScopeBasisTest {
             var groups = new GroupLookup(iam, tokens);
             var registry = (ResourceRegistry) ReflectionTestUtils.getField(f.repository, "resourceRegistry");
             var auth = new ResourceAuthenticator(registry, new ResourceLocalCache(f.repository), null, f.mapper, groups);
-            f.authority = new ScopeAuthority(db.jdbc, f.graph, auth, new ScopeFences(db.jdbc), f.limits);
+            f.authority = new ScopeAuthority(db.jdbc, f.graph, auth, new ScopeFences(db.jdbc, db.readiness), f.limits);
             var caller = new AuthenticationDetails("default", "consumer", List.of(), List.of("iac:write"),
                     null, List.of(), Long.MAX_VALUE);
             assertEquals(Set.of("peers"), groups.groups(caller));

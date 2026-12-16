@@ -138,6 +138,7 @@ final class ScopeMaintenance {
             for (var mutation : mutations.values()) roots.addAll(candidates.lookup(mutation, work));
             order = graph.affected(roots, work);
         } catch (CandidateIndex.Overflow overflow) {
+            jdbc.update("update scope_runtime set overflows=overflows+1 where singleton=1");
             fence(history);
             return;
         }
@@ -162,6 +163,7 @@ final class ScopeMaintenance {
                 }
             }
         } catch (CandidateIndex.Overflow overflow) {
+            jdbc.update("update scope_runtime set overflows=overflows+1 where singleton=1");
             for (UUID id : order) {
                 ScopeStore.invalidate(jdbc,id);
             }

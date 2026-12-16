@@ -66,7 +66,7 @@ public final class GenerationActivation {
                 });
             } catch (Exception rejected) {
                 rebuild.fenced(() -> jdbc.update("""
-                        update scope_instance set recovery_state='Failed',failures=failures+1,check_at=?
+                        update scope_instance set recovery_state='Failed',failure_reason='REGISTRATION',failures=failures+1,check_at=?
                         where instance=? and building_generation is null and active_generation is null
                         """, System.currentTimeMillis() + 1000, job.instance()));
             }

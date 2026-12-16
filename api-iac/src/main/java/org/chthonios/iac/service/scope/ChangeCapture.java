@@ -19,6 +19,7 @@ final class ChangeCapture {
         this.limits = limits;
     }
 
+    enum Failure { RETENTION, REPLAY, ACTIVATION, BUDGET }
     private record Stream(UUID generation, long watermark, long cursor, boolean scanned, int originals) {}
     record Batch(List<Change> changes) {}
 
@@ -61,7 +62,7 @@ final class ChangeCapture {
                 }
             }
         }
-        overflow.forEach(stream -> fail(jdbc, stream.generation()));
+        overflow.forEach(stream -> fail(jdbc, stream.generation(), Failure.RETENTION));
         pending.forEach(this::append);
     }
 
@@ -90,7 +91,7 @@ final class ChangeCapture {
         if (count > limits.getRetention() || jdbc.update("""
                 update scope_checkpoint set watermark=watermark+1,original_count=? where generation=?
                 """, count, id) != 1) {
-            fail(jdbc, id);
+            fail(jdbc, id, Failure.RETENTION);
             return;
         }
         jdbc.update("insert into scope_capture values(?,?,?)", id, stream.watermark() + 1,
@@ -115,10 +116,10 @@ final class ChangeCapture {
         jdbc.update("delete from scope_checkpoint where generation=?", generation);
     }
 
-    static void fail(JdbcTemplate jdbc, UUID generation) {
+    static void fail(JdbcTemplate jdbc, UUID generation, Failure reason) {
         if (jdbc.update("""
                 update scope_instance set building_generation=null,recovery_state='Failed',
-                failures=failures+1,check_at=? where building_generation=?
-                """, System.currentTimeMillis() + 1000, generation) != 0) retire(jdbc, generation);
+                failures=failures+1,check_at=?,failure_reason=? where building_generation=?
+                """, System.currentTimeMillis() + 1000, reason.name(), generation) != 0) retire(jdbc, generation);
     }
 }

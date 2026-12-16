@@ -36,7 +36,11 @@ class ScopeWriterTest {
     }
 
     private ScopeDatabase setup(String engine, boolean configured) throws Exception {
-        var db = f.setup(engine);
+        return connect(new ScopeDatabase(engine, false), configured);
+    }
+
+    ScopeDatabase connect(ScopeDatabase source, boolean configured) throws Exception {
+        var db = f.connect(source);
         repository = (DatabaseResourceRepository) f.repository;
         var registry = (ResourceRegistry) ReflectionTestUtils.getField(repository, "resourceRegistry");
         registry.setApplicationContext(context);

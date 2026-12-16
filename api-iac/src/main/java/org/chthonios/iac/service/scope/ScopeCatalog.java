@@ -75,6 +75,7 @@ final class ScopeCatalog {
                 new JdbcTransactionManager(jdbc.getDataSource()));
         transaction.executeWithoutResult(status -> {
             fences.acquire(Set.of());
+            fences.readiness.initialize();
             new PolicyAliases(jdbc, limits).initialize();
             String version = trust.fingerprint();
             if (jdbc.update("update scope_runtime set producer_version=? where singleton=1 and producer_version<>?",
@@ -128,6 +129,7 @@ final class ScopeCatalog {
     private <T> T edit(Callable<T> work) throws Exception {
         var operation = coordinator.current();
         try {
+            fences.readiness.requireCompatibleWriters();
             operation.editing(ScopeOperation.Edit.DECLARATION);
             fences.acquire(Set.of());
             return work.call();

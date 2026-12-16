@@ -2,6 +2,7 @@ package org.chthonios.iac.service.scope;
 
 import java.util.*;
 import java.util.concurrent.Callable;
+import org.chthonios.iac.conf.ScopeReadiness;
 import org.chthonios.core.lang.BadRequestException;
 import org.chthonios.iac.model.core.*;
 import org.chthonios.iac.service.ResourceLocalCache;
@@ -67,14 +68,7 @@ public final class RepositoryParticipation {
     private record Legacy() implements TransactionSynchronization {}
 
     boolean configured() {
-        if (!jdbc.queryForList("select 1 from scope_instance limit 1").isEmpty()
-                || !jdbc.queryForList("select 1 from scope_policy_binding limit 1").isEmpty()
-                || !jdbc.queryForList("select 1 from scope_policy limit 1").isEmpty()) return true;
-        for (String kind : DECLARATIONS) {
-            if (!jdbc.queryForList("select 1 from resources where api_version=? and kind=? limit 1", API, kind).isEmpty())
-                return true;
-        }
-        return false;
+        return ScopeReadiness.configured(jdbc);
     }
 
     public boolean requireApproval() {

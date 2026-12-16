@@ -44,7 +44,11 @@ class ScopeGraphTest {
     ResourceRepository repository;
 
     ScopeDatabase setup(String engine) throws Exception {
-        db = new ScopeDatabase(engine, false);
+        return connect(new ScopeDatabase(engine, false));
+    }
+
+    ScopeDatabase connect(ScopeDatabase source) throws Exception {
+        db = source;
         var registry = new ResourceRegistry(mapper, Map.of(RBAC, "model.rbac", SCOPE.apiVersion(), "model.core"));
         repository = new DatabaseResourceRepository(mapper, registry, null, null, 128) {};
         var jdbc = new JdbcTemplate(db.jdbc.getDataSource()) {
@@ -57,7 +61,7 @@ class ScopeGraphTest {
         ReflectionTestUtils.setField(repository, "jdbcTemplate", jdbc);
         authenticator = new ResourceAuthenticator(registry, new ResourceLocalCache(repository), null, mapper, null);
         var store = new ScopeStore(db.jdbc);
-        var fences = new ScopeFences(db.jdbc);
+        var fences = new ScopeFences(db.jdbc, db.readiness);
         coordinator = new ScopeCoordinator(new ScopeConfiguration().scopeTransaction(db.jdbc.getDataSource()), store, 4, fences, new IndexTrust());
         graph = new ScopeGraph(db.jdbc, limits);
         authority = new ScopeAuthority(db.jdbc, graph, authenticator, fences, limits);

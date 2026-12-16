@@ -30,6 +30,7 @@ import static org.mockito.Mockito.doReturn;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "chthonios.camel.master.enabled=false",
+        "chthonios.service.iac.scope.compatible-writers=scope-v1",
         "chthonios.service.iac.scope.issuer=test",
         "chthonios.service.iac.scope.domain=one",
         "chthonios.service.iac.internal.queue.uri=direct:scope-test",
@@ -172,7 +173,7 @@ class ScopeApiTest extends AbstractIacServiceTest {
         return registry.getResourceRepository().queryResource(api, "Twin", "lab", "same").getMetadata().getLabels();
     }
 
-    @Test @Order(1) void keyedLabelsStayQualified() throws Exception {
+    private void installTwins() throws Exception {
         for (String group : List.of("first","second")) {
             apply("""
                     {"apiVersion":"iac.chthonios.org/v1","kind":"CustomResourceDefinition",
@@ -184,6 +185,10 @@ class ScopeApiTest extends AbstractIacServiceTest {
                      "labels":{"owner":"original"}},"spec":{}}
                     """.formatted(group));
         }
+    }
+
+    @Test @Order(1) void keyedLabelsStayQualified() throws Exception {
+        installTwins();
         String first = "first.test/v1", second = "second.test/v1";
         apply(DECLARATION.replace("ledger","twins"));
         for (int i = 0; i < 12; i++) recovery.recover();
@@ -226,6 +231,23 @@ class ScopeApiTest extends AbstractIacServiceTest {
                     assertEquals("InvalidRequest",objectMapper.readTree(response).required("error").asString());
                 },
                 () -> assertEquals(before,objectMapper.valueToTree(repository.queryResource(API,"Namespace","","unprotected"))));
+    }
+
+    private void protectedMoves(String basis) throws Exception {
+        var first = "first.test/v1";
+        var second = "second.test/v1";
+        var http = post("/namespaces/lab/Twin/same/to/lab/http?apiVersion="+first,"",BASIS,basis,ID,"move-http");
+        assertEquals(200,http.statusCode(),http.body());
+        assertEquals("original",labels(second).get("owner"));
+        var moved = sdk.move(Map.of(IAM_TOKEN,"admin",BASIS,basis,ID,"move-sdk"),first,"lab","Twin","http","lab","sdk");
+        assertEquals("move-sdk",objectMapper.valueToTree(moved.getBody()).required("operationId").asString());
+        ThreadLocalState.headers.get().put(IAM_AUTH_DETAILS,objectMapper.writeValueAsString(tokens.check("admin")));
+        var service = registry.getResourceService();
+        service.move(first,"lab","Twin","sdk","lab","same");
+        assertEquals("original",labels(first).get("owner"));
+        assertEquals("original",labels(second).get("owner"));
+        assertThrows(InvalidBasis.class, () -> service.label(API,"","Namespace","decision","owner","denied",false,
+                org.chthonios.iac.model.core.ResourceSelectors.emptySet()));
     }
 
     @Test void entryPoints() throws Exception {
@@ -289,10 +311,12 @@ class ScopeApiTest extends AbstractIacServiceTest {
         assertTrue(committed.headers().firstValue(BASIS).isEmpty());
         assertFalse(committed.body().contains(handle));
         assertEquals(409,post("/resources",DECISION+" ",BASIS,handle,ID,"commit").statusCode());
+        installTwins();
         rootOnly();
         var denied = assertThrows(RemoteException.class, () -> sdk.observe(Map.of(IAM_TOKEN,"reader"),fromJson(SCOPES)));
         assertEquals("InvalidBasis",denied.getMessage());
         var fresh = objectMapper.readTree(post(OBSERVE,SCOPES).body()).required("token").asString();
+        protectedMoves(fresh);
         var sdkOptions = new HashMap<>(opts);
         sdkOptions.put(BASIS,fresh);
         sdkOptions.put(IAC_DRY_RUN,"false");

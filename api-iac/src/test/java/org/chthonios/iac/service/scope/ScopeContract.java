@@ -410,4 +410,127 @@ final class ScopeContract implements AutoCloseable {
             assertEquals(0, decisions());
         }
     }
+
+    /** Server histories that also inspect private state or inject failures.
+     * Keep these separate from the shared wire examples. */
+    enum ServerCase { COMPOSITION, DELEGATION, TOKENS, REPAIR, ROLLBACK, DELIVERY }
+
+    void run(ServerCase scenario) throws Exception {
+        switch (scenario) {
+            case COMPOSITION -> {
+                var team = new Address(SCOPE,"one","team");
+                var both = new Address(SCOPE,"one","both");
+                var rest = new Address(SCOPE,"one","rest");
+                var rule = labelled("team","ledger");
+                f.activate(f.define(team,new ScopeDefinition(new Select(List.of(rule,rule)),List.of())));
+                f.activate(f.define(both,new ScopeDefinition(new Intersection(List.of(team,ledger)),List.of())));
+                f.activate(f.define(rest,new ScopeDefinition(new Exclusion(ledger,List.of(team)),List.of())));
+                var old = obtain(team,both,rest);
+                f.repository.storeResource(claim("one","orders",Map.of("team","ledger"),"orders","orders"));
+                assertEquals(STALE,commit(old));
+                assertEquals(1,count(both));
+                assertEquals(0,count(rest));
+                put("one","second");
+                assertEquals(1,count(rest));
+                f.limits.setWork(1);
+                put("one","overflow");
+                f.limits.setWork(4096);
+                assertThrows(InvalidBasis.class,() -> obtain(both));
+                obtain(restricted);
+            }
+            case DELEGATION -> {
+                var remote = new Address(SCOPE,"two","remote");
+                var union = new ScopeDefinition(new Union(List.of(ledger,restricted)),List.of());
+                var stamp = f.define(remote,union);
+                assertThrows(InvalidBasis.class,() -> obtain(remote));
+                var pin = f.grant(new ScopeGrant(ledger,remote));
+                var alternate = f.grant(ScopeGrant.namespace(ledger,"two",true,false));
+                f.activate(stamp);
+                var old = obtain(remote);
+                f.run(() -> { f.catalog.revoke(pin); return null; });
+                assertEquals(old.entries(),obtain(remote).entries());
+                f.run(() -> { f.catalog.revoke(alternate); return null; });
+                assertThrows(InvalidBasis.class,() -> obtain(remote));
+                assertEquals(STALE,commit(old));
+            }
+            case TOKENS -> {
+                protect(ledger,restricted);
+                var partial = obtain(ledger);
+                assertEquals(STALE,commit(partial));
+                var complete = obtain(ledger,restricted);
+                assertEquals(STALE,commit(new Basis(complete.token()+"0",complete.entries(),complete.expiresAt())));
+                assertThrows(InvalidBasis.class,() -> put("one","decision"));
+                f.signIn("other");
+                assertEquals(COMMITTED,commit(complete));
+                assertEquals(1,decisions());
+            }
+            case REPAIR -> {
+                var policy = new Address(POLICY,"","gate");
+                var binding = new Address(POLICY_BINDING,"","attach");
+                var any = new PolicyRule.State(PolicyRule.Presence.ANY,List.of());
+                var wildcard = new PolicyRule("*",new TypeKey("*","*"),"*",null,any,any);
+                var attached = policyBinding(binding,new ScopePolicy.Binding(policy,List.of(wildcard)));
+                f.apply(null,policy(policy,new ScopePolicy(List.of(ledger))));
+                f.apply(null,attached);
+                f.run(() -> { f.catalog.delete(ledger); return null; });
+                f.protect("default");
+                f.signIn("reader");
+                assertThrows(UnauthorisedAccessException.class,() -> f.apply(attached,null));
+                f.signIn("admin");
+                assertThrows(UnauthorisedAccessException.class,() -> f.run(() -> {
+                    f.apply(attached,null);
+                    put("one","decision");
+                    return null;
+                }));
+                assertEquals(0,decisions());
+                assertThrows(UnauthorisedAccessException.class,() -> put("one","decision"));
+                f.apply(attached,null);
+                assertEquals(List.of("admin"),db.jdbc.queryForList("""
+                        select actor from scope_admin_audit where kind='ResourceScopePolicyBinding' and verb='delete'
+                        """,String.class));
+            }
+            case ROLLBACK -> {
+                put("one","orders");
+                var old = obtain(ledger);
+                for (int stage=1;stage<=3;stage++) {
+                    int stop = stage;
+                    assertThrows(java.io.IOException.class,() -> f.run(() -> {
+                        put("one","decision");
+                        if (stop>=2) f.repository.moveResource(CLAIM.apiVersion(),"one",CLAIM.kind(),"orders","two","moved");
+                        if (stop>=3) f.repository.deleteResource(CLAIM.apiVersion(),CLAIM.kind(),"two","moved");
+                        throw new java.io.IOException("abort");
+                    }));
+                    assertEquals(0,decisions());
+                    assertEquals(old.entries(),obtain(ledger).entries());
+                    assertEquals("orders",first(old,ledger).members().getFirst().address().name());
+                }
+            }
+            case DELIVERY -> {
+                var store = new IntentStore(db.jdbc,null,f.limits);
+                var commits = new ConditionalCommit(f.catalog,fixture.service);
+                var basis = obtain(ledger);
+                var request = new Request("deliver","create",target,Optional.of(basis.token()),false);
+                var keys = new ArrayList<String>();
+                var receipt = commits.execute(request,new byte[]{1},() -> {
+                    String id = f.coordinator.current().deliveryKey();
+                    keys.add(id);
+                    var event = new org.chthonios.knative.model.Publication("urn:review",id,"review","correlation",
+                            Map.of(),f.mapper.readTree("{}"));
+                    store.stage(new ScopeIntent(target,"test","digest",event));
+                    if (keys.size()==1) throw new java.sql.SQLException("retry","40001");
+                    return null;
+                });
+                assertEquals(List.of(keys.getFirst(),keys.getFirst()),keys);
+                assertEquals(receipt,commits.execute(request,new byte[]{1},() -> fail("receipt replayed work")));
+                var first = store.claim(5,30000);
+                db.jdbc.update("update scope_intent set due_at=0");
+                var restarted = new IntentStore(db.jdbc,null,f.limits);
+                var next = restarted.claim(5,30000);
+                assertEquals(first.key(),next.key());
+                restarted.finish(next,"delivered",0);
+                assertNull(restarted.claim(5,30000));
+                assertEquals(1,db.jdbc.queryForObject("select count(*) from scope_intent",Integer.class));
+            }
+        }
+    }
 }

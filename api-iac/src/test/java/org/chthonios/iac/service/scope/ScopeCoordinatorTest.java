@@ -27,7 +27,8 @@ class ScopeCoordinatorTest {
 
     ScopeDatabase setup(String engine) {
         db = new ScopeDatabase(engine, false);
-        fences = new ScopeFences(db.jdbc);
+        fences = new ScopeFences(db.jdbc, db.readiness);
+        db.tx.executeWithoutResult(status -> db.readiness.initialize());
         var trust = new IndexTrust();
         db.jdbc.update("update scope_runtime set producer_version=?, aliases_ready=true", trust.fingerprint());
         coordinator = new ScopeCoordinator(new ScopeConfiguration().scopeTransaction(db.jdbc.getDataSource()),
@@ -122,7 +123,7 @@ class ScopeCoordinatorTest {
                     return super.update(sql, args);
                 }
             };
-            var readerFences = new ScopeFences(observed);
+            var readerFences = new ScopeFences(observed, db.readiness);
             var other = new ScopeCoordinator(new ScopeConfiguration().scopeTransaction(db.jdbc.getDataSource()),
                     new ScopeStore(db.jdbc), 3, readerFences, new IndexTrust());
             Future<Integer> reader = coordinator.run(request, () -> {

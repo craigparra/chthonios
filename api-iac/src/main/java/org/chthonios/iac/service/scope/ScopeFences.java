@@ -2,6 +2,7 @@ package org.chthonios.iac.service.scope;
 
 import java.util.Collection;
 import java.util.TreeSet;
+import org.chthonios.iac.conf.ScopeReadiness;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.JdbcTransactionManager;
@@ -14,10 +15,12 @@ import static org.chthonios.core.conf.Components.JDBC_TEMPLATE_IAC;
 
 @Component
 final class ScopeFences {
+    final ScopeReadiness readiness;
     private final JdbcTemplate jdbc;
     private final TransactionTemplate mandatory;
 
-    ScopeFences(@Qualifier(JDBC_TEMPLATE_IAC) JdbcTemplate jdbc) {
+    ScopeFences(@Qualifier(JDBC_TEMPLATE_IAC) JdbcTemplate jdbc, ScopeReadiness readiness) {
+        this.readiness = readiness;
         this.jdbc = jdbc;
         mandatory = new TransactionTemplate(new JdbcTransactionManager(jdbc.getDataSource()));
         mandatory.setPropagationBehavior(TransactionDefinition.PROPAGATION_MANDATORY);
@@ -33,6 +36,7 @@ final class ScopeFences {
             return null;
         });
         acquire(java.util.List.of());
+        readiness.verifyWriter();
         String installed = jdbc.queryForObject(
                 "select case when aliases_ready then producer_version end from scope_runtime where singleton=1", String.class);
         if (!version.equals(installed)) throw new IllegalStateException("Incompatible scope producer configuration or incomplete alias projection");

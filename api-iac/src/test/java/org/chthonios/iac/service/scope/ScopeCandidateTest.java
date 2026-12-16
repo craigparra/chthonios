@@ -182,7 +182,7 @@ class ScopeCandidateTest {
             f.activate(stamp);
             assertThrows(IllegalStateException.class, () -> f.run(() -> fail("stale writer reached work")));
             var next = new ScopeCoordinator(new org.chthonios.iac.conf.ScopeConfiguration()
-                    .scopeTransaction(db.jdbc.getDataSource()), new ScopeStore(db.jdbc), 3, new ScopeFences(db.jdbc), trust);
+                    .scopeTransaction(db.jdbc.getDataSource()), new ScopeStore(db.jdbc), 3, new ScopeFences(db.jdbc, db.readiness), trust);
             var request = new Request("next", "update", f.a, Optional.empty(), false);
             assertNotNull(next.run(request, () -> f.catalog.stamp(f.a).generation()));
         }

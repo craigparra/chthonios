@@ -23,7 +23,7 @@ final class ScopeCoordinator {
     private final IndexTrust trust;
 
     ScopeCoordinator(@Qualifier("scopeTransaction") TransactionTemplate transaction, ScopeStore store,
-                     @Value("${chthonios.service.iac.scope.attempts:3}") int attempts,
+                     @Value("${chthonios.service.iac.scope.attempts:5}") int attempts,
                      ScopeFences fences, IndexTrust trust) {
         this.transaction = transaction;
         this.store = store;
@@ -98,8 +98,15 @@ final class ScopeCoordinator {
                     fences.requireProducerVersion(trust.fingerprint());
                     if (request.preview()) operation.rollback();
                     try {
-                        if (participation != null && (digest != null || request.token().isPresent() || participation.configured()))
-                            participation.conditional.begin(operation, digest);
+                        boolean protectedUse = digest != null || request.token().isPresent()
+                                || participation != null && participation.configured();
+                        boolean observation = switch (request.verb()) {
+                            case "observe" -> request.target() == null;
+                            case "enumerate" -> request.target() != null && ScopeCatalog.SCOPE.equals(request.target().type());
+                            default -> false;
+                        };
+                        if (protectedUse || observation) fences.readiness.requireCompatibleWriters();
+                        if (participation != null && protectedUse) participation.conditional.begin(operation, digest);
                         T value = work.call();
                         operation.requireReplayComplete();
                         if (operation.protectedWrite()) {
@@ -129,10 +136,18 @@ final class ScopeCoordinator {
                     headers.put(CONTENT_TYPE, ThreadLocalState.headers.get().get(CONTENT_TYPE));
             } catch (RuntimeException failure) {
                 if (attempt < attempts && operation.rolledBack() && conflict(failure)) {
+                    // Leave the fence free for a competing writer or recovery
+                    // page. Re-enter only after rollback, with the original input.
+                    fences.readiness.retried();
+                    long ceiling = 5L << Math.min(attempt - 1, 3);
+                    Thread.sleep(java.util.concurrent.ThreadLocalRandom.current().nextLong(1, ceiling + 1));
                     if (operation.requests().size() > bindings.size()) bindings = operation.requests();
                     continue;
                 }
-                if (failure instanceof CheckedFailure checked) throw (Exception) checked.getCause();
+                if (failure instanceof CheckedFailure checked) {
+                    if (checked.getCause() instanceof InvalidBasis) fences.readiness.rejectedBasis();
+                    throw (Exception) checked.getCause();
+                }
                 throw failure;
             } finally {
                 ThreadLocalState.headers.set(headers);

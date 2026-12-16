@@ -193,13 +193,18 @@ final class ScopeRebuild {
                 }
             }
         } catch (Exception failure) {
-            failed(generation);
+            failed(generation, failure instanceof CandidateIndex.Overflow
+                    ? ChangeCapture.Failure.BUDGET : ChangeCapture.Failure.REPLAY);
             throw failure;
         }
     }
 
     void failed(UUID generation) throws Exception {
-        fenced(() -> { ChangeCapture.fail(jdbc, generation); return null; });
+        failed(generation, ChangeCapture.Failure.ACTIVATION);
+    }
+
+    private void failed(UUID generation, ChangeCapture.Failure reason) throws Exception {
+        fenced(() -> { ChangeCapture.fail(jdbc, generation, reason); return null; });
     }
 
     private void seed(Checkpoint c, List<Change> changes) {
@@ -284,7 +289,7 @@ final class ScopeRebuild {
                         """, instance);
                 require(jdbc.update("""
                         update scope_instance set active_generation=?,building_generation=null,
-                        revision=?,recovery_state='Ready',failures=0,check_at=?
+                        revision=?,recovery_state='Ready',failure_reason=null,failures=0,check_at=?
                         where instance=? and building_generation=?
                         """, generation, UUID.randomUUID(), System.currentTimeMillis(), instance, generation) == 1,
                         "Abandoned generation");
@@ -293,7 +298,8 @@ final class ScopeRebuild {
                 return true;
             });
         } catch (IllegalArgumentException | CandidateIndex.Overflow rejected) {
-            failed(generation);
+            failed(generation, rejected instanceof CandidateIndex.Overflow
+                    ? ChangeCapture.Failure.BUDGET : ChangeCapture.Failure.ACTIVATION);
             return false;
         }
     }
