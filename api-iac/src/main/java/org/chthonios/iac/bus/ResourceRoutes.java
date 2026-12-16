@@ -9,6 +9,8 @@ import org.chthonios.core.lang.InvalidCredentialException;
 import org.chthonios.core.lang.ThreadLocalState;
 import org.chthonios.iac.model.core.CreateResourcesRequest;
 import org.chthonios.iac.service.ResourceService;
+import org.chthonios.iac.service.ResourceRegistry;
+import org.chthonios.iac.service.publication.PublishRequest;
 import org.apache.camel.Exchange;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -63,6 +65,8 @@ public class ResourceRoutes extends AbstractProcessor {
 
     @Autowired
     private ResourceService resourceService;
+
+    @Autowired private ResourceRegistry registry;
 
     /**
      * Checks tokens on the internal route. Only the privileged route trusts identity headers.
@@ -323,6 +327,17 @@ public class ResourceRoutes extends AbstractProcessor {
                                     getQueryLimit(exchange)));
                     break;
                 default:
+                    var message = exchange.getMessage();
+                    String kind = message.getHeader(IAC_KIND, String.class);
+                    if (PublishRequest.VERB.equalsIgnoreCase(message.getHeader(IAC_VERB, String.class))
+                            && PublishRequest.KIND.equalsIgnoreCase(registry.getCanonicalKind(kind))) {
+                        var headers = PublishRequest.metadata(message.getHeaders());
+                        boolean preview = PublishRequest.preview(headers);
+                        var input = PublishRequest.read(headers, message.getBody(String.class), preview);
+                        setBody(exchange, resourceService.execute(headers.get(IAC_API_VERSION), headers.get(IAC_NAMESPACE),
+                                headers.get(IAC_KIND), headers.get(IAC_NAME), headers.get(IAC_VERB), input, preview));
+                        break;
+                    }
                     setBody(exchange,
                             this.resourceService.execute(
                                     exchange.getMessage().getHeader(IAC_API_VERSION, String.class),

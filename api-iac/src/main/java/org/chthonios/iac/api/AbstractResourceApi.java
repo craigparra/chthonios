@@ -12,11 +12,14 @@ import org.chthonios.iac.model.core.ResourceListExpansion;
 import org.chthonios.iac.model.core.ResourceSelectors;
 import org.chthonios.iac.service.ResourceRegistry;
 import org.chthonios.iac.service.ResourceService;
+import org.chthonios.iac.service.publication.PublicationReceipt;
+import org.chthonios.iac.service.publication.PublishRequest;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.Callable;
 
@@ -253,7 +256,51 @@ public class AbstractResourceApi extends AbstractApi {
                 ));
     }
 
-    protected Object executeResource(HttpServletRequest request, HttpServletResponse response, String apiVersion, String namespace, String kind, String name, String verb, Object context, boolean dryRun) throws Exception {
+    private static String parameter(HttpServletRequest request, String name) throws BadRequestException {
+        var values = request.getParameterValues(name);
+        if (values == null) return null;
+        if (values.length != 1) throw new BadRequestException("Ambiguous publication parameter");
+        return values[0];
+    }
+
+    private Object publish(HttpServletRequest request, HttpServletResponse response,
+                           String namespace, String kind, String name, String verb, String input) throws Exception {
+        var selected = new HashMap<String, String>();
+        for (var key : PublishRequest.HEADERS) {
+            var values = request.getHeaders(key);
+            if (values.hasMoreElements()) selected.put(key, values.nextElement());
+            if (values.hasMoreElements()) throw new BadRequestException("Ambiguous publication header");
+        }
+        var headers = PublishRequest.metadata(selected);
+        String api = PublishRequest.selector(parameter(request, "apiVersion"), headers.get(IAC_API_VERSION));
+        PublishRequest.selector(namespace, headers.get(IAC_NAMESPACE));
+        PublishRequest.selector(kind, headers.get(IAC_KIND));
+        PublishRequest.selector(name, headers.get(IAC_NAME));
+        PublishRequest.selector(verb, headers.get(IAC_VERB));
+        if (!PublishRequest.API.equals(api) || !PublishRequest.VERB.equals(verb)) {
+            throw new BadRequestException("Invalid publication operation");
+        }
+        // Evaluate all flags, including malformed flags alongside a valid preview.
+        boolean preview = PublishRequest.preview(parameter(request, "dryRun"))
+                | PublishRequest.preview(parameter(request, "drRun"))
+                | PublishRequest.preview(headers);
+        var context = PublishRequest.read(headers, input, preview);
+        var result = withRequestContext(response, getOperationHeaders(request, preview),
+                () -> resourceService.execute(api, namespace, kind, name, verb, context, preview));
+        if (result instanceof PublicationReceipt) response.setStatus(HttpServletResponse.SC_ACCEPTED);
+        return result;
+    }
+
+    protected Object executeResource(HttpServletRequest request, HttpServletResponse response, String apiVersion,
+                                     String namespace, String kind, String name, String verb, String input, boolean dryRun) throws Exception {
+        if (PublishRequest.VERB.equalsIgnoreCase(verb) || PublishRequest.VERB.equalsIgnoreCase(request.getHeader(IAC_VERB))) {
+            String override = request.getHeader(IAC_KIND);
+            if (PublishRequest.KIND.equalsIgnoreCase(resourceRegistry.getCanonicalKind(kind))
+                    || override != null && PublishRequest.KIND.equalsIgnoreCase(resourceRegistry.getCanonicalKind(override))) {
+                return publish(request, response, namespace, kind, name, verb, input);
+            }
+        }
+        Object context = unmarshallRequestContent(request, input);
         boolean effectiveDryRun = Boolean.parseBoolean(headerOrDefault(request, IAC_DRY_RUN, String.valueOf(dryRun)));
         return withRequestContext(response, getOperationHeaders(request, effectiveDryRun), () -> {
             Object result = resourceService.execute(

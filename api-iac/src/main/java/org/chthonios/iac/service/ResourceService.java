@@ -11,6 +11,8 @@ import org.chthonios.core.lang.UnauthorisedAccessException;
 import org.chthonios.iac.model.core.*;
 import org.chthonios.datastore.sdk.Datastore;
 import org.chthonios.iac.sdk.ResourceEvent;
+import org.chthonios.iac.service.controller.CloudEventDestinationController;
+import org.chthonios.iac.service.publication.PublishRequest;
 import org.chthonios.iac.bus.ResourceOutputTransformerRoutes;
 import org.apache.commons.lang3.ObjectUtils;
 import org.apache.commons.lang3.StringUtils;
@@ -410,6 +412,21 @@ public class ResourceService {
         String ckind = resourceRegistry.getCanonicalKind(kind);
         resourceRegistry.confirmVerbSupported(apiVersion, ckind, verb);
         var controller = resourceRegistry.getController(apiVersion, ckind);
+        if (PublishRequest.VERB.equalsIgnoreCase(verb) && PublishRequest.KIND.equals(controller.getKind())
+                && PublishRequest.API.equals(controller.getApiVersion())) {
+            if (!PublishRequest.API.equals(apiVersion) || !PublishRequest.VERB.equals(verb)
+                    || !(context instanceof PublishRequest request)) {
+                throw new BadRequestException("Invalid destination publication");
+            }
+            boolean preview = dryRun | request.dryRun() | PublishRequest.preview(ThreadLocalState.headers.get().get(IAC_DRY_RUN));
+            var input = new PublishRequest(request.type(), request.verb(), request.data(), preview);
+            var result = controller.execute(Namespace.sqlise(namespace), name, verb, input);
+            if (result instanceof CloudEventDestinationController.Accepted accepted) {
+                publishEvent(accepted.destination(), verb);
+                return accepted.receipt();
+            }
+            return result;
+        }
         var result = controller.execute(Namespace.sqlise(namespace), name, verb, context);
         var resource = (Resource) get(apiVersion, namespace, kind, name);
         if (!dryRun) publishEvent(resource, verb, context, result);

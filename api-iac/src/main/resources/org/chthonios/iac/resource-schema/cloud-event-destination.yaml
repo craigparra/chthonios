@@ -35,3 +35,16 @@ spec:
   type: 'https://json-schema.org/draft/2020-12/schema'
   schema:
     $ref: 'https://iac.chthonios.org/json-schemas/iac-chthonios-org-v1-CloudEventDestination'
+---
+apiVersion: iac.chthonios.org/v1
+kind: ResourceSchema
+metadata:
+  name: iac-chthonios-org-v1-CloudEventDestination-publish
+spec:
+  type: 'https://json-schema.org/draft/2020-12/schema'
+  schema:
+    type: object
+    required: [type, data, dryRun]
+    properties:
+      type: {type: string, minLength: 1}
+      dryRun: {type: boolean}

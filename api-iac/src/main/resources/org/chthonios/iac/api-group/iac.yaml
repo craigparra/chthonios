@@ -16,7 +16,7 @@ spec:
         - kind: ResourceIndexPolicy
           verbs: ['create','update','get','list','delete','delete-collection','reindex']
         - kind: CloudEventDestination
-          verbs: ['create','update','get','list','delete','delete-collection']
+          verbs: ['create','update','get','list','delete','delete-collection','publish']
         - kind: ResourcePublicationPolicy
           verbs: ['create','update','get','list','delete','delete-collection']
         - kind: ResourcePublicationPolicyBinding

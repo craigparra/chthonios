@@ -1,7 +1,9 @@
 package org.chthonios.iac.service;
 
 import org.chthonios.iac.service.controller.*;
+import org.chthonios.iac.service.publication.ExplicitPublisher;
 import org.chthonios.iac.service.publication.PublicationRules;
+import org.chthonios.iac.service.publication.ResourcePublications;
 import org.springframework.core.env.Environment;
 import tools.jackson.databind.ObjectMapper;
 import com.networknt.schema.JsonSchemaFactory;
@@ -191,9 +193,10 @@ public class ResourceControllerFactory implements ApplicationContextAware {
     }
 
     @Bean("iac.chthonios.org/v1/cloudeventdestination/controller")
-    public ResourceController cloudEventDestinationController(PublicationRules rules) {
+    public ResourceController cloudEventDestinationController(PublicationRules rules, ExplicitPublisher publisher,
+                                                                ResourcePublications publications) {
         return publicationController(new CloudEventDestinationController(
-                publicationStore("CloudEventDestination"), rules));
+                publicationStore("CloudEventDestination"), rules, publisher, publications));
     }
 
     @Bean("iac.chthonios.org/v1/resourcepublicationpolicy/controller")

@@ -2,6 +2,7 @@ package org.chthonios.iac.api;
 
 import org.chthonios.core.lang.BadRequestException;
 import org.chthonios.iac.model.core.ResourceSchemaSpec;
+import org.chthonios.iac.service.publication.PublicationReceipt;
 import org.chthonios.iac.model.core.Resource;
 import io.swagger.v3.oas.annotations.*;
 import io.swagger.v3.oas.annotations.enums.ParameterIn;
@@ -98,6 +99,8 @@ public class ResourceApi extends AbstractResourceApi {
     @Operation(summary = "Sends a request to execute an action on the IAC resource with the context provided.",
             description = "Sends a request to execute an action on the IAC resource with the context provided.")
     @ApiResponses(value = {
+            @ApiResponse(responseCode = "202", description = "Publication accepted for local delivery",
+                    content = @Content(mediaType = "application/json", schema = @Schema(implementation = PublicationReceipt.class))),
             @ApiResponse(responseCode = "200", description = "Ok", content = {@Content(mediaType = "application/json", schema = @Schema(implementation = Resource.class))}),
     })
     @Parameters({
@@ -113,8 +116,8 @@ public class ResourceApi extends AbstractResourceApi {
                                       @RequestParam(required = false, name = "drRun") boolean dryRun,
                                       @RequestBody String resourceInput
     ) throws Exception {
-        Object input = unmarshallRequestContent(request, resourceInput);
-        return formatResponseContent(request, response, this.executeResource(request, response, apiVersion, namespace, kind, name, verb, input, dryRun));
+        return formatResponseContent(request, response,
+                executeResource(request, response, apiVersion, namespace, kind, name, verb, resourceInput, dryRun));
     }
 
     @GetMapping(value = "/namespaces/{namespace}/{kind}/{name}/-/revisions", produces = {"application/json", "application/yaml", "text/plain", "text/html"})

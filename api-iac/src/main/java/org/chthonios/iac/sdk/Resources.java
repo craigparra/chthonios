@@ -6,11 +6,13 @@ import org.chthonios.core.model.RemoteExchange;
 import org.chthonios.iac.model.core.CreateResourcesRequest;
 import org.chthonios.iac.model.core.ResourceSelectors;
 import org.chthonios.iac.model.core.ResultList;
+import org.chthonios.iac.service.publication.PublishRequest;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Locale;
 
 import static org.chthonios.core.bus.Headers.*;
 import static org.chthonios.core.bus.Headers.IAC_NAME;
@@ -257,6 +259,19 @@ public class Resources extends AbstractClient {
     }
 
     public RemoteExchange<Object> execute(Map<String, String> headers, String apiVersion, String namespace, String kind, String name, String verb, Object context, boolean dryRun) throws Exception {
+        if (PublishRequest.VERB.equalsIgnoreCase(verb) || headers != null && headers.entrySet().stream()
+                .anyMatch(e -> IAC_VERB.equalsIgnoreCase(e.getKey()) && PublishRequest.VERB.equalsIgnoreCase(e.getValue()))) {
+            headers = headers == null ? new HashMap<>() : new HashMap<>(headers);
+            var metadata = PublishRequest.metadata(headers);
+            PublishRequest.selector(verb, metadata.get(IAC_VERB));
+            apiVersion = PublishRequest.selector(apiVersion, metadata.get(IAC_API_VERSION));
+            namespace = PublishRequest.selector(namespace, metadata.get(IAC_NAMESPACE));
+            kind = PublishRequest.selector(kind, metadata.get(IAC_KIND));
+            name = PublishRequest.selector(name, metadata.get(IAC_NAME));
+            dryRun |= PublishRequest.preview(metadata);
+            headers.keySet().removeIf(key -> PublishRequest.HEADERS.contains(key.toLowerCase(Locale.ROOT)));
+            headers.putAll(metadata);
+        }
         RemoteExchange<Object> remoteExchange = new RemoteExchange<>(context);
         remoteExchange.setHeaders(headers);
         remoteExchange.setHeader(IAC_VERB, verb);
