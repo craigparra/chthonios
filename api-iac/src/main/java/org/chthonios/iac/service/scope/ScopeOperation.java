@@ -11,6 +11,7 @@ final class ScopeOperation implements TransactionSynchronization {
     private final List<Request> bindings;
     private final List<Request> requests = new ArrayList<>();
     private final List<Change> history = new ArrayList<>();
+    private final List<Runnable> policyEdits = new ArrayList<>();
     private final List<Runnable> invalidations = new ArrayList<>();
     private final List<RepositoryParticipation.AfterCommit> effects = new ArrayList<>();
     private TransactionStatus status;
@@ -51,6 +52,10 @@ final class ScopeOperation implements TransactionSynchronization {
     // Keep both sides of every transition, including transient states and moves.
     void record(Change change) { history.add(Objects.requireNonNull(change)); }
     List<Change> changes() { return List.copyOf(history); }
+    // Keep the original policy index visible until conditional checks finish.
+    void stagePolicy(Runnable edit) { policyEdits.add(edit); }
+    void applyPolicies() { policyEdits.forEach(Runnable::run); }
+
     void invalidate(Runnable callback) { invalidations.add(Objects.requireNonNull(callback)); }
     void defer(RepositoryParticipation.AfterCommit effect) { effects.add(Objects.requireNonNull(effect)); }
 

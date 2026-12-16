@@ -18,13 +18,12 @@ import tools.jackson.databind.json.JsonMapper;
 
 import static org.chthonios.core.conf.Components.JDBC_TEMPLATE_IAC;
 import static org.chthonios.iac.service.scope.ScopeTypes.require;
+import static org.chthonios.iac.service.scope.ScopeCatalog.DECLARATIONS;
 
 /** The public (Java only) bridge between service/controller calls and the private scope transaction. */
 @Component
 public final class RepositoryParticipation {
     private static final String API = "iac.chthonios.org/v1";
-    private static final Set<String> DECLARATIONS = Set.of("resourcescope", "resourcescopebinding",
-            "resourcescopepolicy", "resourcescopepolicybinding");
     private static final JsonMapper JSON = JsonMapper.builder()
             .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).build();
     private final ScopeCoordinator coordinator;
@@ -64,7 +63,9 @@ public final class RepositoryParticipation {
     private record Legacy() implements TransactionSynchronization {}
 
     private boolean configured() {
-        if (!jdbc.queryForList("select 1 from scope_instance limit 1").isEmpty()) return true;
+        if (!jdbc.queryForList("select 1 from scope_instance limit 1").isEmpty()
+                || !jdbc.queryForList("select 1 from scope_policy_binding limit 1").isEmpty()
+                || !jdbc.queryForList("select 1 from scope_policy limit 1").isEmpty()) return true;
         for (String kind : DECLARATIONS) {
             if (!jdbc.queryForList("select 1 from resources where api_version=? and kind=? limit 1", API, kind).isEmpty())
                 return true;
@@ -190,7 +191,11 @@ public final class RepositoryParticipation {
 
     /** Read the values the database actually stored (including typed SQL nulls).
      * The same projection is used on both sides of a transition and by recovery. */
-    Image image(Map<String,Object> row) {
+    static Image stored(Map<String,Object> row) {
+        return stored(row, Map.of());
+    }
+
+    private static Image stored(Map<String,Object> row, Map<String,JsonNode> indexes) {
         String version = (String) row.get("api_version");
         String kind = (String) row.get("kind_val");
         var address = new Address(new TypeKey(version, kind), (String) row.get("namespace_val"), (String) row.get("name_val"));
@@ -201,8 +206,12 @@ public final class RepositoryParticipation {
                 (field.equals("spec") ? body : metadata).set(field, JSON.readTree(bytes));
             }
         }
+        return new Image((String) row.get("id"), address, body, indexes);
+    }
+
+    Image image(Map<String,Object> row) {
         var indexes = new HashMap<String,JsonNode>();
-        var policy = policy(version, kind);
+        var policy = policy((String) row.get("api_version"), (String) row.get("kind_val"));
         if (policy != null) {
             for (var item : policy.getSpec().getItems()) {
                 if (item.getName() == null || item.getExpression() == null || item.getColumn() == null) continue;
@@ -214,7 +223,7 @@ public final class RepositoryParticipation {
                 indexes.put(item.getName(), JSON.valueToTree(row.get(column)));
             }
         }
-        return new Image((String) row.get("id"), address, body, indexes);
+        return stored(row, indexes);
     }
 
     private Optional<Image> read(String id) {

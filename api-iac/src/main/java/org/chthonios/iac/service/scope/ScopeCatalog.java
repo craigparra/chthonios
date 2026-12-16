@@ -26,6 +26,16 @@ final class ScopeCatalog {
     static final TypeKey SCOPE = new TypeKey("iac.chthonios.org/v1", "ResourceScope");
     private static final TypeKey BINDING = new TypeKey(SCOPE.apiVersion(), "ResourceScopeBinding");
 
+    static final TypeKey POLICY = new TypeKey(SCOPE.apiVersion(), "ResourceScopePolicy");
+    static final TypeKey POLICY_BINDING = new TypeKey(SCOPE.apiVersion(), "ResourceScopePolicyBinding");
+
+    static final Set<String> DECLARATIONS = Set.of("resourcescope", "resourcescopebinding",
+            "resourcescopepolicy", "resourcescopepolicybinding");
+
+    static boolean administrative(TypeKey type) {
+        return SCOPE.apiVersion().equals(type.apiVersion()) && DECLARATIONS.contains(type.kind().toLowerCase(Locale.ROOT));
+    }
+
     // Closed private persistence format for compiled definitions, independent of the native DTOs.
     @JsonTypeInfo(use = JsonTypeInfo.Id.NAME)
     @JsonSubTypes({@JsonSubTypes.Type(Select.class), @JsonSubTypes.Type(Union.class),
@@ -182,6 +192,23 @@ final class ScopeCatalog {
         return new Image(key.name(), address, new POJONode(grant), Map.of());
     }
 
+    PolicyIndex policies() { return new PolicyIndex(jdbc, limits, coordinator, authority); }
+
+    static Address policyAddress(Address key, TypeKey type) {
+        require(type.apiVersion().equals(key.type().apiVersion()) && type.kind().equalsIgnoreCase(key.type().kind()),
+                "Expected qualified " + type.kind());
+        ScopeTypes.exact(key.name());
+        return new Address(type, key.namespace().toLowerCase(Locale.ROOT), key.name().toLowerCase(Locale.ROOT));
+    }
+
+    static Image policy(Address key, ScopePolicy policy) {
+        return new Image(key.name(), policyAddress(key, POLICY), new POJONode(policy), Map.of());
+    }
+
+    static Image policyBinding(Address key, ScopePolicy.Binding binding) {
+        return new Image(key.name(), policyAddress(key, POLICY_BINDING), new POJONode(binding), Map.of());
+    }
+
     void apply(Change change) throws Exception {
         coordinator.current();
         var image = change.after().or(change::before).orElseThrow();
@@ -189,15 +216,25 @@ final class ScopeCatalog {
         require(change.before().stream().noneMatch(old -> isDeclaration(old.address()) && !old.address().equals(key)),
                 "Scope moves unsupported");
         if (isDeclaration(key)) {
-            require(change.before().stream().allMatch(old -> old.address().equals(key)), "Scope moves unsupported");
-            if (key.type().equals(BINDING)) {
-                edit(() -> { applyBinding(change, image); return null; });
-            } else if (change.after().isEmpty()) {
-                delete(key);
-            } else {
-                var plan = (Compiled) ((POJONode) image.body()).getPojo();
-                edit(() -> install(canonical(key), plan.definition(), plan.acrossNamespaces(), change.verb()));
-            }
+            edit(() -> {
+                require(change.before().stream().allMatch(old -> old.address().equals(key)), "Scope moves unsupported");
+                if (key.type().equals(POLICY) || key.type().equals(POLICY_BINDING)) {
+                    policies().stage(change, key);
+                } else if (key.type().equals(BINDING)) {
+                    applyBinding(change, image);
+                } else if (change.after().isEmpty()) {
+                    delete(key);
+                } else {
+                    var plan = (Compiled) ((POJONode) image.body()).getPojo();
+                    install(canonical(key), plan.definition(), plan.acrossNamespaces(), change.verb());
+                }
+                jdbc.update("""
+                        insert into scope_admin_audit(event_id,operation_id,issued_at,actor,verb,api_version,kind,namespace,name)
+                        values(?,?,?,?,?,?,?,?,?)
+                        """, UUID.randomUUID(), coordinator.current().request().operationId(), System.currentTimeMillis(),
+                        authority.actor(), change.verb(), key.type().apiVersion(), key.type().kind(), key.namespace(), key.name());
+                return null;
+            });
         } else {
             producerChanged(change);
             authority.changed(key.type());
@@ -207,7 +244,7 @@ final class ScopeCatalog {
     }
 
     private boolean isDeclaration(Address address) {
-        return address.type().equals(SCOPE) || address.type().equals(BINDING);
+        return administrative(address.type());
     }
 
     private void applyBinding(Change change, Image image) throws Exception {

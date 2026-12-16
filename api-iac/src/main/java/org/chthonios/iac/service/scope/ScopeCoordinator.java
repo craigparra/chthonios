@@ -90,6 +90,7 @@ final class ScopeCoordinator {
                         T value = work.call();
                         operation.requireReplayComplete();
                         if (participation != null) participation.flush(operation);
+                        operation.applyPolicies();
                         return value;
                     } catch (RuntimeException e) {
                         throw e;

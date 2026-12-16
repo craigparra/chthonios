@@ -26,15 +26,19 @@ record ScopePredicate(Source source, String key, Scalar scalar, Operator operato
 
     ScopePredicate {
         Objects.requireNonNull(source);
-        Objects.requireNonNull(scalar);
         require(key != null && !key.isEmpty(), "Empty predicate key");
         operands = operands.stream().map(JsonNode::deepCopy).toList();
+        validate(scalar, operator, operands, source == Source.INDEX);
+    }
+
+    static void validate(Scalar scalar, Operator operator, List<JsonNode> operands, boolean ordered) {
+        Objects.requireNonNull(scalar);
         int count = operands.size();
         switch (operator) {
             case EXISTS, DOES_NOT_EXIST -> require(count == 0, "Presence takes no operands");
             case IN, NOT_IN -> require(count > 0, "Membership requires operands");
             case EQUALS, NOT_EQUALS -> require(count == 1, "Equality requires one operand");
-            default -> require(count == 1 && source == Source.INDEX
+            default -> require(count == 1 && ordered
                     && (scalar == Scalar.STRING || scalar == Scalar.NUMBER), "Invalid ordered comparison");
         }
         require(operands.stream().allMatch(scalar::accepts), "Incompatible operand");
@@ -48,27 +52,32 @@ record ScopePredicate(Source source, String key, Scalar scalar, Operator operato
         };
         boolean present = value != null && !(source == Source.INDEX && value.isNull());
         if (source == Source.INDEX && present) require(scalar.accepts(value), "Incompatible index value");
+        return test(scalar, operator, operands, value, present);
+    }
+
+    static boolean test(Scalar scalar, Operator operator, List<JsonNode> operands, JsonNode value, boolean present) {
         if (operator == Operator.EXISTS) return present;
         if (operator == Operator.DOES_NOT_EXIST) return !present;
         if (!present || value.isContainer()) return false;
+        if (!scalar.accepts(value)) return operator == Operator.NOT_EQUALS || operator == Operator.NOT_IN;
 
         return switch (operator) {
             case EQUALS, IN -> operands.stream().anyMatch(v -> equal(value, v));
             case NOT_EQUALS, NOT_IN -> operands.stream().noneMatch(v -> equal(value, v));
-            case GREATER_THAN -> compare(value) > 0;
-            case GREATER_THAN_OR_EQUAL -> compare(value) >= 0;
-            case LESS_THAN -> compare(value) < 0;
-            case LESS_THAN_OR_EQUAL -> compare(value) <= 0;
+            case GREATER_THAN -> compare(scalar, operands, value) > 0;
+            case GREATER_THAN_OR_EQUAL -> compare(scalar, operands, value) >= 0;
+            case LESS_THAN -> compare(scalar, operands, value) < 0;
+            case LESS_THAN_OR_EQUAL -> compare(scalar, operands, value) <= 0;
             default -> throw new IllegalStateException();
         };
     }
 
-    private boolean equal(JsonNode left, JsonNode right) {
+    private static boolean equal(JsonNode left, JsonNode right) {
         return left.isNumber() && right.isNumber() ? left.decimalValue().compareTo(right.decimalValue()) == 0
                 : left.equals(right);
     }
 
-    private int compare(JsonNode value) {
+    private static int compare(Scalar scalar, List<JsonNode> operands, JsonNode value) {
         var operand = operands.getFirst();
         return scalar == Scalar.NUMBER ? value.decimalValue().compareTo(operand.decimalValue())
                 : value.stringValue().compareTo(operand.stringValue());

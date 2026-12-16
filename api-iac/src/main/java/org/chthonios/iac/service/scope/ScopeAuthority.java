@@ -90,6 +90,10 @@ final class ScopeAuthority {
 
     String approval(Address target) throws Exception {
         administer(target, "selectAcrossNamespaces");
+        return actor();
+    }
+
+    String actor() {
         var headers = ThreadLocalState.headers.get();
         String cryptograph = headers.get(IAM_CRYPTOGRAPH);
         if (cryptograph != null) return "cryptograph:" + cryptograph;
