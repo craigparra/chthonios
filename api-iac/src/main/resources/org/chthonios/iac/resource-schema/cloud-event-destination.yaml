@@ -1,0 +1,37 @@
+---
+apiVersion: iac.chthonios.org/v1
+kind: ResourceSchema
+metadata:
+  name: iac-chthonios-org-v1-CloudEventDestination
+spec:
+  type: 'https://json-schema.org/draft/2020-12/schema'
+  schema:
+    $id: 'https://iac.chthonios.org/json-schemas/iac-chthonios-org-v1-CloudEventDestination'
+    $schema: 'https://json-schema.org/draft/2020-12/schema'
+    type: object
+    additionalProperties: false
+    required: [apiVersion, kind, metadata, spec]
+    properties:
+      apiVersion:
+        const: iac.chthonios.org/v1
+      kind:
+        const: CloudEventDestination
+      metadata:
+        $ref: 'https://iac.chthonios.org/json-schemas/iac-chthonios-org-v1-Metadata'
+      spec:
+        type: object
+        additionalProperties: false
+        required: [connectionRef]
+        properties:
+          connectionRef:
+            type: string
+            pattern: '^[a-zA-Z0-9][a-zA-Z0-9._-]*$'
+---
+apiVersion: iac.chthonios.org/v1
+kind: ResourceSchema
+metadata:
+  name: iac-chthonios-org-v1-CloudEventDestination-update
+spec:
+  type: 'https://json-schema.org/draft/2020-12/schema'
+  schema:
+    $ref: 'https://iac.chthonios.org/json-schemas/iac-chthonios-org-v1-CloudEventDestination'

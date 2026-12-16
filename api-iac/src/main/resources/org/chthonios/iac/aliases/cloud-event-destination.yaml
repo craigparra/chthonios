@@ -1,0 +1,9 @@
+---
+apiVersion: iac.chthonios.org/v1
+kind: Aliases
+metadata:
+  name: iac-chthonios-org-v1-CloudEventDestination
+spec:
+  apiVersion: iac.chthonios.org/v1
+  kind: CloudEventDestination
+  names: ['cloud-event-destination', 'cloud-event-destinations', 'cloudeventdestination', 'cloudeventdestinations']

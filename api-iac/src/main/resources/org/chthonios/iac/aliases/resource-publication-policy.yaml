@@ -1,0 +1,9 @@
+---
+apiVersion: iac.chthonios.org/v1
+kind: Aliases
+metadata:
+  name: iac-chthonios-org-v1-ResourcePublicationPolicy
+spec:
+  apiVersion: iac.chthonios.org/v1
+  kind: ResourcePublicationPolicy
+  names: ['resource-publication-policy', 'resource-publication-policies', 'resourcepublicationpolicy', 'resourcepublicationpolicies']

@@ -11,7 +11,9 @@ import org.chthonios.iac.model.core.ResultList;
 import org.chthonios.iac.sdk.Resources;
 import org.chthonios.iac.service.ResourceLocalCache;
 import org.junit.jupiter.api.Test;
+import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.test.util.ReflectionTestUtils;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.dataformat.yaml.YAMLFactory;
 
@@ -91,13 +93,31 @@ class ResourceInitialiserTests {
     }
 
     /** The cryptograph, then one request per primer kind, in order, carrying every file of that kind. */
-    private void assertPrimerKindsLoaded() {
+    private void assertPrimerKindsLoaded() throws Exception {
         var kinds = resources.requests.stream().skip(1)
                 .map(r -> (List<?>) r.getResources())
                 .map(items -> ((Map<?, ?>) items.getFirst()).get("kind"))
                 .toList();
         assertEquals(List.of("ApiGroup", "ResourceSchema", "Namespace", "Aliases", "ResourceLogPolicy", "ResourceIndexPolicy"), kinds);
-        assertEquals(27, ((List<?>) resources.requests.get(2).getResources()).size(), "every resource schema file");
+        var loaded = ((List<?>) resources.requests.get(2).getResources()).stream()
+                .map(item -> ((Map<?, ?>) ((Map<?, ?>) item).get("metadata")).get("name").toString())
+                .sorted().toList();
+        var expected = new ArrayList<String>();
+        var mapper = new ObjectMapper(new YAMLFactory());
+        for (var file : new PathMatchingResourcePatternResolver()
+                .getResources("classpath*:org/chthonios/iac/resource-schema/*.yaml")) {
+            try (var input = file.getInputStream(); var docs = mapper.readerFor(JsonNode.class).<JsonNode>readValues(input)) {
+                while (docs.hasNext()) {
+                    var doc = docs.next();
+                    expected.add(doc.path("metadata").path("name").asString());
+                }
+            }
+        }
+        assertEquals(expected.stream().sorted().toList(), loaded, "every resource schema document");
+        for (var kind : List.of("CloudEventDestination", "ResourcePublicationPolicy", "ResourcePublicationPolicyBinding")) {
+            var name = "iac-chthonios-org-v1-" + kind;
+            assertTrue(loaded.containsAll(List.of(name, name + "-update")), kind);
+        }
     }
 
     /** An existing Cryptograph; the primer only checks that it is there. */

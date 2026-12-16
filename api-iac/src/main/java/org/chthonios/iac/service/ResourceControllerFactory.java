@@ -1,6 +1,7 @@
 package org.chthonios.iac.service;
 
 import org.chthonios.iac.service.controller.*;
+import org.chthonios.iac.service.publication.PublicationRules;
 import org.springframework.core.env.Environment;
 import tools.jackson.databind.ObjectMapper;
 import com.networknt.schema.JsonSchemaFactory;
@@ -186,6 +187,34 @@ public class ResourceControllerFactory implements ApplicationContextAware {
                                 resourceLocalCache,
                                 resourceRegistry),
                         resourceRepository),
+                resourceAuthenticator);
+    }
+
+    @Bean("iac.chthonios.org/v1/cloudeventdestination/controller")
+    public ResourceController cloudEventDestinationController(PublicationRules rules) {
+        return publicationController(new CloudEventDestinationController(
+                publicationStore("CloudEventDestination"), rules));
+    }
+
+    @Bean("iac.chthonios.org/v1/resourcepublicationpolicy/controller")
+    public ResourceController resourcePublicationPolicyController(PublicationRules rules) {
+        return publicationController(new ResourcePublicationPolicyController(
+                publicationStore("ResourcePublicationPolicy"), rules, resourceRepository));
+    }
+
+    @Bean("iac.chthonios.org/v1/resourcepublicationpolicybinding/controller")
+    public ResourceController resourcePublicationPolicyBindingController(PublicationRules rules) {
+        return publicationController(new ResourcePublicationPolicyBindingController(
+                publicationStore("ResourcePublicationPolicyBinding"), rules, resourceRepository));
+    }
+
+    private ResourceController publicationStore(String kind) {
+        return new StoreAndForwardController(new NoopController("iac.chthonios.org/v1", kind), resourceRepository);
+    }
+
+    private ResourceController publicationController(ResourceController controller) {
+        return new RoleBasedAuthenticationController(
+                new ResourceSchemaValidationController(controller, resourceLocalCache, objectMapper, schemaValidator),
                 resourceAuthenticator);
     }
 
