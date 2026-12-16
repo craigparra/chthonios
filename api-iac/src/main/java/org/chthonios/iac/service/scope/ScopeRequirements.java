@@ -9,14 +9,16 @@ record ScopeRequirements(PolicyIndex index) {
         if (index.coordinator().current() != operation) throw new IllegalStateException("Expected active operation");
         if (index.jdbc().queryForList("select 1 from scope_policy_binding limit 1").isEmpty()) return Set.of();
         var work = new WorkBudget(index.limits().getWork());
-        var aliases = index.aliases(work);
         var requested = new HashMap<Address,Set<String>>();
+        var resolved = new HashSet<Address>();
         var matched = new HashSet<UUID>();
         for (var request : operation.requests()) {
             work.charge(1);
             if (request.target() == null) continue;
-            var key = canonicalTarget(request.target(), aliases);
-            requested.computeIfAbsent(key, ignored -> new HashSet<>()).add(request.verb());
+            var target = index.requestedTarget(request.target(), work);
+            resolved.add(target.resolved());
+            requested.computeIfAbsent(target.resolved(), ignored -> new HashSet<>()).add(request.verb());
+            requested.computeIfAbsent(target.literal(), ignored -> new HashSet<>()).add(request.verb());
         }
 
         var changed = new HashSet<Address>();
@@ -30,33 +32,32 @@ record ScopeRequirements(PolicyIndex index) {
             var actions = new HashSet<String>();
             for (var step : steps) {
                 actions.add(step.verb());
-                match(step, Set.of(), aliases, requested, changed, matched, work);
+                match(step, Set.of(), requested, changed, matched, work);
             }
             if (steps.size() == 1) continue;
             var first = steps.getFirst();
             var last = steps.getLast();
             if (first.before().isEmpty() && last.after().isEmpty()) continue;
             // Preserve earlier verbs (e.g. move followed by update) on the net transition.
-            match(new Change(last.verb(), first.before(), last.after()), actions, aliases, requested, changed, matched, work);
+            match(new Change(last.verb(), first.before(), last.after()), actions, requested, changed, matched, work);
         }
 
         // A custom action may never write its own target. Its requested verb
         // still applies, with the unchanged stored state on both sides.
-        for (var entry : requested.entrySet()) {
-            var key = entry.getKey();
+        for (var key : resolved) {
             if (changed.contains(key) || ScopeCatalog.administrative(key.type())) continue;
             Optional<Image> image = key.name().isEmpty() ? Optional.empty() : index.jdbc().queryForList("""
                     select * from resources where api_version=? and kind=? and namespace=? and name=?
                     """, key.type().apiVersion(), key.type().kind(), key.namespace(), key.name())
                     .stream().findFirst().map(RepositoryParticipation::stored);
-            for (var verb : entry.getValue()) index.match(key, verb, new Change(verb, image, image), matched, work);
+            for (var verb : requested.get(key)) index.match(key, verb, new Change(verb, image, image), matched, work);
         }
         return index.resolve(matched, work);
     }
 
-    private void match(Change change, Set<String> actions, Map<TypeKey,String> aliases,
+    private void match(Change change, Set<String> actions,
                        Map<Address,Set<String>> requested, Set<Address> changed, Set<UUID> matched, WorkBudget work) {
-        for (var key : endpoints(change, aliases)) {
+        for (var key : endpoints(change)) {
             changed.add(key);
             var verbs = verbs(change);
             verbs.addAll(actions);

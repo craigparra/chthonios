@@ -75,6 +75,7 @@ final class ScopeCatalog {
                 new JdbcTransactionManager(jdbc.getDataSource()));
         transaction.executeWithoutResult(status -> {
             fences.acquire(Set.of());
+            new PolicyAliases(jdbc, limits).initialize();
             String version = trust.fingerprint();
             if (jdbc.update("update scope_runtime set producer_version=? where singleton=1 and producer_version<>?",
                     version, version) == 0) return;
@@ -236,6 +237,7 @@ final class ScopeCatalog {
                 return null;
             });
         } else {
+            new PolicyAliases(jdbc, limits).stage(coordinator.current(), change);
             producerChanged(change);
             authority.changed(key.type());
             change.before().map(Image::address).map(Address::type).filter(t -> !t.equals(key.type()))

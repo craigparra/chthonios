@@ -1,7 +1,6 @@
 package org.chthonios.iac.service.scope;
 
 import java.util.*;
-import org.chthonios.iac.model.core.AliasesSpec;
 import org.springframework.jdbc.core.JdbcTemplate;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.json.JsonMapper;
@@ -46,8 +45,7 @@ record PolicyIndex(JdbcTemplate jdbc, ScopeLimits limits, ScopeCoordinator coord
             authority.discover(List.of(ref));
             require(binding.rules().size() <= limits.getInput(), "Policy rule limit");
             var work = new WorkBudget(limits.getWork());
-            var aliases = aliases(work);
-            var rules = binding.rules().stream().map(rule -> compile(key, rule, aliases, work)).toList();
+            var rules = binding.rules().stream().map(rule -> compile(key, rule, work)).toList();
             op.stagePolicy(() -> bind(key, ref, rules, update));
         }
     }
@@ -100,7 +98,7 @@ record PolicyIndex(JdbcTemplate jdbc, ScopeLimits limits, ScopeCoordinator coord
         return value;
     }
 
-    private static PolicyRule compile(Address key, PolicyRule rule, Map<TypeKey,String> aliases, WorkBudget work) {
+    private PolicyRule compile(Address key, PolicyRule rule, WorkBudget work) {
         rule.charge(work);
         String ns = rule.namespace();
         if (ns == null) {
@@ -115,74 +113,53 @@ record PolicyIndex(JdbcTemplate jdbc, ScopeLimits limits, ScopeCoordinator coord
             require(!api.equals("*"), "Explicit kinds require qualified API versions");
             var type = new TypeKey(api, kind);
             require(!administrative(type), "Administrative target");
-            kind = aliases.getOrDefault(type, kind);
+            kind = new PolicyAliases(jdbc, limits).resolve(type, work);
             require(!administrative(new TypeKey(api, kind)), "Administrative target");
         }
         return new PolicyRule(lower(pattern(rule.verb())), new TypeKey(api, kind), ns,
                 lower(pattern(Objects.requireNonNullElse(rule.name(), "*"))), rule.before(), rule.after());
     }
 
-    // Qualified, transaction-local aliases. Never borrow a same-spelled alias from another API.
-    Map<TypeKey,String> aliases(WorkBudget work) {
-        var specs = new HashMap<String,AliasesSpec>();
-        for (var row : jdbc.queryForList("""
-                select id,spec from resources where api_version=? and kind='aliases' limit ?
-                """, SCOPE.apiVersion(), work.probe())) {
-            work.charge(1);
-            specs.put((String) row.get("id"), JSON.readValue((byte[]) row.get("spec"), AliasesSpec.class));
-        }
-        // The repository has already staged SQL. Undo just the alias deltas in
-        // memory so a caller cannot erase an applicable spelling mid-operation.
-        for (var change : coordinator.current().changes().reversed()) {
-            work.charge(1);
-            change.after().filter(PolicyIndex::alias).ifPresent(image -> specs.remove(image.id()));
-            change.before().filter(PolicyIndex::alias).ifPresent(image ->
-                    specs.put(image.id(), JSON.treeToValue(image.body().path("spec"), AliasesSpec.class)));
-        }
-        var names = new HashMap<TypeKey,String>();
-        for (var spec : specs.values()) {
-            work.charge(spec.names.size());
-            for (var alias : spec.names) {
-                var key = new TypeKey(spec.apiVersion, lower(alias));
-                var kind = lower(spec.kind);
-                var previous = names.put(key, kind);
-                require(previous == null || previous.equals(kind), "Ambiguous kind alias");
-            }
-        }
-        return names;
-    }
-
-    private static boolean alias(Image image) {
-        var type = image.address().type();
-        return SCOPE.apiVersion().equals(type.apiVersion()) && type.kind().equalsIgnoreCase("Aliases");
-    }
-
-    static Address canonicalTarget(Address target, Map<TypeKey,String> aliases) {
+    private static Address normalized(Address target) {
         var type = new TypeKey(target.type().apiVersion(), lower(target.type().kind()));
         exact(type.apiVersion());
         exact(type.kind());
-        String kind = aliases.getOrDefault(type, type.kind());
-        return new Address(new TypeKey(type.apiVersion(), kind), lower(target.namespace()), lower(target.name()));
+        return new Address(type, lower(target.namespace()), lower(target.name()));
+    }
+
+    // A request can use an alias, or already name the stored kind directly.
+    // A collision must never strip its verb from the actual SQL target.
+    record Target(Address literal, Address resolved) {
+        boolean covers(Address key) {
+            var collection = new Address(key.type(), key.namespace(), "");
+            return literal.equals(key) || resolved.equals(key) || literal.equals(collection) || resolved.equals(collection);
+        }
+    }
+
+    Target requestedTarget(Address target, WorkBudget work) {
+        var key = normalized(target);
+        if (administrative(key.type())) return new Target(key, key);
+        String kind = new PolicyAliases(jdbc, limits).resolve(key.type(), work);
+        return new Target(key, new Address(new TypeKey(key.type().apiVersion(), kind), key.namespace(), key.name()));
     }
 
     Set<UUID> match(Request request, Change change) {
         coordinator.current();
         var work = new WorkBudget(limits.getWork());
-        var aliases = aliases(work);
-        var target = request.target() == null ? null : canonicalTarget(request.target(), aliases);
+        var target = request.target() == null ? null : requestedTarget(request.target(), work);
         var matches = new HashSet<UUID>();
-        for (var key : endpoints(change, aliases)) {
+        for (var key : endpoints(change)) {
             for (var verb : verbs(change)) match(key, verb, change, matches, work);
-            if (key.equals(target) || new Address(key.type(), key.namespace(), "").equals(target))
+            if (target != null && target.covers(key))
                 match(key, request.verb(), change, matches, work);
         }
         return Set.copyOf(matches);
     }
 
-    static Set<Address> endpoints(Change change, Map<TypeKey,String> aliases) {
+    static Set<Address> endpoints(Change change) {
         var keys = new HashSet<Address>();
-        change.before().ifPresent(image -> keys.add(canonicalTarget(image.address(), aliases)));
-        change.after().ifPresent(image -> keys.add(canonicalTarget(image.address(), aliases)));
+        change.before().ifPresent(image -> keys.add(normalized(image.address())));
+        change.after().ifPresent(image -> keys.add(normalized(image.address())));
         return keys;
     }
 

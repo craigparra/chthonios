@@ -29,7 +29,7 @@ class ScopeCoordinatorTest {
         db = new ScopeDatabase(engine, false);
         fences = new ScopeFences(db.jdbc);
         var trust = new IndexTrust();
-        db.jdbc.update("update scope_runtime set producer_version=?", trust.fingerprint());
+        db.jdbc.update("update scope_runtime set producer_version=?, aliases_ready=true", trust.fingerprint());
         coordinator = new ScopeCoordinator(new ScopeConfiguration().scopeTransaction(db.jdbc.getDataSource()),
                 new ScopeStore(db.jdbc), 3, fences, trust);
         db.jdbc.execute("create table attempts (id varchar(100) primary key)");

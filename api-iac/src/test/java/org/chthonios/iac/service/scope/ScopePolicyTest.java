@@ -80,7 +80,7 @@ class ScopePolicyTest {
             create(attach(binding, policy, rule("*", new TypeKey("*", "*"), "*")));
             for (String kind : List.of("ResourceScope", "ResourceScopeBinding", "ResourceScopePolicy", "ResourceScopePolicyBinding")) {
                 String alias = "short-" + kind;
-                f.insert(SCOPE.apiVersion(), "Aliases", "", alias, new AliasesSpec(SCOPE.apiVersion(), kind, List.of(alias)), null);
+                insertAliases(alias.toLowerCase(Locale.ROOT), new AliasesSpec(SCOPE.apiVersion(), kind, List.of(alias)));
                 for (String spelling : List.of(alias.toUpperCase(Locale.ROOT), kind.toLowerCase(Locale.ROOT))) {
                     var target = new TypeKey(SCOPE.apiVersion(), spelling);
                     var key = new Address(POLICY_BINDING, "", "invalid");
@@ -215,7 +215,7 @@ class ScopePolicyTest {
         try (var db = f.setup(engine)) {
             configure();
             var original = new AliasesSpec(decision.apiVersion(), "Decision", List.of("dec"));
-            f.insert(SCOPE.apiVersion(), "Aliases", "", "decisions", original, null);
+            insertAliases("decisions", original);
             var alias = new TypeKey(decision.apiVersion(), "dec");
             create(attach(binding, policy, new PolicyRule("move", alias, "one", null,
                     status("Pending"), status("Approved")), rule("submit", alias, "one")));
@@ -228,9 +228,12 @@ class ScopePolicyTest {
                 var op = f.coordinator.current();
                 var row = db.jdbc.queryForMap("select * from resources where kind='aliases'");
                 db.jdbc.update("delete from resources where kind='aliases'");
-                op.record(change("delete", RepositoryParticipation.stored(row), null));
+                var deletion = change("delete", RepositoryParticipation.stored(row), null);
+                op.record(deletion);
+                f.catalog.apply(deletion);
                 return new ScopeRequirements(f.catalog.policies()).required(op);
             }));
+            assertTrue(required(request).isEmpty());
         }
     }
 
@@ -272,6 +275,111 @@ class ScopePolicyTest {
             assertEquals(Set.of(ledger, orders), required(parent, child));
             assertEquals(Set.of(orders), required(request("update", source), child));
             assertEquals(1, f.run(() -> f.catalog.policies().match(parent, child)).size());
+        }
+    }
+
+    void insertAliases(String name, AliasesSpec spec) throws Exception {
+        f.run(() -> {
+            f.insert(SCOPE.apiVersion(), "Aliases", "", name, spec, null);
+            var row = f.db.jdbc.queryForMap("select * from resources where kind='aliases' and name=?", name);
+            var creation = change("create", null, RepositoryParticipation.stored(row));
+            f.coordinator.current().record(creation);
+            f.catalog.apply(creation);
+            return null;
+        });
+    }
+
+    @ParameterizedTest @MethodSource("engines")
+    void storedKindCannotBecomeAdministrativeAlias(String engine) throws Exception {
+        try (var db = f.setup(engine)) {
+            configure();
+            var actual = new Address(new TypeKey(SCOPE.apiVersion(), "Resource"), "one", "x");
+            create(attach(binding, policy, rule("*", new TypeKey("*", "*"), "*")));
+            insertAliases("mask", new AliasesSpec(SCOPE.apiVersion(), "ResourceScope", List.of("resource")));
+            var direct = request("update", actual);
+            var write = change("update", row(actual, "Pending"), row(actual, "Approved"));
+            assertEquals(Set.of(ledger), required(direct, write));
+            assertEquals(1, f.run(() -> f.catalog.policies().match(direct, write)).size());
+        }
+    }
+
+    @ParameterizedTest @MethodSource("engines")
+    void storedKindCannotBecomeOtherBusinessAlias(String engine) throws Exception {
+        try (var db = f.setup(engine)) {
+            configure();
+            create(attach(binding, policy, rule("update", decision, "one")));
+            insertAliases("mask", new AliasesSpec(decision.apiVersion(), "Order", List.of("decision")));
+            var direct = request("update", source);
+            var write = change("update", row(source, "Pending"), row(source, "Approved"));
+            assertEquals(Set.of(ledger), required(direct, write));
+            assertEquals(1, f.run(() -> f.catalog.policies().match(direct, write)).size());
+        }
+    }
+
+    @ParameterizedTest @MethodSource("engines")
+    void repairIgnoresUnrelatedAliases(String engine) throws Exception {
+        try (var db = f.setup(engine)) {
+            configure();
+            var original = attach(binding, policy, rule("*", new TypeKey("*", "*"), "*"));
+            create(original);
+            var names = java.util.stream.IntStream.range(0, 100).mapToObj(i -> "unrelated-" + i).toList();
+            insertAliases("many", new AliasesSpec("other.org/v1", "Item", names));
+            f.limits.setWork(32);
+            f.protect("default");
+            f.coordinator.run(request("delete", binding), () -> {
+                f.catalog.apply(change("delete", original, null));
+                assertTrue(new ScopeRequirements(f.catalog.policies()).required(f.coordinator.current()).isEmpty());
+                return null;
+            });
+            assertTrue(required(request("update", source)).isEmpty());
+            assertEquals(List.of("admin"), db.jdbc.queryForList(
+                    "select actor from scope_admin_audit where kind='ResourceScopePolicyBinding' and verb='delete'", String.class));
+        }
+    }
+
+    @ParameterizedTest @MethodSource("engines")
+    void patchVerbStillAppliesToStoredKind(String engine) throws Exception {
+        try (var db = f.setup(engine)) {
+            configure();
+            create(attach(binding, policy, rule("patch", decision, "one")));
+            insertAliases("mask", new AliasesSpec(decision.apiVersion(), "Order", List.of("decision")));
+            var patch = request("patch", source);
+            var write = change("update", row(source, "Pending"), row(source, "Approved"));
+            assertEquals(Set.of(ledger), required(patch, write));
+            assertEquals(1, f.run(() -> f.catalog.policies().match(patch, write)).size());
+        }
+    }
+
+    @ParameterizedTest @MethodSource("engines")
+    void bootstrapAndReplaceAliases(String engine) throws Exception {
+        try (var db = f.setup(engine)) {
+            configure();
+            create(attach(binding, policy, rule("submit", decision, "one")));
+            // Simulate a database with existing aliases awaiting the first deployment.
+            db.jdbc.update("update scope_runtime set aliases_ready=false");
+            f.limits.setPage(1);
+            for (var name : List.of("a", "b", "c")) {
+                f.insert(SCOPE.apiVersion(), "Aliases", "", name,
+                        new AliasesSpec(decision.apiVersion(), decision.kind(), List.of(name)), null);
+            }
+            var submit = request("submit", new Address(new TypeKey(decision.apiVersion(), "b"), "one", "order"));
+            assertThrows(IllegalStateException.class, () -> required(submit));
+            f.catalog.checkProducers();
+            f.catalog.checkProducers();
+            assertEquals(3, db.jdbc.queryForObject("select count(*) from scope_policy_alias", Integer.class));
+            assertEquals(Set.of(ledger), required(submit));
+            f.coordinator.run(submit, () -> {
+                var before = db.jdbc.queryForMap("select * from resources where kind='aliases' and name='b'");
+                db.jdbc.update("update resources set spec=? where id=?", f.mapper.writeValueAsBytes(
+                        new AliasesSpec(decision.apiVersion(), "Other", List.of("b"))), before.get("id"));
+                var after = db.jdbc.queryForMap("select * from resources where id=?", before.get("id"));
+                var edit = change("update", RepositoryParticipation.stored(before), RepositoryParticipation.stored(after));
+                f.coordinator.current().record(edit);
+                f.catalog.apply(edit);
+                assertEquals(Set.of(ledger), new ScopeRequirements(f.catalog.policies()).required(f.coordinator.current()));
+                return null;
+            });
+            assertTrue(required(submit).isEmpty());
         }
     }
 }

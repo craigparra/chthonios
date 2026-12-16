@@ -27,8 +27,9 @@ final class ScopeFences {
 
     void requireProducerVersion(String version) {
         acquire(java.util.List.of());
-        String installed = jdbc.queryForObject("select producer_version from scope_runtime where singleton=1", String.class);
-        if (!version.equals(installed)) throw new IllegalStateException("Incompatible scope producer configuration");
+        String installed = jdbc.queryForObject(
+                "select case when aliases_ready then producer_version end from scope_runtime where singleton=1", String.class);
+        if (!version.equals(installed)) throw new IllegalStateException("Incompatible scope producer configuration or incomplete alias projection");
     }
 
     void acquire(Collection<String> keys) {
