@@ -2,7 +2,16 @@ package org.chthonios.iac.service.scope;
 
 import java.time.*;
 import java.util.*;
+import org.chthonios.core.auth.GroupLookup;
+import org.chthonios.core.auth.ServiceToken;
 import org.chthonios.core.lang.UnauthorisedAccessException;
+import org.chthonios.core.model.auth.AuthenticationDetails;
+import org.chthonios.core.sdk.Iam;
+import org.chthonios.iac.service.ResourceAuthenticator;
+import org.chthonios.iac.service.ResourceLocalCache;
+import org.chthonios.iac.service.ResourceRegistry;
+import org.springframework.test.util.ReflectionTestUtils;
+import static org.mockito.Mockito.*;
 import org.chthonios.iac.model.rbac.Role;
 import org.chthonios.iac.model.rbac.RoleBinding;
 import tools.jackson.dataformat.yaml.YAMLMapper;
@@ -52,6 +61,47 @@ class ScopeBasisTest {
                   roleRef: {kind: Role, name: consumer, apiGroup: rbac.chthonios.org}
                 """, RoleBinding.class).getSpec(), null);
         f.signIn("consumer");
+    }
+
+    @ParameterizedTest @MethodSource("engines")
+    void revokedGroupCannotRefreshObservation(String engine) throws Exception {
+        try (var db = f.setup(engine)) {
+            var basis = acquire();
+            consumer("observe,condition");
+            var binding = new YAMLMapper().readValue("""
+                    metadata: {name: consumer}
+                    spec:
+                      subjects: [{kind: Group, name: peers, apiGroup: rbac.chthonios.org}]
+                      roleRef: {kind: Role, name: consumer, apiGroup: rbac.chthonios.org}
+                    """, RoleBinding.class);
+            db.jdbc.update("update resources set spec=? where kind='rolebinding' and name='consumer'",
+                    f.mapper.writeValueAsBytes(binding.getSpec()));
+            var iam = mock(Iam.class);
+            var tokens = mock(ServiceToken.class);
+            when(tokens.get("default")).thenReturn("service");
+            var members = new ArrayList<>(List.of("peers"));
+            var query = Map.of("subject", "consumer");
+            when(iam.call("default", "groups", Iam.bearer("service"), query)).thenAnswer(_ ->
+                    new Iam.Reply(200, f.mapper.valueToTree(Map.of("subject", "consumer", "groups", members))));
+            var groups = new GroupLookup(iam, tokens);
+            var registry = (ResourceRegistry) ReflectionTestUtils.getField(f.repository, "resourceRegistry");
+            var auth = new ResourceAuthenticator(registry, new ResourceLocalCache(f.repository), null, f.mapper, groups);
+            f.authority = new ScopeAuthority(db.jdbc, f.graph, auth, new ScopeFences(db.jdbc), f.limits);
+            var caller = new AuthenticationDetails("default", "consumer", List.of(), List.of("iac:write"),
+                    null, List.of(), Long.MAX_VALUE);
+            assertEquals(Set.of("peers"), groups.groups(caller));
+            assertEquals(basis.entries(), service().acquire(Set.of(a, b)).entries());
+            assertEquals(basis.entries(), f.run(() -> service().observe(basis.token())));
+            assertEquals(basis.entries(), verify(basis.token()));
+
+            members.clear();
+            assertThrows(InvalidBasis.class, () -> f.run(() -> service().observe(basis.token())));
+            assertThrows(InvalidBasis.class, () -> service().acquire(Set.of(a, b)));
+            assertThrows(InvalidBasis.class, () -> verify(basis.token()));
+            assertEquals(Set.of("peers"), groups.groups(caller));
+            // One ordinary cached lookup plus one fresh check per vector, including both entries.
+            org.mockito.Mockito.verify(iam, times(7)).call("default", "groups", Iam.bearer("service"), query);
+        }
     }
 
     @ParameterizedTest @MethodSource("engines")

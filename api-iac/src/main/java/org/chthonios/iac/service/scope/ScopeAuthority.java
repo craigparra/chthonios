@@ -31,8 +31,13 @@ final class ScopeAuthority {
         this.limits = limits;
     }
 
+    ResourceAuthenticator operationView(String verb) throws Exception {
+        fences.acquire(Set.of());
+        return authenticator.operationAuthority(limits.getWork(), verb);
+    }
+
     void require(Address scope, String verb) throws Exception {
-        require(scope, verb, authenticator.authorityView(limits.getWork()));
+        require(scope, verb, operationView(verb));
     }
 
     void require(Address scope, String verb, ResourceAuthenticator view) throws Exception {

@@ -46,8 +46,19 @@ public class ResourceAuthenticator {
     private final EncryptionService encryptionService;
     private final ObjectMapper objectMapper;
     private final GroupLookup groups;
-    private record Membership(AuthenticationDetails caller, Set<String> effective) {}
-    private final Membership pageMembership;
+    /** Private to one coordinated read. Direct matches never need an external lookup. */
+    private static final class Membership {
+        final AuthenticationDetails caller;
+        private Set<String> effective;
+
+        Membership(AuthenticationDetails caller) { this.caller = caller; }
+
+        Set<String> resolve(GroupLookup groups) throws Exception {
+            if (effective == null) effective = Set.copyOf(groups.freshGroups(caller));
+            return effective;
+        }
+    }
+    private final Membership membership;
 
     /**
      * Creates a new {@code ResourceAuthenticator}.
@@ -66,13 +77,13 @@ public class ResourceAuthenticator {
 
     private ResourceAuthenticator(KindResolver kinds, ResourceLocalCache resourceLocalCache,
                                   EncryptionService encryptionService, ObjectMapper objectMapper, GroupLookup groups,
-                                  Membership pageMembership) {
+                                  Membership membership) {
         this.kinds = kinds;
         this.resourceLocalCache = resourceLocalCache;
         this.encryptionService = encryptionService;
         this.objectMapper = objectMapper;
         this.groups = groups;
-        this.pageMembership = pageMembership;
+        this.membership = membership;
     }
 
     /** Read aliases, roles, bindings and parents anew inside the current transaction. */
@@ -81,20 +92,30 @@ public class ResourceAuthenticator {
         return new ResourceAuthenticator(view::getCanonicalKind, view, encryptionService, objectMapper, groups, null);
     }
 
+    /** Pin the checked caller and resolve fresh groups at most once for the entire operation. */
+    public ResourceAuthenticator operationAuthority(int limit, String verb) throws Exception {
+        var cache = resourceLocalCache.authorityView(limit);
+        var caller = requireScope(verb);
+        if (caller != null && (caller.expires() <= System.currentTimeMillis()
+                || caller.evidenceExp() != null && caller.evidenceExp() <= java.time.Instant.now().getEpochSecond()))
+            throw new UnauthorisedAccessException();
+        return new ResourceAuthenticator(cache::getCanonicalKind, cache, encryptionService, objectMapper, groups,
+                new Membership(caller));
+    }
+
     /** Use one effective membership snapshot for all checks and the private pagination fingerprint. */
     public record PageAuthority(ResourceAuthenticator authenticator, ResourceLocalCache cache, Set<String> groups) {}
 
     public PageAuthority pageAuthority(int limit) throws Exception {
-        var cache = resourceLocalCache.authorityView(limit);
-        var caller = requireScope("enumerate");
+        var view = operationAuthority(limit, "enumerate");
+        var cache = view.resourceLocalCache;
+        var caller = view.membership.caller;
         boolean external = caller != null && cache.getRoleBindingsKindXRefMap().values().stream()
                 .flatMap(List::stream).distinct().flatMap(binding -> binding.getSpec().getSubjects().stream())
                 .anyMatch(subject -> RoleBindingSpec.validSubject(subject) && "Group".equalsIgnoreCase(subject.getKind())
                         && !"system:authenticated".equalsIgnoreCase(subject.getName())
                         && !"system:unauthenticated".equalsIgnoreCase(subject.getName()));
-        Set<String> effective = external ? Set.copyOf(groups.freshGroups(caller)) : Set.of();
-        var view = new ResourceAuthenticator(cache::getCanonicalKind, cache, encryptionService, objectMapper, groups,
-                new Membership(caller, effective));
+        Set<String> effective = external ? view.membership.resolve(groups) : Set.of();
         return new PageAuthority(view, cache, effective);
     }
 
@@ -119,7 +140,7 @@ public class ResourceAuthenticator {
         String passphrase = headers.get(IAM_PASSPHRASE);
         headers.put(IAM_CRYPTOGRAPH, null);
         var caller = requireScope(verb);
-        if (pageMembership != null && !Objects.equals(pageMembership.caller(), caller))
+        if (membership != null && !Objects.equals(membership.caller, caller))
             throw new UnauthorisedAccessException();
 
         kind = kinds.canonical(kind);
@@ -170,7 +191,7 @@ public class ResourceAuthenticator {
         if (!ruleMatched) return;
         // Ask IAM only after every chance of a direct match. An unavailable lookup must propagate as a 503.
         if (!allowedGroups.isEmpty()) {
-            var effective = pageMembership == null ? groups.groups(caller) : pageMembership.effective();
+            var effective = membership == null ? groups.groups(caller) : membership.resolve(groups);
             if (effective.stream().anyMatch(group -> allowedGroups.contains(lower(group)))) return;
         }
         if (caller == null && StringUtils.isEmpty(passphrase)) {

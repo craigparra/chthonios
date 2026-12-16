@@ -81,10 +81,10 @@ final class BasisService {
 
     private List<Stamp> snapshot(List<Address> keys, String verb, ResourceAuthenticator view) throws Exception {
         try {
-            for (Address key : keys) {
-                if (view == null) authority.require(key, verb);
-                else authority.require(key, verb, view);
-            }
+            // A page already pinned membership for its access fingerprint. Other
+            // consumers share a new snapshot across all entries and dependencies.
+            var current = view == null ? authority.operationView(verb) : view;
+            for (Address key : keys) authority.require(key, verb, current);
         } catch (UnauthorisedAccessException denied) {
             throw new InvalidBasis();
         }
