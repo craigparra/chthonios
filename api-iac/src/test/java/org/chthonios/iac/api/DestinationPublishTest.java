@@ -115,6 +115,7 @@ class DestinationPublishTest {
         server.start();
         save(new CloudEventDestination(new ResourceMetadata(NAME, "default"), new CloudEventDestinationSpec("test")));
         save(new Producer(new ResourceMetadata("ordinary", ""), new ProducerSpec("seda:ordinary")));
+        save(new Aliases(new GlobalMetadata("test-destination-alias"), new AliasesSpec(API, KIND, List.of("targets"))));
         grant("publish", "alice");
         grant("get", "bob");
         directory.refresh();
@@ -277,12 +278,7 @@ class DestinationPublishTest {
 
     @Test
     void sdkDestinationAliasesKeepPreview() throws Exception {
-        save(new Aliases(new GlobalMetadata("test-destination-alias"), new AliasesSpec(API, KIND, List.of("targets"))));
-        var remote = new Resources() {
-            @Override protected String getRemoteUri() { return "direct:publish-test"; }
-        };
-        remote.setProducer(camel);
-        remote.setObjectMapper(mapper);
+        var remote = remoteClient();
         for (Resources client : List.of(sdk, remote)) {
             for (String alias : List.of("cloud-event-destinations", "targets")) {
                 var headers = new HashMap<>(Map.of(IAM_TOKEN, "alice", "ce-type", TYPE, IAC_DRY_RUN, "true"));
@@ -290,6 +286,31 @@ class DestinationPublishTest {
                 assertEquals(Map.of("dryRun", true), reply.getBody());
             }
         }
+        assertNoPublication();
+    }
+
+    private Resources remoteClient() {
+        var remote = new Resources() {
+            @Override protected String getRemoteUri() { return "direct:publish-test"; }
+        };
+        remote.setProducer(camel);
+        remote.setObjectMapper(mapper);
+        return remote;
+    }
+
+    @Test
+    void remoteAliasRejectsConflictingNameBeforeSdkOverwritesIt() throws Exception {
+        var headers = new HashMap<>(Map.of(IAM_TOKEN, "alice", "ce-type", TYPE, IAC_NAME, "other"));
+        assertThrows(BadRequestException.class, () -> remoteClient().execute(headers, API, "default", "targets",
+                NAME, "publish", "test", false));
+        assertNoPublication();
+    }
+
+    @Test
+    void remoteAliasRejectsRepeatedTypeBeforeCamelCollapsesIt() throws Exception {
+        var headers = new HashMap<>(Map.of(IAM_TOKEN, "alice", "ce-type", TYPE, "CE-Type", "org.example.other"));
+        assertThrows(BadRequestException.class, () -> remoteClient().execute(headers, API, "default", "targets",
+                NAME, "publish", "test", false));
         assertNoPublication();
     }
 
