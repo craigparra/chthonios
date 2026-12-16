@@ -18,6 +18,7 @@ CREATE TABLE scope_candidate (
     instance UUID NOT NULL REFERENCES scope_instance ON DELETE CASCADE, rule_id INTEGER NOT NULL,
     PRIMARY KEY(api_version,kind,bucket,instance,rule_id)
 );
+CREATE INDEX scope_candidate_instance ON scope_candidate(instance);
 CREATE TABLE scope_dependency (
     upstream UUID NOT NULL REFERENCES scope_instance ON DELETE CASCADE,
     downstream UUID NOT NULL REFERENCES scope_instance ON DELETE CASCADE,
@@ -29,6 +30,7 @@ CREATE TABLE scope_grant (
     downstream UUID NOT NULL REFERENCES scope_instance ON DELETE CASCADE, revision UUID NOT NULL
 );
 CREATE INDEX scope_grant_edge ON scope_grant(upstream,downstream);
+CREATE INDEX scope_grant_downstream ON scope_grant(downstream);
 CREATE TABLE scope_member (
     generation UUID NOT NULL REFERENCES scope_generation ON DELETE CASCADE,
     resource_id VARCHAR(512) NOT NULL, PRIMARY KEY(generation,resource_id)

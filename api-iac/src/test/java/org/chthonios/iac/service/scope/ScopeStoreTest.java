@@ -1,6 +1,8 @@
 package org.chthonios.iac.service.scope;
 
 import java.util.*;
+import org.springframework.jdbc.core.ConnectionCallback;
+import org.springframework.transaction.IllegalTransactionStateException;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.dao.DataAccessException;
@@ -17,6 +19,41 @@ class ScopeStoreTest {
         db.jdbc.update("insert into scope_generation(generation,instance,definition) values(?,?,?)", s.generation(),s.instance(),s.definition());
         db.jdbc.update("update scope_instance set active_generation=? where instance=?", s.generation(),s.instance());
         return s;
+    }
+
+    @ParameterizedTest @MethodSource("engines")
+    void lockRequiresTransactionOwnedByIac(String engine) {
+        try (var db = new ScopeDatabase(engine, false); var other = new ScopeDatabase(engine, false)) {
+            var store = new ScopeStore(db.jdbc);
+            var stamp = create(db);
+            other.tx.executeWithoutResult(status -> {
+                assertEquals(stamp, store.current(key).orElseThrow());
+                assertThrows(IllegalTransactionStateException.class, () -> store.lock(List.of(key)));
+            });
+        }
+    }
+
+    @ParameterizedTest @MethodSource("engines")
+    void cascadeIndexes(String engine) {
+        try (var db = new ScopeDatabase(engine, false)) {
+            assertTrue(hasIndex(db, "scope_candidate", "scope_candidate_instance", "instance"));
+            assertTrue(hasIndex(db, "scope_grant", "scope_grant_downstream", "downstream"));
+        }
+    }
+
+    private boolean hasIndex(ScopeDatabase db, String table, String index, String leadingColumn) {
+        return db.jdbc.execute((ConnectionCallback<Boolean>) connection -> {
+            var metadata = connection.getMetaData();
+            String tableName = metadata.storesUpperCaseIdentifiers() ? table.toUpperCase(Locale.ROOT) : table;
+            try (var rows = metadata.getIndexInfo(null, connection.getSchema(), tableName, false, false)) {
+                while (rows.next()) {
+                    if (index.equalsIgnoreCase(rows.getString("INDEX_NAME"))
+                            && rows.getInt("ORDINAL_POSITION") == 1
+                            && leadingColumn.equalsIgnoreCase(rows.getString("COLUMN_NAME"))) return true;
+                }
+            }
+            return false;
+        });
     }
 
     @ParameterizedTest @MethodSource("engines")
