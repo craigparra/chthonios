@@ -7,6 +7,7 @@ import org.chthonios.iac.bus.ResourceIndexRoutes;
 import org.chthonios.iac.service.ResourceLocalCache;
 import org.chthonios.iac.service.ResourceRegistry;
 import org.apache.commons.lang3.StringUtils;
+import org.chthonios.iac.service.scope.RepositoryParticipation;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
@@ -61,6 +62,7 @@ public class ResourceIndexPolicyController extends NoopController {
     }
 
     private void schedule(Resource resource, String version, String kind) throws Exception {
+        if (RepositoryParticipation.deferIfCoordinated(() -> resourceIndexRoutes.reindex(version, kind))) return;
         if (!TransactionSynchronizationManager.isSynchronizationActive()) {
             resourceLocalCache.onChange(resource, "update");
             resourceIndexRoutes.reindex(version, kind);

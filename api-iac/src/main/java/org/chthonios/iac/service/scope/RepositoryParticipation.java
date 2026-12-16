@@ -5,6 +5,7 @@ import java.util.concurrent.Callable;
 import org.chthonios.core.lang.BadRequestException;
 import org.chthonios.iac.model.core.*;
 import org.chthonios.iac.service.ResourceLocalCache;
+import org.chthonios.iac.service.scope.ScopePredicate.Scalar;
 import org.chthonios.iac.service.publication.ExplicitPublisher;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -16,6 +17,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import static org.chthonios.core.conf.Components.JDBC_TEMPLATE_IAC;
+import static org.chthonios.iac.service.scope.ScopeTypes.require;
 
 /** The public (Java only) bridge between service/controller calls and the private scope transaction. */
 @Component
@@ -164,6 +166,28 @@ public final class RepositoryParticipation {
         return null;
     }
 
+    /** Validate the transaction-current policy even if no row yet uses it. */
+    Map<String,Scalar> indexFields(TypeKey key, IndexTrust trust, ScopeLimits limits) {
+        var policy = policy(key.apiVersion(),key.kind());
+        require(policy!=null,"Missing index policy");
+        var result = new HashMap<String,Scalar>();
+        var columns = new HashSet<String>();
+        var items = trust.approvedItems(policy);
+        require(items.size()<=limits.getWork(),"Index producer limit");
+        for (var item : items) {
+            String column = item.getColumn();
+            if (column==null) continue;
+            require(column.matches("[sifb][0-9]") && columns.add(column),"Invalid index column");
+            Scalar scalar = switch (column.charAt(0)) {
+                case 's' -> Scalar.STRING;
+                case 'b' -> Scalar.BOOLEAN;
+                default -> Scalar.NUMBER;
+            };
+            require(result.put(item.getName(),scalar)==null,"Duplicate index field");
+        }
+        return result;
+    }
+
     /** Read the values the database actually stored (including typed SQL nulls).
      * The same projection is used on both sides of a transition and by recovery. */
     Image image(Map<String,Object> row) {
@@ -232,6 +256,7 @@ public final class RepositoryParticipation {
     }
 
     void flush(ScopeOperation operation) {
+        // Active membership and durable catch-up are part of the same commit.
         maintenance.apply(operation);
     }
 }

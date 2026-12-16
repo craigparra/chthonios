@@ -13,6 +13,7 @@ final class ScopeMaintenance {
     private static final String ALL = "partition:all";
     private final JdbcTemplate jdbc;
     private final ScopeLimits limits;
+    private final ChangeCapture capture;
     private final ScopeCatalog catalog;
     private final ScopeGraph graph;
     private final CandidateIndex candidates;
@@ -20,6 +21,7 @@ final class ScopeMaintenance {
     ScopeMaintenance(@Qualifier(JDBC_TEMPLATE_IAC) JdbcTemplate jdbc, ScopeLimits limits,
                      ScopeCatalog catalog, ScopeGraph graph, CandidateIndex candidates) {
         this.jdbc = jdbc;
+        this.capture = new ChangeCapture(jdbc,limits);
         this.limits = limits;
         this.catalog = catalog;
         this.graph = graph;
@@ -106,7 +108,9 @@ final class ScopeMaintenance {
 
     void apply(ScopeOperation operation) {
         try {
-            maintain(operation.changes());
+            var changes = operation.changes();
+            maintain(changes);
+            capture.append(changes);
         } catch (RuntimeException | Error failure) {
             operation.rollback();
             throw failure;
@@ -149,8 +153,7 @@ final class ScopeMaintenance {
             }
         } catch (CandidateIndex.Overflow overflow) {
             for (UUID id : order) {
-                require(jdbc.update("update scope_instance set active_generation=null where instance=?", id) == 1,
-                        "Missing scope to invalidate");
+                ScopeStore.invalidate(jdbc,id);
             }
         }
     }
@@ -159,12 +162,21 @@ final class ScopeMaintenance {
      * transactions. Use private generations for the entire input closure.
      * Overflow escapes so the rebuild transaction rolls back, never promotes. */
     void seed(UUID instance, Map<UUID,UUID> shadow, List<Change> changes) {
+        UUID owner = Objects.requireNonNull(shadow.get(instance));
+        require(!jdbc.queryForList("""
+                select 1 from scope_checkpoint c join scope_instance i on i.building_generation=c.generation
+                join scope_runtime r on r.singleton=1 and r.producer_version=c.producer_version
+                where c.generation=? and i.instance=? and i.recovery_state='Building'
+                """,owner,instance).isEmpty(), "Abandoned scope generation");
         var work = new WorkBudget(limits.getCapture());
         var generations = new HashMap<Address, UUID>();
         var pass = new SetContributions(jdbc, work, net(changes, work), generations);
         for (var id : graph.dependencies(instance)) {
             var stamp = catalog.stamp(id, work);
             var generation = Objects.requireNonNull(shadow.get(id));
+            require(!jdbc.queryForList("""
+                    select 1 from scope_shadow where generation=? and owner_generation=?
+                    """,generation,owner).isEmpty(), "Unregistered shadow input");
             verifyShadow(id, generation);
             require(ScopeStore.pinned(jdbc, generation, work), "Stale partition snapshot");
             generations.put(stamp.scope(), generation);

@@ -274,6 +274,16 @@ class ScopeMaintenanceTest {
                     maintenance.pin(id, shadow);
                     shadows.put(id, shadow);
                 }
+                UUID owner = shadows.get(root);
+                db.jdbc.update("""
+                        update scope_instance set building_generation=?,recovery_state='Building' where instance=?
+                        """, owner,root);
+                db.jdbc.update("""
+                        insert into scope_checkpoint(generation,capture_cursor,inputs,producer_version)
+                        select ?,0,'{}',producer_version from scope_runtime
+                        """,owner);
+                shadows.values().forEach(generation ->
+                        db.jdbc.update("insert into scope_shadow values(?,?)",generation,owner));
                 maintenance.seed(root, shadows, List.of(change(null, ref)));
                 maintenance.seed(root, shadows, List.of(change(null, target)));
                 return null;

@@ -142,7 +142,7 @@ final class ScopeAuthority {
             }
             jdbc.update("update scope_definition set eligible=?,forwardable=? where instance=?",
                     eligible, eligible && forwardable, id);
-            if (!eligible) jdbc.update("update scope_instance set active_generation=null where instance=?", id);
+            if (!eligible) ScopeStore.invalidate(jdbc,id);
         }
     }
 }

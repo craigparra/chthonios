@@ -72,6 +72,20 @@ final class ScopeStore {
     }
 
     void invalidate(UUID instance) {
-        jdbc.update("update scope_instance set active_generation=null where instance=?", instance);
+        invalidate(jdbc,instance);
+    }
+
+    static void invalidate(JdbcTemplate jdbc, UUID instance) {
+        jdbc.query("""
+                select active_generation,building_generation from scope_instance where instance=?
+                """, (org.springframework.jdbc.core.RowCallbackHandler) row -> {
+            UUID active = row.getObject(1,UUID.class);
+            if (active != null) jdbc.update("insert into scope_retired values(?)",active);
+            ChangeCapture.retire(jdbc,row.getObject(2,UUID.class));
+        },instance);
+        ScopeTypes.require(jdbc.update("""
+                update scope_instance set active_generation=null,building_generation=null,
+                recovery_state='Invalid', check_at=0 where instance=?
+                """,instance)==1, "Missing scope to invalidate");
     }
 }

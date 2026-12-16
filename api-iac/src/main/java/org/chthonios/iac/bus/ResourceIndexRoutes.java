@@ -1,6 +1,7 @@
 package org.chthonios.iac.bus;
 
 import org.chthonios.iac.service.repository.DatabaseResourceRepository;
+import org.chthonios.iac.service.scope.GenerationActivation;
 import org.apache.camel.Exchange;
 import org.apache.camel.Processor;
 import org.apache.camel.ProducerTemplate;
@@ -8,6 +9,7 @@ import org.apache.camel.builder.RouteBuilder;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
+import org.springframework.dao.CannotAcquireLockException;
 
 import java.util.Map;
 
@@ -25,6 +27,12 @@ import static org.chthonios.core.conf.Properties.IAC_QUEUE_URI_DIRECT_RESOURCE_I
  */
 @Component
 public class ResourceIndexRoutes extends RouteBuilder implements Processor {
+
+    @Autowired
+    private GenerationActivation recovery;
+
+    @Value("${chthonios.service.iac.scope.recovery-period:1000}")
+    private long recoveryPeriod;
 
     @Value(IAC_QUEUE_ID_DIRECT_RESOURCE_INDEXER)
     private String id;
@@ -82,9 +90,18 @@ public class ResourceIndexRoutes extends RouteBuilder implements Processor {
      */
     @Override
     public void configure() throws Exception {
+        from("timer:scopeRecovery?period=" + recoveryPeriod + "&delay=" + recoveryPeriod)
+                .routeId("scopeRecovery")
+                .process(exchange -> recovery.recover());
         from(this.uri)
                 .id(this.id)
                 .description("Chthonios IAC Service Resource Indexer")
+                // A busy writer can exhaust the coordinator's immediate retries.
+                // Only redeliver transient lock failures. The row CAS rechecks
+                // the actual resource and the transaction-current policy.
+                .onException(CannotAcquireLockException.class)
+                    .maximumRedeliveries(2).redeliveryDelay(100)
+                .end()
                 .to("sql:select * from resources where api_version = :#apiVersion and kind = :#kind?outputType=StreamList&dataSource=#iacDatasource")
                 .split(body()).streaming()
                     .process(this)

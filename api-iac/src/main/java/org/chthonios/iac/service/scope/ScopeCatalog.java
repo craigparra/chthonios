@@ -103,7 +103,7 @@ final class ScopeCatalog {
             require(roots.size() <= limits.getWork(), "Scope producer fan-out limit");
         }
         for (UUID id : graph.affected(roots)) {
-            jdbc.update("update scope_instance set active_generation=null where instance=?", id);
+            ScopeStore.invalidate(jdbc,id);
         }
     }
 
@@ -312,7 +312,7 @@ final class ScopeCatalog {
 
     private void invalidate(UUID id) {
         for (UUID affected : graph.affected(Set.of(id))) {
-            jdbc.update("update scope_instance set active_generation=null where instance=?", affected);
+            ScopeStore.invalidate(jdbc,affected);
         }
     }
 
@@ -321,7 +321,7 @@ final class ScopeCatalog {
             authority.administer(canonical(key), "delete");
             var id = stamp(key).instance();
             var order = graph.affected(Set.of(id));
-            for (UUID affected : order) jdbc.update("update scope_instance set active_generation=null where instance=?", affected);
+            for (UUID affected : order) ScopeStore.invalidate(jdbc,affected);
             jdbc.update("delete from scope_instance where instance=?", id);
             // Cascaded edges stay absent even after recreation. Expected input counts survive.
             authority.refresh(order.subList(1, order.size()));
