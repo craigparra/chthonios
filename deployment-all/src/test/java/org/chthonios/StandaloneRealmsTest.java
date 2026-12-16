@@ -81,10 +81,12 @@ class StandaloneRealmsTest {
         assertEquals(1, context.getBeansOfType(HttpAdapters.class).size());
         assertEquals(1, context.getBeansOfType(HttpAdapterRoutes.class).size());
         assertTrue(context.getBean(AdapterCatalog.class).all().isEmpty());
-        var emptyAdapterRoutes = camel.getRoutes().stream()
-                .filter(route -> route.getEndpoint().getEndpointUri().contains("bus-http."))
-                .toList();
-        assertEquals(0, emptyAdapterRoutes.size());
+        assertTrue(context.getBean(HttpAdapterRoutes.class).getRouteCollection().getRoutes().isEmpty());
+        // LDAP also has an " - Adapter" route, on the separate INBOUND.LDAP destination.
+        assertTrue(camel.getRoutes().stream().noneMatch(route -> {
+            String uri = route.getEndpoint().getEndpointUri();
+            return uri.contains("bus-http.") || uri.matches(".*PRIVILEGED\\.QUEUE\\.ADAPTER\\.[A-Z0-9-]+\\.REQ\\.V1.*");
+        }));
     }
 
     @Test

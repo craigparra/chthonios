@@ -22,7 +22,7 @@ public class HttpAdapters extends AbstractHttpClient {
     }
 
     public HttpAdapter get(String name) {
-        return new HttpAdapter(this, addresses.client(name));
+        return new HttpAdapter(this, addresses.handle(name));
     }
 
     public RemoteExchange<HttpResponseContext> request(String name, HttpRequestContext context) throws Exception {

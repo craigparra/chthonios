@@ -9,14 +9,17 @@ import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
 
 import java.net.URI;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import static org.chthonios.core.conf.Properties.HTTP_PARALLEL_QUEUE_SUFFIX;
 
@@ -48,6 +51,7 @@ public final class HttpAddresses {
     private final long httpResponseTimeout;
     private final Map<String, Endpoints> clients;
     private final Set<URI> targets;
+    private volatile JmsQueues queues;
 
     public HttpAddresses(Environment environment) {
         this(environment, null);
@@ -83,6 +87,7 @@ public final class HttpAddresses {
         });
         clients = Map.copyOf(resolved);
         targets = Set.copyOf(urls);
+        queues = new JmsQueues(clients.values().stream());
     }
 
     // Existing deployment properties compose this trusted setting from Spring expressions.
@@ -122,11 +127,72 @@ public final class HttpAddresses {
     public Endpoints client(String name) {
         checkName(name);
         Endpoints configured = clients.get(name);
-        return configured != null ? configured : resolve(name, null, null, null, true);
+        if (configured != null) return configured;
+        var pair = resolve(name, null, null, null, true);
+        queues.check(pair);
+        return pair;
+    }
+
+    // A bean can obtain a client before the local catalog has published its queues.
+    Supplier<Endpoints> handle(String name) {
+        var snapshot = queues;
+        var pair = client(name);
+        return () -> {
+            var current = queues;
+            if (current != snapshot) current.check(pair);
+            return pair;
+        };
     }
 
     public Endpoints server(String name, String service, String single, String batch) {
-        return resolve(name, service, single, batch, false);
+        var pair = resolve(name, service, single, batch, false);
+        queues.check(pair);
+        return pair;
+    }
+
+    /** Publish the complete local catalog at startup, only after all queue checks pass. */
+    public void validateLocalQueues(Collection<Endpoints> local) {
+        queues = new JmsQueues(Stream.concat(clients.values().stream(), local.stream()));
+    }
+
+    private record Queue(String adapter, String request, String reply, boolean exclusive) {
+        static Queue from(String adapter, String uri) {
+            var options = options(uri);
+            return new Queue(adapter, base(uri).substring(JMS.length()), options.get("replyTo"),
+                    "Exclusive".equals(options.get("replyToType")));
+        }
+    }
+
+    // Built once per startup snapshot. Convention lookups only read this index.
+    private static final class JmsQueues {
+        private final Set<String> requests = new HashSet<>();
+        private final Map<String, Queue> replies = new HashMap<>();
+
+        JmsQueues(Stream<Endpoints> pairs) {
+            pairs.flatMap(JmsQueues::destinations).forEach(queue -> {
+                check(queue);
+                requests.add(queue.request());
+                if (queue.reply() != null) replies.put(queue.reply(), queue);
+            });
+        }
+
+        private static Stream<Queue> destinations(Endpoints pair) {
+            if (!pair.single().startsWith(JMS)) return Stream.empty();
+            return Stream.of(Queue.from(pair.name(), pair.single()), Queue.from(pair.name(), pair.batch()));
+        }
+
+        void check(Endpoints pair) {
+            destinations(pair).forEach(this::check);
+        }
+
+        private void check(Queue queue) {
+            if (replies.containsKey(queue.request()) || requests.contains(queue.reply()))
+                throw new IllegalArgumentException("HTTP adapter reply overlaps a request destination");
+            var owner = replies.get(queue.reply());
+            // A producer and its matching local consumer describe the same queue pair.
+            if (owner != null && (owner.exclusive() || queue.exclusive()) && !owner.equals(queue))
+                throw new IllegalArgumentException("Conflicting HTTP adapter exclusive reply destination");
+        }
     }
 
     private Endpoints resolve(String name, String service, String single, String batch, boolean producer) {
@@ -164,6 +230,11 @@ public final class HttpAddresses {
         if (options.containsKey("replyTo") != batchOptions.containsKey("replyTo")
                 || options.get("replyTo") != null && options.get("replyTo").equals(batchOptions.get("replyTo"))) {
             throw new IllegalArgumentException("HTTP adapter reply destinations must be paired and distinct");
+        }
+        if (options.containsKey("replyTo")) {
+            var requests = Set.of(first, base(batch));
+            if (requests.contains(JMS + options.get("replyTo")) || requests.contains(JMS + batchOptions.get("replyTo")))
+                throw new IllegalArgumentException("HTTP adapter reply overlaps a request destination");
         }
         return new Endpoints(name, service, endpoint(first, options), endpoint(base(batch), batchOptions));
     }

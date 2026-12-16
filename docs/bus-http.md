@@ -128,7 +128,10 @@ chthonios.adapter.http.adapters.slack.headers.Authorization=Bearer ${SLACK_TOKEN
 ```
 
 Match the request path exactly before prefixing, excluding query. A missing
-leading slash is added. Case, escape spelling and trailing slash matter.
+leading slash is added. The bridge percent-encodes raw non-ASCII characters in
+configured and requested paths as UTF-8 before matching. It preserves existing
+escapes. For example, `/中` matches `/%E4%B8%AD`. Case, escape spelling and
+trailing slash matter. Malformed Unicode is rejected.
 Each override inherits omitted fields and replaces each supplied field in
 full. A headers map replaces all defaults. Use `clear-headers: true` without
 a map to remove all headers even when a property source drops empty maps.
@@ -181,7 +184,11 @@ chthonios.adapter.http.clients.gitlab.batch-sdk-uri=jms:queue:CODE.REQ.BATCH?req
 Omitting the batch URI derives it from the single URI and copies its options.
 In HTTP mode both producers reuse the same exchange URL by default. Specify
 both URIs when setting `replyTo` and choose distinct replies. In exclusive
-mode use `replyToType=Exclusive`. Never put reply options on direct URIs.
+mode use `replyToType=Exclusive`. Reserve each exclusive reply queue for a
+single operation on one adapter and instance. Keep all reply queues separate
+from request queues. The bridge checks configured clients and local consumers
+at startup and checks conventional addresses against them at lookup. Coordinate
+queue names across deployments. Never put reply options on direct URIs.
 
 ## Call from the SDK
 
@@ -252,7 +259,9 @@ JSON, independently of the cluster HTTP status.
   backslashes, traversal including escaped dot segments, fragments and
   embedded queries fail validation. Supply raw strings in `queryParams`.
   Names and values are percent-encoded once.
-* Request `headers` map names to single strings. `contentType` and a
+* Request `headers` map names to single strings. Both configured and caller
+  header values must fit ISO-8859-1. The only permitted control character is
+  a horizontal tab. `contentType` and a
   `Content-Type` header must agree with each other and any mandatory value.
   Credentials, cookies, reserved names, duplicate names differing only in
   case, internal headers, routing and framing controls are rejected. The
@@ -260,7 +269,8 @@ JSON, independently of the cluster HTTP status.
   follows redirects nor retains cookies.
 * Response `headers` map names to lists, including repeated fields.
   `contentType` carries the backend media type and parameters. Protected
-  fields and hop-by-hop metadata are stripped.
+  fields and hop-by-hop metadata are stripped. A configured request
+  `Content-Encoding` does not suppress the backend response coding.
 
 ### Body representation
 
@@ -351,7 +361,8 @@ capacity. The backend concurrency gate does not bound every inbound message.
 
 A failure carries `failure.code` and a safe `failure.message`. Available
 status and permitted response metadata can survive a body failure.
-Check bus exception headers even on a successful HTTP relay response.
+Raw callers should check `x-chth-exception` and `x-chth-exception-message`
+before decoding a reply, even on a successful HTTP relay response.
 The SDK raises exchange errors. Malformed or oversized input envelopes fail
 before backend dispatch. A valid array yields one result per item in input
 order, including individual failures. An empty batch yields `[]`.

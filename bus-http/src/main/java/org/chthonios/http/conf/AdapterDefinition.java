@@ -5,6 +5,7 @@ import org.chthonios.core.sdk.HttpAddresses.Endpoints;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.URLDecoder;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Collections;
@@ -62,7 +63,21 @@ public final class AdapterDefinition {
     public Limits limits() { return limits; }
 
     public Settings select(String path) {
-        return overrides.getOrDefault(path(path), defaults);
+        return target(path).settings();
+    }
+
+    public record Target(String path, Settings settings) {
+        @Override public String toString() { return "Target[redacted]"; }
+    }
+
+    public Target target(String value) {
+        String path = path(value);
+        return new Target(path, overrides.getOrDefault(path, defaults));
+    }
+
+    // The backend HTTP writer substitutes '?' outside Latin-1. Only tab is allowed among controls.
+    public static boolean validHeaderValue(String value) {
+        return value != null && value.chars().allMatch(c -> c == '\t' || c <= 0xff && !Character.isISOControl(c));
     }
 
     public record Settings(String basePath, Map<String, String> headers) {
@@ -71,9 +86,8 @@ public final class AdapterDefinition {
             var mandatory = new TreeMap<String, String>(String.CASE_INSENSITIVE_ORDER);
             headers.forEach((key, value) -> {
                 check(key.matches("[!#$%&'*+.^_`|~A-Za-z0-9-]+") && !mandatory.containsKey(key), "header name");
-                check(value != null && !value.isBlank() && value.equals(value.strip())
-                        && !value.contains("${")
-                        && value.chars().noneMatch(c -> c != '\t' && Character.isISOControl(c)), "header value");
+                check(validHeaderValue(value) && !value.isBlank() && value.equals(value.strip())
+                        && !value.contains("${"), "header value");
                 mandatory.put(key, value);
             });
             headers = Collections.unmodifiableMap(mandatory);
@@ -108,7 +122,7 @@ public final class AdapterDefinition {
     private static String path(String value) {
         check(value != null && !value.isBlank() && !value.matches("[A-Za-z][A-Za-z0-9+.-]*:.*"), "path");
         String normalized = value.startsWith("/") ? value : "/" + value;
-        check(!normalized.startsWith("//"), "path");
+        check(!normalized.startsWith("//") && StandardCharsets.UTF_8.newEncoder().canEncode(normalized), "path");
         // Decode only a validation copy. Keep the exact escapes for matching and dispatch.
         String decoded = parse(normalized).getPath();
         for (int depth = 1; ; depth++) {
@@ -118,14 +132,17 @@ public final class AdapterDefinition {
                 check(!segment.equals(".") && !segment.equals(".."), "path");
             }
             Matcher escapes = ESCAPE.matcher(decoded);
-            if (!escapes.find()) return normalized;
+            if (!escapes.find()) break;
             // Bound work on recursively escaped input and fail closed.
             check(depth < 8, "path");
             decoded = escapes.replaceAll(match -> Matcher.quoteReplacement(
                     URLDecoder.decode(match.group(), StandardCharsets.UTF_8)));
         }
+        // URI.toASCIIString() also applies Unicode normalization, which changes exact identifiers.
+        return NON_ASCII.matcher(normalized).replaceAll(match -> URLEncoder.encode(match.group(), StandardCharsets.UTF_8));
     }
 
+    private static final Pattern NON_ASCII = Pattern.compile("[^\\p{ASCII}]++");
     private static final Pattern ESCAPE = Pattern.compile("(?:%[0-9a-fA-F]{2})++");
 
     private static URI parse(String value) {

@@ -62,6 +62,67 @@ class BackendHttpTest {
         return Base64.getDecoder().decode(response.body().stringValue());
     }
 
+    @Test void unicodePathsMatchAndReachBackendAsUtf8Escapes() {
+        var backend = adapter("one", "base-path", "/café", "overrides[0].path", "/tasks/中%2f😀/update",
+                "overrides[0].base-path", "/特");
+        for (String path : List.of("tasks/中%2f😀/update", "/tasks/%E4%B8%AD%2f%F0%9F%98%80/update")) {
+            assertEquals(200, http.execute(backend, get(path)).status());
+            assertEquals("/%E7%89%B9/tasks/%E4%B8%AD%2f%F0%9F%98%80/update",
+                    server.request(server.count() - 1).uri().toString());
+        }
+        assertEquals(200, http.execute(backend, get("/e\u0301")).status());
+        assertEquals("/caf%C3%A9/e%CC%81", server.request(2).uri().toString());
+    }
+
+    @Test void malformedUnicodeNeverReachesBackend() {
+        var backend = adapter("one");
+        assertAll(
+                () -> invalid(backend, get("/tasks/\ud800/update")),
+                () -> invalid(backend, new HttpRequestContext(null, Map.of("q", "\udc00"), null, "/", null)),
+                () -> assertEquals(0, server.count()));
+    }
+
+    private void invalid(AdapterDefinition backend, HttpRequestContext request) {
+        var result = http.execute(backend, request);
+        assertNotNull(result.failure());
+        assertEquals("INVALID_REQUEST", result.failure().code());
+    }
+
+    @Test void unsupportedHeaderValuesNeverReachBackend() {
+        var backend = adapter("one");
+        assertAll(
+                () -> invalid(backend, new HttpRequestContext(Map.of("X-Note", "日本"), null, null, "/", null)),
+                () -> invalid(backend, new HttpRequestContext(null, null, null, "/",
+                        "text/plain; name=日本", null, null, null)),
+                () -> assertEquals(0, server.count()));
+        var latin = new HttpRequestContext(Map.of("X-Note", "café"), null, null, "/", null);
+        assertEquals(200, http.execute(backend, latin).status());
+        assertEquals("café", server.request(0).headers().getFirst("X-Note"));
+    }
+
+    @Test void mandatoryRequestCodingDoesNotSuppressResponseCoding() throws IOException {
+        var backend = adapter("one", "overrides[0].path", "/upload", "overrides[0].headers.Content-Encoding", "gzip");
+        var bytes = gzip("true".getBytes(UTF_8));
+        server.respond(exchange -> {
+            exchange.getResponseHeaders().set("Content-Encoding", "gzip");
+            reply(exchange, 200, "application/json", bytes);
+        });
+        var decoded = http.execute(backend, get("/read"));
+        assertEquals(HttpEncoding.JSON, decoded.encoding());
+        assertTrue(decoded.body().booleanValue());
+        assertTrue(header(decoded, "Content-Encoding").isEmpty());
+        var request = new HttpRequestContext(null, null, null, "/read", null, null, HttpEncoding.BASE64, null);
+        var raw = http.execute(backend, request);
+        assertArrayEquals(bytes, base64Bytes(raw));
+        assertEquals(List.of("gzip"), header(raw, "Content-Encoding"));
+        server.respond(exchange -> {
+            exchange.getResponseHeaders().set("Connection", "Keep-Alive, CONTENT-encoding");
+            exchange.getResponseHeaders().set("Content-Encoding", "gzip");
+            reply(exchange, 200, "application/json", bytes);
+        });
+        assertTrue(header(http.execute(backend, request), "Content-Encoding").isEmpty());
+    }
+
     @Test void realVendorShapes() throws IOException {
         var gitlab = adapter("gitlab", "base-path", "/api/v4", "headers.PRIVATE-TOKEN", "token-marker",
                 "overrides[0].path", "/graphql", "overrides[0].base-path", "/api",

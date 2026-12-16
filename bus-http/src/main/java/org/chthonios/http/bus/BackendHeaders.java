@@ -36,16 +36,12 @@ final class BackendHeaders {
                 || key.startsWith("x-chthonios-") || key.startsWith("x-forwarded-");
     }
 
-    private static boolean validValue(String value) {
-        return value != null && value.chars().noneMatch(c -> c != '\t' && Character.isISOControl(c));
-    }
-
     static Map<String, String> request(AdapterDefinition adapter, AdapterDefinition.Settings settings,
                                        HttpRequestContext request) {
         var result = new TreeMap<String, String>(String.CASE_INSENSITIVE_ORDER);
         if (request.headers() != null) {
             request.headers().forEach((name, value) -> {
-                if (!token(name) || !validValue(value)
+                if (!token(name) || !AdapterDefinition.validHeaderValue(value)
                         || (!name.equalsIgnoreCase("Content-Type") && protectedField(adapter, name))
                         || result.putIfAbsent(name, value) != null) throw new InvalidItem();
             });
@@ -54,7 +50,7 @@ final class BackendHeaders {
         String supplied = result.remove("Content-Type");
         if (type == null) type = supplied;
         if (type != null) {
-            if (type.isBlank() || !validValue(type) || (supplied != null && !type.equals(supplied)))
+            if (type.isBlank() || !AdapterDefinition.validHeaderValue(type) || (supplied != null && !type.equals(supplied)))
                 throw new InvalidItem();
             if (adapter.reservedHeaders().contains("Content-Type")) {
                 if (!type.equals(settings.headers().get("Content-Type"))) throw new InvalidItem();
@@ -77,8 +73,10 @@ final class BackendHeaders {
         });
         var result = new LinkedHashMap<String, List<String>>();
         fields.forEach((name, values) -> {
-            if (token(name) && !name.equalsIgnoreCase("Content-Type") && !protectedField(adapter, name)
-                    && !nominees.contains(name) && values.stream().allMatch(BackendHeaders::validValue)) {
+            // The decoder needs response coding even when a variant owns the request field.
+            if (token(name) && !name.equalsIgnoreCase("Content-Type") && !nominees.contains(name)
+                    && (name.equalsIgnoreCase("Content-Encoding") || !protectedField(adapter, name))
+                    && values.stream().allMatch(AdapterDefinition::validHeaderValue)) {
                 result.put(name, List.copyOf(values));
             }
         });

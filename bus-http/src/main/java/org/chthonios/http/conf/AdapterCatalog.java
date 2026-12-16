@@ -32,6 +32,7 @@ public final class AdapterCatalog {
         });
         definitions = Map.copyOf(snapshot);
         ordered = List.copyOf(snapshot.values());
+        addresses.validateLocalQueues(ordered.stream().map(AdapterDefinition::endpoints).toList());
     }
 
     public List<AdapterDefinition> all() { return ordered; }

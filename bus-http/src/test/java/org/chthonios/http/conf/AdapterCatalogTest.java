@@ -1,5 +1,8 @@
 package org.chthonios.http.conf;
 
+import org.apache.camel.ProducerTemplate;
+import org.chthonios.core.model.HttpRequestContext;
+import org.chthonios.core.sdk.HttpAdapters;
 import org.chthonios.core.sdk.HttpAddresses;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -105,6 +108,21 @@ class AdapterCatalogTest {
     }
 
     @Test
+    void invalidUnicodeConfigurationFailsAtStartup() {
+        var env = new MockEnvironment().withProperty(PREFIX + "a.base-url", "https://example.org");
+        assertAll(
+                () -> assertThrows(IllegalArgumentException.class, () ->
+                        catalog(env.withProperty(PREFIX + "a.headers.X-Note", "日本"))),
+                () -> assertThrows(IllegalArgumentException.class, () ->
+                        catalog(new MockEnvironment().withProperty(PREFIX + "a.base-url", "https://example.org")
+                                .withProperty(PREFIX + "a.base-path", "/\udc00"))),
+                () -> assertThrows(IllegalArgumentException.class, () ->
+                        catalog(new MockEnvironment().withProperty(PREFIX + "a.base-url", "https://example.org")
+                                .withProperty(PREFIX + "a.overrides[0].path", "中")
+                                .withProperty(PREFIX + "a.overrides[1].path", "/%E4%B8%AD"))));
+    }
+
+    @Test
     void preservedEmptyMapReplacesHeaders() {
         var env = new MockEnvironment().withProperty(PREFIX + "x.base-url", "https://example.org/")
                 .withProperty(PREFIX + "x.headers.Token", "demo");
@@ -150,6 +168,50 @@ class AdapterCatalogTest {
             var env = new MockEnvironment().withProperty(PREFIX + name + ".base-url", "https://example.org");
             assertThrows(IllegalArgumentException.class, () -> catalog(env), name);
         }
+    }
+
+    @Test
+    void localConsumersAndProducersCanMatchButCannotConsumeReplies() {
+        var env = new MockEnvironment().withProperty(PREFIX + "one.base-url", "https://example.org")
+                .withProperty(PREFIX + "one.consumer-uri", "jms:queue:Q")
+                .withProperty("chthonios.adapter.http.clients.one.sdk-uri", "jms:queue:Q?requestTimeout=30000");
+        assertEquals(1, catalog(env).all().size());
+        env.setActiveProfiles("amq-exclusive-reply-to");
+        env.setProperty("chthonios.service.replyto.suffix", "node");
+        assertEquals(1, catalog(env).all().size());
+        env.setProperty(PREFIX + "one.batch-consumer-uri", "jms:queue:PRIVILEGED.QUEUE.ADAPTER.ONE.REP.V1.node");
+        assertThrows(IllegalArgumentException.class, () -> catalog(env));
+    }
+
+    @Test
+    void localReplyCannotConflictWithAnotherAdapter() {
+        var env = new MockEnvironment().withProperty(PREFIX + "one.base-url", "https://example.org")
+                .withProperty(PREFIX + "one.consumer-uri", "jms:queue:A?replyToType=Exclusive&replyTo=R")
+                .withProperty(PREFIX + "one.batch-consumer-uri", "jms:queue:B?replyToType=Exclusive&replyTo=S")
+                .withProperty(PREFIX + "two.base-url", "https://example.org")
+                .withProperty(PREFIX + "two.consumer-uri", "jms:queue:S");
+        assertThrows(IllegalArgumentException.class, () -> catalog(env));
+    }
+
+    @Test
+    void conventionChecksLocalConsumers() {
+        var env = new MockEnvironment().withProperty(PREFIX + "one.base-url", "https://example.org")
+                .withProperty(PREFIX + "one.consumer-uri", "jms:queue:PRIVILEGED.QUEUE.ADAPTER.OTHER.REP.V1.node")
+                .withProperty("chthonios.service.replyto.suffix", "node");
+        env.setActiveProfiles("amq-exclusive-reply-to");
+        var addresses = new HttpAddresses(env);
+        // Another bean may obtain a convention handle before the catalog is constructed.
+        var early = new HttpAdapters(addresses) {
+            @Override public ProducerTemplate getProducer() {
+                return fail("Conflicting request reached the transport");
+            }
+        }.get("other");
+        new AdapterCatalog(env, addresses);
+        var request = new HttpRequestContext(null, null, "GET", "/", null);
+        assertAll(
+                () -> assertThrows(IllegalArgumentException.class, () -> addresses.client("other")),
+                () -> assertThrows(IllegalArgumentException.class, () -> early.request(request)),
+                () -> assertThrows(IllegalArgumentException.class, () -> early.parallelRequest(List.of(request))));
     }
 
     @Test

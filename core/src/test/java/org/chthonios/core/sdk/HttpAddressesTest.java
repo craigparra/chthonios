@@ -76,6 +76,54 @@ class HttpAddressesTest {
     }
 
     @Test
+    void rejectsRepliesThatAreRequestQueues() {
+        env.setProperty(CLIENT + "sdk-uri", "jms:queue:Q?replyToType=Exclusive&replyTo=B");
+        env.setProperty(CLIENT + "batch-sdk-uri", "jms:queue:B?replyToType=Exclusive&replyTo=S");
+        assertThrows(IllegalArgumentException.class, () -> new HttpAddresses(env));
+    }
+
+    @Test
+    void rejectsConsumerReplyMatchingItsOwnRequest() {
+        var addresses = new HttpAddresses(env);
+        assertThrows(IllegalArgumentException.class, () -> addresses.server("one", null,
+                "jms:queue:A?replyTo=A", "jms:queue:B?replyTo=C"));
+    }
+
+    @Test
+    void rejectsExclusiveRepliesSharedAcrossConfiguredClients() {
+        env.setActiveProfiles("amq-exclusive-reply-to");
+        env.setProperty(REPLY, "node");
+        env.setProperty(CLIENT + "sdk-uri", "jms:queue:Q?replyTo=R");
+        env.setProperty(CLIENT + "batch-sdk-uri", "jms:queue:B?replyTo=S");
+        env.setProperty("chthonios.adapter.http.clients.jira.sdk-uri", "jms:queue:J?replyTo=S");
+        env.setProperty("chthonios.adapter.http.clients.jira.batch-sdk-uri", "jms:queue:K?replyTo=T");
+        assertThrows(IllegalArgumentException.class, () -> new HttpAddresses(env));
+    }
+
+    @Test
+    void rejectsOtherClientsRequestsAsReplies() {
+        env.setProperty(CLIENT + "sdk-uri", "jms:queue:Q?replyToType=Exclusive&replyTo=J.BATCH");
+        env.setProperty(CLIENT + "batch-sdk-uri", "jms:queue:B?replyToType=Exclusive&replyTo=S");
+        env.setProperty("chthonios.adapter.http.clients.jira.sdk-uri", "jms:queue:J?requestTimeout=2000");
+        assertThrows(IllegalArgumentException.class, () -> new HttpAddresses(env));
+    }
+
+    @Test
+    void conventionChecksKnownQueuesWithoutRegisteringNames() {
+        env.setActiveProfiles("amq-exclusive-reply-to");
+        env.setProperty(REPLY, "node");
+        env.setProperty(CLIENT + "sdk-uri", "jms:queue:PRIVILEGED.QUEUE.ADAPTER.JIRA.REP.V1.node"
+                + "?replyTo=PRIVILEGED.QUEUE.ADAPTER.SLACK.REP.V1.BATCH.node");
+        env.setProperty(CLIENT + "batch-sdk-uri", "jms:queue:B?replyTo=PRIVILEGED.QUEUE.ADAPTER.SNOW.REQ.V1");
+        var addresses = new HttpAddresses(env);
+        assertAll(
+                () -> assertThrows(IllegalArgumentException.class, () -> addresses.client("jira")),
+                () -> assertThrows(IllegalArgumentException.class, () -> addresses.client("slack")),
+                () -> assertThrows(IllegalArgumentException.class, () -> addresses.client("snow")));
+        assertEquals("PRIVILEGED.QUEUE.ADAPTER.OTHER.REP.V1.node", replyTo(addresses.client("other").single()));
+    }
+
+    @Test
     void rejectsDisabledOrOverriddenJmsReplies() {
         var addresses = new HttpAddresses(env);
         for (String option : new String[]{"disableReplyTo=true", "replyToOverride=R", "exchangePattern=InOnly",
