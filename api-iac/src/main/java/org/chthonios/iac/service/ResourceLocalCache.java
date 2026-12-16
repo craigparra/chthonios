@@ -1,6 +1,7 @@
 package org.chthonios.iac.service;
 
 import org.chthonios.iac.model.core.*;
+import org.chthonios.iac.service.publication.PublicationDirectory;
 import org.chthonios.iac.model.rbac.Role;
 import org.chthonios.iac.model.rbac.RoleBinding;
 import org.apache.commons.lang3.StringUtils;
@@ -30,6 +31,7 @@ public class ResourceLocalCache {
     private static final Logger logger = LoggerFactory.getLogger(ResourceLocalCache.class);
 
     private final ResourceRepository resourceRepository;
+    private final PublicationDirectory publications;
 
     /** The definitions, with the API versions (or errors) that {@link ResourceRegistry} has resolved from them. */
     private record CustomResourceDefinitions(List<CustomResourceDefinition> items, Map<String, Object> apiVersions) {}
@@ -60,9 +62,14 @@ public class ResourceLocalCache {
      *
      * @param resourceRepository the repository used to load cache entries on demand
      */
-    @Autowired
     public ResourceLocalCache(ResourceRepository resourceRepository) {
+        this(resourceRepository, null);
+    }
+
+    @Autowired
+    public ResourceLocalCache(ResourceRepository resourceRepository, PublicationDirectory publications) {
         this.resourceRepository = resourceRepository;
+        this.publications = publications;
     }
 
     /**
@@ -75,6 +82,11 @@ public class ResourceLocalCache {
     public void onChange(Resource resource, String verb) {
         if (!isChange(verb)) return;
         switch (String.format("%s/%s", resource.getApiVersion(), resource.getKind()).toLowerCase(Locale.ROOT)) {
+            case "iac.chthonios.org/v1/cloudeventdestination",
+                 "iac.chthonios.org/v1/resourcepublicationpolicy",
+                 "iac.chthonios.org/v1/resourcepublicationpolicybinding" -> {
+                if (publications != null) publications.configurationChanged();
+            }
             case "iac.chthonios.org/v1/aliases" -> aliases.clear();
             case "iac.chthonios.org/v1/apigroup" -> apiGroups.clear();
             case "iac.chthonios.org/v1/cryptograph" -> cryptographs.clear();
@@ -494,6 +506,7 @@ public class ResourceLocalCache {
      * Drops everything cached, forcing a full reload on next access.
      */
     public void clear() {
+        if (publications != null) publications.configurationChanged();
         apiGroups.clear();
         aliases.clear();
         namespaces.clear();
