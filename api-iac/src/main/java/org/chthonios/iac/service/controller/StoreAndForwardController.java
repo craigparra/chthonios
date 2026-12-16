@@ -41,11 +41,13 @@ public class StoreAndForwardController extends DelegatingController {
     }
 
     private <T> T write(String verb, String namespace, String name, boolean execute, Callable<T> work) throws Exception {
+        var contract = new EffectContract(this, execute);
+        contract.requireDirect(resourceRepository, verb);
         if (resourceRepository instanceof DatabaseResourceRepository database) {
             var writer = database.writer();
             return writer.internal(verb, getApiVersion(), getKind(), namespace, name, () -> {
-                // Direct callers may enter here without going through ResourceService.
-                new EffectContract(this,execute).require(writer,getApiVersion(),getKind(),verb);
+                // A new transaction may have entered protection since the first check.
+                contract.require(writer, getApiVersion(), getKind(), verb);
                 return work.call();
             });
         }
@@ -89,6 +91,18 @@ public class StoreAndForwardController extends DelegatingController {
         Resource.Annotations.revision(resource);
         Resource.Annotations.modified(resource);
         return resourceRepository.storeResource(resource, false);
+    }
+
+    @Override
+    public Resource getResource(String namespace, String name) throws Exception {
+        new EffectContract(this, false).requireDirect(resourceRepository, "get");
+        return super.getResource(namespace, name);
+    }
+
+    @Override
+    public Resource listResource(Resource resource) throws Exception {
+        new EffectContract(this, false).requireDirect(resourceRepository, "list");
+        return super.listResource(resource);
     }
 
     protected Resource afterGet(String namespace, String name, Resource resource) throws Exception {

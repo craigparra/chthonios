@@ -1,6 +1,7 @@
 package org.chthonios.iac.service.controller;
 
 import org.chthonios.iac.model.core.Resource;
+import org.chthonios.iac.service.scope.EffectContract;
 import org.chthonios.iac.service.controller.operator.DeleteResourceOperator;
 import org.chthonios.iac.service.controller.operator.GetResourceOperator;
 import org.chthonios.iac.service.controller.operator.ListResourceOperator;
@@ -97,6 +98,7 @@ public class DefaultController implements ResourceController {
      */
     public Resource createResource(Resource resource) throws Exception {
         if (createOperator != null) {
+            EffectContract.rejectUnsafe(null);
             return createOperator.apply(resource);
         }
         return ResourceController.super.createResource(resource);
@@ -119,6 +121,7 @@ public class DefaultController implements ResourceController {
      */
     public Resource updateResource(Resource resource) throws Exception {
         if (updateOperator != null) {
+            EffectContract.rejectUnsafe(null);
             return updateOperator.apply(resource);
         }
         return ResourceController.super.updateResource(resource);
@@ -141,6 +144,7 @@ public class DefaultController implements ResourceController {
      */
     public Resource patchResource(String namespace, String name, Object spec) throws Exception {
         if (patchOperator != null) {
+            EffectContract.rejectUnsafe(null);
             return patchOperator.applyPatch(namespace, name, spec);
         }
         return ResourceController.super.patchResource(namespace, name, spec);
@@ -163,6 +167,7 @@ public class DefaultController implements ResourceController {
      */
     public Resource getResource(String namespace, String name) throws Exception {
         if (getOperator != null) {
+            EffectContract.rejectUnsafe(null);
             return getOperator.get(namespace, name);
         }
         return ResourceController.super.getResource(namespace, name);
@@ -197,6 +202,7 @@ public class DefaultController implements ResourceController {
      */
     public Resource listResource(Resource resource) throws Exception {
         if (listOperator != null) {
+            EffectContract.rejectUnsafe(null);
             return listOperator.list(resource);
         }
         return ResourceController.super.listResource(resource);
@@ -207,6 +213,7 @@ public class DefaultController implements ResourceController {
      */
     public Resource deleteResource(String namespace, String name) throws Exception {
         if (deleteOperator != null) {
+            EffectContract.rejectUnsafe(null);
             return deleteOperator.delete(namespace, name);
         }
         return ResourceController.super.deleteResource(namespace, name);

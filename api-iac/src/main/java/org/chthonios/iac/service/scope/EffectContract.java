@@ -4,6 +4,8 @@ import java.lang.annotation.*;
 import java.util.Set;
 import org.chthonios.core.lang.BadRequestException;
 import org.chthonios.iac.service.controller.*;
+import org.chthonios.iac.service.ResourceRepository;
+import org.chthonios.iac.service.repository.DatabaseResourceRepository;
 import org.chthonios.iac.service.publication.PublishRequest;
 
 /** Inspect every actual decorator, never infer safety from a registered name
@@ -46,7 +48,7 @@ public final class EffectContract {
             if (!DECORATORS.contains(type) && !(read && READ_ONLY.contains(type))
                     && !type.isAnnotationPresent(Contained.class)) return Mode.UNSUPPORTED;
             if (type == CloudEventDestinationController.class && execute && PublishRequest.VERB.equals(verb)) {
-                if (!PublishRequest.API.equals(target.type().apiVersion())
+                if (target == null || !PublishRequest.API.equals(target.type().apiVersion())
                         || !PublishRequest.KIND.equalsIgnoreCase(target.type().kind())) return Mode.UNSUPPORTED;
                 mode = Mode.DURABLE_INTENT;
             }
@@ -54,16 +56,30 @@ public final class EffectContract {
         }
         if (current == null) return Mode.UNSUPPORTED;
         var type = current.getClass();
-        if (type == NoopController.class || type == ResourceIndexPolicyController.class ||
-                type == CryptographController.class || !execute && CRUD.contains(type)
+        if (type == NoopController.class || type == ResourceIndexPolicyController.class
                 || type.isAnnotationPresent(Contained.class)) return mode;
-        return Mode.UNSUPPORTED;
+        if (execute) return type == CryptographController.class ? mode : Mode.UNSUPPORTED;
+        if (!CRUD.contains(type) && type != CryptographController.class) return Mode.UNSUPPORTED;
+        // These leaves inherit DefaultController's configurable patch operator.
+        // Only admit lifecycle methods that the exact implementation overrides.
+        return switch (verb) {
+            case "get", "list", "create" -> mode;
+            case "update" -> type == RuleSessionController.class ? Mode.UNSUPPORTED : mode;
+            case "delete" -> type == TemplateController.class ? Mode.UNSUPPORTED : mode;
+            default -> Mode.UNSUPPORTED;
+        };
     }
 
     public void require(RepositoryParticipation writer, String api, String kind, String verb) throws BadRequestException {
         if (writer == null && ScopeOperation.active() == null) return;
         var target = new Address(new TypeKey(api,kind),"","");
         if (classify(target,verb) == Mode.UNSUPPORTED) rejectUnsafe(writer);
+    }
+
+    /** Direct callers must admit a delegate before calling even its metadata methods. */
+    public void requireDirect(ResourceRepository repository, String verb) throws BadRequestException {
+        if (classify(null, verb) == Mode.UNSUPPORTED)
+            rejectUnsafe(repository instanceof DatabaseResourceRepository database ? database.writer() : null);
     }
 
     public static void rejectUnsafe(RepositoryParticipation writer) throws BadRequestException {

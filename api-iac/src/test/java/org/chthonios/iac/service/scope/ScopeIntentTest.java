@@ -121,15 +121,51 @@ class ScopeIntentTest {
             }
             verifyNoInteractions(producer);
             var nested = new StoreAndForwardController(new NoopController(API,"Nested") {
+                @Override public String getKind() {
+                    external.incrementAndGet();
+                    return super.getKind();
+                }
                 @Override public Object execute(String ns, String name, String verb, Object input) {
                     external.incrementAndGet();
                     return null;
                 }
+                @Override public Resource getResource(String ns, String name) {
+                    external.incrementAndGet();
+                    return w.item(name);
+                }
+                @Override public Resource listResource(Resource resource) {
+                    external.incrementAndGet();
+                    return resource;
+                }
             },w.repository);
-            assertThrows(BadRequestException.class, () -> w.f.run(() -> nested.execute("one","n","send",null)));
-            assertEquals(0,externalCallsBeforeRejection());
+            assertAll(
+                    () -> assertThrows(BadRequestException.class, () -> w.f.run(() -> nested.execute("one","n","send",null))),
+                    () -> assertThrows(BadRequestException.class, () -> w.f.run(() -> nested.getResource("one","n"))),
+                    () -> assertThrows(BadRequestException.class, () -> w.f.run(() -> nested.listResource(w.item("n")))),
+                    () -> assertEquals(0,externalCallsBeforeRejection()));
             assertThrows(BadRequestException.class, () -> w.f.run(() ->
                     w.service.transform(List.of("groovy(untrusted)"),w.item("test"),"update",null)));
+        }
+    }
+
+    @ParameterizedTest @MethodSource("engines")
+    void inheritedOperators(String engine) throws Exception {
+        try (var db = w.setup(engine)) {
+            var session = new RuleSessionController(API,KIND);
+            session.updateResource(resource -> { external.incrementAndGet(); return resource; });
+            var template = new TemplateController(API,KIND,w.repository,null);
+            template.deleteResource((ns,name) -> { external.incrementAndGet(); return w.item(name); });
+            template.patchResource((ns,name,spec) -> { external.incrementAndGet(); return w.item(name); });
+            w.repository.storeResource(w.item("n"));
+            var changed = w.item("n");
+            changed.setSpec(Map.of("a",2));
+            var update = new StoreAndForwardController(session,w.repository);
+            var delete = new StoreAndForwardController(template,w.repository);
+            assertAll(
+                    () -> assertThrows(BadRequestException.class, () -> w.f.run(() -> update.updateResource(changed))),
+                    () -> assertThrows(BadRequestException.class, () -> w.f.run(() -> delete.deleteResource("one","n"))),
+                    () -> assertThrows(BadRequestException.class, () -> w.f.run(() -> template.patchResource("one","n",Map.of()))),
+                    () -> assertEquals(0,externalCallsBeforeRejection()));
         }
     }
 

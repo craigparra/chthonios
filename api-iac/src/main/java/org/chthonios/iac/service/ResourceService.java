@@ -316,6 +316,8 @@ public class ResourceService {
                         target, metadata.getName(), "update");
                 return resource;
             }
+            ResourceControllerFactory.checked(controller, participation, resource.getApiVersion(), resource.getKind(),
+                    "update", false);
             var preRevision = Resource.Annotations.get(current, Resource.Annotations.REVISION);
             var result = controller.updateResource(annnotateResourceRelationship(apiVersion, namespace, kind, name, relationship,resource));
             var postRevision = Resource.Annotations.get(result, Resource.Annotations.REVISION);
