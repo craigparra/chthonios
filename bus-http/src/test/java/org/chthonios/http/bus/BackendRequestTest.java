@@ -19,6 +19,7 @@ class BackendRequestTest {
             .withProperty(PREFIX + "gitlab.base-url", "https://gitlab.example.org/")
             .withProperty(PREFIX + "gitlab.base-path", "/api/v4/")
             .withProperty(PREFIX + "gitlab.headers.PRIVATE-TOKEN", "secret")
+            .withProperty(PREFIX + "gitlab.headers.X-Private-Identity", "identity")
             .withProperty(PREFIX + "gitlab.overrides[0].path", "/graphql")
             .withProperty(PREFIX + "gitlab.overrides[0].base-path", "/api")
             .withProperty(PREFIX + "gitlab.overrides[0].headers.Authorization", "Bearer secret")
@@ -45,6 +46,19 @@ class BackendRequestTest {
         assertNull(prepared.entity());
         var encoded = BackendRequest.prepare(gitlab, new HttpRequestContext(null, Map.of("&+", "%2F"), null, "/a%25", null));
         assertEquals("https://gitlab.example.org/api/v4/a%25?%26%2B=%252F", encoded.uri().toString());
+    }
+
+    @Test void preserveNestedUnicode() {
+        String path = "/files/%25E2%2582%25AC";
+        assertEquals("/api/v4" + path, prepare(path).uri().getRawPath());
+        assertThrows(InvalidItem.class, () -> prepare(path + "/%252e%252e%252fsecret"));
+    }
+
+    @Test void reserveCustomHeaderAcrossVariants() {
+        assertEquals("identity", prepare("/files").headers().get("X-Private-Identity"));
+        assertFalse(prepare("/graphql").headers().containsKey("X-Private-Identity"));
+        assertThrows(InvalidItem.class, () -> graphql("x-private-IDENTITY", "caller"));
+        assertTrue(BackendHeaders.response(gitlab, Map.of("X-PRIVATE-identity", List.of("secret"))).isEmpty());
     }
 
     @Test void containPaths() {

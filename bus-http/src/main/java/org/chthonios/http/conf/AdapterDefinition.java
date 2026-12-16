@@ -4,6 +4,8 @@ import org.chthonios.core.sdk.HttpAddresses.Endpoints;
 
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Collections;
 import java.util.HashMap;
@@ -119,11 +121,11 @@ public final class AdapterDefinition {
             // Bound work on recursively escaped input and fail closed.
             check(depth < 8, "path");
             decoded = escapes.replaceAll(match -> Matcher.quoteReplacement(
-                    Character.toString(Integer.parseInt(match.group(1), 16))));
+                    URLDecoder.decode(match.group(), StandardCharsets.UTF_8)));
         }
     }
 
-    private static final Pattern ESCAPE = Pattern.compile("%([0-9a-fA-F]{2})");
+    private static final Pattern ESCAPE = Pattern.compile("(?:%[0-9a-fA-F]{2})++");
 
     private static URI parse(String value) {
         check(value != null && !value.isBlank(), "URI");
