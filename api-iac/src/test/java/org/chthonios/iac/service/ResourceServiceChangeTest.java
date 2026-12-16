@@ -86,6 +86,22 @@ class ResourceServiceChangeTest {
     }
 
     @Test
+    void immediateAnnouncementFreezesNamespaceAndBodyBeforeAsyncSerialisation() throws Exception {
+        var nested = new ArrayList<>(List.of("original"));
+        resource.setSpec(Map.of("items", nested));
+        resource.setId("stored");
+        service.publishEvent(resource, "create");
+        resource.getMetadata().setNamespace("edited");
+        nested.clear();
+        resource.setId("edited");
+
+        var wire = new ObjectMapper().valueToTree(announced);
+        assertEquals("ns", wire.at("/metadata/namespace").asString());
+        assertEquals("original", wire.at("/spec/items/0").asString());
+        assertEquals("stored", announced.getId());
+    }
+
+    @Test
     void aChangeInATransactionWaitsForTheCommit() throws Exception {
         beginTransaction();
         service.publishEvent(resource, "update");
@@ -141,7 +157,7 @@ class ResourceServiceChangeTest {
         var repository = mock(ResourceRepository.class);
         var controller = mock(ResourceController.class);
         var event = mock(ResourceEvent.class);
-        var target = new ResourceService(registry, repository, null, event, null,
+        var target = new ResourceService(registry, repository, new ObjectMapper(), event, null,
                 mock(ResourceAuthenticator.class), null, null);
         ReflectionTestUtils.setField(target, "maxRetries", 1);
         when(registry.getController("v1", "Kind")).thenReturn(controller);
@@ -162,7 +178,7 @@ class ResourceServiceChangeTest {
         Resource.Annotations.revision(resource);
         target.update(resource, false);
         target.patch("v1", "ns", "Kind", "name", "spec", false);
-        verify(event).publishEvent(resource, "update", null, null);
-        verify(event).publishEvent(resource, "patch", null, null);
+        verify(event).publishEvent(isA(Resource.class), eq("update"), isNull(), isNull());
+        verify(event).publishEvent(isA(Resource.class), eq("patch"), isNull(), isNull());
     }
 }

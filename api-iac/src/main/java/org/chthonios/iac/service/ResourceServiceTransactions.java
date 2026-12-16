@@ -8,6 +8,7 @@ import org.chthonios.iac.model.core.ResourceList;
 import org.chthonios.iac.model.core.ResourceSelectors;
 import org.chthonios.datastore.sdk.Datastore;
 import org.chthonios.iac.sdk.ResourceEvent;
+import org.chthonios.iac.service.publication.ExplicitPublisher;
 import org.chthonios.iac.bus.ResourceOutputTransformerRoutes;
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
@@ -71,6 +72,11 @@ public class ResourceServiceTransactions extends ResourceService {
     @Override
     @Transactional ()
     public Object move(String apiVersion, String namespace, String kind, String name, String toNamespace, String toName) throws Exception {
+        if (ExplicitPublisher.isPreview()) throw new BadRequestException("Cannot move resources during a dry run");
+        // Generic moves bypass source authorisation and write before destination validation.
+        if (ResourceRegistry.isPublicationKind(apiVersion, kind)) {
+            throw new BadRequestException("Publication configuration cannot be moved. Use authorised create and delete.");
+        }
         try {
             resourceRepository.queryResource(apiVersion, kind, toNamespace, toName);
             throw new BadRequestException(String.format("Cannot move resource: target name (%s) exists in namespace %s.",toName, StringUtils.isEmpty(toNamespace) ? "default" : toNamespace));

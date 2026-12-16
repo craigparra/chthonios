@@ -89,6 +89,11 @@ public class ResourceRegistry implements ApplicationContextAware {
         };
     }
 
+    static boolean isPublicationKind(String apiVersion, String canonicalKind) {
+        return "iac.chthonios.org/v1".equals(apiVersion)
+                && PUBLICATION_KINDS.stream().anyMatch(kind -> kind.equalsIgnoreCase(canonicalKind));
+    }
+
     // Generic Resource conversion discards unknown properties. Check the original envelope first
     // so a misplaced restriction cannot become an unrestricted policy before schema validation.
     private static void validatePublicationEnvelope(Object input) throws BadRequestException {

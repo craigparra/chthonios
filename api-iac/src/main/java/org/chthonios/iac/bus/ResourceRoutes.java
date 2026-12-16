@@ -338,6 +338,10 @@ public class ResourceRoutes extends AbstractProcessor {
                                 headers.get(IAC_KIND), headers.get(IAC_NAME), headers.get(IAC_VERB), input, preview));
                         break;
                     }
+                    String api = message.getHeader(IAC_API_VERSION, String.class);
+                    boolean fire = "fire".equals(message.getHeader(IAC_VERB, String.class))
+                            && (api == null || api.isEmpty() || PublishRequest.API.equals(api))
+                            && "RuleSet".equalsIgnoreCase(registry.getCanonicalKind(kind));
                     setBody(exchange,
                             this.resourceService.execute(
                                     exchange.getMessage().getHeader(IAC_API_VERSION, String.class),
@@ -346,7 +350,8 @@ public class ResourceRoutes extends AbstractProcessor {
                                     exchange.getMessage().getHeader(IAC_NAME, String.class),
                                     exchange.getMessage().getHeader(IAC_VERB, String.class),
                                     getBody(exchange, new TypeReference<>(){}),
-                                    exchange.getMessage().getHeader(IAC_DRY_RUN, Boolean.class)
+                                    fire ? PublishRequest.preview(message.getHeaders())
+                                            : message.getHeader(IAC_DRY_RUN, Boolean.class)
                             )
                     );
                     exchange.getMessage().setHeader(CONTENT_TYPE, ThreadLocalState.headers.get().get(CONTENT_TYPE));

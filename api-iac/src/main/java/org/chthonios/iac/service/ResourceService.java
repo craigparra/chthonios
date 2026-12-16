@@ -12,6 +12,7 @@ import org.chthonios.iac.model.core.*;
 import org.chthonios.datastore.sdk.Datastore;
 import org.chthonios.iac.sdk.ResourceEvent;
 import org.chthonios.iac.service.controller.CloudEventDestinationController;
+import org.chthonios.iac.service.publication.ExplicitPublisher;
 import org.chthonios.iac.service.publication.PublishRequest;
 import org.chthonios.iac.bus.ResourceOutputTransformerRoutes;
 import org.apache.commons.lang3.ObjectUtils;
@@ -232,8 +233,9 @@ public class ResourceService {
      * @throws Exception if the operation fails
      */
     public Resource insertOrUpdate(String apiVersion, String namespace, String kind, String name, String relationship, Resource resource, boolean dryRun) throws Exception {
-        if (dryRun) resourceAuthenticator.requireScope("create");
-        return retryOnContention("inserting or updating resource", () -> doInsertOrUpdate(apiVersion, namespace, kind, name, relationship, resource, dryRun));
+        boolean preview = dryRun || ExplicitPublisher.isPreview();
+        if (preview) resourceAuthenticator.requireScope("create");
+        return retryOnContention("inserting or updating resource", () -> doInsertOrUpdate(apiVersion, namespace, kind, name, relationship, resource, preview));
     }
 
     private Resource doInsertOrUpdate(String apiVersion, String namespace, String kind, String name, String relationship, Resource resource, boolean dryRun) throws Exception {
@@ -275,7 +277,7 @@ public class ResourceService {
         var input = this.resourceRegistry.convertResourceTypes(object);
         var nonNamespaceInputs = input.stream().filter(resource -> !resource.getKind().equalsIgnoreCase("namespace")).toList();
         if (!nonNamespaceInputs.isEmpty()) {
-            createResourceNamespace(input.getFirst(), dryRun);
+            createResourceNamespace(input.getFirst(), dryRun || ExplicitPublisher.isPreview());
         }
         for (Resource resource : input) {
             resources.add(this.insertOrUpdate(apiVersion, namespace, kind, name, relationship, resource, dryRun));
@@ -345,6 +347,7 @@ public class ResourceService {
         var controller = resourceRegistry.getController(apiVersion, ckind);
         var resources = resourceRepository.queryNamespaceResources(StringUtils.isNotEmpty(apiVersion) ? apiVersion : resourceRegistry.getApiVersion(kind), ckind, Namespace.sqlise(namespace), selectors, offset, limit);
         authorize(resources, "delete-collection");
+        dryRun |= ExplicitPublisher.isPreview();
         if (!dryRun) {
             for (Resource resource : resources.getSpec().getItems()) {
                 resourceAuthenticator.authenticateResource(resource.getApiVersion(), resource.getKind(), Namespace.sqlise(resource.getMetadata().getNamespace()), resource.getMetadata().getName(), "delete-collection");
@@ -371,6 +374,7 @@ public class ResourceService {
         }
         var resources = resourceRepository.queryNamespaceResources(namespace, offset, limit);
         authorize(resources, "delete-collection");
+        dryRun |= ExplicitPublisher.isPreview();
         var namespaceController = resourceRegistry.getController("iac.chthonios.org/v1", "namespace");
         if (!dryRun) {
             for (Resource resource : resources.getSpec().getItems()) {
@@ -397,13 +401,14 @@ public class ResourceService {
     }
 
     public Object delete(String apiVersion, String namespace, String kind, String name, boolean dryRun, ResourceSelectors selectors) throws Exception {
-        if (dryRun) resourceAuthenticator.requireScope("delete");
+        boolean preview = dryRun || ExplicitPublisher.isPreview();
+        if (preview) resourceAuthenticator.requireScope("delete");
         return retryOnContention("deleting resource", () -> {
             String ckind = resourceRegistry.getCanonicalKind(kind);
             resourceRegistry.confirmVerbSupported(apiVersion, ckind, "delete");
             var controller = resourceRegistry.getController(apiVersion, ckind);
-            var result = dryRun ? new Resource(apiVersion, kind, new ResourceMetadata(name, namespace)) : controller.deleteResource(Namespace.sqlise(namespace), name);
-            if (!dryRun) publishEvent(result, "delete");
+            var result = preview ? new Resource(apiVersion, kind, new ResourceMetadata(name, namespace)) : controller.deleteResource(Namespace.sqlise(namespace), name);
+            if (!preview) publishEvent(result, "delete");
             return transform(selectors, result,"delete");
         });
     }
@@ -418,7 +423,7 @@ public class ResourceService {
                     || !(context instanceof PublishRequest request)) {
                 throw new BadRequestException("Invalid destination publication");
             }
-            boolean preview = dryRun | request.dryRun() | PublishRequest.preview(ThreadLocalState.headers.get().get(IAC_DRY_RUN));
+            boolean preview = dryRun | request.dryRun() | ExplicitPublisher.isPreview() | PublishRequest.preview(ThreadLocalState.headers.get().get(IAC_DRY_RUN));
             var input = new PublishRequest(request.type(), request.verb(), request.data(), preview);
             var result = controller.execute(Namespace.sqlise(namespace), name, verb, input);
             if (result instanceof CloudEventDestinationController.Accepted accepted) {
@@ -427,10 +432,21 @@ public class ResourceService {
             }
             return result;
         }
-        var result = controller.execute(Namespace.sqlise(namespace), name, verb, context);
-        var resource = (Resource) get(apiVersion, namespace, kind, name);
-        if (!dryRun) publishEvent(resource, verb, context, result);
-        return result;
+        // Direct service callers may request a preview without going through HTTP or Camel.
+        var outer = ThreadLocalState.headers.get();
+        boolean preview = dryRun || ExplicitPublisher.isPreview();
+        if (preview) {
+            ThreadLocalState.headers.set(new HashMap<>(outer));
+            ThreadLocalState.headers.get().put(IAC_DRY_RUN, "true");
+        }
+        try {
+            var result = controller.execute(Namespace.sqlise(namespace), name, verb, context);
+            var resource = (Resource) get(apiVersion, namespace, kind, name);
+            if (!preview) publishEvent(resource, verb, context, result);
+            return result;
+        } finally {
+            if (preview) ThreadLocalState.headers.set(outer);
+        }
     }
 
     protected String formatRelationAnnotation(String apiVersion, String namespace, String kind, String name) throws Exception {
@@ -710,7 +726,7 @@ public class ResourceService {
         String ckind = resourceRegistry.getCanonicalKind(kind);
         resourceRegistry.confirmVerbSupported(apiVersion, ckind, "patch");
         var controller = resourceRegistry.getController(apiVersion, ckind);
-        if (dryRun) return new Resource(apiVersion, kind, new ResourceMetadata(name, namespace), spec);
+        if (dryRun || ExplicitPublisher.isPreview()) return new Resource(apiVersion, kind, new ResourceMetadata(name, namespace), spec);
         var current = resourceRepository.queryResource(controller.getApiVersion(), ckind, Namespace.sqlise(namespace), name);
         var revision = Resource.Annotations.get(current, Resource.Annotations.REVISION);
         var result = controller.patchResource(namespace, name, spec);
@@ -731,16 +747,17 @@ public class ResourceService {
      * @throws Exception if event publishing fails
      */
     public void publishEvent(Resource resource, String verb, Object executeContext, Object executeResult) throws Exception {
-        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
-            announce(resource, verb, executeContext, executeResult);
-            return;
-        }
-        // Callers can keep editing the returned resource before the outer transaction commits.
+        if (ExplicitPublisher.isPreview()) return;
+        // Callers can edit the returned resource before either commit or asynchronous serialisation.
         // Detach nested data now, retaining the non-JSON database ID and the scope of plain resources.
         var snapshot = objectMapper.convertValue(resource, resource.getClass());
         snapshot.setId(resource.getId());
         if (resource.getMetadata() instanceof GlobalMetadata global && !(snapshot.getMetadata() instanceof GlobalMetadata)) {
             snapshot.setMetadata(objectMapper.convertValue(global, GlobalMetadata.class));
+        }
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            announce(snapshot, verb, executeContext, executeResult);
+            return;
         }
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override

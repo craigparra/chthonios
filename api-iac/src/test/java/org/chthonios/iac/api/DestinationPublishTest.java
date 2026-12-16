@@ -12,6 +12,7 @@ import org.chthonios.iac.model.core.*;
 import org.chthonios.iac.model.rbac.*;
 import org.chthonios.iac.sdk.ResourceEvent;
 import org.chthonios.iac.sdk.Resources;
+import org.chthonios.iac.service.ResourceService;
 import org.chthonios.iac.service.ResourceLocalCache;
 import org.chthonios.iac.service.ResourceRepository;
 import org.chthonios.iac.service.publication.PublicationDirectory;
@@ -21,6 +22,7 @@ import org.chthonios.knative.sdk.Knative;
 import org.junit.jupiter.api.*;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.annotation.DirtiesContext;
@@ -70,13 +72,14 @@ class DestinationPublishTest {
     private static final String STATEMENT = """
             {"apiVersion":"context.chthonios.org/v1","kind":"Statement","metadata":{"namespace":"orders","name":"ledger-dependency"},"spec":{}}
             """;
-    private static final int PORT = TestSocketUtils.findAvailableTcpPort();
+    private static HttpServer server;
 
     @DynamicPropertySource
-    static void settings(DynamicPropertyRegistry properties) {
+    static void settings(DynamicPropertyRegistry properties) throws java.io.IOException {
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         int ldap = TestSocketUtils.findAvailableTcpPort();
         properties.add("spring.ldap.embedded.port", () -> ldap);
-        properties.add("chthonios.service.knative.connections.test.url", () -> "http://127.0.0.1:" + PORT);
+        properties.add("chthonios.service.knative.connections.test.url", () -> "http://127.0.0.1:" + server.getAddress().getPort());
         for (String service : List.of("iam", "iac", "datastore")) {
             properties.add("chthonios.service." + service + ".db.jdbc-url", () ->
                     "jdbc:h2:mem:publish-" + service + ";INIT=CREATE SCHEMA IF NOT EXISTS " + service
@@ -98,11 +101,9 @@ class DestinationPublishTest {
     private record Delivery(String id, JsonNode data, String authorization) {}
     private final BlockingQueue<Delivery> delivered = new LinkedBlockingQueue<>();
     private final HttpClient client = HttpClient.newHttpClient();
-    private HttpServer server;
 
     @BeforeAll
     void configure() throws Exception {
-        server = HttpServer.create(new InetSocketAddress("127.0.0.1", PORT), 0);
         server.createContext("/", exchange -> {
             try (exchange) {
                 posts.incrementAndGet();
@@ -174,6 +175,49 @@ class DestinationPublishTest {
 
     private void assertDelivery(String id, JsonNode value) throws Exception {
         assertEquals(new Delivery(id, value, null), delivered.poll(5, TimeUnit.SECONDS));
+    }
+
+    @Test
+    void firingAPreviewCannotPersistNestedChangesOrSend(
+            @Autowired @Qualifier("resourceService") ResourceService resourceService) throws Exception {
+        var rule = new RuleSet(new ResourceMetadata("preview", ""), """
+                import org.chthonios.iac.model.core.Resource
+                rule "preview" when $r : Resource() then
+                    resourceService.annotate($r, "previewed", true);
+                    knative.sendCloudEventTo("default/agent-server", cloudEventSource, "workflow", null, $r);
+                    $r.getMetadata().setName("fired");
+                end
+                """);
+        save(rule);
+        var input = new Producer(new ResourceMetadata("nested", ""), new ProducerSpec("seda:nested"));
+        save(input);
+        String path = "/namespaces/default/RuleSet/preview/fire?apiVersion=" + API;
+        for (String suffix : List.of("&dryRun=true", "&drRun=true", "&dryRun=false&drRun=true", "")) {
+            var reply = request(path + suffix, "alice", mapper.writeValueAsString(input),
+                    IAC_DRY_RUN, Boolean.toString(suffix.isEmpty()));
+            assertEquals(200, reply.statusCode(), reply.body());
+            assertEquals("fired", mapper.readTree(reply.body()).at("/metadata/name").asString());
+        }
+
+        var headers = new HashMap<>(Map.of(IAM_TOKEN, "alice", IAC_DRY_RUN, "true"));
+        var result = sdk.execute(headers, API, "default", "rule-sets", "preview", "fire", input, false);
+        assertEquals("fired", mapper.valueToTree(result.getBody()).at("/metadata/name").asString());
+        assertEquals("true", headers.get(IAC_DRY_RUN));
+        var fired = camel.requestBodyAndHeaders("direct:publish-test", mapper.writeValueAsString(input), Map.of(
+                IAM_TOKEN, "alice", IAC_API_VERSION, API, IAC_KIND, "RuleSet", IAC_NAME, "preview",
+                IAC_NAMESPACE, "default", IAC_VERB, "fire", "dryRun", "true", IAC_DRY_RUN, false), String.class);
+        assertEquals("fired", mapper.readTree(fired).at("/metadata/name").asString());
+
+        var outer = ThreadLocalState.headers.get();
+        outer.put(IAM_AUTH_DETAILS, mapper.writeValueAsString(tokens.check("alice")));
+        outer.put(IAC_DRY_RUN, "false");
+        resourceService.execute(API, "", "RuleSet", "preview", "fire", input, true);
+        assertSame(outer, ThreadLocalState.headers.get());
+        assertEquals("false", outer.get(IAC_DRY_RUN));
+        var stored = store.queryResource(API, "Producer", "", "nested");
+        assertNull(Resource.Annotations.get(stored, "previewed"));
+        verify(transport, never()).send(any(), any());
+        verify(notifications, never()).publishEvent(any(), any(), any(), any());
     }
 
     @Test

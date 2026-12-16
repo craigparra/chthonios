@@ -146,6 +146,20 @@ class KnativeHooksTest {
         assertDenied(hook, invocation);
     }
 
+    @ParameterizedTest
+    @EnumSource(value = Hook.class, mode = EnumSource.Mode.EXCLUDE, names = "RULE_SESSION")
+    void synchronousWorkflowPreviewValidatesWithoutSending(Hook hook) throws Exception {
+        var invocation = prepare(hook);
+        var outer = ThreadLocalState.headers.get();
+        outer.put(IAC_DRY_RUN, "true");
+        assertDenied(hook, invocation);
+        caller("alice");
+        invocation.run();
+        assertTrue(accepted.isEmpty());
+        assertSame(outer, ThreadLocalState.headers.get());
+        assertEquals("true", outer.get(IAC_DRY_RUN));
+    }
+
     private void assertDenied(Hook hook, Invocation invocation) throws Exception {
         caller("bob");
         if (hook == Hook.RULE_SESSION) {

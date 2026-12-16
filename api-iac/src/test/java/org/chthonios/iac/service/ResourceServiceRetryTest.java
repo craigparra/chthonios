@@ -13,6 +13,7 @@ import org.chthonios.iac.service.ResourceRepository;
 import org.chthonios.iac.service.ResourceService;
 import org.chthonios.iac.service.ResourceServiceTransactions;
 import org.chthonios.iac.service.controller.ResourceController;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.CannotAcquireLockException;
@@ -255,7 +256,7 @@ class ResourceServiceRetryTest {
             }
         };
 
-        ResourceService service = new ResourceService(registry, null, null, resourceEvent, null, null, null, null);
+        ResourceService service = new ResourceService(registry, null, new ObjectMapper(), resourceEvent, null, null, null, null);
         ReflectionTestUtils.setField(service, "maxRetries", 5);
 
         Object result = service.delete("v1", "ns", "Kind", "name", false, ResourceSelectors.emptySet());

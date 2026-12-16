@@ -57,9 +57,13 @@ public record PublishRequest(String type, String verb, JsonNode data, boolean dr
         return header == null ? argument : header;
     }
 
-    public static boolean preview(Map<String, String> headers) throws BadRequestException {
+    public static boolean preview(Map<String, ?> headers) throws BadRequestException {
         boolean requested = false;
-        for (String flag : PREVIEW_FLAGS) requested |= preview(headers.get(flag));
+        for (var entry : headers.entrySet()) {
+            if (PREVIEW_FLAGS.contains(entry.getKey().toLowerCase(Locale.ROOT))) {
+                requested |= preview(String.valueOf(entry.getValue()));
+            }
+        }
         return requested;
     }
 

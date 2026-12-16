@@ -284,6 +284,11 @@ public class Resources extends AbstractClient {
             dryRun |= PublishRequest.preview(metadata);
             headers.keySet().removeIf(key -> PublishRequest.HEADERS.contains(key.toLowerCase(Locale.ROOT)));
             headers.putAll(metadata);
+        } else if ("fire".equals(verb) && (apiVersion == null || apiVersion.isEmpty() || PublishRequest.API.equals(apiVersion))) {
+            // A remote RuleSet may be named by an alias. Preserve its preview before setting the SDK header.
+            headers = headers == null ? new HashMap<>() : new HashMap<>(headers);
+            dryRun |= PublishRequest.preview(headers);
+            headers.keySet().removeIf(IAC_DRY_RUN::equalsIgnoreCase);
         }
         RemoteExchange<Object> remoteExchange = new RemoteExchange<>(context);
         remoteExchange.setHeaders(headers);

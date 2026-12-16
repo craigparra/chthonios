@@ -14,6 +14,7 @@ import org.apache.camel.component.jms.JmsComponent;
 import org.apache.camel.component.master.MasterComponent;
 import org.apache.camel.impl.DefaultCamelContext;
 import org.chthonios.core.auth.TokenChecker;
+import org.chthonios.core.lang.BadRequestException;
 import org.chthonios.core.lang.ThreadLocalState;
 import org.chthonios.core.lang.UnauthorisedAccessException;
 import org.chthonios.core.model.auth.AuthenticationDetails;
@@ -86,15 +87,17 @@ class ReviewPublicationTest {
     private static final String VERSION = "context.chthonios.org/v1";
     private static final String REVIEW = "org.chthonios.context.evidence.review";
     private static final String NAME = "ledger-dependency";
-    private static final int DIRECT = TestSocketUtils.findAvailableTcpPort();
-    private static final int BROKER = TestSocketUtils.findAvailableTcpPort();
+    private static HttpServer direct;
+    private static HttpServer broker;
 
     @DynamicPropertySource
-    static void settings(DynamicPropertyRegistry properties) {
+    static void settings(DynamicPropertyRegistry properties) throws java.io.IOException {
+        direct = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        broker = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         int ldap = TestSocketUtils.findAvailableTcpPort();
         properties.add("spring.ldap.embedded.port", () -> ldap);
-        properties.add("chthonios.service.knative.connections.direct.url", () -> base(DIRECT));
-        properties.add("chthonios.service.knative.connections.broker.url", () -> base(BROKER));
+        properties.add("chthonios.service.knative.connections.direct.url", () -> base(direct.getAddress().getPort()));
+        properties.add("chthonios.service.knative.connections.broker.url", () -> base(broker.getAddress().getPort()));
         for (String service : List.of("iam", "iac", "datastore")) {
             properties.add("chthonios.service." + service + ".db.jdbc-url", () ->
                     "jdbc:h2:mem:review-" + service + ";INIT=CREATE SCHEMA IF NOT EXISTS " + service
@@ -110,8 +113,6 @@ class ReviewPublicationTest {
     @Autowired @Qualifier("resourceService") ResourceService service;
     @MockitoSpyBean TokenChecker tokens;
     private final HttpClient client = HttpClient.newHttpClient();
-    private HttpServer direct;
-    private HttpServer broker;
     private final BlockingQueue<Delivery> deliveries = new LinkedBlockingQueue<>();
     private final BlockingQueue<String> outcomes = new LinkedBlockingQueue<>();
     private final BlockingQueue<Resource> observed = new LinkedBlockingQueue<>();
@@ -133,7 +134,6 @@ class ReviewPublicationTest {
 
     @BeforeAll
     void start() throws Exception {
-        direct = HttpServer.create(new InetSocketAddress("127.0.0.1", DIRECT), 0);
         direct.createContext("/", request -> {
             try (request) {
                 deliveries.add(new Delivery(request.getRequestHeaders(), mapper.readTree(request.getRequestBody())));
@@ -141,7 +141,6 @@ class ReviewPublicationTest {
             }
         });
         direct.start();
-        broker = HttpServer.create(new InetSocketAddress("127.0.0.1", BROKER), 0);
         broker.createContext("/", request -> {
             try (request) {
                 var headers = request.getRequestHeaders();
@@ -155,7 +154,7 @@ class ReviewPublicationTest {
                     request.sendResponseHeaders(202, -1);
                     return;
                 }
-                var forward = post(completion ? base(port) + "/knative/events" : base(DIRECT),
+                var forward = post(completion ? base(port) + "/knative/events" : base(direct.getAddress().getPort()),
                         completion ? "trigger" : "subscriber", "application/json", bytes);
                 headers.forEach((name, values) -> {
                     if (name.toLowerCase(Locale.ROOT).matches("(ce-|x-chth-).*")) forward.header(name, values.getFirst());
@@ -245,12 +244,41 @@ class ReviewPublicationTest {
     }
 
     private void deliver(String review, String outcome) throws Exception {
-        var request = post(base(BROKER), "reviewer", "application/json", mapper.writeValueAsBytes(
+        var request = post(base(broker.getAddress().getPort()), "reviewer", "application/json", mapper.writeValueAsBytes(
                 Map.of("reviewId", review, "principal", "platform")))
                 .headers("ce-specversion", "1.0", "ce-id", "completion-1", "ce-source", "urn:reviewer",
                         "ce-type", "review.completed", "ce-cid", "cid");
         assertEquals(202, send(request).statusCode());
         if (outcome != null) assertEquals(outcome, outcomes.poll(5, TimeUnit.SECONDS));
+    }
+
+    private void assertConfigurationCannotMove(JdbcTemplate jdbc) throws Exception {
+        var context = new ResourceEventContext();
+        context.setAuthenticationDetails(identity("delegate"));
+        service.withContext(context);
+        var query = """
+                select id, namespace, kind, name from resources
+                where api_version = 'iac.chthonios.org/v1' and kind in
+                ('cloudeventdestination', 'resourcepublicationpolicy', 'resourcepublicationpolicybinding')
+                order by id
+                """;
+        var stored = jdbc.queryForList(query);
+        var event = Event.normal("request");
+        event.setMetadata(new ResourceMetadata("request", "orders"));
+        var routing = Map.of(new DestinationRef("orders", "audit"), "direct");
+        assertEquals(routing, directory.select(event, "create"));
+        for (String kind : List.of("CloudEventDestination", "resource-publication-policies",
+                "resource-publication-policy-bindings")) {
+            String namespace = kind.equals("resource-publication-policies") ? "" : "orders";
+            String name = kind.equals("CloudEventDestination") ? "audit" : "review";
+            var denied = assertThrows(Exception.class, () -> service.move("iac.chthonios.org/v1",
+                    namespace, kind, name, "orders", "redirected"));
+            assertEquals(stored, jdbc.queryForList(query));
+            assertInstanceOf(BadRequestException.class, denied);
+        }
+        directory.refresh();
+        assertEquals(routing, directory.select(event, "create"));
+        ThreadLocalState.clear();
     }
 
     @Test
@@ -265,6 +293,7 @@ class ReviewPublicationTest {
         var sessions = (Map<?, ?>) ReflectionTestUtils.getField(app.getBean(RuleSessionExecutionOperator.class), "sessions");
         await().atMost(Duration.ofSeconds(15)).until(() -> sessions.containsKey("orders/review"));
         directory.refresh();
+        assertConfigurationCannotMove(jdbc);
         var reply = apply("author", """
                 apiVersion: iac.chthonios.org/v1
                 kind: Event

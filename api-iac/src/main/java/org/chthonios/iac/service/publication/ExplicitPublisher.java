@@ -58,11 +58,21 @@ public class ExplicitPublisher {
         private final String verb;
         private final String cause;
         private final boolean bound;
+        private final boolean preview;
+
+        private Execution(Execution parent) {
+            authority = parent.authority;
+            verb = parent.verb;
+            cause = parent.cause;
+            bound = parent.bound;
+            preview = true;
+        }
 
         private Execution(String verb, String cause, boolean bound) {
             this.verb = verb;
             this.cause = cause;
             this.bound = bound;
+            this.preview = Boolean.parseBoolean(ThreadLocalState.headers.get().get(IAC_DRY_RUN));
             var state = new HashMap<String, String>();
             if (bound) {
                 for (String key : List.of(IAM_AUTH_DETAILS, IAM_AUTH_SUBJECT, IAM_PASSPHRASE, CORRELATION_ID)) {
@@ -78,7 +88,10 @@ public class ExplicitPublisher {
             var previous = current.get();
             var outer = ThreadLocalState.headers.get();
             current.set(this);
-            ThreadLocalState.headers.set(new HashMap<>(authority));
+            // Synchronous hooks keep local operation state. A firing thread only receives captured grants.
+            var headers = new HashMap<>(bound && cause == null ? outer : authority);
+            if (preview) headers.put(IAC_DRY_RUN, "true");
+            ThreadLocalState.headers.set(headers);
             return () -> {
                 ThreadLocalState.headers.set(outer);
                 if (previous == null) current.remove();
@@ -98,7 +111,14 @@ public class ExplicitPublisher {
     /** Synchronous IAC operation with no native publication to claim as its cause. */
     public static Execution local(String verb) {
         var active = current.get();
-        return active == null ? new Execution(verb, null, true) : active;
+        if (active == null) return new Execution(verb, null, true);
+        return !active.preview && isPreview() ? new Execution(active) : active;
+    }
+
+    /** A nested call may request a preview but cannot turn one off by replacing mutable headers. */
+    public static boolean isPreview() {
+        var active = current.get();
+        return active != null && active.preview || Boolean.parseBoolean(ThreadLocalState.headers.get().get(IAC_DRY_RUN));
     }
 
     /** Default for fireUntilHalt and ambiguous matches. An absent principal must not become an anonymous grant. */
@@ -108,13 +128,16 @@ public class ExplicitPublisher {
 
     public void publishWorkflow(DestinationRef target, String source, String type, Object data) throws Exception {
         var execution = current.get();
-        publish(target, source, type, execution == null ? null : execution.verb,
-                execution == null ? null : execution.cause, data);
+        var verb = execution == null ? null : execution.verb;
+        var cause = execution == null ? null : execution.cause;
+        if (isPreview()) validate(target, source, type, verb, cause, data);
+        else publish(target, source, type, verb, cause, data);
     }
 
     public PublicationReceipt publish(DestinationRef target, String source, String type, String verb,
                                       String cause, Object data) throws Exception {
         var ready = prepare(target, source, type, verb, cause, data);
+        if (isPreview()) throw new BadRequestException("Cannot issue a publication receipt during a dry run");
         var id = UUID.randomUUID().toString();
         var correlation = ready.correlation() == null ? UUID.randomUUID().toString() : ready.correlation();
         transport.send(ready.connection(), new Publication(source, id, type, correlation, ready.extensions(), ready.data()));

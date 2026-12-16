@@ -41,8 +41,11 @@ test. No agent process, external broker or Kubernetes cluster is required for th
    Pending state and locally stored expiry. It edits the annotation on the revision it read and
    submits that revision to `ResourceService.update`. On a conflict read and check again before
    deciding whether to write. A blind `annotate` would reload and could change a different review.
-   Missing or denied authority, expired and mismatched reviews, and repeat completions cause no
-   write. The successful commit produces one native update and the RuleSession observes Completed.
+   Missing or denied authority and expired or mismatched reviews cause no write. The successful
+   commit produces one native update and the RuleSession observes Completed. A sequential repeat
+   then sees the closed review and makes no change. This handler reads and writes separately.
+   If completions can overlap, serialise them per Statement or use an atomic conditional write
+   that checks the pending review ID and revision.
 
 A second test uses two Camel master candidates with a temporary file lock and a shared in-process
 Artemis topic. It counts subscriptions and checks fresh routing on takeover. It substitutes an
@@ -142,6 +145,11 @@ RBAC changes. Its default-namespace binding is server-wide. **Use only in an iso
 written.** The name `platform` must map to a trusted administrator before applying such a role.
 Audit other grants too, since a matching grant can still permit access.
 
+The generic `move` operation is unavailable for CloudEventDestination, ResourcePublicationPolicy
+and ResourcePublicationPolicyBinding. To rename or relocate one, use authorised CRUD operations.
+Create the replacement, update references and then delete the old resource. Check the effective
+grants during the transition, especially when adding recipients or removing the last global policy.
+
 The delegate can manage Orders bindings and check that the namespace exists. The author can
 create the request Event and separately has `publish` on `orders/workflow`. This grants the
 ability to disclose arbitrary accepted JSON to that target. Limit it independently of both
@@ -197,6 +205,11 @@ Preview returns 200 with `{"dryRun":true}`. A true `dryRun`, legacy `drRun` or
 `ce-type` is required. Registered native types are reserved. The service supplies the source,
 publication ID, URL and connection credentials. A 202 with `{"id":"…","correlationId":"…"}`
 confirms local queue acceptance only. A failed handoff has no receipt.
+
+A `RuleSet` `fire` preview also honours these flags. Rules still run. Nested resource changes
+through ResourceService remain previews and workflow publications validate authority, content
+and destination without allocating publication IDs or sending. Keep other rule side effects,
+such as independent HTTP calls, out of previews.
 
 On the wire, use CloudEvents 1.0 binary headers `ce-specversion`, `ce-source`, `ce-id` and
 `ce-type` with one UTF-8 JSON body. Keep `ce-cid` and `x-chth-correlation-id` equal. For a native

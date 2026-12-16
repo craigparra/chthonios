@@ -261,6 +261,28 @@ class ResourceKnativeEventTest {
     }
 
     @Test
+    void previewSurvivesNestedScopesAndValidatesWithoutMintingIds() throws Exception {
+        var outer = ThreadLocalState.headers.get();
+        outer.put(IAC_DRY_RUN, "true");
+        outer.put("local", "retained");
+        try (var ids = mockStatic(UUID.class, CALLS_REAL_METHODS); var scope = ExplicitPublisher.local("fire").activate()) {
+            adapter.sendCloudEvent(SOURCE, TYPE, ctx);
+            ThreadLocalState.headers.get().put(IAC_DRY_RUN, "false");
+            try (var nested = ExplicitPublisher.local("create").activate()) {
+                adapter.sendCloudEventTo("sales/ledger", SOURCE, TYPE, ctx, "test");
+                assertThrows(BadRequestException.class, () -> adapter.sendCloudEvent("wrong", TYPE, ctx));
+            }
+            ids.verifyNoInteractions();
+        }
+        verify(directory).resolve(DEFAULT);
+        verify(directory).resolve(NAMED);
+        verifyNoInteractions(transport);
+        assertSame(outer, ThreadLocalState.headers.get());
+        assertEquals("true", outer.get(IAC_DRY_RUN));
+        assertEquals("retained", outer.get("local"));
+    }
+
+    @Test
     void previewValidatesWireMetadataWithoutAllocatingIdsOrSending() throws Exception {
         ThreadLocalState.clear();
         try (var ids = mockStatic(UUID.class)) {

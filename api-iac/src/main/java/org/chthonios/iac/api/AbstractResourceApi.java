@@ -267,6 +267,14 @@ public class AbstractResourceApi extends AbstractApi {
         return values[0];
     }
 
+    private static boolean firePreview(HttpServletRequest request) throws BadRequestException {
+        boolean requested = PublishRequest.preview(parameter(request, "dryRun"))
+                | PublishRequest.preview(parameter(request, "drRun"));
+        var values = request.getHeaders(IAC_DRY_RUN);
+        while (values.hasMoreElements()) requested |= PublishRequest.preview(values.nextElement());
+        return requested;
+    }
+
     private Object publish(HttpServletRequest request, HttpServletResponse response,
                            String namespace, String kind, String name, String verb, String input) throws Exception {
         var selected = new HashMap<String, String>();
@@ -305,15 +313,18 @@ public class AbstractResourceApi extends AbstractApi {
             }
         }
         Object context = unmarshallRequestContent(request, input);
-        boolean effectiveDryRun = Boolean.parseBoolean(headerOrDefault(request, IAC_DRY_RUN, String.valueOf(dryRun)));
+        String targetKind = headerOrDefault(request, IAC_KIND, kind);
+        String targetVerb = headerOrDefault(request, IAC_VERB, verb);
+        String targetApi = headerOrDefault(request, IAC_API_VERSION, apiVersion);
+        boolean fire = "fire".equals(targetVerb) && (StringUtils.isEmpty(targetApi) || PublishRequest.API.equals(targetApi))
+                && "RuleSet".equalsIgnoreCase(resourceRegistry.getCanonicalKind(targetKind));
+        boolean effectiveDryRun = fire
+                ? dryRun | firePreview(request)
+                : Boolean.parseBoolean(headerOrDefault(request, IAC_DRY_RUN, String.valueOf(dryRun)));
         return withRequestContext(response, getOperationHeaders(request, effectiveDryRun), () -> {
             Object result = resourceService.execute(
-                    headerOrDefault(request, IAC_API_VERSION, apiVersion),
-                    headerOrDefault(request, IAC_NAMESPACE, namespace),
-                    headerOrDefault(request, IAC_KIND, kind),
-                    headerOrDefault(request, IAC_NAME, name),
-                    headerOrDefault(request, IAC_VERB, verb),
-                    context, effectiveDryRun);
+                    targetApi, headerOrDefault(request, IAC_NAMESPACE, namespace), targetKind,
+                    headerOrDefault(request, IAC_NAME, name), targetVerb, context, effectiveDryRun);
             String contentType = ThreadLocalState.headers.get().get(CONTENT_TYPE);
             if (StringUtils.isNotEmpty(contentType)) {
                 response.setHeader(CONTENT_TYPE, contentType);
