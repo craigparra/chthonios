@@ -21,6 +21,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.chthonios.core.conf.Components.IAC_API_VERSIONS_PACKAGE_MAP;
 
@@ -38,6 +39,11 @@ import static org.chthonios.core.conf.Components.IAC_API_VERSIONS_PACKAGE_MAP;
 @Component
 public class ResourceRegistry implements ApplicationContextAware {
 
+    private static final Set<String> PUBLICATION_KINDS = Set.of(
+            "CloudEventDestination", "ResourcePublicationPolicy", "ResourcePublicationPolicyBinding");
+    private static final Set<String> PUBLICATION_FIELDS = Set.of("apiVersion", "kind", "metadata", "spec");
+    private static final Set<String> METADATA_FIELDS = Set.of("name", "namespace", "labels", "annotations");
+
     private final Map<String, String> apiVersionPackageMap;
     private final ObjectMapper objectMapper;
 
@@ -51,9 +57,12 @@ public class ResourceRegistry implements ApplicationContextAware {
 
     public <T extends Resource> List<T> convertResourceTypes(Object object) throws Exception {
         return switch (object) {
-            case List<?> list -> convertResourceTypes(objectMapper.convertValue(list, new TypeReference<>(){}));
+            case List<?> list -> {
+                for (var item : list) validatePublicationEnvelope(item);
+                yield convertResourceTypes(objectMapper.convertValue(list, new TypeReference<>(){}));
+            }
             case Resource resource -> List.of(convertResourceType(resource));
-            case HashMap<?, ?> map -> List.of(convertResourceType(objectMapper.convertValue(map, Resource.class)));
+            case HashMap<?, ?> map -> List.of(convertResourceType(map));
             default -> throw new BadRequestException("Cannot convert non-Resource(s) to Resource subclass");
         };
     }
@@ -72,9 +81,23 @@ public class ResourceRegistry implements ApplicationContextAware {
     public <T extends Resource> T convertResourceType(Object object) throws Exception {
         return switch (object) {
             case Resource resource -> convertResourceType(resource);
-            case HashMap<?, ?> map -> convertResourceType(objectMapper.convertValue(map, Resource.class));
+            case HashMap<?, ?> map -> {
+                validatePublicationEnvelope(map);
+                yield convertResourceType(objectMapper.convertValue(map, Resource.class));
+            }
             default -> throw new BadRequestException("Cannot convert non-Resource(s) to Resource (or subclass)");
         };
+    }
+
+    // Generic Resource conversion discards unknown properties. Check the original envelope first
+    // so a misplaced restriction cannot become an unrestricted policy before schema validation.
+    private static void validatePublicationEnvelope(Object input) throws BadRequestException {
+        if (!(input instanceof Map<?, ?> map) || !"iac.chthonios.org/v1".equals(map.get("apiVersion"))
+                || !(map.get("kind") instanceof String kind) || !PUBLICATION_KINDS.contains(kind)) return;
+        if (!PUBLICATION_FIELDS.containsAll(map.keySet())
+                || (map.get("metadata") instanceof Map<?, ?> metadata && !METADATA_FIELDS.containsAll(metadata.keySet()))) {
+            throw new BadRequestException("Unexpected field in " + kind + " envelope");
+        }
     }
 
     public <T extends Resource> T convertResourceType(Resource resource) throws Exception {

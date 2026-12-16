@@ -170,6 +170,47 @@ class PublicationRulesTest extends AbstractIacServiceTest {
         assertTrue(rules.matches(rule, event, "delete"));
     }
 
+    @Test
+    void rejectsMisplacedFieldsBeforeTypedConversionOnCreateAndUpdate() throws Exception {
+        var destination = DESTINATION.replace("name: analytics", "name: envelope-target");
+        var policy = POLICY.replace("name: analytics", "name: envelope-target")
+                .replace("external-analytics", "envelope-policy");
+        var binding = BINDING.replace("external-analytics", "envelope-policy")
+                .replace("new-statements", "envelope-binding");
+        var destinationOnly = policy.substring(0, policy.indexOf("  namespaces:"));
+        var misplacedNamespaces = destinationOnly + "namespaces: [orders]\n";
+        var misplacedRules = destinationOnly + "rules: [{apiGroups: [iac.chthonios.org], resources: [Event], verbs: [update]}]\n";
+
+        // Exercise the single map and batch conversion paths, plus the real HTTP chain.
+        assertThrows(BadRequestException.class, () -> registry.convertResourceType(fromYaml(misplacedRules)));
+        assertThrows(BadRequestException.class, () -> registry.convertResourceTypes(
+                List.of(fromYaml(destination), fromYaml(misplacedNamespaces))));
+        assertRejectedBeforeAndAfterCreate(destination, destination + "url: https://example.invalid\n",
+                destination + "credentials: {}\n");
+        assertRejectedBeforeAndAfterCreate(policy, misplacedNamespaces, misplacedRules);
+        assertRejectedBeforeAndAfterCreate(binding,
+                binding + "destinations: [{namespace: default, name: envelope-target}]\n");
+        read("default/ResourcePublicationPolicy/envelope-policy")
+                .andExpect(jsonPath("$.spec.namespaces[1]").value("ledger"))
+                .andExpect(jsonPath("$.spec.rules[1].resources[0]").value("Statement"))
+                .andExpect(jsonPath("$.metadata.annotations['iac.chthonios.org/revision']").value(1));
+        read("default/CloudEventDestination/envelope-target")
+                .andExpect(jsonPath("$.metadata.annotations['iac.chthonios.org/revision']").value(1));
+        read("orders/ResourcePublicationPolicyBinding/envelope-binding")
+                .andExpect(jsonPath("$.metadata.annotations['iac.chthonios.org/revision']").value(1));
+        for (var path : List.of("orders/ResourcePublicationPolicyBinding/envelope-binding",
+                "default/ResourcePublicationPolicy/envelope-policy", "default/CloudEventDestination/envelope-target")) {
+            mvc.perform(delete("/namespaces/" + path).param("apiVersion", VERSION)
+                    .header(IAM_PASSPHRASE, "changeit")).andExpect(status().isOk());
+        }
+    }
+
+    private void assertRejectedBeforeAndAfterCreate(String resource, String... malformed) throws Exception {
+        for (var input : malformed) apply(input, null).andExpect(status().isBadRequest());
+        apply(resource, null).andExpect(status().isOk());
+        for (var input : malformed) apply(input, null).andExpect(status().isBadRequest());
+    }
+
     private ResultActions apply(String yaml, String token) throws Exception {
         var request = post("/resources").contentType("application/yaml").content(yaml).accept("application/json");
         return mvc.perform(token == null ? request.header(IAM_PASSPHRASE, "changeit") : request.header(IAM_TOKEN, token));
