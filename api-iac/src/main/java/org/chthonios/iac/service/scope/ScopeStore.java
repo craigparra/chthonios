@@ -13,7 +13,7 @@ import static org.chthonios.core.conf.Components.JDBC_TEMPLATE_IAC;
 final class ScopeStore {
     private static final String KEY = " where api_version=? and kind=? and namespace=? and name=?";
     private static final Comparator<Address> ORDER = Comparator.comparing((Address a) -> a.type().apiVersion())
-            .thenComparing(a -> a.type().kind()).thenComparing(Address::namespace).thenComparing(Address::name);
+            .thenComparing(a -> a.type().kindKey()).thenComparing(Address::namespace).thenComparing(Address::name);
     private final JdbcTemplate jdbc;
 
     private final TransactionTemplate mandatoryTransaction;

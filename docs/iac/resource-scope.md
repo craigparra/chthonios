@@ -15,7 +15,10 @@ after a stale result. A successful preview reserves nothing.
    and workers and wait for open transactions to finish. Remove old writer
    credentials or block their access at the database. Prevent older images from
    restarting. An old binary that ignores the fence can bypass enforcement.
-2. Back up the database. Run the normal IAC Flyway migrations through
+2. Back up the database. Start with a fresh ResourceScope catalog. Private
+   projections and partition keys from development builds are incompatible.
+   Do not use `replace-writer-config` to carry those projections forward.
+   Run the normal IAC Flyway migrations through
    `1.0.0.012` on H2 or PostgreSQL. Check migration success and resolve any
    pre-existing conflicting resources. Verify registration of `ResourceScope`,
    `ResourceScopeBinding`, `ResourceScopePolicy` and
@@ -40,7 +43,7 @@ after a stale result. A successful preview reserves nothing.
    ```
 
    The acknowledgement is an operator assertion. The server checks the schema
-   marker and pins the protocol, issuer, domain and limits under the database
+   marker and pins the protocol, key format, issuer, domain and limits under the database
    configuration fence. Each transaction checks the installed configuration,
    producer version and alias projection. A stale replica fails before staging.
    With no acknowledgement, ordinary unconfigured IAC remains available.
@@ -59,6 +62,11 @@ audit data, `grant`, `selectAcrossNamespaces`, `observe`, `enumerate`,
 `coverage` and `condition` in the review. Root still supplies a basis when
 required. Omitted, empty and `default` mean global.
 
+* Grant declaration editors `store` on the particular declaration kinds they
+  manage, alongside ordinary CRUD permissions. The controller stages updates
+  to status during creation and deletion, so include `update` on those kinds.
+  The four declaration kinds accept `store` as a role permission only. This
+  grants no generic action endpoint and does not replace effective permissions.
 * Check observation through every input, including exclusions. Enumeration
   also intersects member list and get permissions. A principal with observation
   can detect activity even if all member content is hidden. Re-run a restricted
@@ -79,6 +87,29 @@ required. Omitted, empty and `default` mean global.
 * Protect the database, backups, diagnostics and audit tables. Disable collection
   of request and reply bodies and private headers in clients, proxies and
   tracing. Never publish tokens, cursors, private telemetry or raw member IDs.
+
+## Index maintenance identity
+
+On each replica, supply `chthonios.service.iac.resource.indexer.token` from a
+secret, without a Bearer prefix. Use a dedicated IAC identity with an IAC
+audience token and `iac:write`. Bind it to a role in each affected namespace.
+For example, this rule covers the sample contract's indexed claims.
+
+```yaml
+rules:
+  - apiGroups: [test.org]
+    resources: [Claim]
+    verbs: [reindex, update]
+```
+
+Both the recovery timer and ordinary asynchronous indexer check the token.
+They need `reindex` on every indexed target they process, including unchanged
+rows. Changed rows also require `update` and remain subject to applicable
+policies. Granting `reindex` on a target kind adds no action endpoint. Keep
+the administrator wildcard rule in force. With no configured token these
+jobs run anonymously and cannot reindex protected rows. Invalid credentials
+stop the job. Rotate the secret and restart workers before expiry. Check
+the credential and role bindings if indexed scopes fail to activate.
 
 ## Recovery and downgrade
 

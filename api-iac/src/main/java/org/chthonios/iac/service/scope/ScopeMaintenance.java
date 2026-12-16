@@ -34,7 +34,7 @@ final class ScopeMaintenance {
 
     private static String partition(TypeKey type, String ns) {
         return "partition:" + ReferenceIndex.digest(type.apiVersion().length() + ":" + type.apiVersion()
-                + type.kind().length() + ":" + type.kind() + ns);
+                + type.kindKey().length() + ":" + type.kindKey() + ns);
     }
 
     private void verifyShadow(UUID instance, UUID generation) {

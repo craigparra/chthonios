@@ -67,13 +67,13 @@ final class ScopeCompiler {
             case IndexedValue target -> require(field(targetType, target.index()) == sourceType, "Incompatible join");
         }
         return new Reference(source, reference.sourceIndex(), scope(reference.targetScope()), targetType,
-                namespace(reference.targetNamespace()), reference.end(), sourceType);
+                reference.targetNamespace(), reference.end(), sourceType);
     }
 
     private Rule rule(Rule rule) throws Exception {
         var type = type(rule.type());
         require(!rule.namespaces().isEmpty(), "Rule requires explicit namespace targets");
-        var namespaces = rule.namespaces().stream().map(ScopeTypes::namespace).toList();
+        var namespaces = rule.namespaces();
         distinct(namespaces);
         for (var predicate : rule.predicates()) {
             if (predicate.source() == Source.INDEX) {

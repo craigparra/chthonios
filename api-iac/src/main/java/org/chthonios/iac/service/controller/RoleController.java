@@ -4,6 +4,7 @@ import org.chthonios.core.lang.BadRequestException;
 import org.chthonios.iac.model.core.Resource;
 import org.chthonios.iac.model.core.ResourceRule;
 import org.chthonios.iac.service.ResourceRegistry;
+import org.chthonios.iac.service.scope.RepositoryParticipation;
 import org.chthonios.iac.model.rbac.Role;
 import org.apache.commons.lang3.ObjectUtils;
 import org.apache.commons.lang3.StringUtils;
@@ -100,7 +101,9 @@ public class RoleController extends DelegatingController implements ResourceCont
                         var supported = false;
                         for (var apiVersion : candidates) {
                             try {
-                                resourceRegistry.confirmVerbSupported(apiVersion, ckind, verb);
+                                if (!RepositoryParticipation.internalPermission(apiVersion, ckind, verb)) {
+                                    resourceRegistry.confirmVerbSupported(apiVersion, ckind, verb);
+                                }
                                 supported = true;
                                 break;
                             } catch (BadRequestException e) {

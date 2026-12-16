@@ -123,7 +123,7 @@ final class ScopeCatalog {
         ScopeTypes.exact(key.name());
         require(SCOPE.apiVersion().equals(key.type().apiVersion()) && SCOPE.kind().equalsIgnoreCase(key.type().kind()),
                 "Expected qualified ResourceScope");
-        return new Address(SCOPE, key.namespace().toLowerCase(Locale.ROOT), key.name().toLowerCase(Locale.ROOT));
+        return new Address(SCOPE, key.namespace(), key.name());
     }
 
     private <T> T edit(Callable<T> work) throws Exception {
@@ -191,7 +191,7 @@ final class ScopeCatalog {
 
     static Image binding(Address key, ScopeGrant grant) {
         require(key.type().equals(BINDING), "Expected qualified ResourceScopeBinding");
-        var address = new Address(BINDING, key.namespace().toLowerCase(Locale.ROOT), key.name().toLowerCase(Locale.ROOT));
+        var address = new Address(BINDING, key.namespace(), key.name());
         require(address.namespace().equals(canonical(grant.source()).namespace()), "Expected source ownership");
         return new Image(key.name(), address, new POJONode(grant), Map.of());
     }
@@ -202,7 +202,7 @@ final class ScopeCatalog {
         require(type.apiVersion().equals(key.type().apiVersion()) && type.kind().equalsIgnoreCase(key.type().kind()),
                 "Expected qualified " + type.kind());
         ScopeTypes.exact(key.name());
-        return new Address(type, key.namespace().toLowerCase(Locale.ROOT), key.name().toLowerCase(Locale.ROOT));
+        return new Address(type, key.namespace(), key.name());
     }
 
     static Image policy(Address key, ScopePolicy policy) {
@@ -357,7 +357,7 @@ final class ScopeCatalog {
             for (var predicate : rule.predicates()) work += 1L + predicate.operands().size();
             require(work <= limits.getWork(), "Scope predicate work limit");
             for (String ns : rule.namespaces()) {
-                if (!key.namespace().equalsIgnoreCase(ns)) result.add(ns);
+                if (!key.namespace().equals(ns)) result.add(ns);
             }
         }
         return result;
@@ -399,7 +399,7 @@ final class ScopeCatalog {
         var endpoints = resolve(intent.recipient() == null ? List.of(key) : List.of(key, intent.recipient()));
         var source = endpoints.getFirst();
         UUID recipient = intent.recipient() == null ? null : endpoints.getLast().instance();
-        String namespace = intent.namespace().toLowerCase(Locale.ROOT);
+        String namespace = intent.namespace();
         jdbc.update("""
                 insert into scope_grant(grant_id,upstream,downstream,revision,recipient_namespace,follows,onward,
                                         binding_namespace,binding_name) values(?,?,?,?,?,?,?,?,?)

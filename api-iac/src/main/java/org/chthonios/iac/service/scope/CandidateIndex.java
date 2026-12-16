@@ -82,7 +82,7 @@ final class CandidateIndex {
                 for (var bucket : anchors(ns, rule)) {
                     require(++work <= limits.getWork(), "Scope projection budget");
                     jdbc.update("insert into scope_candidate values(?,?,?,?,?)",
-                            type.apiVersion(), type.kind(), bucket, id, number);
+                            type.apiVersion(), type.kindKey(), bucket, id, number);
                     require(bucket(type, bucket).size() <= limits.getBucket(), "Scope candidate bucket limit");
                 }
             }
@@ -100,7 +100,7 @@ final class CandidateIndex {
         }
         for (var field : fields) {
             jdbc.update("insert into scope_index_field values(?,?,?,?,?,?)", field.type().apiVersion(),
-                    field.type().kind(), field.namespace(), id, field.name(), field.scalar().name());
+                    field.type().kindKey(), field.namespace(), id, field.name(), field.scalar().name());
         }
         var names = new HashSet<String>();
         for (var type : producers) {
@@ -113,7 +113,7 @@ final class CandidateIndex {
     private List<UUID> bucket(TypeKey type, String bucket) {
         return jdbc.queryForList("""
                 select instance from scope_candidate where api_version=? and kind=? and bucket=? limit ?
-                """, UUID.class, type.apiVersion(), type.kind(), bucket, limits.getBucket() + 1L);
+                """, UUID.class, type.apiVersion(), type.kindKey(), bucket, limits.getBucket() + 1L);
     }
 
     Set<UUID> lookup(Change change) {
@@ -130,20 +130,29 @@ final class CandidateIndex {
     private final class Search {
         final Set<UUID> result = new HashSet<>();
         final WorkBudget work;
+        final Map<UUID,Boolean> active = new HashMap<>();
+
+        // Invalid declarations retain their buckets for admission and recovery.
+        // Never demand their retired projections from ordinary writers.
+        boolean active(UUID id) {
+            return active.computeIfAbsent(id, key -> catalog.stamp(key, work).generation() != null);
+        }
 
         Search(WorkBudget work) { this.work = work; }
 
         void include(Image image) {
             var type = image.address().type();
             var ns = image.address().namespace();
+            record Projection(UUID instance, String name, Scalar scalar) {}
             var fields = jdbc.query("""
-                    select field_name, scalar_type from scope_index_field
+                    select instance, field_name, scalar_type from scope_index_field
                     where api_version=? and kind=? and namespace=? limit ?
-                    """, (rs, i) -> new Field(type, ns, rs.getString(1), Scalar.valueOf(rs.getString(2))),
-                    type.apiVersion(), type.kind(), ns, work.probe());
+                    """, (rs, i) -> new Projection(rs.getObject(1, UUID.class), rs.getString(2), Scalar.valueOf(rs.getString(3))),
+                    type.apiVersion(), type.kindKey(), ns, work.probe());
             work.charge(fields.size());
             // An absent result is a failed projection. Only explicit index null is missing.
             for (var field : fields) {
+                if (!active(field.instance())) continue;
                 var value = image.index(field.name());
                 require(value.isNull() || field.scalar().accepts(value), "Incompatible index value");
             }
@@ -162,7 +171,7 @@ final class CandidateIndex {
                 candidates.addAll(hits);
             }
             for (var id : candidates) {
-                if (work.matches(direct(catalog.definition(id)), image)) result.add(id);
+                if (active(id) && work.matches(direct(catalog.definition(id)), image)) result.add(id);
             }
             // Bound the raw index walk as well as the result, including retired and shadow generations.
             var inverse = jdbc.queryForList("""

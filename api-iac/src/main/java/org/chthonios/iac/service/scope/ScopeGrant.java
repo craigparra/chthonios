@@ -8,7 +8,7 @@ record ScopeGrant(Address source, Address recipient, String namespace, boolean f
         Objects.requireNonNull(source);
         namespace = ScopeTypes.namespace(namespace);
         ScopeTypes.require(recipient == null || recipient.namespace().equals(namespace), "Recipient mismatch");
-        ScopeTypes.require(!source.namespace().equalsIgnoreCase(namespace), "Expected a namespace crossing");
+        ScopeTypes.require(!source.namespace().equals(namespace), "Expected a namespace crossing");
     }
 
     ScopeGrant(Address source, Address recipient) {

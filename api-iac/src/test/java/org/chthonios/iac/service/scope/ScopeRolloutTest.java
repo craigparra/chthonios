@@ -55,6 +55,21 @@ class ScopeRolloutTest {
     }
 
     @ParameterizedTest @MethodSource("engines")
+    void rejectDisplayKeyCatalog(String engine) throws Exception {
+        var f = new ScopeGraphTest();
+        try (var db = f.setup(engine)) {
+            f.define(f.a, f.select("one"));
+            // Simulate the development build that admitted display spelling
+            // into candidate buckets and partition fences.
+            var previous = org.apache.commons.codec.digest.DigestUtils.sha256Hex(
+                    f.mapper.writeValueAsString(List.of("scope-v1", "service", "tenant", f.limits)));
+            db.jdbc.update("update scope_runtime set writer_config=?", previous);
+            assertThrows(IllegalStateException.class, db.readiness::verifyWriter);
+            assertThrows(IllegalStateException.class, f.catalog::checkProducers);
+        } finally { f.clear(); }
+    }
+
+    @ParameterizedTest @MethodSource("engines")
     void rotationRequiresCurrentConfiguration(String engine) throws Exception {
         var f = new ScopeGraphTest();
         try (var db = f.setup(engine)) {

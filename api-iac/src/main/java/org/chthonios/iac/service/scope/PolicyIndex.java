@@ -105,7 +105,7 @@ record PolicyIndex(JdbcTemplate jdbc, ScopeLimits limits, ScopeCoordinator coord
             require(!key.namespace().isEmpty(), "Global binding requires explicit namespace");
             ns = key.namespace();
         }
-        if (!ns.equals("*")) ns = lower(namespace(ns));
+        if (!ns.equals("*")) ns = namespace(ns);
         require(key.namespace().isEmpty() || key.namespace().equals(ns), "Expected local namespace");
         String api = pattern(rule.target().apiVersion());
         String kind = lower(pattern(rule.target().kind()));
@@ -124,7 +124,7 @@ record PolicyIndex(JdbcTemplate jdbc, ScopeLimits limits, ScopeCoordinator coord
         var type = new TypeKey(target.type().apiVersion(), lower(target.type().kind()));
         exact(type.apiVersion());
         exact(type.kind());
-        return new Address(type, lower(target.namespace()), lower(target.name()));
+        return new Address(type, target.namespace(), target.name());
     }
 
     // A request can use an alias, or already name the stored kind directly.

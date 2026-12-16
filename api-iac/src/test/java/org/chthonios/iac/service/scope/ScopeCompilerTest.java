@@ -66,6 +66,10 @@ class ScopeCompilerTest {
         assertEquals(2, compiled.rules().size());
         assertEquals(type, compiled.rules().getFirst().type());
         assertEquals(List.of(""), compiled.rules().getFirst().namespaces());
+        assertThrows(IllegalArgumentException.class, () ->
+                compile(new Rule(type, List.of("Billing", "billing"), List.of())));
+        assertFalse(compiled.matches(new Image("id", new Address(new TypeKey("example.org/V1", "Claim"), "billing", "item"),
+                json.objectNode(), Map.of())));
         var wildcardKind = new Rule(new TypeKey(type.apiVersion(), "*"), List.of(""), List.of());
         assertThrows(IllegalArgumentException.class, () -> compile(wildcardKind));
     }

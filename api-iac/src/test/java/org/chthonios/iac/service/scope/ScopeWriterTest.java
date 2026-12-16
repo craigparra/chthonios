@@ -30,6 +30,8 @@ class ScopeWriterTest {
     RepositoryParticipation writer;
     BasisService bases;
     ConditionalCommit commits;
+    @FunctionalInterface interface DeleteProbe { void run() throws Exception; }
+    DeleteProbe afterDelete = () -> {};
 
     ScopeDatabase setup(String engine) throws Exception {
         return setup(engine, true);
@@ -72,6 +74,11 @@ class ScopeWriterTest {
         @EffectContract.Contained
         class PatchingStore extends StoreAndForwardController {
             PatchingStore() { super(new NestedWriter(), repository); }
+            @Override public Resource deleteResource(String ns, String name) throws Exception {
+                Resource deleted = super.deleteResource(ns, name);
+                afterDelete.run();
+                return deleted;
+            }
             @Override public Resource patchResource(String ns, String name, Object spec) throws Exception {
                 var resource = repository.queryResource(API, KIND, ns, name);
                 resource.setSpec(spec);
@@ -263,15 +270,22 @@ class ScopeWriterTest {
         try (var db = setup(engine)) {
             service.insertOrUpdate(List.of(item("a"),item("b")),false,EMPTY);
             var before = state();
+            int announced = publications();
             var preview = new Request("preview","check",f.a, Optional.empty(),true);
+            org.chthonios.core.lang.ThreadLocalState.headers.get().put(org.chthonios.core.bus.Headers.IAC_DRY_RUN,"true");
+            var stale = item("a");
+            Resource.Annotations.add(stale, Resource.Annotations.REVISION, 0);
+            assertThrows(org.chthonios.core.lang.ConflictException.class, () -> service.insertOrUpdate(stale,true));
             var targets = f.coordinator.run(preview, () -> {
                 service.deleteCollection(API,"one",KIND,EMPTY,true,0,100);
+                assertEquals(0, db.jdbc.queryForObject("select count(*) from resources where kind='resource'",Integer.class));
                 return f.coordinator.current().requests().stream().skip(1).map(Request::target).toList();
             });
             var type = new TypeKey(API,KIND);
             assertEquals(List.of(new Address(type,"one",""),new Address(type,"one","a"),
                     new Address(type,"one","b")),targets);
             assertEquals(before,state());
+            assertEquals(announced,publications());
             assertEquals(2,committedMembers().size());
         }
     }

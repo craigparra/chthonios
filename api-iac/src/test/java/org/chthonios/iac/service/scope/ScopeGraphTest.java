@@ -349,6 +349,9 @@ class ScopeGraphTest {
             assertEquals(stamp, define(alias, definition));
             var dependency = ref(b, a);
             assertEquals(dependency, catalog.definition(define(b, dependency).instance()));
+            assertFalse(usable(b));
+            grant(ScopeGrant.namespace(alias, "TWO", false, false));
+            assertTrue(usable(b));
             var ambiguous = new ScopeDefinition(new Union(List.of(alias, a)), List.of());
             assertThrows(IllegalArgumentException.class, () -> define(c, ambiguous));
         }

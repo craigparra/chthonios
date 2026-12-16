@@ -49,6 +49,12 @@ public final class RepositoryParticipation {
         coordinator.attach(this);
     }
 
+    /** RBAC-only operations. No new action endpoints are exposed by these grants. */
+    public static boolean internalPermission(String version, String kind, String verb) {
+        return "reindex".equals(verb)
+                || "store".equals(verb) && ScopeCatalog.administrative(new TypeKey(version, kind));
+    }
+
     public static void checkMove(String version, String kind) throws BadRequestException {
         if (API.equals(version) && DECLARATIONS.contains(kind.toLowerCase(Locale.ROOT))) {
             throw new BadRequestException("Scope declarations cannot be moved");
@@ -209,7 +215,8 @@ public final class RepositoryParticipation {
         String kind = (String) row.get("kind_val");
         var address = new Address(new TypeKey(version, kind), (String) row.get("namespace_val"), (String) row.get("name_val"));
         var body = JSON.createObjectNode().put("apiVersion", version).put("kind", kind);
-        var metadata = body.putObject("metadata").put("name", address.name()).put("namespace", address.namespace());
+        var metadata = body.putObject("metadata").put("name", (String) row.get("name_val"))
+                .put("namespace", (String) row.get("namespace_val"));
         for (var field : List.of("labels", "annotations", "spec")) {
             if (row.get(field) instanceof byte[] bytes) {
                 (field.equals("spec") ? body : metadata).set(field, JSON.readTree(bytes));

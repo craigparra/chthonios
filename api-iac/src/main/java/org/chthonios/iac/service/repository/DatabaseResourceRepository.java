@@ -152,9 +152,9 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
                                 for update of resources
                                 """,
                         apiVersion,
-                        kind.toLowerCase(),
-                        Namespace.sqlise(namespace).toLowerCase(),
-                        name.toLowerCase());
+                        kind.toLowerCase(Locale.ROOT),
+                        Namespace.sqlise(namespace).toLowerCase(Locale.ROOT),
+                        name.toLowerCase(Locale.ROOT));
             } else {
                 rows = jdbcTemplate.queryForList("""                    
                                 select id, api_version, kind, kind_val, namespace, namespace_val, name, name_val, labels, annotations, spec
@@ -165,9 +165,9 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
                                 and name = ?
                                 """,
                         apiVersion,
-                        kind.toLowerCase(),
-                        Namespace.sqlise(namespace).toLowerCase(),
-                        name.toLowerCase());
+                        kind.toLowerCase(Locale.ROOT),
+                        Namespace.sqlise(namespace).toLowerCase(Locale.ROOT),
+                        name.toLowerCase(Locale.ROOT));
             }
             logger.trace("{} resources found in {}ms", rows.size(), System.currentTimeMillis() - start);
         }
@@ -181,8 +181,8 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
     @Override
     public List<ResourceMetadata> queryResourceNames(String apiVersion, String kind, List<String> namespaces) throws Exception {
         apiVersion = resolveVersion(apiVersion, kind);
-        var params = new ArrayList<Object>(List.of(apiVersion, kind.toLowerCase()));
-        namespaces.forEach(n -> params.add(n.toLowerCase()));
+        var params = new ArrayList<Object>(List.of(apiVersion, kind.toLowerCase(Locale.ROOT)));
+        namespaces.forEach(n -> params.add(n.toLowerCase(Locale.ROOT)));
         return jdbcTemplate.query(String.format("""
                         select namespace_val, name_val
                         from resources
@@ -252,8 +252,8 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
                         """ + getWhereClauseConditions(selectors, indexPolicy),
                 ArrayUtils.addAll(new Object[]{
                                 apiVersion,
-                                kind.toLowerCase(),
-                                namespace.toLowerCase()
+                                kind.toLowerCase(Locale.ROOT),
+                                namespace.toLowerCase(Locale.ROOT)
                         }, getWhereClauseVariables(selectors, indexPolicy)
                 )
 
@@ -273,8 +273,8 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
                         + " LIMIT ? OFFSET ?",
                 ArrayUtils.addAll(new Object[]{
                                 apiVersion,
-                                kind.toLowerCase(),
-                                namespace.toLowerCase()
+                                kind.toLowerCase(Locale.ROOT),
+                                namespace.toLowerCase(Locale.ROOT)
                         },
                         ArrayUtils.addAll(getWhereClauseVariables(selectors, indexPolicy),
                                 new Object[]{ceiling(limit), offset})
@@ -304,7 +304,7 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
             var start = System.currentTimeMillis();
             rows = jdbcTemplate.queryForList("select count(*) as count from resources r  where namespace = ?"
                             + getWhereClauseConditions(selectors),
-                    ArrayUtils.addAll(new Object[]{namespace.toLowerCase()}, getWhereClauseVariables(selectors)));
+                    ArrayUtils.addAll(new Object[]{namespace.toLowerCase(Locale.ROOT)}, getWhereClauseVariables(selectors)));
 
             count = Integer.parseInt(rows.getFirst().get("count").toString());
 
@@ -315,7 +315,7 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
                             """ + getWhereClauseConditions(selectors)
                             + getOrderByClause(selectors) + " LIMIT ? OFFSET ?",
                     ArrayUtils.addAll(new Object[]{
-                                    namespace.toLowerCase()
+                                    namespace.toLowerCase(Locale.ROOT)
                             },
                             ArrayUtils.addAll(getWhereClauseVariables(selectors),
                                     new Object[]{ceiling(limit), offset})
@@ -408,8 +408,8 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
             boolean indexed = selectors != null && (ObjectUtils.isNotEmpty(selectors.getFilters()) || ObjectUtils.isNotEmpty(selectors.getSorts()));
             var indexPolicy = indexed ? resourceRegistry.getResourceLocalCache().getResourceIndexPolicyName(apiVersion, kind) : kind;
             var conditions = "where api_version = ? and kind = ?" + (name != null ? " and name = ?" : "") + "\n";
-            List<Object> params = new ArrayList<>(List.of(apiVersion, kind.toLowerCase()));
-            if (name != null) params.add(name.toLowerCase());
+            List<Object> params = new ArrayList<>(List.of(apiVersion, kind.toLowerCase(Locale.ROOT)));
+            if (name != null) params.add(name.toLowerCase(Locale.ROOT));
 
             rows = jdbcTemplate.queryForList("select count(*) as count from resources r " + conditions
                             + getWhereClauseConditions(selectors, indexPolicy),
@@ -479,13 +479,19 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
         return write("update", resource, () -> store(attemptInput(resource), true));
     }
 
+    // Protected previews exercise the same mutation path, including generated
+    // changes and cascades. The outer coordinator rolls the transaction back.
+    private boolean skipPreviewWrite() {
+        return Boolean.parseBoolean(ThreadLocalState.headers.get().get(IAC_DRY_RUN)) && !writer().stagePreview();
+    }
+
     private StoreResult store(Resource resource, boolean checks) throws Exception {
         if (StringUtils.isEmpty(resource.getApiVersion())) {
             resource.setApiVersion(resourceRegistry.getApiVersion(resource.getKind()));
         }
         resource.getMetadata().setNamespace(Namespace.sqlise(resource.getMetadata().getNamespace()));
         logger.trace("Storing resource {}",resource);
-        var dryRun = Boolean.parseBoolean((String) ((Map) ThreadLocalState.headers.get()).get(IAC_DRY_RUN));
+        boolean dryRun = skipPreviewWrite();
 
         List<Map<String, Object>> rows = jdbcTemplate.queryForList("""
                         select id, api_version, kind, kind_val, namespace, namespace_val, name, name_val, labels, annotations, spec 
@@ -496,9 +502,9 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
                         and name = ?
                         """,
                 resource.getApiVersion(),
-                resource.getKind().toLowerCase(),
-                resource.getMetadata().getNamespace() != null ? resource.getMetadata().getNamespace().toLowerCase() : "",
-                resource.getMetadata().getName().toLowerCase());
+                resource.getKind().toLowerCase(Locale.ROOT),
+                resource.getMetadata().getNamespace() != null ? resource.getMetadata().getNamespace().toLowerCase(Locale.ROOT) : "",
+                resource.getMetadata().getName().toLowerCase(Locale.ROOT));
 
         if (!dryRun) {
             if (rows.isEmpty()) {
@@ -570,8 +576,7 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
             subResourcesList.add(next);
         }
 
-        var dryRun = Boolean.parseBoolean((ThreadLocalState.headers.get()).get(IAC_DRY_RUN));
-        if (!dryRun) {
+        if (!skipPreviewWrite()) {
             if(subResourcesList != null && subResourcesList.getSpec().getItems()!=null){
                 for(Resource subRes : subResourcesList.getSpec().getItems()){
                     resourceRegistry.getResourceService().delete(subRes);
@@ -608,11 +613,11 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
                     ctx.verb,
                     uuid,
                     resource.getApiVersion(),
-                    resource.getKind().toLowerCase(),
+                    resource.getKind().toLowerCase(Locale.ROOT),
                     resource.getKind(),
-                    resource.getMetadata().getNamespace().toLowerCase(),
+                    resource.getMetadata().getNamespace().toLowerCase(Locale.ROOT),
                     resource.getMetadata().getNamespace(),
-                    resource.getMetadata().getName().toLowerCase(),
+                    resource.getMetadata().getName().toLowerCase(Locale.ROOT),
                     resource.getMetadata().getName(),
                     objectMapper.writeValueAsString(resource.getMetadata().getLabels()).getBytes(),
                     objectMapper.writeValueAsString(resource.getMetadata().getAnnotations()).getBytes(),
@@ -663,9 +668,9 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
                                 and timestamp >= ? and timestamp <= ?
                         """,
                 apiVersion,
-                kind.toLowerCase(),
-                namespace.toLowerCase(),
-                name.toLowerCase(),
+                kind.toLowerCase(Locale.ROOT),
+                namespace.toLowerCase(Locale.ROOT),
+                name.toLowerCase(Locale.ROOT),
                 start != null ? start : 0,
                 end != null ? end : Long.MAX_VALUE,
                 from != null ? from : Long.MIN_VALUE,
@@ -688,9 +693,9 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
                             LIMIT ? OFFSET ?
                             """,
                     apiVersion,
-                    kind.toLowerCase(),
-                    namespace.toLowerCase(),
-                    name.toLowerCase(),
+                    kind.toLowerCase(Locale.ROOT),
+                    namespace.toLowerCase(Locale.ROOT),
+                    name.toLowerCase(Locale.ROOT),
                     start != null ? start : 0,
                     end != null ? end : Long.MAX_VALUE,
                     from != null ? from : Long.MIN_VALUE,
@@ -717,9 +722,9 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
                             where api_version like ? and kind like ? and namespace like ? and name like ?
                             """,
                     apiVersion,
-                    kind.toLowerCase(),
-                    namespace.toLowerCase(),
-                    name.toLowerCase()
+                    kind.toLowerCase(Locale.ROOT),
+                    namespace.toLowerCase(Locale.ROOT),
+                    name.toLowerCase(Locale.ROOT)
             );
             return;
         }
@@ -740,13 +745,13 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
                                 limit ?)
                             """,
                     apiVersion,
-                    kind.toLowerCase(),
-                    namespace.toLowerCase(),
-                    name.toLowerCase(),
+                    kind.toLowerCase(Locale.ROOT),
+                    namespace.toLowerCase(Locale.ROOT),
+                    name.toLowerCase(Locale.ROOT),
                     apiVersion,
-                    kind.toLowerCase(),
-                    namespace.toLowerCase(),
-                    name.toLowerCase(),
+                    kind.toLowerCase(Locale.ROOT),
+                    namespace.toLowerCase(Locale.ROOT),
+                    name.toLowerCase(Locale.ROOT),
                     count);
 
         if (duration > 0)
@@ -756,9 +761,9 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
                             and timestamp < ?
                             """,
                     apiVersion,
-                    kind.toLowerCase(),
-                    namespace.toLowerCase(),
-                    name.toLowerCase(),
+                    kind.toLowerCase(Locale.ROOT),
+                    namespace.toLowerCase(Locale.ROOT),
+                    name.toLowerCase(Locale.ROOT),
                     ts - duration);
     }
 
@@ -787,8 +792,8 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
                     """,
                     String.class,
                     apiVersion,
-                    kind.toLowerCase(),
-                    namespace.toLowerCase());
+                    kind.toLowerCase(Locale.ROOT),
+                    namespace.toLowerCase(Locale.ROOT));
         }
 
         // Build a NOT IN clause to exclude resource-scoped names from the kind-scoped pass.
@@ -804,9 +809,9 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
 
         var params = new ArrayList<>();
         params.add(apiVersion);
-        params.add(kind.toLowerCase());
-        params.add(namespace.toLowerCase());
-        excludeNames.forEach(n -> params.add(n.toLowerCase()));
+        params.add(kind.toLowerCase(Locale.ROOT));
+        params.add(namespace.toLowerCase(Locale.ROOT));
+        excludeNames.forEach(n -> params.add(n.toLowerCase(Locale.ROOT)));
 
         return jdbcTemplate.queryForList(sql, String.class, params.toArray());
     }
@@ -873,11 +878,11 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
         }
         if (resource.getMetadata().getAnnotations() == null) resource.getMetadata().setAnnotations(new HashMap<>());
         indexes.put("api_version", resource.getApiVersion());
-        indexes.put("kind", resource.getKind().toLowerCase());
+        indexes.put("kind", resource.getKind().toLowerCase(Locale.ROOT));
         indexes.put("kind_val", resource.getKind());
-        indexes.put("namespace", resource.getMetadata().getNamespace().toLowerCase());
+        indexes.put("namespace", resource.getMetadata().getNamespace().toLowerCase(Locale.ROOT));
         indexes.put("namespace_val", resource.getMetadata().getNamespace());
-        indexes.put("name", resource.getMetadata().getName().toLowerCase());
+        indexes.put("name", resource.getMetadata().getName().toLowerCase(Locale.ROOT));
         indexes.put("name_val", resource.getMetadata().getName());
         indexes.put("labels", objectMapper.writeValueAsString(resource.getMetadata().getLabels()).getBytes());
         indexes.put("annotations", objectMapper.writeValueAsString(resource.getMetadata().getAnnotations()).getBytes());

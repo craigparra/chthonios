@@ -365,7 +365,7 @@ final class ScopeContract implements AutoCloseable {
             for (var scope : List.of(refutations, statuses)) {
                 var relation = scope.equals(refutations) ? "refutes" : "status";
                 var ref = new Reference(labelled("relation", relation), "subject",
-                        ledger, CLAIM, "one", new QualifiedName());
+                        ledger, CLAIM, "ONE", new QualifiedName());
                 f.activate(f.define(scope, new ScopeDefinition(ref, List.of())));
             }
             var replies = new Address(SCOPE,"one","replies");
@@ -376,11 +376,11 @@ final class ScopeContract implements AutoCloseable {
             var counts = new ArrayList<Integer>();
             var refutes = Map.of("relation", "refutes");
             var team = Map.of("team", "ledger");
-            var ref = claim("one", "counterexample", refutes, "orders", "counterexample");
+            var ref = claim("One", "counterexample", refutes, "OrderS", "counterexample");
             var persisted = f.repository.storeResource(ref);
             counts.add(count(refutations));
             var initial = obtain(refutations);
-            var orders = claim("one", "orders", team, "orders", "proposal");
+            var orders = claim("oNe", "OrdErs", team, "orders", "proposal");
             f.repository.storeResource(orders);
             counts.add(count(refutations));
             assertEquals(STALE, commit(initial));
@@ -520,8 +520,8 @@ final class ScopeContract implements AutoCloseable {
             f.activate(f.define(scope,new ScopeDefinition(new Select(List.of(new Rule(type,List.of("one"),List.of()))),List.of())));
             var transport = new ScopeTransport(w.bases,fixture.pages,w.commits,w.f.authenticator);
             var service = w.service;
-            for (String verb : List.of("insert-or-update","patch","transform","indirect","bulk-delete")) {
-                boolean batch = verb.equals("insert-or-update") || verb.equals("bulk-delete");
+            for (String verb : List.of("insert-or-update","patch","transform","indirect")) {
+                boolean batch = verb.equals("insert-or-update");
                 if (verb.equals("patch")) service.insertOrUpdate(List.of(w.item("a"),w.item("b")),false,ScopeWriterTest.EMPTY);
                 int publications = w.publications();
                 var before = obtain(scope);
@@ -537,7 +537,6 @@ final class ScopeContract implements AutoCloseable {
                         case "patch" -> service.patch(type.apiVersion(),"one",type.kind(),"a",Map.of("a",42),false);
                         case "transform" -> service.transform(type.apiVersion(),"one",type.kind(),"a",false,ScopeWriterTest.EMPTY);
                         case "indirect" -> service.execute(type.apiVersion(),"one",type.kind(),"a","indirect",null,false);
-                        case "bulk-delete" -> service.deleteCollection(type.apiVersion(),"one",type.kind(),ScopeWriterTest.EMPTY,false,0,100);
                     }
                     throw new java.io.IOException("rollback "+verb);
                 }));
@@ -550,6 +549,22 @@ final class ScopeContract implements AutoCloseable {
                     assertEquals(1,f.mapper.valueToTree(w.repository.queryResource(type.apiVersion(),type.kind(),"one","a"))
                             .required("spec").required("a").asInt());
             }
+            var before = obtain(scope);
+            int publications = w.publications();
+            var headers = Map.of(IAC_VERB,"delete-collection",IAC_API_VERSION,type.apiVersion(),IAC_KIND,type.kind(),
+                    IAC_NAMESPACE,"one",ScopeTransport.BASIS,before.token(),ScopeTransport.ID,"unsupported");
+            assertThrows(IllegalArgumentException.class, () -> transport.use(headers,"contract",new byte[]{1},
+                    () -> fail("conditional collection delete is unsupported")));
+            w.afterDelete = () -> {
+                assertEquals("delete-collection", w.f.coordinator.current().request().verb());
+                if (db.jdbc.queryForObject("select count(*) from resources where kind='resource'",Integer.class) == 0)
+                    throw new java.io.IOException("rollback bulk delete");
+            };
+            assertThrows(java.io.IOException.class, () ->
+                    service.deleteCollection(type.apiVersion(),"one",type.kind(),ScopeWriterTest.EMPTY,false,0,100));
+            assertEquals(2,db.jdbc.queryForObject("select count(*) from resources where kind='resource'",Integer.class));
+            assertEquals(before.entries(),obtain(scope).entries());
+            assertEquals(publications,w.publications());
             assertEquals(0,db.jdbc.queryForObject("select count(*) from scope_receipt",Integer.class));
         } finally { w.clear(); }
     }

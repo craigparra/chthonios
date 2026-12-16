@@ -78,7 +78,7 @@ class ScopeApiTest extends AbstractIacServiceTest {
 
     @Override @BeforeEach public void loadFixtures() throws Exception {
         ThreadLocalState.clear();
-        for (String user : List.of("admin","reader")) {
+        for (String user : List.of("admin","reader","operator")) {
             doReturn(new AuthenticationDetails("default", user, List.of(), List.of(
                     user.equals("reader") ? "iac:read" : "iac:write"), null, List.of(), Long.MAX_VALUE))
                     .when(tokens).check(user);
@@ -88,8 +88,12 @@ class ScopeApiTest extends AbstractIacServiceTest {
     @AfterEach void close() { client.close(); ThreadLocalState.clear(); }
 
     private HttpResponse<String> post(String path, String body, String... headers) throws Exception {
+        return postAs("admin",path,body,headers);
+    }
+
+    private HttpResponse<String> postAs(String user, String path, String body, String... headers) throws Exception {
         var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
-                .header("Authorization","Bearer admin").header("Content-Type","application/json")
+                .header("Authorization","Bearer "+user).header("Content-Type","application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(body));
         if (headers.length != 0) request.headers(headers);
         return client.send(request.build(), HttpResponse.BodyHandlers.ofString());
@@ -100,6 +104,8 @@ class ScopeApiTest extends AbstractIacServiceTest {
             assertEquals(kind, registry.getResourceType(API,kind).getSimpleName());
             assertEquals(kind, registry.getCanonicalKind(kind.toLowerCase(Locale.ROOT)));
             registry.confirmVerbSupported(API, kind, "create");
+            assertThrows(org.chthonios.core.lang.BadRequestException.class,
+                    () -> registry.confirmVerbSupported(API, kind, "store"));
         }
         for (String verb : List.of("observe","enumerate","condition","coverage","selectAcrossNamespaces"))
             registry.confirmVerbSupported(API,"ResourceScope",verb);
@@ -250,13 +256,70 @@ class ScopeApiTest extends AbstractIacServiceTest {
                 org.chthonios.iac.model.core.ResourceSelectors.emptySet()));
     }
 
+    private void conditionalTransition(String otherBasis) throws Exception {
+        apply("""
+                {"apiVersion":"iac.chthonios.org/v1","kind":"ResourceScopePolicyBinding","metadata":{"name":"transition"},
+                 "spec":{"policy":{"apiVersion":"iac.chthonios.org/v1","kind":"ResourceScopePolicy","name":"GATE"},
+                         "rules":[{"verb":"create","target":{"apiVersion":"iac.chthonios.org/v1","kind":"Namespace"},
+                                   "namespace":"default","name":"Transition","after":{"presence":"Present"}}]}}
+                """);
+        var body = DECISION.replace("decision","transition");
+        for (String preview : List.of("false","true")) {
+            var http = post("/resources?dryRun="+preview, body, BASIS,otherBasis,ID,"transition-http");
+            var reply = camel.requestBodyAndHeaders("direct:scope-test",
+                    objectMapper.writeValueAsString(new CreateResourcesRequest(fromJson(body))),
+                    Map.of(IAM_TOKEN,"admin",IAC_VERB,"insert-or-update",BASIS,otherBasis,
+                            ID,"transition-bus",IAC_DRY_RUN,preview), String.class);
+            assertAll(() -> assertEquals(409,http.statusCode(),http.body()),
+                    () -> assertEquals("InvalidBasis",objectMapper.readTree(reply).path("error").asString(),reply));
+        }
+    }
+
+    private void namedPermissions() throws Exception {
+        apply("""
+                {"apiVersion":"rbac.chthonios.org/v1","kind":"Role","metadata":{"name":"operator"},
+                 "spec":{"rules":[{"apiGroups":["iac.chthonios.org"],
+                   "resources":["ResourceScope","ResourceScopeBinding","ResourceScopePolicy","ResourceScopePolicyBinding"],
+                   "resourceNames":["named"],"verbs":["get","create","update","delete","store"]},
+                   {"apiGroups":["iac.chthonios.org"],"resources":["ResourceScope"],
+                    "resourceNames":["blocked"],"verbs":["get","create","store"]},
+                   {"apiGroups":["iac.chthonios.org"],"resources":["Namespace"],"verbs":["reindex","update"]}]}}
+                """);
+        apply("""
+                {"apiVersion":"rbac.chthonios.org/v1","kind":"RoleBinding","metadata":{"name":"operator"},
+                 "spec":{"subjects":[{"kind":"User","name":"operator","apiGroup":"rbac.chthonios.org"}],
+                         "roleRef":{"kind":"Role","name":"operator","apiGroup":"rbac.chthonios.org"}}}
+                """);
+        assertEquals(403,postAs("operator","/resources",DECLARATION.replace("ledger","blocked")).statusCode());
+        assertThrows(org.chthonios.core.lang.ResourceNotFoundException.class, () ->
+                registry.getResourceRepository().queryResource(API,"ResourceScope","","blocked"));
+        var body = DECLARATION.replace("ledger","named");
+        var created = postAs("operator","/resources",body);
+        assertEquals(200,created.statusCode(),created.body());
+        var saved = registry.getResourceRepository().queryResource(API,"ResourceScope","","named");
+        saved.getMetadata().setLabels(Map.of("tested","yes"));
+        var updated = postAs("operator","/resources",objectMapper.writeValueAsString(saved));
+        assertEquals(200,updated.statusCode(),updated.body());
+        assertEquals("yes",registry.getResourceRepository().queryResource(API,"ResourceScope","","named")
+                .getMetadata().getLabels().get("tested"));
+        var delete = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port
+                + "/namespaces/default/ResourceScope/named?apiVersion=" + API))
+                .header("Authorization","Bearer operator").DELETE().build();
+        assertEquals(200,client.send(delete,HttpResponse.BodyHandlers.ofString()).statusCode());
+        assertThrows(org.chthonios.core.lang.ResourceNotFoundException.class, () ->
+                registry.getResourceRepository().queryResource(API,"ResourceScope","","named"));
+    }
+
     @Test void entryPoints() throws Exception {
         var applied = post("/resources", DECLARATION);
         assertEquals(200, applied.statusCode(), applied.body());
         assertFalse(applied.body().contains("generation"));
         assertEquals(400, post("/resources", DECLARATION.replace("\"rules\":","\"typo\":1,\"rules\":")).statusCode());
         protect();
+        apply(DECLARATION.replace("ledger","other"));
         for (int i = 0; i < 12; i++) recovery.recover();
+        var other = objectMapper.readTree(post(OBSERVE,SCOPES.replace("ledger","other")).body()).required("token").asString();
+        conditionalTransition(other);
         var observed = post(OBSERVE, SCOPES);
         assertEquals(200, observed.statusCode());
         var vector = objectMapper.readTree(observed.body());
@@ -313,6 +376,7 @@ class ScopeApiTest extends AbstractIacServiceTest {
         assertEquals(409,post("/resources",DECISION+" ",BASIS,handle,ID,"commit").statusCode());
         installTwins();
         rootOnly();
+        namedPermissions();
         var denied = assertThrows(RemoteException.class, () -> sdk.observe(Map.of(IAM_TOKEN,"reader"),fromJson(SCOPES)));
         assertEquals("InvalidBasis",denied.getMessage());
         var fresh = objectMapper.readTree(post(OBSERVE,SCOPES).body()).required("token").asString();

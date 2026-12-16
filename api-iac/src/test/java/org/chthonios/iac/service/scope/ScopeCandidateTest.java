@@ -36,6 +36,7 @@ class ScopeCandidateTest {
             var index = new CandidateIndex(db.jdbc, f.limits, f.catalog);
             var ledger = f.define(f.a, select(new ScopePredicate(Source.LABEL, "team", Scalar.STRING,
                     Operator.EQUALS, List.of(f.mapper.valueToTree("ledger"))))).instance();
+            f.activate(f.catalog.stamp(f.a));
             var before = image("{\"metadata\":{\"labels\":{\"team\":\"ledger\"}}}");
             var removeLabel = new Change("update", Optional.of(before), Optional.of(image("{}")));
             var billingChange = create(image("{\"metadata\":{\"labels\":{\"team\":\"billing\"}}}"));
@@ -43,6 +44,7 @@ class ScopeCandidateTest {
             assertFalse(index.lookup(billingChange).contains(ledger));
             f.define(f.a, select(new ScopePredicate(Source.ANNOTATION, "x", Scalar.STRING,
                     Operator.DOES_NOT_EXIST, List.of())));
+            f.activate(f.catalog.stamp(f.a));
             assertEquals(Set.of(ledger), index.lookup(billingChange));
             assertTrue(index.lookup(create(image("{\"metadata\":{\"annotations\":{\"x\":null}}}"))).isEmpty());
         }
@@ -108,6 +110,7 @@ class ScopeCandidateTest {
             var index = new CandidateIndex(db.jdbc, f.limits, f.catalog);
             var broad = f.define(f.a, f.select("one"));
             var other = new Address(f.a.type(), "one", "other");
+            f.activate(broad);
             f.limits.setBucket(1);
             assertThrows(IllegalArgumentException.class, () -> f.define(other, f.select("one")));
             var only = f.define(other, select(new ScopePredicate(Source.LABEL, "x", Scalar.STRING,
@@ -128,13 +131,13 @@ class ScopeCandidateTest {
             var stamp = f.define(f.a, select(new ScopePredicate(Source.INDEX, "price", Scalar.NUMBER,
                     Operator.GREATER_THAN, List.of(f.mapper.valueToTree(2)))));
             var dependent = f.define(new Address(f.a.type(), "one", "child"), f.ref(f.a, f.a));
+            f.activate(stamp);
             assertThrows(IllegalArgumentException.class, () -> index.lookup(create(image("{}"))));
             var sample = image("{}");
             for (int price : List.of(1,3)) {
                 var indexed = new Image(sample.id(), sample.address(), sample.body(), Map.of("price", f.mapper.valueToTree(price)));
                 assertEquals(price > 2, index.lookup(create(indexed)).contains(stamp.instance()));
             }
-            f.activate(stamp);
             f.activate(dependent);
             var policy = new Address(new TypeKey("iac.chthonios.org/v1","ResourceIndexPolicy"), "", "test-org-v1-Claim");
             f.run(() -> {
@@ -160,6 +163,7 @@ class ScopeCandidateTest {
             f.define(f.a, select(new ScopePredicate(Source.INDEX, "price", Scalar.NUMBER,
                     Operator.EQUALS, List.of(f.mapper.valueToTree(2)))));
             var sample = image("{}");
+            f.activate(f.catalog.stamp(f.a));
             var wrong = new Image(sample.id(), sample.address(), sample.body(), Map.of("price", f.mapper.valueToTree("2")));
             assertThrows(IllegalArgumentException.class, () -> index.lookup(create(wrong)));
             var absent = new Image(sample.id(), sample.address(), sample.body(), Map.of("price", f.mapper.readTree("null")));

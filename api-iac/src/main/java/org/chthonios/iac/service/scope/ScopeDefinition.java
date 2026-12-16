@@ -24,6 +24,9 @@ record ScopeDefinition(Operation operation, List<Sensitivity> sensitivity) {
     }
     record Reference(Rule source, String sourceIndex, Address targetScope, TypeKey targetType,
                      String targetNamespace, ReferenceEnd end, ScopePredicate.Scalar scalar) implements Operation {
+        Reference {
+            if (targetNamespace != null) targetNamespace = ScopeTypes.namespace(targetNamespace);
+        }
         Reference(Rule source, String sourceIndex, Address targetScope, TypeKey targetType,
                   String targetNamespace, ReferenceEnd end) {
             this(source, sourceIndex, targetScope, targetType, targetNamespace, end,
@@ -36,7 +39,7 @@ record ScopeDefinition(Operation operation, List<Sensitivity> sensitivity) {
 
     record Rule(TypeKey type, List<String> namespaces, List<ScopePredicate> predicates) {
         Rule {
-            namespaces = List.copyOf(namespaces);
+            namespaces = namespaces.stream().map(Objects::requireNonNull).map(ScopeTypes::namespace).toList();
             predicates = List.copyOf(predicates);
         }
         boolean matches(Image image) {

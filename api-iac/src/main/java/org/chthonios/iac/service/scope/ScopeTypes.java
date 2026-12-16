@@ -19,17 +19,30 @@ final class ScopeTypes {
     static String namespace(String value) {
         var normalized = Namespace.sqlise(value);
         if (!normalized.isEmpty()) exact(normalized);
-        return normalized;
+        return normalized.toLowerCase(Locale.ROOT);
     }
 }
 
-record TypeKey(String apiVersion, String kind) {}
+// Preserve the kind spelling needed for registry lookups while matching IAC's
+// qualified SQL identity (exact API version and lowercase kind).
+record TypeKey(String apiVersion, String kind) {
+    String kindKey() { return kind == null ? null : kind.toLowerCase(Locale.ROOT); }
 
+    @Override public boolean equals(Object other) {
+        return other instanceof TypeKey key && Objects.equals(apiVersion, key.apiVersion)
+                && Objects.equals(kindKey(), key.kindKey());
+    }
+
+    @Override public int hashCode() { return Objects.hash(apiVersion, kindKey()); }
+}
+
+// SQL identity only. Keep display spellings in Image.body for evidence and sensitivity.
 record Address(TypeKey type, String namespace, String name) {
     Address {
         Objects.requireNonNull(type);
         namespace = ScopeTypes.namespace(namespace);
         if (!"".equals(name)) ScopeTypes.exact(name);
+        name = name.toLowerCase(Locale.ROOT);
     }
 }
 

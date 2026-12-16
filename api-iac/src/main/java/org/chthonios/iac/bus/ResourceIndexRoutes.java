@@ -1,5 +1,7 @@
 package org.chthonios.iac.bus;
 
+import org.chthonios.core.auth.TokenChecker;
+import org.chthonios.core.lang.ThreadLocalState;
 import org.chthonios.iac.service.repository.DatabaseResourceRepository;
 import org.chthonios.iac.service.scope.GenerationActivation;
 import org.apache.camel.Exchange;
@@ -10,9 +12,13 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.dao.CannotAcquireLockException;
+import tools.jackson.databind.ObjectMapper;
 
+import java.util.HashMap;
 import java.util.Map;
 
+import static org.chthonios.core.bus.Headers.IAM_AUTH_DETAILS;
+import static org.chthonios.core.bus.Headers.IAM_AUTH_SUBJECT;
 import static org.chthonios.core.conf.Properties.IAC_QUEUE_ID_DIRECT_RESOURCE_INDEXER;
 import static org.chthonios.core.conf.Properties.IAC_QUEUE_URI_DIRECT_RESOURCE_INDEXER;
 
@@ -30,6 +36,31 @@ public class ResourceIndexRoutes extends RouteBuilder implements Processor {
 
     @Autowired
     private GenerationActivation recovery;
+
+    @Autowired private TokenChecker tokens;
+    @Autowired private ObjectMapper mapper;
+    @Value("${chthonios.service.iac.resource.indexer.token:}")
+    private String credential = "";
+
+    @FunctionalInterface
+    private interface Maintenance { void run() throws Exception; }
+
+    // Timer and async row jobs never inherit the triggering request's identity,
+    // passphrase or preview flag. An unmanaged installation may remain anonymous.
+    private void maintain(Maintenance task) throws Exception {
+        var caller = ThreadLocalState.headers.get();
+        ThreadLocalState.headers.set(new HashMap<>());
+        try {
+            if (!credential.isBlank()) {
+                var details = tokens.check(credential);
+                ThreadLocalState.headers.get().put(IAM_AUTH_DETAILS, mapper.writeValueAsString(details));
+                ThreadLocalState.headers.get().put(IAM_AUTH_SUBJECT, details.name());
+            }
+            task.run();
+        } finally {
+            ThreadLocalState.headers.set(caller);
+        }
+    }
 
     @Value("${chthonios.service.iac.scope.recovery-period:1000}")
     private long recoveryPeriod;
@@ -92,7 +123,7 @@ public class ResourceIndexRoutes extends RouteBuilder implements Processor {
     public void configure() throws Exception {
         from("timer:scopeRecovery?period=" + recoveryPeriod + "&delay=" + recoveryPeriod)
                 .routeId("scopeRecovery")
-                .process(exchange -> recovery.recover());
+                .process(exchange -> maintain(recovery::recover));
         from(this.uri)
                 .id(this.id)
                 .description("Chthonios IAC Service Resource Indexer")
@@ -117,7 +148,7 @@ public class ResourceIndexRoutes extends RouteBuilder implements Processor {
     @Override
     public void process(Exchange exchange) throws Exception {
         var row = exchange.getIn().getBody(Map.class);
-        repository.reIndex(row);
+        maintain(() -> repository.reIndex(row));
     }
 
     /**

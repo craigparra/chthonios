@@ -234,6 +234,11 @@ spec:
           - {path: [spec, state], scalar: String, operator: Equals, operands: [Approved]}
 ```
 
+* Addresses use IAC lookup keys. API versions are exact. Kind, namespace and
+  name matching ignores case, including qualified name references. Omitted,
+  empty and `default` namespaces identify the same root. Member bodies retain
+  metadata spelling for evidence and sensitivity. String values in indexed
+  equality joins and predicates remain case sensitive.
 * Choose exactly one operation. `select.rules` combines rules with OR and
   predicates within each rule with AND. Use explicit `namespaces`. Only global
   owners with `spec.selectAcrossNamespaces: true` and the matching

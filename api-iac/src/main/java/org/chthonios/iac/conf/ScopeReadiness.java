@@ -17,6 +17,9 @@ import static org.chthonios.core.conf.Components.JDBC_TEMPLATE_IAC;
 @Component
 public final class ScopeReadiness {
     private static final String PROTOCOL = "scope-v1";
+    // A display-key development writer must never share active projections
+    // with writers using normalized candidate, join and partition keys.
+    private static final String KEY_FORMAT = "sql-keys-v1";
     private final JdbcTemplate jdbc;
     private final String configuration;
     private final boolean requested;
@@ -39,7 +42,7 @@ public final class ScopeReadiness {
         this.jdbc = jdbc;
         requested = !acknowledgement.isBlank();
         configuration = PROTOCOL.equals(acknowledgement) && !issuer.isBlank() && !domain.isBlank()
-                ? DigestUtils.sha256Hex(new ObjectMapper().writeValueAsString(List.of(PROTOCOL,issuer,domain,limits)))
+                ? DigestUtils.sha256Hex(new ObjectMapper().writeValueAsString(List.of(PROTOCOL,KEY_FORMAT,issuer,domain,limits)))
                 : null;
     }
 

@@ -2,7 +2,13 @@ package org.chthonios.iac.service.scope;
 
 import java.util.*;
 import java.util.concurrent.*;
+import org.apache.camel.impl.DefaultCamelContext;
+import org.chthonios.core.auth.TokenChecker;
+import org.chthonios.core.model.auth.AuthenticationDetails;
+import org.chthonios.iac.bus.ResourceIndexRoutes;
 import org.chthonios.iac.bus.ResourceOutputTransformerRoutes;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.springframework.test.context.support.TestPropertySourceUtils;
 import org.chthonios.iac.model.core.*;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -100,6 +106,36 @@ class ScopeRebuildTest {
         }
     }
 
+    @ParameterizedTest @MethodSource("engines")
+    void mixedCaseKeysAndDisplayMetadata(String engine) throws Exception {
+        try (var db = setup(engine)) {
+            f.signIn("admin");
+            var alias = new Address(f.a.type(), "OnE", "A");
+            var before = w.bases.acquire(Set.of(alias));
+            var first = w.item("First");
+            first.getMetadata().setNamespace("One");
+            var stored = w.service.insertOrUpdate(first);
+            assertEquals(Set.of(stored.id), activeMembers());
+            assertThrows(InvalidBasis.class, () -> w.commits.execute(new Request("stale", "create",
+                    null, Optional.of(before.token()), false), new byte[]{1}, () -> fail("stale basis")));
+            var type = new TypeKey(API, "RESOURCE");
+            var plan = new ScopeDefinition(new Select(List.of(new Rule(type, List.of("ONE"), List.of()))),
+                    List.of(new Sensitivity(type, List.of(List.of("metadata", "name")), List.of())));
+            var shadow = rebuild.start(f.define(alias, plan).instance());
+            var next = w.service.insertOrUpdate(w.item("Second"));
+            complete(shadow);
+            assertEquals(Set.of(stored.id, next.id), activeMembers());
+            var prior = w.state();
+            w.repository.storeResource(w.item("FIRST"), false);
+            assertNotEquals(prior, w.state());
+            var row = db.jdbc.queryForMap("select * from resources where id=?", stored.id);
+            var image = RepositoryParticipation.stored(row);
+            assertEquals("first", image.address().name());
+            assertEquals("FIRST", image.body().at("/metadata/name").asString());
+            assertEquals(2, activeMembers().size());
+        }
+    }
+
     private ResourceIndexPolicy policy(String expression) {
         var policy = new ResourceIndexPolicy();
         policy.setApiVersion(API);
@@ -108,6 +144,63 @@ class ScopeRebuildTest {
         policy.setSpec(new ResourceIndexPolicySpec(List.of(
                 new ResourceIndexPolicySpecItem("key", "i0", new ExpressionSpec("groovy", expression)))));
         return policy;
+    }
+
+    @ParameterizedTest @MethodSource("engines")
+    void protectedRecoveryTimer(String engine) throws Exception {
+        try (var db = setup(engine); var beans = new AnnotationConfigApplicationContext();
+             var camel = new DefaultCamelContext()) {
+            var trust = (IndexTrust) ReflectionTestUtils.getField(f.coordinator, "trust");
+            trust.setApprovedProducers(Set.of(new IndexTrust.Approval("groovy", "value", IndexTrust.VERSION)));
+            ReflectionTestUtils.setField(f.catalog, "trust", trust);
+            ReflectionTestUtils.setField(w.repository, "indexTrust", trust);
+            f.catalog.checkProducers();
+            var transformer = mock(ResourceOutputTransformerRoutes.class);
+            when(transformer.transform(eq("groovy(value)"), any(Resource.class), anyString())).thenReturn(2L);
+            ReflectionTestUtils.setField(w.repository, "resourceOutputTransformerRoutes", transformer);
+            w.repository.storeResource(policy("value"));
+            var item = w.repository.storeResource(w.item("existing"));
+            var predicate = new ScopePredicate(ScopePredicate.Source.INDEX, "key", ScopePredicate.Scalar.NUMBER,
+                    ScopePredicate.Operator.EQUALS, List.of(f.mapper.valueToTree(2)));
+            var rule = new Rule(new TypeKey(API, KIND), List.of("one"), List.of(predicate));
+            f.define(f.a, new ScopeDefinition(new Select(List.of(rule)), List.of()));
+            f.protect("");
+            var row = db.jdbc.queryForMap("select * from resources where id=?", item.id);
+            f.signIn("worker");
+            assertThrows(org.chthonios.core.lang.UnauthorisedAccessException.class, () -> w.repository.reIndex(row));
+            org.chthonios.core.lang.ThreadLocalState.clear();
+            f.insert(ScopeGraphTest.RBAC,"Role","","maintenance",Map.of("rules",List.of(
+                    Map.of("apiGroups", List.of("iac.chthonios.org"), "resources", List.of(KIND),
+                            "verbs", List.of("reindex","update")))),null);
+            f.insert(ScopeGraphTest.RBAC,"RoleBinding","","maintenance",Map.of(
+                    "subjects",List.of(Map.of("kind","User","name","worker","apiGroup","rbac.chthonios.org")),
+                    "roleRef",Map.of("kind","Role","name","maintenance","apiGroup","rbac.chthonios.org")),null);
+            assertThrows(org.chthonios.core.lang.InteractiveLoginRequiredException.class, () -> w.repository.reIndex(row));
+            var checker = mock(TokenChecker.class);
+            when(checker.check("test-only")).thenReturn(new AuthenticationDetails("default","worker",List.of(),
+                    List.of("iac:write"),null,List.of(),Long.MAX_VALUE));
+            TestPropertySourceUtils.addInlinedPropertiesToEnvironment(beans,
+                    "chthonios.service.iac.scope.recovery-period=100",
+                    "chthonios.service.iac.resource.indexer.token=test-only");
+            beans.registerBean(TokenChecker.class, () -> checker);
+            beans.registerBean(GenerationActivation.class, () -> activation);
+            beans.getBeanFactory().registerSingleton("resourceRepository", w.repository);
+            beans.registerBean(tools.jackson.databind.ObjectMapper.class, () -> f.mapper);
+            beans.registerBean(org.apache.camel.ProducerTemplate.class, () -> camel.createProducerTemplate());
+            beans.registerBean(ResourceIndexRoutes.class);
+            beans.refresh();
+            camel.getRegistry().bind("iacDatasource", db.jdbc.getDataSource());
+            camel.addRoutes(beans.getBean(ResourceIndexRoutes.class));
+            camel.start();
+            org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(8)).until(this::ready);
+            assertEquals(Set.of(item.id),activeMembers());
+            camel.getRouteController().stopRoute("scopeRecovery");
+            clearInvocations(checker);
+            camel.createProducerTemplate().sendBodyAndHeaders("direct:resourceIndexer",null,
+                    Map.of("apiVersion",API,"kind","resource"));
+            verify(checker).check("test-only");
+            assertThrows(org.chthonios.core.lang.InteractiveLoginRequiredException.class, () -> w.repository.reIndex(row));
+        }
     }
 
     private boolean oldBasisUsable(Stamp old) { return old.equals(w.state()); }
@@ -150,6 +243,9 @@ class ScopeRebuildTest {
             w.repository.deleteResource(API, "ResourceIndexPolicy", "", KIND);
             assertFalse(ready());
             assertThrows(Exception.class, () -> rebuild.start(old.instance()));
+            w.service.insertOrUpdate(w.item("after-removal"));
+            assertNotNull(w.repository.queryResource(API, KIND, "one", "after-removal"));
+            assertFalse(ready());
         }
     }
 

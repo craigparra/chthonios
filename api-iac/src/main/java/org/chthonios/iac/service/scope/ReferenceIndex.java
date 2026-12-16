@@ -41,6 +41,8 @@ final class ReferenceIndex {
         if (node.isNull()) return null;
         require(node.isString() || node.isNumber() || node.isBoolean(), "Expected scalar join value");
         require(relation.scalar() == null || relation.scalar().accepts(node), "Incompatible join result");
+        if (relation.end() instanceof QualifiedName)
+            return JSON.writeValueAsString(node.stringValue().toLowerCase(Locale.ROOT));
         if (node.isNumber()) return "n" + node.decimalValue().stripTrailingZeros();
         return node.toString();
     }
