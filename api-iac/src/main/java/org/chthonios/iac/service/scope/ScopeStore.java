@@ -25,17 +25,25 @@ final class ScopeStore {
     }
 
     static boolean pinned(JdbcTemplate jdbc, UUID generation) {
-        return !jdbc.queryForList("""
-                select 1 from scope_partition p where p.generation=? and p.fence_key='partition:all'
-                and not exists (
-                    select 1 from scope_partition s join scope_fence f on s.fence_key=f.fence_key
-                    where s.generation=? and f.epoch<>s.epoch
-                )
-                """, Integer.class, generation, generation).isEmpty();
+        return pinned(jdbc, generation, null);
     }
 
-    static Stamp checked(JdbcTemplate jdbc, Stamp stamp) {
-        if (stamp.generation() == null || pinned(jdbc, stamp.generation())) return stamp;
+    // A standalone read checks one generation bounded at registration. During
+    // maintenance, count every row across all current, side and shadow inputs.
+    static boolean pinned(JdbcTemplate jdbc, UUID generation, WorkBudget work) {
+        record Pin(boolean sentinel, boolean current) {}
+        var pins = jdbc.query("""
+                select p.fence_key, p.epoch, f.epoch from (
+                    select fence_key, epoch from scope_partition where generation=? limit ?
+                ) p join scope_fence f on f.fence_key=p.fence_key
+                """, (rs, row) -> new Pin("partition:all".equals(rs.getString(1)), rs.getLong(2) == rs.getLong(3)),
+                generation, work == null ? Integer.MAX_VALUE : work.probe());
+        if (work != null) work.charge(pins.size());
+        return pins.stream().anyMatch(Pin::sentinel) && pins.stream().allMatch(Pin::current);
+    }
+
+    static Stamp checked(JdbcTemplate jdbc, Stamp stamp, WorkBudget work) {
+        if (stamp.generation() == null || pinned(jdbc, stamp.generation(), work)) return stamp;
         return new Stamp(stamp.scope(), stamp.instance(), stamp.definition(), null, stamp.revision());
     }
 

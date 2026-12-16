@@ -133,13 +133,13 @@ final class ScopeMaintenance {
             var generations = new HashMap<Address,UUID>();
             var contributions = new SetContributions(jdbc, work, mutations, generations);
             for (var id : order) {
-                var stamp = catalog.stamp(id);
+                var stamp = catalog.stamp(id, work);
                 if (stamp.generation() == null) continue;
                 generations.put(stamp.scope(), stamp.generation());
                 var definition = catalog.definition(id);
                 for (var input : ScopeCatalog.inputs(definition.operation())) {
                     work.charge(1);
-                    generations.computeIfAbsent(ScopeCatalog.canonical(input), key -> catalog.stamp(key).generation());
+                    generations.computeIfAbsent(ScopeCatalog.canonical(input), key -> catalog.stamp(key, work).generation());
                 }
                 if (contributions.update(stamp.scope(), definition)) {
                     require(jdbc.update("""
@@ -163,10 +163,10 @@ final class ScopeMaintenance {
         var generations = new HashMap<Address, UUID>();
         var pass = new SetContributions(jdbc, work, net(changes, work), generations);
         for (var id : graph.dependencies(instance)) {
-            var stamp = catalog.stamp(id);
+            var stamp = catalog.stamp(id, work);
             var generation = Objects.requireNonNull(shadow.get(id));
             verifyShadow(id, generation);
-            require(pinned(generation), "Stale partition snapshot");
+            require(ScopeStore.pinned(jdbc, generation, work), "Stale partition snapshot");
             generations.put(stamp.scope(), generation);
             pass.update(stamp.scope(), catalog.definition(id));
         }

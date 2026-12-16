@@ -321,4 +321,27 @@ class ScopeMaintenanceTest {
             assertFalse(maintenance.pinned(shadow));
         }
     }
+
+    @ParameterizedTest @MethodSource("engines")
+    void overlappingPartitionChecksShareBudget(String engine) throws Exception {
+        try (var db = setup(engine)) {
+            f.activate(f.define(f.a, f.select("one")));
+            var side = scope("side");
+            var rules = new ArrayList<Rule>();
+            for (int i = 0; i < 16; i++) rules.add(rule(new TypeKey("test.org/v1", "Side" + i)));
+            define(side, new Select(rules));
+            define(overlap, new Union(List.of(f.a, side)));
+            var unaffected = f.catalog.stamp(side);
+            var old = generation(overlap);
+            // Discovery and evaluation take 20 units. The changed input has 2 pins,
+            // its union 18 and the side input 17. Neither branch alone exceeds 41.
+            f.limits.setWork(41);
+            apply(change(null, new Image("target", new Address(CLAIM, "one", "target"),
+                    f.mapper.readTree("{}"), Map.of())));
+            assertNull(generation(overlap));
+            assertNull(generation(f.a));
+            assertTrue(maintenance.pinned(old));
+            assertEquals(unaffected, f.catalog.stamp(side));
+        }
+    }
 }

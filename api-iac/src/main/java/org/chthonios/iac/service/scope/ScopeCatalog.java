@@ -124,19 +124,25 @@ final class ScopeCatalog {
         }
     }
 
-    private Optional<Stamp> find(Address key) {
+    private Optional<Stamp> find(Address key) { return find(key, null); }
+
+    private Optional<Stamp> find(Address key, WorkBudget work) {
         return jdbc.query("""
                 select instance,definition,active_generation,revision from scope_instance
                 where api_version=? and kind=? and namespace=? and name=?
                 """, (rs, i) -> new Stamp(key, rs.getObject(1, UUID.class), rs.getObject(2, UUID.class),
                 rs.getObject(3, UUID.class), rs.getObject(4, UUID.class)),
                 key.type().apiVersion(), key.type().kind(), key.namespace(), key.name()).stream().findFirst()
-                .map(stamp -> ScopeStore.checked(jdbc, stamp));
+                .map(stamp -> ScopeStore.checked(jdbc, stamp, work));
     }
 
     /** Internal identity only. Null generation means no active collection. */
     Stamp stamp(Address key) {
-        return find(canonical(key)).orElseThrow(() -> new IllegalArgumentException("Unavailable scope input"));
+        return stamp(key, null);
+    }
+
+    Stamp stamp(Address key, WorkBudget work) {
+        return find(canonical(key), work).orElseThrow(() -> new IllegalArgumentException("Unavailable scope input"));
     }
 
     /** Authorise every named endpoint before looking up any identity. */
@@ -149,6 +155,7 @@ final class ScopeCatalog {
     }
 
     Stamp stamp(UUID instance) { return stamp(authority.address(instance)); }
+    Stamp stamp(UUID instance, WorkBudget work) { return stamp(authority.address(instance), work); }
 
     ScopeDefinition definition(UUID instance) {
         String compiled = jdbc.queryForObject("select compiled from scope_definition where instance=?", String.class, instance);
