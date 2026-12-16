@@ -16,6 +16,7 @@ import static org.chthonios.iac.service.scope.ScopeDefinition.*;
 import static org.chthonios.iac.service.scope.ScopeGraphTest.CLAIM;
 import static org.chthonios.iac.service.scope.ScopeContract.Outcome.*;
 import static org.junit.jupiter.api.Assertions.*;
+import static org.chthonios.core.bus.Headers.*;
 
 /** Same histories and assertions for any client of this disposable IAC instance.
  * Administrative setup and independent database checks stay outside the client. */
@@ -367,6 +368,11 @@ final class ScopeContract implements AutoCloseable {
                         ledger, CLAIM, "one", new QualifiedName());
                 f.activate(f.define(scope, new ScopeDefinition(ref, List.of())));
             }
+            var replies = new Address(SCOPE,"one","replies");
+            var chain = new Reference(labelled("relation","reply"),"subject",refutations,CLAIM,"one",new QualifiedName());
+            f.activate(f.define(replies,new ScopeDefinition(chain,List.of())));
+            f.repository.storeResource(claim("one","reply",Map.of("relation","reply"),"counterexample","response"));
+            assertEquals(0,count(replies));
             var counts = new ArrayList<Integer>();
             var refutes = Map.of("relation", "refutes");
             var team = Map.of("team", "ledger");
@@ -378,6 +384,21 @@ final class ScopeContract implements AutoCloseable {
             f.repository.storeResource(orders);
             counts.add(count(refutations));
             assertEquals(STALE, commit(initial));
+            assertEquals(1,count(replies));
+            var chainStamp = obtain(replies).entries().getFirst();
+            f.run(() -> { new ScopeStore(db.jdbc).invalidate(chainStamp.instance()); return null; });
+            var routes = (ResourceOutputTransformerRoutes) ReflectionTestUtils.getField(f.repository,"resourceOutputTransformerRoutes");
+            var producer = routes.getProducer();
+            routes.setProducer(null);
+            try {
+                var failed = rebuild.start(chainStamp.instance());
+                assertThrows(org.chthonios.iac.lang.ResourceIndexingException.class,() -> finish(failed));
+                assertEquals("Failed",rebuild.state(chainStamp.instance()));
+                assertThrows(InvalidBasis.class,() -> obtain(replies));
+            } finally { routes.setProducer(producer); }
+            finish(rebuild.start(chainStamp.instance()));
+            assertEquals(1,count(replies));
+            assertNotEquals(chainStamp.generation(),obtain(replies).entries().getFirst().generation());
             var unchanged = first(obtain(refutations), refutations).members().getFirst();
             assertEquals("counterexample", unchanged.address().name());
             assertEquals("7", unchanged.revision());
@@ -406,9 +427,131 @@ final class ScopeContract implements AutoCloseable {
             counts.add(count(refutations));
             f.repository.moveResource(CLAIM.apiVersion(), "one", CLAIM.kind(), "orders", "billing", "orders");
             counts.add(count(refutations));
+            assertEquals(0,count(replies));
             check("existingRefutationCounts", counts);
             assertEquals(0, decisions());
         }
+    }
+
+    /** A real logical index and deterministic IDs force every dormant source
+     * to be encountered before the single matching target. */
+    void targetLast(int size) throws Exception {
+        try (var camel = new DefaultCamelContext()) {
+            index(camel);
+            f.limits.setPage(size > 1000 ? 128 : 8);
+            var selected = new Select(List.of(labelled("team","ledger")));
+            f.activate(f.define(ledger,new ScopeDefinition(selected,List.of())));
+            var refutations = new Address(SCOPE,"one","refutations");
+            var relation = new Reference(labelled("relation","refutes"),"subject",ledger,CLAIM,"one",new QualifiedName());
+            var instance = f.define(refutations,new ScopeDefinition(relation,List.of())).instance();
+            f.repository.storeResource(claim("one","orders",Map.of("team","ledger"),"orders","proposal"));
+            f.repository.storeResource(claim("one","sample",Map.of("relation","refutes"),"orders","sample"));
+            var ids = java.util.stream.IntStream.range(1,size).mapToObj(i -> "ref-"+i).toList();
+            db.tx.executeWithoutResult(s -> {
+                String old = db.jdbc.queryForObject("select id from resources where name='orders'",String.class);
+                db.jdbc.update("update resources set id='zz-target' where id=?",old);
+                db.jdbc.update("update scope_member set resource_id='zz-target' where resource_id=?",old);
+                db.jdbc.update("update resources set id='ref-0' where name='sample'");
+                db.jdbc.batchUpdate("""
+                        insert into resources(id,api_version,kind,kind_val,namespace,namespace_val,name,name_val,
+                            labels,annotations,spec,revision,s0)
+                        select ?,api_version,kind,kind_val,namespace,namespace_val,?,?,labels,annotations,spec,revision,s0
+                        from resources where id='ref-0'
+                        """,ids,500,(ps,id) -> { for (int i=1;i<=3;i++) ps.setString(i,id); });
+            });
+            if (size<=1000) f.limits.setCapture(80);
+            long start = System.nanoTime();
+            var generation = rebuild.start(instance);
+            var worker = rebuild;
+            int pages = 0;
+            boolean captured = false;
+            while (true) {
+                worker.catchUp(generation);
+                assertTrue(++pages < size * 3);
+                if (worker.promote(generation)) break;
+                assertNull(f.catalog.stamp(refutations).generation());
+                if (!captured && db.jdbc.queryForObject("select scanned from scope_checkpoint where generation=?",
+                        Boolean.class,generation)) {
+                    assertThrows(InvalidBasis.class,() -> obtain(refutations));
+                    f.repository.storeResource(claim("one","later",Map.of("relation","refutes"),"orders","late"));
+                    captured = true;
+                } else if (captured && worker == rebuild) {
+                    assertNotNull(db.jdbc.queryForObject("select source_cursor from scope_checkpoint where generation=?",
+                            String.class,generation));
+                    worker = new ScopeRebuild(db.jdbc,f.coordinator,f.graph,f.catalog,f.authority,f.limits,
+                            new ScopeMaintenance(db.jdbc,f.limits,f.catalog,f.graph,new CandidateIndex(db.jdbc,f.limits,f.catalog)),
+                            fixture.context.getBean(RepositoryParticipation.class),(DatabaseResourceRepository) f.repository,trust);
+                }
+            }
+            assertTrue(captured);
+            assertNotSame(rebuild,worker);
+            assertEquals(size+1,db.jdbc.queryForObject("select count(*) from scope_member where generation=?",
+                    Integer.class,generation));
+            assertEquals(generation,obtain(refutations).entries().getFirst().generation());
+            System.out.printf("SCOPE target_last=%d pages=%d elapsed_ms=%d%n",size,pages,(System.nanoTime()-start)/1000000);
+            if (size<=1000) {
+                // A single later transaction cannot be split during replay.
+                // Abandon its shadow and include that exit in a new snapshot.
+                f.run(() -> { new ScopeStore(db.jdbc).invalidate(instance); return null; });
+                var overflow = rebuild.start(instance);
+                f.repository.deleteResource(CLAIM.apiVersion(),CLAIM.kind(),"one","orders");
+                for (int i=0;i<size*3 && rebuild.state(instance).equals("Building");i++) {
+                    rebuild.catchUp(overflow);
+                    assertFalse(rebuild.promote(overflow));
+                }
+                assertEquals("Failed",rebuild.state(instance));
+                assertThrows(InvalidBasis.class,() -> obtain(refutations));
+                // Make the failed job due without sleeping and exercise the
+                // same automatic re-registration as the recovery timer.
+                db.jdbc.update("update scope_instance set check_at=0 where instance=?",instance);
+                for (int i=0;i<size*3 && !rebuild.state(instance).equals("Ready");i++) activation.recover();
+                assertEquals("Ready",rebuild.state(instance));
+                assertEquals(0,count(refutations));
+            }
+        }
+    }
+
+    private void serviceRollback() throws Exception {
+        var w = new ScopeWriterTest();
+        try {
+            w.connect(db,false);
+            var scope = new Address(SCOPE,"one","actions");
+            var type = new TypeKey(ScopeWriterTest.API,ScopeWriterTest.KIND);
+            f.activate(f.define(scope,new ScopeDefinition(new Select(List.of(new Rule(type,List.of("one"),List.of()))),List.of())));
+            var transport = new ScopeTransport(w.bases,fixture.pages,w.commits,w.f.authenticator);
+            var service = w.service;
+            for (String verb : List.of("insert-or-update","patch","transform","indirect","bulk-delete")) {
+                boolean batch = verb.equals("insert-or-update") || verb.equals("bulk-delete");
+                if (verb.equals("patch")) service.insertOrUpdate(List.of(w.item("a"),w.item("b")),false,ScopeWriterTest.EMPTY);
+                int publications = w.publications();
+                var before = obtain(scope);
+                var headers = new HashMap<>(Map.of(IAC_VERB,batch ? "insert-or-update" : verb,ScopeTransport.BASIS,
+                        before.token(),ScopeTransport.ID,"rollback-"+verb));
+                if (!batch) headers.putAll(Map.of(IAC_API_VERSION,type.apiVersion(),IAC_KIND,type.kind(),IAC_NAME,"a",IAC_NAMESPACE,"one"));
+                assertThrows(java.io.IOException.class, () -> transport.use(headers,"contract",new byte[]{1},() -> {
+                    switch (verb) {
+                        case "insert-or-update" -> {
+                            service.insertOrUpdate(List.of(w.item("a"),w.item("b")),false,ScopeWriterTest.EMPTY);
+                            assertTrue(w.namespaceExists());
+                        }
+                        case "patch" -> service.patch(type.apiVersion(),"one",type.kind(),"a",Map.of("a",42),false);
+                        case "transform" -> service.transform(type.apiVersion(),"one",type.kind(),"a",false,ScopeWriterTest.EMPTY);
+                        case "indirect" -> service.execute(type.apiVersion(),"one",type.kind(),"a","indirect",null,false);
+                        case "bulk-delete" -> service.deleteCollection(type.apiVersion(),"one",type.kind(),ScopeWriterTest.EMPTY,false,0,100);
+                    }
+                    throw new java.io.IOException("rollback "+verb);
+                }));
+                assertEquals(before.entries(),obtain(scope).entries());
+                assertEquals(publications,w.publications());
+                assertEquals(!verb.equals("insert-or-update"),w.namespaceExists());
+                assertEquals(verb.equals("insert-or-update") ? 0 : 2,
+                        db.jdbc.queryForObject("select count(*) from resources where kind='resource'",Integer.class));
+                if (!verb.equals("insert-or-update"))
+                    assertEquals(1,f.mapper.valueToTree(w.repository.queryResource(type.apiVersion(),type.kind(),"one","a"))
+                            .required("spec").required("a").asInt());
+            }
+            assertEquals(0,db.jdbc.queryForObject("select count(*) from scope_receipt",Integer.class));
+        } finally { w.clear(); }
     }
 
     /** Server histories that also inspect private state or inject failures.
@@ -458,6 +601,10 @@ final class ScopeContract implements AutoCloseable {
                 var partial = obtain(ledger);
                 assertEquals(STALE,commit(partial));
                 var complete = obtain(ledger,restricted);
+                var otherIssuer = fixture.basis.replica("other-issuer","tenant",java.time.Duration.ofMinutes(5));
+                var foreign = otherIssuer.acquire(Set.of(ledger,restricted));
+                assertEquals(complete.entries(),foreign.entries());
+                assertEquals(STALE,commit(foreign));
                 assertEquals(STALE,commit(new Basis(complete.token()+"0",complete.entries(),complete.expiresAt())));
                 assertThrows(InvalidBasis.class,() -> put("one","decision"));
                 f.signIn("other");
@@ -471,6 +618,22 @@ final class ScopeContract implements AutoCloseable {
                 var wildcard = new PolicyRule("*",new TypeKey("*","*"),"*",null,any,any);
                 var attached = policyBinding(binding,new ScopePolicy.Binding(policy,List.of(wildcard)));
                 f.apply(null,policy(policy,new ScopePolicy(List.of(ledger))));
+                for (var kind : List.of("ResourceScope","ResourceScopeBinding","ResourceScopePolicy","ResourceScopePolicyBinding")) {
+                    String alias = "short-" + kind.toLowerCase(Locale.ROOT);
+                    f.run(() -> {
+                        f.insert(SCOPE.apiVersion(),"Aliases","",alias,new AliasesSpec(SCOPE.apiVersion(),kind,List.of(alias)),null);
+                        var row = db.jdbc.queryForMap("select * from resources where kind='aliases' and name=?",alias);
+                        var change = new Change("create",Optional.empty(),Optional.of(RepositoryParticipation.stored(row)));
+                        f.coordinator.current().record(change);
+                        f.catalog.apply(change);
+                        return null;
+                    });
+                    for (var spelling : List.of(kind,alias.toUpperCase(Locale.ROOT))) {
+                        var explicit = new PolicyRule("*",new TypeKey(SCOPE.apiVersion(),spelling),"*",null,any,any);
+                        assertThrows(IllegalArgumentException.class,() -> f.apply(null,
+                                policyBinding(binding,new ScopePolicy.Binding(policy,List.of(explicit)))));
+                    }
+                }
                 f.apply(null,attached);
                 f.run(() -> { f.catalog.delete(ledger); return null; });
                 f.protect("default");
@@ -490,6 +653,8 @@ final class ScopeContract implements AutoCloseable {
                         """,String.class));
             }
             case ROLLBACK -> {
+                serviceRollback();
+                f.signIn("admin");
                 put("one","orders");
                 var old = obtain(ledger);
                 for (int stage=1;stage<=3;stage++) {

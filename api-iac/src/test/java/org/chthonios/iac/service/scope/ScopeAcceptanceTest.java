@@ -41,19 +41,30 @@ class ScopeAcceptanceTest {
             var rebuild = rebuild(a);
             var generation = rebuild.start(a.state().instance());
             rebuild.catchUp(generation);
-            var barrier = new CyclicBarrier(2);
-            var change = pool.submit(() -> {
-                peer.f.signIn("admin");
-                barrier.await(10, TimeUnit.SECONDS);
-                return peer.repository.storeResource(peer.item("counterexample"));
+            var cutover = peer.f.run(() -> {
+                peer.repository.storeResource(peer.item("counterexample"));
+                return ScopeRaceTest.waiting(pool,a.f,() -> rebuild.promote(generation));
             });
-            barrier.await(10, TimeUnit.SECONDS);
-            boolean promoted = rebuild.promote(generation);
-            change.get(20,TimeUnit.SECONDS);
-            if (!promoted) {
-                rebuild.catchUp(generation);
-                assertTrue(rebuild.promote(generation));
-            }
+            assertTrue(cutover.get(15,TimeUnit.SECONDS));
+            assertEquals(fullRecompute(db), a.committedMembers());
+
+            var replacement = rebuild.start(a.state().instance());
+            rebuild.catchUp(replacement);
+            // Promotion owns its transaction. Wait at beforeCommit, after
+            // switching the pointer but before the new generation is visible.
+            var arrivals = new ArrayList<Future<Resource>>();
+            a.f.beforeFence = () -> org.springframework.transaction.support.TransactionSynchronizationManager
+                    .registerSynchronization(new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override public void beforeCommit(boolean readOnly) {
+                            try {
+                                arrivals.add(ScopeRaceTest.waiting(pool,peer.f,
+                                        () -> peer.repository.storeResource(peer.item("after-cutover"))));
+                            } catch (Exception e) { throw new AssertionError(e); }
+                        }
+                    });
+            try { assertTrue(rebuild.promote(replacement)); }
+            finally { a.f.beforeFence = () -> {}; }
+            arrivals.getFirst().get(15,TimeUnit.SECONDS);
             assertEquals(fullRecompute(db), a.committedMembers());
             assertThrows(InvalidBasis.class, () -> a.commits.execute(new Request("stale", "create",
                     new Address(new TypeKey(API,KIND),"one","decision"), Optional.of(old.token()),false),

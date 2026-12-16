@@ -90,7 +90,7 @@ final class ReferenceIndex {
                 """, String.class, generation, id), Image.class);
     }
 
-    Set<String> targetsChanged(Change target) {
+    Set<String> targetsChanged(Change target, boolean expand) {
         var before = target.before();
         var after = target.after();
         String oldKey = before.map(i -> targetKey(i.address(), i)).orElse(null);
@@ -99,14 +99,14 @@ final class ReferenceIndex {
         var affected = new HashSet<String>();
         if (oldKey != null) {
             Image image = before.orElseThrow();
-            affected.addAll(sources(image.address(), image));
+            if (expand) affected.addAll(sources(image.address(), image));
             jdbc.update("delete from scope_witness where generation=? and target_id=?", generation, image.id());
         }
         if (newKey != null) {
             Image image = after.orElseThrow();
             jdbc.update("insert into scope_witness(generation,bucket,target_id,join_value) values(?,?,?,?)",
                     generation, digest(newKey), image.id(), newKey);
-            affected.addAll(sources(image.address(), image));
+            if (expand) affected.addAll(sources(image.address(), image));
         }
         return affected;
     }

@@ -174,6 +174,10 @@ final class ScopeMaintenance {
      * transactions. Use private generations for the entire input closure.
      * Overflow escapes so the rebuild transaction rolls back, never promotes. */
     void seed(UUID instance, Map<UUID,UUID> shadow, List<Change> changes) {
+        seed(instance, shadow, changes, null);
+    }
+
+    void seed(UUID instance, Map<UUID,UUID> shadow, List<Change> changes, SetContributions.Snapshot snapshot) {
         UUID owner = Objects.requireNonNull(shadow.get(instance));
         require(!jdbc.queryForList("""
                 select 1 from scope_checkpoint c join scope_instance i on i.building_generation=c.generation
@@ -182,7 +186,7 @@ final class ScopeMaintenance {
                 """,owner,instance).isEmpty(), "Abandoned scope generation");
         var work = new WorkBudget(limits.getCapture());
         var generations = new HashMap<Address, UUID>();
-        var pass = new SetContributions(jdbc, work, net(changes, work), generations);
+        var pass = new SetContributions(jdbc, work, net(changes, work), generations, snapshot);
         for (var id : graph.dependencies(instance)) {
             var stamp = catalog.stamp(id, work);
             var generation = Objects.requireNonNull(shadow.get(id));

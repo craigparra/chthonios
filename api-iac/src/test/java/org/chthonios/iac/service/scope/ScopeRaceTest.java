@@ -23,17 +23,20 @@ class ScopeRaceTest {
 
     @org.junit.jupiter.api.AfterEach void clear() { left.clear(); right.clear(); }
 
-    // The first transaction already holds the configuration fence. Release
-    // the peer at its transaction boundary before committing the first.
-    private <T> Future<T> race(ExecutorService pool, Callable<T> second) throws Exception {
-        var start = new CyclicBarrier(2);
-        var result = pool.submit(() -> {
-            right.f.signIn("admin");
-            start.await(10,TimeUnit.SECONDS);
-            return second.call();
-        });
-        start.await(10,TimeUnit.SECONDS);
-        return result;
+    // The first writer holds the configuration row. Release it only once
+    // the peer has opened its transaction and attempts that exact SQL update.
+    static <T> Future<T> waiting(ExecutorService pool, ScopeGraphTest peer, Callable<T> second) throws Exception {
+        var attempted = new CountDownLatch(1);
+        peer.beforeFence = attempted::countDown;
+        try {
+            var result = pool.submit(() -> {
+                peer.signIn("admin");
+                return second.call();
+            });
+            assertTrue(attempted.await(10,TimeUnit.SECONDS));
+            assertThrows(TimeoutException.class, () -> result.get(100,TimeUnit.MILLISECONDS));
+            return result;
+        } finally { peer.beforeFence = () -> {}; }
     }
 
     private boolean approve(Basis basis, Callable<Void> staged) throws Exception {
@@ -52,14 +55,14 @@ class ScopeRaceTest {
             var before = right.bases.acquire(Set.of(f.a));
             var blocked = f.run(() -> {
                 left.repository.storeResource(left.item("counterexample"));
-                return race(pool, () -> approve(before, () -> null));
+                return waiting(pool, right.f, () -> approve(before, () -> null));
             });
             assertFalse(blocked.get(15,TimeUnit.SECONDS));
             assertEquals(0, db.jdbc.queryForObject("select count(*) from scope_receipt",Integer.class));
             var reconciled = right.bases.acquire(Set.of(f.a));
             var later = new ArrayList<Future<?>>();
             assertTrue(approve(reconciled, () -> {
-                later.add(race(pool, () -> left.repository.storeResource(left.item("later"))));
+                later.add(waiting(pool, f, () -> left.repository.storeResource(left.item("later"))));
                 return null;
             }));
             later.getFirst().get(15,TimeUnit.SECONDS);
@@ -82,7 +85,7 @@ class ScopeRaceTest {
             var blocked = f.run(() -> {
                 f.apply(null,policyBinding(new Address(POLICY_BINDING,"one","bind"),
                         new ScopePolicy.Binding(gate,List.of(rule))));
-                return race(pool, () -> approve(before,() -> null));
+                return waiting(pool, right.f, () -> approve(before,() -> null));
             });
             assertFalse(blocked.get(15,TimeUnit.SECONDS));
             assertEquals(0,db.jdbc.queryForObject("select count(*) from scope_receipt",Integer.class));
@@ -94,12 +97,34 @@ class ScopeRaceTest {
     }
 
     @ParameterizedTest @MethodSource("engines")
+    void decisionBeforeAdmission(String engine) throws Exception {
+        try (var db = start(engine); var pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            var before = right.bases.acquire(Set.of(f.a));
+            f.activate(f.define(f.b,f.select("two")));
+            var gate = new Address(POLICY,"one","gate");
+            f.apply(null,policy(gate,new ScopePolicy(List.of(f.b))));
+            var any = new PolicyRule.State(PolicyRule.Presence.ANY,List.of());
+            var rule = new PolicyRule("*",decision.type(),"one","decision",any,any);
+            var binding = policyBinding(new Address(POLICY_BINDING,"one","bind"),
+                    new ScopePolicy.Binding(gate,List.of(rule)));
+            var admissions = new ArrayList<Future<Void>>();
+            assertTrue(approve(before, () -> {
+                admissions.add(waiting(pool,f,() -> { f.apply(null,binding); return null; }));
+                return null;
+            }));
+            admissions.getFirst().get(15,TimeUnit.SECONDS);
+            assertEquals(1,db.jdbc.queryForObject("select count(*) from scope_receipt",Integer.class));
+            assertThrows(InvalidBasis.class,() -> right.repository.deleteResource(API,KIND,"one","decision"));
+        }
+    }
+
+    @ParameterizedTest @MethodSource("engines")
     void cycle(String engine) throws Exception {
         try (var db = start(engine); var pool = Executors.newVirtualThreadPerTaskExecutor()) {
             f.define(f.b,f.select("two"));
             var edit = f.run(() -> {
                 f.define(f.a,f.ref(f.a,f.b));
-                return race(pool, () -> right.f.define(f.b,f.ref(f.b,f.a)));
+                return waiting(pool, right.f, () -> right.f.define(f.b,f.ref(f.b,f.a)));
             });
             var failure = assertThrows(ExecutionException.class,() -> edit.get(15,TimeUnit.SECONDS));
             assertTrue(assertInstanceOf(IllegalArgumentException.class,failure.getCause()).getMessage().contains("cycle"));

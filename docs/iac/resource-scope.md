@@ -84,8 +84,13 @@ required. Omitted, empty and `default` mean global.
 
 Only a complete current generation with valid dependencies can serve a basis.
 The recovery timer registers change capture, scans bounded snapshot pages,
-replays whole committed transactions and checks pins under the writer fence
-before promotion. Publication and notifications can be off. During initial
+collects reference sources and witnesses, then resolves source projections
+in dependency order. Each page commits its cursor with the private changes.
+The worker can resume at that cursor after a crash, even if all the sources
+for a join sort before their first witness. Changes arriving during either
+pass are captured. Only after the last reference page can recovery replay
+committed transactions and check pins under the writer fence for promotion.
+Publication and notifications can be off. During initial
 creation, invalidation, failed reindexing or grant loss, matching policies
 continue to block use. After restoring the prerequisite, verify a **fresh**
 basis. Never force a generation pointer, edit a checkpoint or reuse a token.
@@ -95,9 +100,12 @@ upstream readiness, grant paths, producer approvals and the retirement backlog.
 For `RETENTION`, reduce write volume while rebuilding or raise the capture and
 retention budgets after testing. For `REPLAY`, check index evaluation and
 capture continuity. For `BUDGET` or `ACTIVATION`, inspect expansion, concurrent
-changes and input pins. Snapshot pages shrink on overflow. A single oversized
-delta can still require a larger recovery budget or narrower selection. Failed
-jobs retry after a delay. A new generation always invalidates earlier bases.
+changes and input pins. Snapshot and projection pages shrink on overflow.
+Replay keeps each committed transaction whole. If a captured change exceeds
+the replay budget, recovery abandons that generation and includes the change
+in a new snapshot after a delay. Repeated high fan-out writes can prevent
+catch-up. Quiesce those writers or raise recovery budgets after testing.
+Each promotion invalidates earlier bases.
 
 After a database rewind, fork or restore, isolate the copy from all traffic,
 including delivery workers. Reconcile outstanding intents and rotate issuer
@@ -173,6 +181,8 @@ select recovery_state, failure_reason, count(*), max(failures), min(check_at)
 from scope_instance group by recovery_state, failure_reason;
 select count(*), max(watermark - capture_cursor), max(original_count)
 from scope_checkpoint;
+select reference_stage, count(*) from scope_checkpoint
+where scanned and reference_stage >= 0 group by reference_stage;
 select count(*) from scope_retired;
 select delivery_state, count(*), min(due_at), max(attempts)
 from scope_intent group by delivery_state;
@@ -235,6 +245,22 @@ the longest expected scan and actual transaction rate.
 The fan-out fixture bulk-loads source rows and dormant join projections before
 timing the claim commit. Both engines looked up one candidate and read 4,070
 join projections, including the overflow probe. Both invalidated the affected
-generation and kept the unrelated scope usable. Catch-up times above measure
-the smaller recovery fixtures. Benchmark recovery of unusually large joins
-separately before enabling a policy that depends on them.
+generation and kept the unrelated scope usable. The separate
+target-last test uses a real index producer and deterministic IDs. It resumes
+with a new worker during projection, captures another matching write and
+checks final membership. Ordinary runs use 96 sources with a reduced recovery
+budget and also exercise a replay overflow followed by a new snapshot. Run the
+large case separately on a disposable database with the settings above.
+
+```sh
+mvn -o -pl api-iac -am -Dsurefire.failIfNoSpecifiedTests=false \
+  -Dscope.acceptance=true -Dscope.largeRecovery=true \
+  '-Dtest=ScopeBenchmarkTest#targetLast' test
+```
+
+In a local run with 50,000 sources and the default limits, both engines took
+782 pages to recover and promoted exactly 50,001 members including the new
+write. Elapsed time from registration through verification was 20.341 seconds
+on H2 and 404.544 seconds on PostgreSQL. The test ran pages back to back.
+Production scheduling adds delay between pages. Other tests used separate
+schemas on the same local server during this sample.

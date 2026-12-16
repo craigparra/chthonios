@@ -13,6 +13,13 @@ import static org.chthonios.iac.service.scope.ScopePredicate.*;
 
 class ScopeBenchmarkTest {
     static List<String> engines() { return ScopeDatabase.engines(); }
+    @ParameterizedTest @MethodSource("engines")
+    void targetLast(String engine) throws Exception {
+        try (var contract = new ScopeContract(engine)) {
+            contract.targetLast(Boolean.getBoolean("scope.largeRecovery") ? 50000 : 96);
+        }
+    }
+
     private static long micros(long start) { return (System.nanoTime()-start)/1000; }
 
     @ParameterizedTest @MethodSource("engines")
@@ -52,10 +59,10 @@ class ScopeBenchmarkTest {
                 });
             });
             var start = System.nanoTime();
-            var claim = m.image(CLAIM,"claim","1");
+            var claim = m.image(CLAIM,"zz-target","1");
             f.run(() -> {
                 f.insert(CLAIM.apiVersion(),CLAIM.kind(),"one","claim",Map.of(),null);
-                db.jdbc.update("update resources set id='claim',i0=1 where name='claim'");
+                db.jdbc.update("update resources set id='zz-target',i0=1 where name='claim'");
                 m.apply(m.change(null,claim));
                 return null;
             });

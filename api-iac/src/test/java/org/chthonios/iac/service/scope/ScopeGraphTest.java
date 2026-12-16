@@ -35,6 +35,7 @@ class ScopeGraphTest {
     record Read(String sql, List<Object> args, int rows) {}
     final List<Read> reads = new CopyOnWriteArrayList<>();
     final ObjectMapper mapper = new ObjectMapper();
+    volatile Runnable beforeFence = () -> {};
     ScopeDatabase db;
     ScopeCoordinator coordinator;
     ScopeGraph graph;
@@ -61,7 +62,13 @@ class ScopeGraphTest {
         ReflectionTestUtils.setField(repository, "jdbcTemplate", jdbc);
         authenticator = new ResourceAuthenticator(registry, new ResourceLocalCache(repository), null, mapper, null);
         var store = new ScopeStore(db.jdbc);
-        var fences = new ScopeFences(db.jdbc, db.readiness);
+        var observed = new JdbcTemplate(db.jdbc.getDataSource()) {
+            @Override public int update(String sql, Object... args) {
+                if (sql.startsWith("update scope_fence") && "configuration".equals(args[0])) beforeFence.run();
+                return super.update(sql,args);
+            }
+        };
+        var fences = new ScopeFences(observed, db.readiness);
         coordinator = new ScopeCoordinator(new ScopeConfiguration().scopeTransaction(db.jdbc.getDataSource()), store, 4, fences, new IndexTrust());
         graph = new ScopeGraph(db.jdbc, limits);
         authority = new ScopeAuthority(db.jdbc, graph, authenticator, fences, limits);

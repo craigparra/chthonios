@@ -41,9 +41,9 @@ final class ScopeRebuild {
     }
 
     private record Inputs(UUID instance, Map<UUID, UUID> generations,
-                          Map<UUID, UUID> upstream, Set<TypeKey> indexed) {}
+                          Map<UUID, UUID> upstream, Set<TypeKey> indexed, List<UUID> references) {}
     private record Checkpoint(UUID generation, Inputs inputs, String scan, boolean scanned,
-                              long cursor, long watermark, int originals, int page) {}
+                              long cursor, long watermark, int originals, int page, int stage, String source) {}
 
     <T> T fenced(Callable<T> task) throws Exception {
         require(coordinator.active() == null, "Rebuild needs a separate transaction");
@@ -93,9 +93,13 @@ final class ScopeRebuild {
             maintenance.pin(id, generation);
             shadow.put(id, generation);
         }
-        var inputs = new Inputs(instance, shadow, upstream, indexed);
-        jdbc.update("insert into scope_checkpoint(generation,capture_cursor,inputs,producer_version) values(?,0,?,?)",
-                owner, JSON.writeValueAsString(inputs), trust.fingerprint());
+        var references = order.stream().filter(id -> catalog.definition(id).operation() instanceof Reference)
+                .map(shadow::get).toList();
+        var inputs = new Inputs(instance, shadow, upstream, indexed, references);
+        jdbc.update("""
+                insert into scope_checkpoint(generation,capture_cursor,inputs,producer_version,reference_stage)
+                values(?,0,?,?,?)
+                """, owner, JSON.writeValueAsString(inputs), trust.fingerprint(), references.isEmpty() ? -1 : 0);
         jdbc.update("""
                 update scope_instance set building_generation=?,recovery_state='Building',check_at=? where instance=?
                 """, owner, System.currentTimeMillis(), instance);
@@ -131,11 +135,13 @@ final class ScopeRebuild {
 
     private Checkpoint load(UUID generation) {
         var checkpoints = jdbc.query("""
-                select c.inputs,c.scan_cursor,c.scanned,c.capture_cursor,c.watermark,c.original_count,c.page_size
+                select c.inputs,c.scan_cursor,c.scanned,c.capture_cursor,c.watermark,c.original_count,c.page_size,
+                       c.reference_stage,c.source_cursor
                 from scope_checkpoint c join scope_instance i on i.building_generation=c.generation
                 where c.generation=? and i.recovery_state='Building' and c.producer_version=?
                 """, (rs, n) -> new Checkpoint(generation, JSON.readValue(rs.getString(1), Inputs.class),
-                rs.getString(2), rs.getBoolean(3), rs.getLong(4), rs.getLong(5), rs.getInt(6), rs.getInt(7)), generation, trust.fingerprint());
+                rs.getString(2), rs.getBoolean(3), rs.getLong(4), rs.getLong(5), rs.getInt(6), rs.getInt(7),
+                rs.getInt(8), rs.getString(9)), generation, trust.fingerprint());
         require(!checkpoints.isEmpty(), "Abandoned scope generation");
         var checkpoint = checkpoints.getFirst();
         var inputs = checkpoint.inputs();
@@ -172,10 +178,11 @@ final class ScopeRebuild {
                 try {
                     boolean more = fenced(() -> {
                         var c = load(generation);
-                        if (!c.scanned()) {
+                        if (!c.scanned() || c.stage() >= 0) {
                             int page = c.page() == 0 ? requested : Math.min(requested, c.page());
                             try {
-                                scan(c, page);
+                                if (!c.scanned()) scan(c, page);
+                                else resolve(c, page);
                             } catch (CandidateIndex.Overflow overflow) {
                                 if (page == 1) throw overflow;
                                 // Roll back the page, including any CAS reindex writes.
@@ -250,10 +257,38 @@ final class ScopeRebuild {
             creates.add(new Change("create", Optional.empty(), Optional.of(image)));
         }
         require(remaining >= 0 && (!scanned || remaining == 0), "Missing scope snapshot rows");
-        seed(c, creates);
+        maintenance.seed(c.inputs().instance(), c.inputs().generations(), creates,
+                new SetContributions.Snapshot(null, List.of()));
         jdbc.update("""
                 update scope_checkpoint set scan_cursor=?,scanned=?,original_count=?,page_size=? where generation=?
                 """, ids.isEmpty() ? cursor : ids.getLast(), scanned, remaining, page, c.generation());
+    }
+
+    /** The source projections are frozen at the registration boundary.
+     * Reading them by (generation, source_id) bounds even one huge join.
+     * A later stage sees witnesses accumulated across every earlier page.
+     * The generation is still private and new writes continue to be captured. */
+    private void resolve(Checkpoint c, int page) {
+        var stages = c.inputs().references();
+        var generation = stages.get(c.stage());
+        var sources = jdbc.query("""
+                select source_id,source_image from scope_join_key
+                where generation=? and source_id>? order by source_id limit ?
+                """, (rs, i) -> {
+            var image = JSON.readValue(rs.getString(2), Image.class);
+            require(image.id().equals(rs.getString(1)), "Changed source projection");
+            return image;
+        }, generation, Objects.toString(c.source(), ""), page + 1L);
+        boolean more = sources.size() > page;
+        if (more) sources.removeLast();
+        maintenance.seed(c.inputs().instance(), c.inputs().generations(), List.of(),
+                new SetContributions.Snapshot(generation, sources));
+        int next = more ? c.stage() : c.stage() + 1;
+        require(jdbc.update("""
+                update scope_checkpoint set reference_stage=?,source_cursor=?,page_size=?
+                where generation=? and reference_stage=?
+                """, next == stages.size() ? -1 : next, more ? sources.getLast().id() : null, page,
+                c.generation(), c.stage()) == 1, "Abandoned reference pass");
     }
 
     private void replay(Checkpoint c) {
@@ -270,7 +305,7 @@ final class ScopeRebuild {
         try {
             return fenced(() -> {
                 var c = load(generation);
-                if (!c.scanned() || c.watermark() - c.cursor() > 1) return false;
+                if (!c.scanned() || c.stage() >= 0 || c.watermark() - c.cursor() > 1) return false;
                 UUID instance = c.inputs().instance();
                 var order = graph.dependencies(instance);
                 authority.refresh(order);
@@ -278,7 +313,7 @@ final class ScopeRebuild {
                 if (c.cursor() < c.watermark()) replay(c);
                 require(!jdbc.queryForList("""
                         select 1 from scope_checkpoint where generation=? and scanned and original_count=0
-                        and capture_cursor=watermark
+                        and reference_stage=-1 and capture_cursor=watermark
                         """,generation).isEmpty(), "Incomplete scope snapshot");
                 for (UUID id : graph.affected(Set.of(instance))) {
                     if (!id.equals(instance)) ScopeStore.invalidate(jdbc, id);

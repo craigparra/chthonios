@@ -7,6 +7,10 @@ import static org.chthonios.iac.service.scope.ScopeDefinition.*;
 /** One topological pass. The keyed input member rows themselves are the
  * contributions. Read their final values only after all inputs have settled. */
 final class SetContributions {
+    // On the initial pass only record source projections and witnesses.
+    // Then resolve each reference's sources once all its inputs have settled.
+    record Snapshot(UUID generation, List<Image> sources) {}
+    private final Snapshot snapshot;
     private final JdbcTemplate jdbc;
     private final WorkBudget work;
     private final Map<String, Change> mutations;
@@ -14,6 +18,12 @@ final class SetContributions {
     private final Map<Address, Map<String, Change>> propagated = new HashMap<>();
 
     SetContributions(JdbcTemplate jdbc, WorkBudget work, Map<String, Change> mutations, Map<Address, UUID> generations) {
+        this(jdbc, work, mutations, generations, null);
+    }
+
+    SetContributions(JdbcTemplate jdbc, WorkBudget work, Map<String, Change> mutations,
+                     Map<Address, UUID> generations, Snapshot snapshot) {
+        this.snapshot = snapshot;
         this.jdbc = jdbc;
         this.work = work;
         this.mutations = mutations;
@@ -36,15 +46,24 @@ final class SetContributions {
 
     /** Include indirect entries and exits. Actual writes always supply the
      * complete before and after images, even at a node whose revision is unchanged. */
-    private Map<String,Change> candidates(Operation operation, ReferenceIndex reference) {
+    private Map<String,Change> candidates(Operation operation, ReferenceIndex reference, UUID generation) {
         work.charge(mutations.size());
         var affected = new HashMap<>(mutations);
         if (operation instanceof Reference ref) {
             mutations.forEach((id, mutation) -> reference.source(id, mutation.after()));
             for (var delta : changes(ref.targetScope()).values()) {
                 work.charge(1);
-                for (String id : reference.targetsChanged(delta)) {
+                for (String id : reference.targetsChanged(delta, snapshot == null)) {
                     affected.computeIfAbsent(id, key -> indirect(reference.projection(key)));
+                }
+            }
+            if (snapshot != null) {
+                affected.clear();
+                if (generation.equals(snapshot.generation())) {
+                    work.charge(snapshot.sources().size());
+                    for (var source : snapshot.sources()) {
+                        affected.put(source.id(), new Change("create", Optional.empty(), Optional.of(source)));
+                    }
                 }
             }
         } else {
@@ -79,7 +98,7 @@ final class SetContributions {
         var reference = operation instanceof Reference ref ? new ReferenceIndex(jdbc, generation, ref, work) : null;
         var output = new HashMap<String,Change>();
         boolean changed = false;
-        for (var entry : candidates(operation, reference).entrySet()) {
+        for (var entry : candidates(operation, reference, generation).entrySet()) {
             var id = entry.getKey();
             var mutation = entry.getValue();
             boolean before = contains(address, id);
