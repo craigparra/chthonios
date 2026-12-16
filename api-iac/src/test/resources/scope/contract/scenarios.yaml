@@ -1,0 +1,36 @@
+# Independent histories with synthetic test.org/v1 Claim resources.
+# Each value is the expected observation at the named checkpoint.
+ledgerRace:
+  droppedCounterexample: STALE
+  continuation: RESTART
+  billingOnly: COMMITTED
+  decisionCount: 1
+privacy:
+  privateObservation: DENIED
+  # Same visible-only denial before and after a hidden write. Consumer presents pending.
+  routineReview: [STALE, STALE]
+  publicPages: 2
+  reviewerCounts: [0, 1]
+reference:
+  existingRefutationCounts: [0, 1, 0, 1, 0, 1, 0]
+  newStatus: STALE
+  untrackedEdit: UNCHANGED
+  trackedEdit: STALE
+recovery:
+  building: DENIED
+  afterActivation: STALE
+  afterDefinitionEdit: STALE
+  afterReplacement: STALE
+  recoveredMembers: [orders]
+permissions:
+  continuation: RESTART
+  collection: UNCHANGED
+  revokedUse: DENIED
+retry:
+  preview: PREVIEW
+  afterPreview: 0
+  first: COMMITTED
+  exact: COMMITTED
+  changedInput: STALE
+  revokedReplay: DENIED
+  decisionCount: 1
