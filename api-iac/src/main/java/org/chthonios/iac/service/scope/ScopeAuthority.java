@@ -110,6 +110,13 @@ final class ScopeAuthority {
                 .stream().findFirst().orElse(new UUID(0, 0));
     }
 
+    static boolean changesAuthority(Image image) {
+        var type = image.address().type();
+        // A plain namespace adds no inherited authority.
+        return affectsAccess(type) && (!type.kind().equalsIgnoreCase("Namespace")
+                || image.metadata("annotations", org.chthonios.iac.model.core.Resource.Annotations.PARENT) != null);
+    }
+
     static boolean affectsAccess(TypeKey type) {
         return switch ((type.apiVersion() + "/" + type.kind()).toLowerCase(Locale.ROOT)) {
             case "iac.chthonios.org/v1/apigroup", "iac.chthonios.org/v1/namespace", "iac.chthonios.org/v1/aliases",

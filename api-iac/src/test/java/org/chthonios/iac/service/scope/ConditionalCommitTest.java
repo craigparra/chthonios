@@ -491,4 +491,70 @@ class ConditionalCommitTest {
             assertEquals(0, decisions());
         }
     }
+
+    @ParameterizedTest @MethodSource("engines")
+    void tokenlessDeclarationCannotGrantItselfAuthority(String engine) throws Exception {
+        try (var db = setup(engine)) {
+            f.protect("default", "selectAcrossNamespaces");
+            f.signIn("reader");
+            var global = new Address(SCOPE, "", "crossing");
+            var declaration = compiled(global, f.select("one"), true);
+            assertThrows(UnauthorisedAccessException.class, () -> f.apply(null, declaration));
+            var grant = new tools.jackson.dataformat.yaml.YAMLMapper().readValue("""
+                    apiVersion: rbac.chthonios.org/v1
+                    kind: RoleBinding
+                    metadata: {name: self}
+                    spec:
+                      subjects: [{kind: User, name: reader, apiGroup: rbac.chthonios.org}]
+                      roleRef: {kind: Role, name: root, apiGroup: rbac.chthonios.org}
+                    """, org.chthonios.iac.model.rbac.RoleBinding.class);
+            assertThrows(UnauthorisedAccessException.class, () -> f.coordinator.run(aggregate(), () -> {
+                w.repository.storeResource(grant);
+                f.catalog.apply(new Change("create", Optional.empty(), Optional.of(declaration)));
+                return null;
+            }));
+            assertTrue(db.jdbc.queryForList("select 1 from resources where name='self'").isEmpty());
+            assertTrue(db.jdbc.queryForList("select 1 from scope_instance where name='crossing'").isEmpty());
+            assertTrue(db.jdbc.queryForList("select 1 from scope_admin_audit where name='crossing'").isEmpty());
+        }
+    }
+
+    @ParameterizedTest @MethodSource("engines")
+    void competingReceiptBetweenAttempts(String engine) throws Exception {
+        try (var db = setup(engine); var worker = Executors.newSingleThreadExecutor()) {
+            attach();
+            var request = request("shared", basis, false);
+            var winner = new CompletableFuture<Optional<ConditionalCommit.Receipt>>();
+            var attempts = new AtomicInteger();
+            var receipt = commits.execute(request, input, () -> {
+                assertEquals(1, attempts.incrementAndGet());
+                w.service.create(w.item("decision"));
+                // Let the identical caller commit on a second connection after
+                // rollback releases the fence but before the retry loop resumes.
+                org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                        new org.springframework.transaction.support.TransactionSynchronization() {
+                            @Override public void afterCompletion(int status) {
+                                worker.execute(() -> {
+                                    try {
+                                        f.signIn("admin");
+                                        winner.complete(commits.execute(request, input, () -> {
+                                            w.service.create(w.item("decision"));
+                                            return null;
+                                        }));
+                                    } catch (Throwable failure) {
+                                        winner.completeExceptionally(failure);
+                                    }
+                                });
+                                winner.orTimeout(15, TimeUnit.SECONDS).join();
+                            }
+                        });
+                throw new SQLException("retry", "40001");
+            });
+            assertEquals(winner.get(), receipt);
+            assertTrue(receipt.isPresent());
+            assertEquals(1, decisions());
+            assertEquals(1, w.publications());
+            assertEquals(1, db.jdbc.queryForObject("select count(*) from scope_receipt", Integer.class));
+        }
+    }
 }

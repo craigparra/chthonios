@@ -128,6 +128,7 @@ final class ScopeCatalog {
     private <T> T edit(Callable<T> work) throws Exception {
         var operation = coordinator.current();
         try {
+            operation.editing(ScopeOperation.Edit.DECLARATION);
             fences.acquire(Set.of());
             return work.call();
         } catch (Exception | Error failure) {
@@ -222,6 +223,9 @@ final class ScopeCatalog {
                 op.stageConfiguration(() -> applyDeclaration(change, key, image));
             } else applyDeclaration(change, key, image);
         } else {
+            if (change.before().filter(ScopeAuthority::changesAuthority).isPresent()
+                    || change.after().filter(ScopeAuthority::changesAuthority).isPresent())
+                op.editing(ScopeOperation.Edit.AUTHORITY);
             new PolicyAliases(jdbc, limits).stage(op, change);
             if (op.protectedWrite()) op.stageConfiguration(() -> producerChanged(change));
             else producerChanged(change);

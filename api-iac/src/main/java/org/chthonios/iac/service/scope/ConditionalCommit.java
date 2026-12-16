@@ -122,9 +122,7 @@ final class ConditionalCommit {
                 var image = side.get();
                 var type = image.address().type();
                 if (!ScopeAuthority.affectsAccess(type)) continue;
-                if (!type.kind().equalsIgnoreCase("Namespace")
-                        || image.metadata("annotations", org.chthonios.iac.model.core.Resource.Annotations.PARENT) != null)
-                    return true;
+                if (ScopeAuthority.changesAuthority(image)) return true;
                 plainNamespace = true;
             }
         }

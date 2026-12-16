@@ -20,6 +20,8 @@ final class ScopeOperation implements TransactionSynchronization {
     private final Set<Request> internal = new LinkedHashSet<>();
     private final List<ConfigurationEdit> configuration = new ArrayList<>();
     private boolean grantEdit;
+    enum Edit { AUTHORITY, DECLARATION }
+    private Edit edit;
     private int completion = STATUS_UNKNOWN;
 
     void condition(ConditionalCommit.Attempt attempt) { condition = attempt; }
@@ -29,6 +31,17 @@ final class ScopeOperation implements TransactionSynchronization {
     void applyConfiguration() throws Exception {
         for (var edit : configuration) edit.run();
     }
+    // Supplemental declaration permissions (grant, selectAcrossNamespaces,
+    // discovery) must never derive from this same batch's staged RBAC rows.
+    // Applies even to a site's first declaration, before policy activation.
+    void editing(Edit next) throws InvalidBasis {
+        if (edit != null && edit != next) {
+            rollback();
+            throw new InvalidBasis();
+        }
+        edit = next;
+    }
+
     void grantEdit() { grantEdit = true; }
     boolean editsGrant() { return grantEdit; }
 
@@ -57,6 +70,8 @@ final class ScopeOperation implements TransactionSynchronization {
     }
 
     void requireReplayComplete() {
+        // A verified competing commit intentionally skips the entire callback.
+        if (condition != null && condition.replay()) return;
         if (requests.size() < bindings.size()) throw new IllegalStateException("Missing IAC request during retry");
     }
 
