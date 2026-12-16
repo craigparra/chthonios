@@ -82,6 +82,7 @@ class AdapterCatalogTest {
                 "consumer-uri=direct:shared?block=false", "batch-consumer-uri=direct:shared?block=false",
                 "consumer-uri=direct:shared.BATCH", "base-path=/%2e%2e/private",
                 "overrides[1].path=/graphql", "overrides[0].path=//example.org",
+                "base-path=https://example.org", "overrides[0].path=urn:example", "base-path= ",
                 "overrides[0].clear-headers=true", "headers.Token= ", "headers.Token=${unresolved}",
                 "headers.Token=Bearer ${blank}", "headers.Token=value\nsecond",
                 "max-body-bytes=2147483647", "max-message-bytes=2147483648", "max-batch-size=0",
@@ -120,6 +121,27 @@ class AdapterCatalogTest {
                 .withProperty(PREFIX + "x.headers.Token", "demo")
                 .withProperty(PREFIX + "x.headers.tOkEn", "duplicate");
         assertThrows(IllegalArgumentException.class, () -> catalog(env));
+    }
+
+    @Test
+    void encodedAuthorityFailsWithOrWithoutLeadingSlash() {
+        for (String field : List.of("base-path", "overrides[0].path")) {
+            for (String path : List.of("%2Fexample.org", "/%2Fexample.org")) {
+                var env = new MockEnvironment().withProperty(PREFIX + "x.base-url", "https://example.org")
+                        .withProperty(PREFIX + "x." + field, path);
+                assertThrows(IllegalArgumentException.class, () -> catalog(env), field + "=" + path);
+            }
+        }
+    }
+
+    @Test
+    void encodedSlashInsideIdentifierIsPreserved() {
+        var env = new MockEnvironment().withProperty(PREFIX + "x.base-url", "https://example.org")
+                .withProperty(PREFIX + "x.overrides[0].path", "projects/group%2Frepo")
+                .withProperty(PREFIX + "x.overrides[0].base-path", "api/group%2Frepo");
+        var definition = catalog(env).require("x");
+        assertEquals("/api/group%2Frepo", definition.select("/projects/group%2Frepo").basePath());
+        assertEquals("/", definition.select("/projects/group/repo").basePath());
     }
 
     @Test

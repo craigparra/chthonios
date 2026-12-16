@@ -101,13 +101,15 @@ public final class AdapterDefinition {
     }
 
     private static String path(String value) {
-        URI uri = parse(value);
-        check(!uri.isAbsolute() && !value.startsWith("//") && !uri.getPath().startsWith("//")
+        check(value != null && !value.isBlank() && !value.matches("[A-Za-z][A-Za-z0-9+.-]*:.*"), "path");
+        String normalized = value.startsWith("/") ? value : "/" + value;
+        URI uri = parse(normalized);
+        check(!normalized.startsWith("//") && !uri.getPath().startsWith("//")
                 && !uri.getPath().contains("\\") && uri.getPath().chars().noneMatch(Character::isISOControl), "path");
         for (String segment : uri.getPath().split("/")) {
             check(!segment.equals(".") && !segment.equals(".."), "path");
         }
-        return value.startsWith("/") ? value : "/" + value;
+        return normalized;
     }
 
     private static URI parse(String value) {
