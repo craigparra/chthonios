@@ -108,6 +108,7 @@ final class ScopeCatalog {
     }
 
     static Address canonical(Address key) {
+        ScopeTypes.exact(key.name());
         require(SCOPE.apiVersion().equals(key.type().apiVersion()) && SCOPE.kind().equalsIgnoreCase(key.type().kind()),
                 "Expected qualified ResourceScope");
         return new Address(SCOPE, key.namespace().toLowerCase(Locale.ROOT), key.name().toLowerCase(Locale.ROOT));

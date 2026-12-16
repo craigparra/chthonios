@@ -22,8 +22,7 @@ public class AsyncStoreAndForwardController extends StoreAndForwardController {
 
     @Override
     protected Resource afterCreate(Resource resource) throws Exception {
-        resourceRepository.storeResource(resource, false);
-        return resource;
+        return resourceRepository.storeResource(resource, false);
     }
 
     @Override

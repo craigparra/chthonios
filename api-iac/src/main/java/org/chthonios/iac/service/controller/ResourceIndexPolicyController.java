@@ -7,6 +7,8 @@ import org.chthonios.iac.bus.ResourceIndexRoutes;
 import org.chthonios.iac.service.ResourceLocalCache;
 import org.chthonios.iac.service.ResourceRegistry;
 import org.apache.commons.lang3.StringUtils;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
  * Controller for the {@code ResourceIndexPolicy} resource kind that manages full-text search index columns.
@@ -35,15 +37,11 @@ public class ResourceIndexPolicyController extends NoopController {
     }
 
     public Resource createResource(Resource resource) throws Exception {
-        // already stored: the indexer, which runs on its own thread, must find this version
-        resourceLocalCache.onChange(resource, "create");
         reindex(resource);
         return resource;
     }
 
     public Resource updateResource(Resource resource) throws Exception {
-        // already stored: the indexer, which runs on its own thread, must find this version
-        resourceLocalCache.onChange(resource, "update");
         reindex(resource);
         return resource;
     }
@@ -56,10 +54,28 @@ public class ResourceIndexPolicyController extends NoopController {
     private void reindex(Resource resource) throws Exception {
         if (resource instanceof ResourceIndexPolicy rip) {
             if (rip.getSpec() != null) rip.getSpec().validateExpansions();
-            resourceIndexRoutes.reindex(ResourceLocalCache.indexedApiVersion(rip), ResourceLocalCache.indexedKind(rip).toLowerCase());
+            schedule(resource, ResourceLocalCache.indexedApiVersion(rip), ResourceLocalCache.indexedKind(rip).toLowerCase());
         } else {
-            resourceIndexRoutes.reindex(ResourceLocalCache.DEFAULT_INDEX_POLICY_API_VERSION, resource.getMetadata().getName().toLowerCase());
+            schedule(resource, ResourceLocalCache.DEFAULT_INDEX_POLICY_API_VERSION, resource.getMetadata().getName().toLowerCase());
         }
+    }
+
+    private void schedule(Resource resource, String version, String kind) throws Exception {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            resourceLocalCache.onChange(resource, "update");
+            resourceIndexRoutes.reindex(version, kind);
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override public void afterCommit() {
+                resourceLocalCache.onChange(resource, "update");
+                try {
+                    resourceIndexRoutes.reindex(version, kind);
+                } catch (Exception e) {
+                    throw new IllegalStateException("Cannot schedule committed index change", e);
+                }
+            }
+        });
     }
 
     public Object execute(String namespace, String name, String verb, Object context) throws Exception {

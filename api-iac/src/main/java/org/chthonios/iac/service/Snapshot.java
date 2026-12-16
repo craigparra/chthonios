@@ -1,6 +1,7 @@
 package org.chthonios.iac.service;
 
 import java.util.function.Predicate;
+import org.chthonios.iac.service.scope.IndexTrust;
 
 /**
  * A value loaded on first use and replaced whole, so readers see all of one load or all of another.
@@ -35,6 +36,9 @@ final class Snapshot<T> {
     }
 
     T get() throws Exception {
+        // A fenced operation can read its own uncommitted writes. Never
+        // publish those objects (including mutable maps) to another caller.
+        if (IndexTrust.protectedOperation()) return loader.load();
         T loaded = null;
         for (int i = 0; i < MAX_LOADS; i++) {
             long before;

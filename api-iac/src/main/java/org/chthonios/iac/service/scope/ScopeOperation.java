@@ -43,6 +43,7 @@ final class ScopeOperation implements TransactionSynchronization {
         if (requests.size() < bindings.size()) throw new IllegalStateException("Missing IAC request during retry");
     }
 
+    int requestCount() { return requests.size(); }
     List<Request> requests() { return List.copyOf(requests); }
     void lock(Collection<Address> addresses) { store.lock(addresses); }
 

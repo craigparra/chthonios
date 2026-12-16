@@ -1,0 +1,211 @@
+package org.chthonios.iac.service.scope;
+
+import java.util.*;
+import java.util.concurrent.Callable;
+import org.chthonios.core.lang.BadRequestException;
+import org.chthonios.iac.model.core.*;
+import org.chthonios.iac.service.ResourceLocalCache;
+import org.chthonios.iac.service.publication.ExplicitPublisher;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+import static org.chthonios.core.conf.Components.JDBC_TEMPLATE_IAC;
+
+/** The public (Java only) bridge between service/controller calls and the private scope transaction. */
+@Component
+public final class RepositoryParticipation {
+    private static final String API = "iac.chthonios.org/v1";
+    private static final Set<String> DECLARATIONS = Set.of("resourcescope", "resourcescopebinding",
+            "resourcescopepolicy", "resourcescopepolicybinding");
+    private static final JsonMapper JSON = JsonMapper.builder()
+            .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).build();
+    private final ScopeCoordinator coordinator;
+    private final ScopeCatalog catalog;
+    private final ScopeMaintenance maintenance;
+    private final ScopeAuthority authority;
+    private final JdbcTemplate jdbc;
+    private final ResourceLocalCache cache;
+
+    RepositoryParticipation(ScopeCoordinator coordinator, ScopeCatalog catalog, ScopeMaintenance maintenance, ScopeAuthority authority,
+                            @Qualifier(JDBC_TEMPLATE_IAC) JdbcTemplate jdbc, ResourceLocalCache cache) {
+        this.coordinator = coordinator;
+        this.catalog = catalog;
+        this.maintenance = maintenance;
+        this.authority = authority;
+        this.jdbc = jdbc;
+        this.cache = cache;
+        coordinator.attach(this);
+    }
+
+    public static void checkMove(String version, String kind) throws BadRequestException {
+        if (API.equals(version) && DECLARATIONS.contains(kind.toLowerCase(Locale.ROOT))) {
+            throw new BadRequestException("Scope declarations cannot be moved");
+        }
+    }
+
+    public void authorizeMove(String version, String kind, String namespace, String name,
+                              String toNamespace, String toName) throws Exception {
+        coordinator.current();
+        var type = new TypeKey(version, kind);
+        authority.administer(new Address(type, namespace, name), "move");
+        authority.administer(new Address(type, toNamespace, toName), "move");
+    }
+
+    // Only a plain writer entering from outside may use legacy producers. Explicit
+    // scope operations, including an outer token or recovery, never take this path.
+    private record Legacy() implements TransactionSynchronization {}
+
+    private boolean configured() {
+        if (!jdbc.queryForList("select 1 from scope_instance limit 1").isEmpty()) return true;
+        for (String kind : DECLARATIONS) {
+            if (!jdbc.queryForList("select 1 from resources where api_version=? and kind=? limit 1", API, kind).isEmpty())
+                return true;
+        }
+        return false;
+    }
+
+    public boolean requireApproval() {
+        var operation = coordinator.current();
+        return !TransactionSynchronizationManager.getSynchronizations().contains(new Legacy())
+                || operation.requests().stream().anyMatch(request -> request.token().isPresent()) || configured();
+    }
+
+    /** An aggregate request has no single address. Each effective target is still recorded below. */
+    public <T> T run(String verb, String version, String kind, String namespace, String name,
+                     boolean preview, Callable<T> work) throws Exception {
+        var parent = coordinator.active();
+        var id = parent == null ? UUID.randomUUID().toString()
+                : parent.request().operationId() + "/" + parent.requestCount();
+        var target = kind == null ? null
+                : new Address(new TypeKey(version, kind), namespace, Objects.toString(name, ""));
+        var request = new Request(id, verb, target, Optional.empty(), preview || ExplicitPublisher.isPreview()
+                || parent != null && parent.request().preview());
+        return coordinator.run(request, () -> {
+            if (parent == null && !configured()) {
+                TransactionSynchronizationManager.registerSynchronization(new Legacy());
+            }
+            return work.call();
+        });
+    }
+
+    /** Called by controllers and repository methods. A nested SQL operation is
+     * part of its caller's request. A caught failure must still abort that caller. */
+    public <T> T internal(String verb, String version, String kind, String namespace, String name,
+                          Callable<T> work) throws Exception {
+        var outer = coordinator.active();
+        if (outer == null) return run(verb, version, kind, namespace, name, false, work);
+        try {
+            return work.call();
+        } catch (Exception | Error failure) {
+            outer.rollback();
+            throw failure;
+        }
+    }
+
+    public boolean active() { return coordinator.active() != null; }
+
+    public void defer(Runnable callback) { coordinator.current().defer(callback); }
+
+    /** Two unique address lookups. Neither a pre-transaction cache nor a stale
+     * client index annotation is authoritative about an index policy. */
+    public ResourceIndexPolicy policy(String version, String kind) {
+        coordinator.current();
+        var qualified = ResourceLocalCache.qualifiedResourceIndexPolicyName(version, kind);
+        for (String name : List.of(qualified, kind)) {
+            var rows = jdbc.queryForList("""
+                    select name_val,spec from resources where api_version=? and kind='resourceindexpolicy'
+                    and namespace='' and name=?
+                    """, API, name.toLowerCase(Locale.ROOT));
+            if (rows.isEmpty()) continue;
+            var row = rows.getFirst();
+            var spec = JSON.readValue((byte[]) row.get("spec"), ResourceIndexPolicySpec.class);
+            if (spec.getApiVersion() != null && !spec.getApiVersion().isEmpty()) {
+                if (!version.equals(spec.getApiVersion())) continue;
+            } else if (name.equals(qualified) && !API.equals(version)) continue;
+            var policy = new ResourceIndexPolicy();
+            policy.setKind("ResourceIndexPolicy");
+            policy.setApiVersion(API);
+            policy.setMetadata(new GlobalMetadata((String) row.get("name_val")));
+            policy.setSpec(spec);
+            return policy;
+        }
+        return null;
+    }
+
+    /** Read the values the database actually stored (including typed SQL nulls).
+     * The same projection is used on both sides of a transition and by recovery. */
+    Image image(Map<String,Object> row) {
+        String version = (String) row.get("api_version");
+        String kind = (String) row.get("kind_val");
+        var address = new Address(new TypeKey(version, kind), (String) row.get("namespace_val"), (String) row.get("name_val"));
+        var body = JSON.createObjectNode().put("apiVersion", version).put("kind", kind);
+        var metadata = body.putObject("metadata").put("name", address.name()).put("namespace", address.namespace());
+        for (var field : List.of("labels", "annotations", "spec")) {
+            if (row.get(field) instanceof byte[] bytes) {
+                (field.equals("spec") ? body : metadata).set(field, JSON.readTree(bytes));
+            }
+        }
+        var indexes = new HashMap<String,JsonNode>();
+        var policy = policy(version, kind);
+        if (policy != null) {
+            for (var item : policy.getSpec().getItems()) {
+                if (item.getName() == null || item.getExpression() == null || item.getColumn() == null) continue;
+                var column = item.getColumn();
+                if (!column.matches("[sifb][0-9]") || !row.containsKey(column)) {
+                    if (requireApproval()) throw new IllegalStateException("Invalid scope index column");
+                    continue;
+                }
+                indexes.put(item.getName(), JSON.valueToTree(row.get(column)));
+            }
+        }
+        return new Image((String) row.get("id"), address, body, indexes);
+    }
+
+    private Optional<Image> read(String id) {
+        coordinator.current();
+        return jdbc.queryForList("select * from resources where id=?", id).stream().findFirst().map(this::image);
+    }
+
+    public int mutate(String verb, String id, Callable<Integer> sql) throws Exception {
+        var before = read(Objects.requireNonNull(id));
+        int rows = sql.call();
+        if (rows != 0) {
+            var after = read(id);
+            if (!before.equals(after)) capture(new Change(verb, before, after));
+        }
+        return rows;
+    }
+
+    void capture(Change change) throws Exception {
+        var operation = coordinator.current();
+        // Native adapters must compile declarations into trusted configuration
+        // images. Never treat raw repository JSON as a scope plan.
+        for (var side : List.of(change.before(), change.after())) {
+            if (side.isEmpty()) continue;
+            var type = side.get().address().type();
+            if (API.equals(type.apiVersion()) && DECLARATIONS.contains(type.kind().toLowerCase(Locale.ROOT)))
+                throw new BadRequestException("Scope declaration requires native admission");
+        }
+        operation.record(change);
+        catalog.apply(change);
+        change.before().ifPresent(old -> invalidate(old, "delete"));
+        change.after().ifPresent(next -> invalidate(next, "update"));
+    }
+
+    private void invalidate(Image image, String verb) {
+        var key = image.address();
+        var resource = new Resource(key.type().apiVersion(), key.type().kind(),
+                JSON.treeToValue(image.body().path("metadata"), ResourceMetadata.class));
+        defer(() -> cache.onChange(resource, verb));
+    }
+
+    void flush(ScopeOperation operation) {
+        maintenance.apply(operation);
+    }
+}

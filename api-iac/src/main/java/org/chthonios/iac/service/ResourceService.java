@@ -20,6 +20,8 @@ import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.chthonios.iac.service.scope.RepositoryParticipation;
 import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -55,6 +57,26 @@ public class ResourceService {
     @Value(IAC_MAX_TRANSACTION_RETRIES) private int  maxRetries;
 
     private static final Logger logger = LoggerFactory.getLogger(ResourceService.class);
+    @Autowired
+    protected RepositoryParticipation participation;
+
+    protected <T> T write(String verb, String version, String kind, String namespace, String name,
+                          boolean preview, Callable<T> work) throws Exception {
+        // Standalone services over non-database repositories have no IAC transaction manager.
+        if (participation == null) {
+            if (resourceRepository instanceof org.chthonios.iac.service.repository.DatabaseResourceRepository)
+                throw new IllegalStateException("Missing IAC scope coordinator");
+            return work.call();
+        }
+        var canonical = kind == null ? null : resourceRegistry.getCanonicalKind(kind);
+        var api = canonical != null && StringUtils.isEmpty(version) ? resourceRegistry.getApiVersion(canonical) : version;
+        return participation.run(verb, api, canonical, namespace, name, preview, work);
+    }
+
+    protected void target(String verb, String version, String kind, String namespace, String name) throws Exception {
+        if (participation != null) write(verb, version, kind, namespace, name, false, () -> null);
+    }
+
     protected final ResourceRegistry resourceRegistry;
     protected final ResourceRepository resourceRepository;
     protected final ObjectMapper objectMapper;
@@ -110,6 +132,8 @@ public class ResourceService {
      *                    if a transaction is already active, or if retries are exhausted
      */
     private <T> T retryOnContention(String operationDescription, Callable<T> operation) throws Exception {
+        // The scope coordinator alone may replay a coordinated operation.
+        if (participation != null) return operation.call();
         int retries = 0;
         Exception lastException = null;
         while (retries < maxRetries) {
@@ -235,15 +259,34 @@ public class ResourceService {
     public Resource insertOrUpdate(String apiVersion, String namespace, String kind, String name, String relationship, Resource resource, boolean dryRun) throws Exception {
         boolean preview = dryRun || ExplicitPublisher.isPreview();
         if (preview) resourceAuthenticator.requireScope("create");
-        return retryOnContention("inserting or updating resource", () -> doInsertOrUpdate(apiVersion, namespace, kind, name, relationship, resource, preview));
+        var metadata = resource.getMetadata();
+        return write("create", resource.getApiVersion(), resource.getKind(),
+                metadata == null ? null : metadata.getNamespace(), metadata == null ? null : metadata.getName(), preview,
+                () -> retryOnContention("inserting or updating resource", () ->
+                        doInsertOrUpdate(apiVersion, namespace, kind, name, relationship, attemptInput(resource), preview)));
+    }
+
+    // Controllers stamp and merge their argument in place. A retry must start
+    // from the caller's original revision and annotation deletions.
+    private Resource attemptInput(Resource input) {
+        if (participation == null) return input;
+        var copy = objectMapper.convertValue(input, input.getClass());
+        copy.setId(input.getId());
+        if (input.getMetadata() instanceof GlobalMetadata global && !(copy.getMetadata() instanceof GlobalMetadata))
+            copy.setMetadata(objectMapper.convertValue(global, GlobalMetadata.class));
+        return copy;
     }
 
     private Resource doInsertOrUpdate(String apiVersion, String namespace, String kind, String name, String relationship, Resource resource, boolean dryRun) throws Exception {
         var controller = resourceRegistry.getController(resource.getApiVersion(), resource.getKind());
         try {
             if (resource.getMetadata() == null) resource.setMetadata(new ResourceMetadata());
-            if (nameGenEnabled && StringUtils.isEmpty(resource.getMetadata().getName()))
+            if (nameGenEnabled && StringUtils.isEmpty(resource.getMetadata().getName())) {
+                if (participation != null && participation.requireApproval())
+                    throw new BadRequestException("Protected operations require an explicit name");
                 resource.getMetadata().setName(datastore.sequence(iacDatastoreNamespace,iacDatastoreNamespaceSecret,iacDatastoreNamespaceSalt,iacDatastoreNamespaceIterations, iacDatastoreSequenceType,iacDatastoreMnemonic, iacDatastoreMnemonicRandom).getBody());
+                target("create", resource.getApiVersion(), resource.getKind(), resource.getMetadata().getNamespace(), resource.getMetadata().getName());
+            }
             var current = resourceRepository.queryResource(resource.getApiVersion(), resource.getKind(), resource.getMetadata().getNamespace(), resource.getMetadata().getName());
 
             if (dryRun) {
@@ -271,6 +314,11 @@ public class ResourceService {
     }
 
     public Object insertOrUpdate(String apiVersion, String namespace, String kind, String name, String relationship, Object object, boolean dryRun, ResourceSelectors selectors) throws Exception {
+        return write("create", null, null, null, null, dryRun,
+                () -> doInsertOrUpdate(apiVersion, namespace, kind, name, relationship, object, dryRun, selectors));
+    }
+
+    private Object doInsertOrUpdate(String apiVersion, String namespace, String kind, String name, String relationship, Object object, boolean dryRun, ResourceSelectors selectors) throws Exception {
         List<Resource> resources = new ArrayList<>();
         // A batch may be empty or need a namespace before its first resource reaches a controller.
         resourceAuthenticator.requireScope("create");
@@ -289,6 +337,7 @@ public class ResourceService {
         resourceAuthenticator.requireScope(verb);
         for (Resource resource : resources.getSpec().getItems()) {
             var metadata = resource.getMetadata();
+            target(verb, resource.getApiVersion(), resource.getKind(), metadata.getNamespace(), metadata.getName());
             authorize(resource.getApiVersion(), metadata.getNamespace(), resource.getKind(), metadata.getName(), verb);
         }
     }
@@ -313,10 +362,11 @@ public class ResourceService {
 
     protected void createResourceNamespace(Resource resource, boolean dryRun) throws Exception {
         if (ObjectUtils.isNotEmpty(resource.getMetadata()) && StringUtils.isNotEmpty(resource.getMetadata().getNamespace())) {
-            var controller = resourceRegistry.getController("", "Namespace");
+            var controller = resourceRegistry.getController("iac.chthonios.org/v1", "Namespace");
             try {
                 resourceRegistry.convertResourceType(controller.getResource("", resource.getMetadata().getNamespace()));
             } catch (ResourceNotFoundException e) {
+                target("create", "iac.chthonios.org/v1", "Namespace", "", resource.getMetadata().getNamespace());
                 var ns = dryRun ? resource : controller.createResource(new Namespace(new GlobalMetadata(resource.getMetadata().getNamespace())));
                 if (!dryRun) {
                     publishEvent(ns, "create");
@@ -339,6 +389,11 @@ public class ResourceService {
      * @throws Exception if the operation or authorisation fails
      */
     public ResourceList deleteCollection(String apiVersion, String namespace, String kind, ResourceSelectors selectors, boolean dryRun, int offset, int limit) throws Exception {
+        return write("delete-collection", apiVersion, kind, namespace, null, dryRun,
+                () -> doDeleteCollection(apiVersion, namespace, kind, selectors, dryRun, offset, limit));
+    }
+
+    private ResourceList doDeleteCollection(String apiVersion, String namespace, String kind, ResourceSelectors selectors, boolean dryRun, int offset, int limit) throws Exception {
         if (selectors != null && selectors.getExpansion() != null) {
             throw new BadRequestException("expand is supported only on list requests.");
         }
@@ -369,6 +424,11 @@ public class ResourceService {
      * @throws Exception if the default namespace is targeted or the operation fails
      */
     public Object deleteNamespace(String namespace, boolean dryRun, int offset, int limit) throws Exception {
+        return write("delete-collection", "iac.chthonios.org/v1", "Namespace", "", namespace, dryRun,
+                () -> doDeleteNamespace(namespace, dryRun, offset, limit));
+    }
+
+    private Object doDeleteNamespace(String namespace, boolean dryRun, int offset, int limit) throws Exception {
         if (Namespace.sqlise(namespace).isEmpty()) {
             throw new UnauthorisedAccessException("The default (empty) namespace cannot be deleted.");
         }
@@ -403,17 +463,22 @@ public class ResourceService {
     public Object delete(String apiVersion, String namespace, String kind, String name, boolean dryRun, ResourceSelectors selectors) throws Exception {
         boolean preview = dryRun || ExplicitPublisher.isPreview();
         if (preview) resourceAuthenticator.requireScope("delete");
-        return retryOnContention("deleting resource", () -> {
+        return write("delete", apiVersion, kind, namespace, name, preview, () -> retryOnContention("deleting resource", () -> {
             String ckind = resourceRegistry.getCanonicalKind(kind);
             resourceRegistry.confirmVerbSupported(apiVersion, ckind, "delete");
             var controller = resourceRegistry.getController(apiVersion, ckind);
             var result = preview ? new Resource(apiVersion, kind, new ResourceMetadata(name, namespace)) : controller.deleteResource(Namespace.sqlise(namespace), name);
             if (!preview) publishEvent(result, "delete");
             return transform(selectors, result,"delete");
-        });
+        }));
     }
 
     public Object execute(String apiVersion, String namespace, String kind, String name, String verb, Object context, boolean dryRun) throws Exception {
+        return write(verb, apiVersion, kind, namespace, name, dryRun,
+                () -> doExecute(apiVersion, namespace, kind, name, verb, context, dryRun));
+    }
+
+    private Object doExecute(String apiVersion, String namespace, String kind, String name, String verb, Object context, boolean dryRun) throws Exception {
         String ckind = resourceRegistry.getCanonicalKind(kind);
         resourceRegistry.confirmVerbSupported(apiVersion, ckind, verb);
         var controller = resourceRegistry.getController(apiVersion, ckind);
@@ -722,6 +787,11 @@ public class ResourceService {
 
 
     public Resource patch(String apiVersion, String namespace, String kind, String name, Object spec, boolean dryRun) throws Exception {
+        return write("patch", apiVersion, kind, namespace, name, dryRun,
+                () -> doPatch(apiVersion, namespace, kind, name, spec, dryRun));
+    }
+
+    private Resource doPatch(String apiVersion, String namespace, String kind, String name, Object spec, boolean dryRun) throws Exception {
         resourceAuthenticator.requireScope("patch");
         String ckind = resourceRegistry.getCanonicalKind(kind);
         resourceRegistry.confirmVerbSupported(apiVersion, ckind, "patch");
@@ -754,6 +824,16 @@ public class ResourceService {
         snapshot.setId(resource.getId());
         if (resource.getMetadata() instanceof GlobalMetadata global && !(snapshot.getMetadata() instanceof GlobalMetadata)) {
             snapshot.setMetadata(objectMapper.convertValue(global, GlobalMetadata.class));
+        }
+        if (participation != null && participation.active()) {
+            participation.defer(() -> {
+                try {
+                    announce(snapshot, verb, executeContext, executeResult);
+                } catch (Exception e) {
+                    throw new IllegalStateException("Failed to announce committed resource change", e);
+                }
+            });
+            return;
         }
         if (!TransactionSynchronizationManager.isSynchronizationActive()) {
             announce(snapshot, verb, executeContext, executeResult);

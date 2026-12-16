@@ -38,7 +38,14 @@ final class ScopeCoordinator {
         return operation;
     }
 
-    private ScopeOperation active() {
+    private RepositoryParticipation participation;
+
+    void attach(RepositoryParticipation writer) {
+        if (participation != null) throw new IllegalStateException("Duplicate IAC writer");
+        participation = writer;
+    }
+
+    ScopeOperation active() {
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             for (var sync : TransactionSynchronizationManager.getSynchronizations()) {
                 if (sync instanceof ScopeOperation op && op.belongsTo(this)) return op;
@@ -81,6 +88,7 @@ final class ScopeCoordinator {
                     try {
                         T value = work.call();
                         operation.requireReplayComplete();
+                        if (participation != null) participation.flush(operation);
                         return value;
                     } catch (RuntimeException e) {
                         throw e;

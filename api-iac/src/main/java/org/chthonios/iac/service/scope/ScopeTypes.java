@@ -29,14 +29,14 @@ record Address(TypeKey type, String namespace, String name) {
     Address {
         Objects.requireNonNull(type);
         namespace = ScopeTypes.namespace(namespace);
-        ScopeTypes.exact(name);
+        if (!"".equals(name)) ScopeTypes.exact(name);
     }
 }
 
 record Image(String id, Address address, JsonNode body, Map<String, JsonNode> indexes) {
     Image {
         Objects.requireNonNull(id);
-        Objects.requireNonNull(address);
+        ScopeTypes.exact(address.name());
         body = body.deepCopy();
         indexes = copy(indexes);
     }
@@ -66,4 +66,6 @@ record Stamp(Address scope, UUID instance, UUID definition, UUID generation, UUI
 record Basis(String token, List<Stamp> entries, Instant expiresAt) {
     Basis { entries = List.copyOf(entries); }
 }
+// A collection request uses an empty target name. Null is reserved for a
+// heterogeneous batch with no single type. Neither grants access to its children.
 record Request(String operationId, String verb, Address target, Optional<String> token, boolean preview) {}

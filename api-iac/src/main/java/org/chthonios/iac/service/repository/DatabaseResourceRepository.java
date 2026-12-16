@@ -15,6 +15,9 @@ import org.chthonios.iac.bus.ResourceFieldSelectorRoutes;
 import org.chthonios.iac.bus.ResourceOutputTransformerRoutes;
 import org.chthonios.iac.service.ResourceRegistry;
 import org.chthonios.iac.service.scope.IndexTrust;
+import org.chthonios.iac.service.scope.RepositoryParticipation;
+import org.springframework.beans.factory.ObjectProvider;
+import java.util.concurrent.Callable;
 import com.zaxxer.hikari.HikariDataSource;
 import org.apache.commons.lang3.ArrayUtils;
 import org.apache.commons.lang3.ObjectUtils;
@@ -79,6 +82,19 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
     @Autowired
     private IndexTrust indexTrust = new IndexTrust();
 
+    @Autowired
+    private ObjectProvider<RepositoryParticipation> participation;
+
+    public RepositoryParticipation writer() {
+        return participation.getObject();
+    }
+
+    private <T> T write(String verb, Resource resource, Callable<T> action) throws Exception {
+        var metadata = resource.getMetadata();
+        return writer().internal(verb, resolveVersion(resource.getApiVersion(), resource.getKind()),
+                resource.getKind(), metadata.getNamespace(), metadata.getName(), action);
+    }
+
     /** Guards resources_log timestamp generation so no two rows in this JVM share a millisecond. */
     private final AtomicLong lastLogTimestamp = new AtomicLong(0);
 
@@ -92,10 +108,10 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
     }
 
     public List<Resource> storeResources(List<Resource> resources) throws Exception {
-        for (Resource resource : resources) {
-            storeResource(resource);
-        }
-        return resources;
+        return writer().internal("store", null, null, null, null, () -> {
+            for (Resource resource : resources) storeResource(resource);
+            return resources;
+        });
     }
 
     @Override
@@ -119,8 +135,8 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
         if (name != null && !name.isEmpty()) {
             var start = System.currentTimeMillis();
             // h2 doesn't support FOR SHARE syntax
-            var ds = (HikariDataSource) jdbcTemplate.getDataSource();
-            if (TransactionSynchronizationManager.isActualTransactionActive() || ds.getDriverClassName().equals("org.h2.Driver")) {
+            var ds = jdbcTemplate.getDataSource();
+            if (TransactionSynchronizationManager.isActualTransactionActive() || ds instanceof HikariDataSource pool && "org.h2.Driver".equals(pool.getDriverClassName())) {
                 rows = jdbcTemplate.queryForList("""
                                 select id, api_version, kind, kind_val, namespace, namespace_val, name, name_val, labels, annotations, spec
                                 from resources 
@@ -132,7 +148,7 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
                                 """,
                         apiVersion,
                         kind.toLowerCase(),
-                        namespace.toLowerCase(),
+                        Namespace.sqlise(namespace).toLowerCase(),
                         name.toLowerCase());
             } else {
                 rows = jdbcTemplate.queryForList("""                    
@@ -145,7 +161,7 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
                                 """,
                         apiVersion,
                         kind.toLowerCase(),
-                        namespace.toLowerCase(),
+                        Namespace.sqlise(namespace).toLowerCase(),
                         name.toLowerCase());
             }
             logger.trace("{} resources found in {}ms", rows.size(), System.currentTimeMillis() - start);
@@ -428,30 +444,18 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
 
     @Override
     public Resource moveResource(String apiVersion, String namespace, String kind, String name, String toNamespace, String toName) throws Exception {
-        apiVersion = resolveVersion(apiVersion, kind);
+        var version = resolveVersion(apiVersion, kind);
+        RepositoryParticipation.checkMove(version, kind);
+        return writer().internal("move", version, kind, namespace, name, () ->
+                doMoveResource(version, Namespace.sqlise(namespace), kind, name, Namespace.sqlise(toNamespace), toName));
+    }
 
-        jdbcTemplate.update("""
-                        update resources 
-                        set namespace = ?,
-                        namespace_val = ?,    
-                        name = ?,
-                        name_val = ?
-                        where api_version = ?
-                        and kind = ?
-                        and namespace = ?
-                        and name = ?
-                        """,
-                toNamespace != null ? toNamespace.toLowerCase() : "",
-                toNamespace != null ? toNamespace : "",
-                toName.toLowerCase(),
-                toName,
-                apiVersion,
-                kind.toLowerCase(),
-                namespace.toLowerCase(),
-                name.toLowerCase());
-
-        var resource = queryResource(apiVersion, kind, toNamespace, toName);
-
+    private Resource doMoveResource(String apiVersion, String namespace, String kind, String name, String toNamespace, String toName) throws Exception {
+        if (writer().requireApproval()) writer().authorizeMove(apiVersion, kind, namespace, name, toNamespace, toName);
+        var resource = queryResource(apiVersion, kind, namespace, name);
+        resource.getMetadata().setNamespace(toNamespace);
+        resource.getMetadata().setName(toName);
+        writer().mutate("move", resource.id, () -> updateRow(resource, resource.id));
         return resource;
     }
 
@@ -462,18 +466,19 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
 
     @Override
     public Resource storeResource(Resource resource, boolean checks) throws Exception {
-        return store(resource, checks).resource();
+        return write("store", resource, () -> store(resource, checks)).resource();
     }
 
     @Override
     public StoreResult storeUpdate(Resource resource) throws Exception {
-        return store(resource, true);
+        return write("update", resource, () -> store(resource, true));
     }
 
     private StoreResult store(Resource resource, boolean checks) throws Exception {
         if (StringUtils.isEmpty(resource.getApiVersion())) {
             resource.setApiVersion(resourceRegistry.getApiVersion(resource.getKind()));
         }
+        resource.getMetadata().setNamespace(Namespace.sqlise(resource.getMetadata().getNamespace()));
         logger.trace("Storing resource {}",resource);
         var dryRun = Boolean.parseBoolean((String) ((Map) ThreadLocalState.headers.get()).get(IAC_DRY_RUN));
 
@@ -538,6 +543,12 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
 
     @Override
     public Resource deleteResource(String apiVersion, String kind, String namespace, String name) throws Exception {
+        var version = resolveVersion(apiVersion, kind);
+        return writer().internal("delete", version, kind, namespace, name, () ->
+                doDeleteResource(version, kind, Namespace.sqlise(namespace), name));
+    }
+
+    private Resource doDeleteResource(String apiVersion, String kind, String namespace, String name) throws Exception {
         apiVersion = resolveVersion(apiVersion, kind);
         var res = this.queryResource(apiVersion, kind, namespace, name);
 
@@ -561,8 +572,7 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
                     resourceRegistry.getResourceService().delete(subRes);
                 }
             }
-            jdbcTemplate.update("delete from resources where id= ?",
-                    res.getId());
+            writer().mutate("delete", res.id, () -> jdbcTemplate.update("delete from resources where id=?", res.id));
         }
         return res;
     }
@@ -821,12 +831,17 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
     }
 
     public Map<String, Object> indexResource(Resource resource, String verb) throws Exception {
-        var rip = resourceRegistry.getResourceLocalCache().getResourceIndexPolicy(resource.getApiVersion(), resource.getKind());
+        boolean coordinated = IndexTrust.protectedOperation() && participation != null;
+        var rip = coordinated ? writer().policy(resource.getApiVersion(), resource.getKind())
+                : resourceRegistry.getResourceLocalCache().getResourceIndexPolicy(resource.getApiVersion(), resource.getKind());
         Map<String, Object> indexes = new HashMap<>();
         if (rip != null) {
-            var items = IndexTrust.protectedOperation() ? indexTrust.approvedItems(rip) : rip.getSpec().getItems();
+            var items = IndexTrust.protectedOperation() && (!coordinated || writer().requireApproval())
+                    ? indexTrust.approvedItems(rip) : rip.getSpec().getItems();
             var annotations = new HashMap<String,Object>();
             for (ResourceIndexPolicySpecItem item : items) {
+                if (item.getColumn() != null && !item.getColumn().matches("[sifb][0-9]"))
+                    throw new BadRequestException("Invalid resource index column");
                 try {
                     if (item.getExpression() != null) {
                         var result = resourceOutputTransformerRoutes.transform(
@@ -851,6 +866,7 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
                 if(!annotations.isEmpty()) Resource.Annotations.setIndexes(resource, annotations);
             }
         }
+        if (resource.getMetadata().getAnnotations() == null) resource.getMetadata().setAnnotations(new HashMap<>());
         indexes.put("api_version", resource.getApiVersion());
         indexes.put("kind", resource.getKind().toLowerCase());
         indexes.put("kind_val", resource.getKind());
@@ -873,20 +889,28 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
     }
 
     public void createWithIndexes(Resource resource) throws Exception {
+        write("create", resource, () -> writer().mutate("create", resource.id, () -> insertRow(resource)));
+    }
+
+    private int insertRow(Resource resource) throws Exception {
         var indexes = indexResource(resource, "create");
         var cols = String.join(", ", indexes.keySet());
         var marks = String.join(", ", indexes.keySet().stream().map(key -> "?").toArray(String[]::new));
         Object[] values = indexes.keySet().stream().map(indexes::get).toArray(Object[]::new);
         values = ArrayUtils.addAll(new Object[]{resource.id}, values);
-        jdbcTemplate.update(String.format("insert into resources (id, %s) values (?, %s)", cols, marks), values);
+        return jdbcTemplate.update(String.format("insert into resources (id, %s) values (?, %s)", cols, marks), values);
     }
 
     public void updateWithIndexes(Resource resource, String id) throws Exception {
+        write("update", resource, () -> writer().mutate("update", id, () -> updateRow(resource, id)));
+    }
+
+    private int updateRow(Resource resource, String id) throws Exception {
         var indexes = indexResource(resource, "update");
         var cols = String.join(", ", indexes.keySet().stream().map(key -> key.concat(" = ?")).toArray(String[]::new));
         Object[] values = indexes.keySet().stream().map(indexes::get).toArray(Object[]::new);
-        values = ArrayUtils.addAll(values, new Object[]{resource.id});
-        jdbcTemplate.update(String.format("update resources set %s where id = ?", cols), values);
+        values = ArrayUtils.addAll(values, new Object[]{id});
+        return jdbcTemplate.update(String.format("update resources set %s where id = ?", cols), values);
     }
 
     /**
@@ -899,6 +923,14 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
      * @throws Exception                 if the row can't be read or written
      */
     public void reIndex(Map<String, Object> row) throws Exception {
+        writer().internal("reindex", (String) row.get("api_version"), (String) row.get("kind_val"),
+                (String) row.get("namespace_val"), (String) row.get("name_val"), () -> {
+                    doReIndex(row);
+                    return null;
+                });
+    }
+
+    private void doReIndex(Map<String, Object> row) throws Exception {
         var id = row.get("id");
         for (var attempt = 0; attempt < REINDEX_ATTEMPTS; attempt++) {
             if (reIndexIfUnchanged(row)) return;
@@ -922,9 +954,10 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
         var values = new ArrayList<>(indexes.values());
         values.add(row.get("id"));
         SOURCE_COLUMNS.forEach(column -> values.add(row.get(column)));
-        return jdbcTemplate.update(String.format("update resources set %s = ? where id = ? and %s is not distinct from ?",
+        return writer().mutate("reindex", (String) row.get("id"), () ->
+                jdbcTemplate.update(String.format("update resources set %s = ? where id = ? and %s is not distinct from ?",
                 String.join(" = ?, ", indexes.keySet()),
-                String.join(" is not distinct from ? and ", SOURCE_COLUMNS)), values.toArray()) > 0;
+                String.join(" is not distinct from ? and ", SOURCE_COLUMNS)), values.toArray())) > 0;
     }
 
     public void optimisticLock(Resource source, Resource target) throws Exception {

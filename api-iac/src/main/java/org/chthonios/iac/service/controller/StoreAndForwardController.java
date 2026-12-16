@@ -2,6 +2,8 @@ package org.chthonios.iac.service.controller;
 
 import org.chthonios.iac.model.core.Resource;
 import org.chthonios.iac.service.ResourceRepository;
+import org.chthonios.iac.service.repository.DatabaseResourceRepository;
+import java.util.concurrent.Callable;
 
 /**
  * Decorator controller that persists resources to the repository before delegating to the inner controller.
@@ -32,6 +34,24 @@ public class StoreAndForwardController extends DelegatingController {
         this.resourceRepository = resourceRepository;
     }
 
+    private <T> T write(String verb, String namespace, String name, Callable<T> work) throws Exception {
+        if (resourceRepository instanceof DatabaseResourceRepository database) {
+            return database.writer().internal(verb, getApiVersion(), getKind(), namespace, name, work);
+        }
+        return work.call();
+    }
+
+    @Override
+    public Resource createResource(Resource resource) throws Exception {
+        var metadata = resource.getMetadata();
+        return write("create", metadata.getNamespace(), metadata.getName(), () -> super.createResource(resource));
+    }
+
+    @Override
+    public Object execute(String namespace, String name, String verb, Object context) throws Exception {
+        return write(verb, namespace, name, () -> super.execute(namespace, name, verb, context));
+    }
+
     protected Resource beforeCreate(Resource resource) throws Exception {
         Resource.Annotations.setPending(resource);
         Resource.Annotations.revision(resource);
@@ -48,9 +68,12 @@ public class StoreAndForwardController extends DelegatingController {
 
     @Override
     public Resource updateResource(Resource resource) throws Exception {
-        var stored = resourceRepository.storeUpdate(beforeUpdate(resource));
-        if (!stored.changed()) return stored.resource();
-        return afterUpdate(delegate.updateResource(stored.resource()));
+        var metadata = resource.getMetadata();
+        return write("update", metadata.getNamespace(), metadata.getName(), () -> {
+            var stored = resourceRepository.storeUpdate(beforeUpdate(resource));
+            if (!stored.changed()) return stored.resource();
+            return afterUpdate(delegate.updateResource(stored.resource()));
+        });
     }
 
     protected Resource afterUpdate(Resource resource) throws Exception {
@@ -71,8 +94,10 @@ public class StoreAndForwardController extends DelegatingController {
     }
 
     public Resource deleteResource(String namespace, String name) throws Exception {
-        beforeDelete(namespace, name);
-        return afterDelete(delegate.deleteResource(namespace, name), namespace, name);
+        return write("delete", namespace, name, () -> {
+            beforeDelete(namespace, name);
+            return afterDelete(delegate.deleteResource(namespace, name), namespace, name);
+        });
     }
 
     protected Resource afterDelete(Resource resource, String namespace, String name) throws Exception {

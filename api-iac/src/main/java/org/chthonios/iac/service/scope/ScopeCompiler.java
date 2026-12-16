@@ -99,6 +99,7 @@ final class ScopeCompiler {
 
     private Address scope(Address input) throws Exception {
         require(canonical(input.type()).equals(SCOPE), "Expected qualified ResourceScope");
+        exact(input.name());
         return new Address(SCOPE, input.namespace(), input.name());
     }
 

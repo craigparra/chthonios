@@ -14,17 +14,15 @@ import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Transactional;
+import org.chthonios.iac.service.scope.RepositoryParticipation;
 
 import java.util.*;
 
 /**
  * Transactional delegate for {@link ResourceService} mutating operations.
  *
- * <p>Extends {@link ResourceService} and wraps the write operations — annotate, label, link,
- * move, and transform — in Spring {@link org.springframework.transaction.annotation.Transactional}
- * boundaries. This separation ensures that the parent service can implement retry-with-backoff
- * logic around these methods without nesting the transaction inside the retry loop.</p>
+ * <p>The coordinator owns the transaction and any retries. Direct calls to
+ * this delegate use the same boundary as calls through the parent service.</p>
  *
  * @since 1.0.0
  */
@@ -70,13 +68,20 @@ public class ResourceServiceTransactions extends ResourceService {
      * @throws Exception if the target name already exists or the move fails
      */
     @Override
-    @Transactional ()
     public Object move(String apiVersion, String namespace, String kind, String name, String toNamespace, String toName) throws Exception {
+        return write("move", apiVersion, kind, namespace, name, false,
+                () -> doMove(apiVersion, namespace, kind, name, toNamespace, toName));
+    }
+
+    private Object doMove(String apiVersion, String namespace, String kind, String name, String toNamespace, String toName) throws Exception {
         if (ExplicitPublisher.isPreview()) throw new BadRequestException("Cannot move resources during a dry run");
-        // Generic moves bypass source authorisation and write before destination validation.
+        // Publication configuration must still use explicit create and delete.
         if (ResourceRegistry.isPublicationKind(apiVersion, kind)) {
             throw new BadRequestException("Publication configuration cannot be moved. Use authorised create and delete.");
         }
+        RepositoryParticipation.checkMove(apiVersion, kind);
+        target("move", apiVersion, kind, toNamespace, toName);
+        if (participation != null) participation.authorizeMove(apiVersion, kind, namespace, name, toNamespace, toName);
         try {
             resourceRepository.queryResource(apiVersion, kind, toNamespace, toName);
             throw new BadRequestException(String.format("Cannot move resource: target name (%s) exists in namespace %s.",toName, StringUtils.isEmpty(toNamespace) ? "default" : toNamespace));
@@ -135,8 +140,12 @@ public class ResourceServiceTransactions extends ResourceService {
     }
 
     @Override
-    @Transactional ()
     public Object annotate(String apiVersion, String namespace, String kind, String name, Map<String, Object> source, boolean dryRun, ResourceSelectors selectors) throws Exception {
+        return write("annotate", apiVersion, kind, namespace, name, dryRun,
+                () -> doAnnotate(apiVersion, namespace, kind, name, source, dryRun, selectors));
+    }
+
+    private Object doAnnotate(String apiVersion, String namespace, String kind, String name, Map<String, Object> source, boolean dryRun, ResourceSelectors selectors) throws Exception {
         var resource = (Resource) get(apiVersion, namespace, kind, name);
         var annotations = resource.getMetadata().getAnnotations();
         annotations = annotations == null ? new HashMap<>() : annotations;
@@ -146,8 +155,12 @@ public class ResourceServiceTransactions extends ResourceService {
     }
 
     @Override
-    @Transactional
     public Object label(String apiVersion, String namespace, String kind, String name, Map<String, String> source, boolean dryRun,  ResourceSelectors selectors) throws Exception {
+        return write("label", apiVersion, kind, namespace, name, dryRun,
+                () -> doLabel(apiVersion, namespace, kind, name, source, dryRun, selectors));
+    }
+
+    private Object doLabel(String apiVersion, String namespace, String kind, String name, Map<String, String> source, boolean dryRun,  ResourceSelectors selectors) throws Exception {
         var resource = (Resource)get(apiVersion, namespace, kind, name);
         var labels = resource.getMetadata().getLabels();
         labels = labels == null ? new HashMap<>() : labels;
@@ -157,25 +170,29 @@ public class ResourceServiceTransactions extends ResourceService {
    }
 
     @Override
-    @Transactional ()
     public Object link(String apiVersionA, String namespaceA, String kindA, String nameA, String apiVersionB, String namespaceB, String kindB, String nameB, String relationAB, String relationBA, boolean dryRun, ResourceSelectors selectors) throws Exception {
-        var resourceA = (Resource) get(apiVersionA, namespaceA, kindA, nameA);
-        var annotations = resourceA.getMetadata().getAnnotations();
-        annnotateResourceRelationship(apiVersionB, namespaceB, kindB, nameB, relationAB ,resourceA);
-        resourceA.getMetadata().setAnnotations(annotations);
-        resourceA = update(resourceA);
+        return write("link", apiVersionA, kindA, namespaceA, nameA, dryRun,
+                () -> doLink(apiVersionA, namespaceA, kindA, nameA, apiVersionB, namespaceB, kindB, nameB, relationAB, relationBA, dryRun, selectors));
+    }
 
-        var resourceB = (Resource) get(apiVersionA, namespaceA, kindA, nameA);
-        annotations = resourceA.getMetadata().getAnnotations();
-        annnotateResourceRelationship(apiVersionA, namespaceA, kindA, nameA, relationBA ,resourceB);
-        resourceB.getMetadata().setAnnotations(annotations);
-        resourceB = update(resourceA);
-        return  transform(selectors, resourceRepository.toResourceList(List.of(resourceA,resourceB),2,0,2), "update");
+    private Object doLink(String apiVersionA, String namespaceA, String kindA, String nameA, String apiVersionB, String namespaceB, String kindB, String nameB, String relationAB, String relationBA, boolean dryRun, ResourceSelectors selectors) throws Exception {
+        target("link", apiVersionB, kindB, namespaceB, nameB);
+        var resourceA = (Resource) get(apiVersionA, namespaceA, kindA, nameA);
+        annnotateResourceRelationship(apiVersionB, namespaceB, kindB, nameB, relationAB, resourceA);
+        resourceA = update(resourceA, dryRun);
+        var resourceB = (Resource) get(apiVersionB, namespaceB, kindB, nameB);
+        annnotateResourceRelationship(apiVersionA, namespaceA, kindA, nameA, relationBA, resourceB);
+        resourceB = update(resourceB, dryRun);
+        return transform(selectors, resourceRepository.toResourceList(List.of(resourceA,resourceB),2,0,2), "update");
     }
 
     @Override
-    @Transactional ()
     public Object transform(String apiVersion, String namespace, String kind, String name, boolean dryRun,  ResourceSelectors selectors) throws Exception {
+        return write("transform", apiVersion, kind, namespace, name, dryRun,
+                () -> doTransform(apiVersion, namespace, kind, name, dryRun, selectors));
+    }
+
+    private Object doTransform(String apiVersion, String namespace, String kind, String name, boolean dryRun,  ResourceSelectors selectors) throws Exception {
         var resource = (Resource) get(apiVersion, namespace, kind, name);
         resource = update((Resource)transform(selectors,resource, "update"),dryRun);
         return resource;
