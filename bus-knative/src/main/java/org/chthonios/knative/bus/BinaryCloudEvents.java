@@ -56,6 +56,11 @@ public final class BinaryCloudEvents {
             check(headers, EVENT + "name", data.at("/metadata/name").asString(null));
             if (data.has("id")) check(headers, EVENT + "resource-id", data.get("id").asString(null));
         }
+        // CloudEvents HTTP binding §3.1.3.2. Compare logical values first, then escape
+        // the three reserved characters in our printable ASCII subset exactly once.
+        headers.replaceAll((name, value) -> name.startsWith("ce-")
+                ? value.replace("%", "%25").replace(" ", "%20").replace("\"", "%22")
+                : value);
         return Map.copyOf(headers);
     }
 

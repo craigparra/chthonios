@@ -112,6 +112,25 @@ class KnativeProducerTest {
     }
 
     @Test
+    void escapesCloudEventAttributesOnceAfterMatchingLogicalHeaders() throws Exception {
+        var event = new Publication("urn:chthonios:orders%20test", "p%41", "review \"fact\"", "a+b %42",
+                Map.of("ce-verb", "request review", "x-chth-iac-event-id", "p%41",
+                        "x-chth-iac-event-verb", "request review"), mapper.createObjectNode());
+        client.send("local", event);
+        var request = received.poll(5, SECONDS);
+        assertNotNull(request);
+        var captured = request.headers();
+        assertEquals("p%2541", captured.getFirst("ce-id"));
+        assertEquals("urn:chthonios:orders%2520test", captured.getFirst("ce-source"));
+        assertEquals("review%20%22fact%22", captured.getFirst("ce-type"));
+        assertEquals("request%20review", captured.getFirst("ce-verb"));
+        assertEquals("a+b%20%2542", captured.getFirst("ce-cid"));
+        assertEquals("a+b %42", captured.getFirst("x-chth-correlation-id"));
+        assertEquals("p%41", captured.getFirst("x-chth-iac-event-id"));
+        assertEquals("request review", captured.getFirst("x-chth-iac-event-verb"));
+    }
+
+    @Test
     void checksOptionalResourceHeaders() {
         var data = mapper.readTree("""
                 {"apiVersion":"example.org/v1","kind":"Fact","metadata":{"namespace":"orders","name":"invoice"}}
