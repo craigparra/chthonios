@@ -66,7 +66,7 @@ final class CandidateIndex {
         return Set.of(key(ns, null, "", null));
     }
 
-    private record Field(TypeKey type, String namespace, String name) {}
+    private record Field(TypeKey type, String namespace, String name, Scalar scalar) {}
 
     void install(UUID id, ScopeDefinition definition) {
         jdbc.update("delete from scope_candidate where instance=?", id);
@@ -84,7 +84,7 @@ final class CandidateIndex {
                     require(work <= limits.getWork(), "Scope predicate budget");
                     if (p.source() == Source.INDEX) {
                         producers.add(type);
-                        fields.add(new Field(type, ns, p.key()));
+                        fields.add(new Field(type, ns, p.key(), p.scalar()));
                     }
                 }
                 for (var bucket : anchors(ns, rule)) {
@@ -107,8 +107,8 @@ final class CandidateIndex {
             if (!sensitivity.indexes().isEmpty()) producers.add(sensitivity.type());
         }
         for (var field : fields) {
-            jdbc.update("insert into scope_index_field values(?,?,?,?,?)", field.type().apiVersion(),
-                    field.type().kind(), field.namespace(), id, field.name());
+            jdbc.update("insert into scope_index_field values(?,?,?,?,?,?)", field.type().apiVersion(),
+                    field.type().kind(), field.namespace(), id, field.name(), field.scalar().name());
         }
         var names = new HashSet<String>();
         for (var type : producers) {
@@ -143,12 +143,17 @@ final class CandidateIndex {
         void include(Image image) {
             var type = image.address().type();
             var ns = image.address().namespace();
-            var fields = jdbc.queryForList("""
-                    select field_name from scope_index_field where api_version=? and kind=? and namespace=? limit ?
-                    """, String.class, type.apiVersion(), type.kind(), ns, remaining + 1L);
+            var fields = jdbc.query("""
+                    select field_name, scalar_type from scope_index_field
+                    where api_version=? and kind=? and namespace=? limit ?
+                    """, (rs, i) -> new Field(type, ns, rs.getString(1), Scalar.valueOf(rs.getString(2))),
+                    type.apiVersion(), type.kind(), ns, remaining + 1L);
             charge(fields.size());
             // An absent result is a failed projection. Only explicit index null is missing.
-            for (String field : fields) image.index(field);
+            for (var field : fields) {
+                var value = image.index(field.name());
+                require(value.isNull() || field.scalar().accepts(value), "Incompatible index value");
+            }
             var keys = new HashSet<String>();
             keys.add(key(ns, null, "", null));
             var metadata = image.body().path("metadata");

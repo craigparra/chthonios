@@ -152,4 +152,39 @@ class ScopeCandidateTest {
             assertNotNull(f.catalog.stamp(f.a).generation());
         }
     }
+
+    @ParameterizedTest @MethodSource("engines")
+    void equalityRejectsWrongScalarBeforeLookup(String engine) throws Exception {
+        try (var db = f.setup(engine)) {
+            var index = new CandidateIndex(db.jdbc, f.limits, f.catalog);
+            f.define(f.a, select(new ScopePredicate(Source.INDEX, "price", Scalar.NUMBER,
+                    Operator.EQUALS, List.of(f.mapper.valueToTree(2)))));
+            var sample = image("{}");
+            var wrong = new Image(sample.id(), sample.address(), sample.body(), Map.of("price", f.mapper.valueToTree("2")));
+            assertThrows(IllegalArgumentException.class, () -> index.lookup(create(wrong)));
+            var absent = new Image(sample.id(), sample.address(), sample.body(), Map.of("price", f.mapper.readTree("null")));
+            assertTrue(index.lookup(create(absent)).isEmpty());
+        }
+    }
+
+    @ParameterizedTest @MethodSource("engines")
+    void rejectsOldWriterBeforeWork(String engine) throws Exception {
+        try (var db = f.setup(engine)) {
+            f.catalog.checkProducers();
+            var stamp = f.define(f.a, select(new ScopePredicate(Source.INDEX, "price", Scalar.NUMBER,
+                    Operator.EQUALS, List.of(f.mapper.valueToTree(2)))));
+            f.activate(stamp);
+            var trust = new IndexTrust();
+            trust.setApprovedProducers(Set.of(new IndexTrust.Approval("groovy", "safe", IndexTrust.VERSION)));
+            ReflectionTestUtils.setField(f.catalog, "trust", trust);
+            f.catalog.checkProducers();
+            assertNull(f.catalog.stamp(f.a).generation());
+            f.activate(stamp);
+            assertThrows(IllegalStateException.class, () -> f.run(() -> fail("stale writer reached work")));
+            var next = new ScopeCoordinator(new org.chthonios.iac.conf.ScopeConfiguration()
+                    .scopeTransaction(db.jdbc.getDataSource()), new ScopeStore(db.jdbc), 3, new ScopeFences(db.jdbc), trust);
+            var request = new Request("next", "update", f.a, Optional.empty(), false);
+            assertNotNull(next.run(request, () -> f.catalog.stamp(f.a).generation()));
+        }
+    }
 }

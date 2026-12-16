@@ -15,8 +15,11 @@ public final class IndexTrust {
     static final String VERSION = "ResourceOutputTransformerRoutes/1";
     public record Approval(String lang, String expression, String version) {}
     private Set<Approval> approvedProducers = Set.of();
+    private String fingerprint = computeFingerprint();
 
-    String fingerprint() {
+    String fingerprint() { return fingerprint; }
+
+    private String computeFingerprint() {
         var mapper = new ObjectMapper();
         var approvals = approvedProducers.stream().map(mapper::writeValueAsString).sorted().toList();
         return DigestUtils.sha256Hex(mapper.writeValueAsString(List.of(VERSION, approvals)));
@@ -24,6 +27,7 @@ public final class IndexTrust {
 
     public void setApprovedProducers(Set<Approval> approvals) {
         approvedProducers = Set.copyOf(approvals);
+        fingerprint = computeFingerprint();
     }
 
     public void requireApproved(ResourceIndexPolicy policy) {

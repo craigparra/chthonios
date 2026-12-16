@@ -57,11 +57,12 @@ class ScopeGraphTest {
         ReflectionTestUtils.setField(repository, "jdbcTemplate", jdbc);
         authenticator = new ResourceAuthenticator(registry, new ResourceLocalCache(repository), null, mapper, null);
         var store = new ScopeStore(db.jdbc);
-        coordinator = new ScopeCoordinator(new ScopeConfiguration().scopeTransaction(db.jdbc.getDataSource()), store, 4);
-        graph = new ScopeGraph(db.jdbc, limits);
         var fences = new ScopeFences(db.jdbc);
+        coordinator = new ScopeCoordinator(new ScopeConfiguration().scopeTransaction(db.jdbc.getDataSource()), store, 4, fences, new IndexTrust());
+        graph = new ScopeGraph(db.jdbc, limits);
         authority = new ScopeAuthority(db.jdbc, graph, authenticator, fences, limits);
         catalog = new ScopeCatalog(db.jdbc, graph, authority, coordinator, fences, limits);
+        catalog.checkProducers();
         return db;
     }
 

@@ -18,11 +18,16 @@ final class ScopeCoordinator {
     private final TransactionTemplate transaction;
     private final ScopeStore store;
     private final int attempts;
+    private final ScopeFences fences;
+    private final IndexTrust trust;
 
     ScopeCoordinator(@Qualifier("scopeTransaction") TransactionTemplate transaction, ScopeStore store,
-                     @Value("${chthonios.service.iac.scope.attempts:3}") int attempts) {
+                     @Value("${chthonios.service.iac.scope.attempts:3}") int attempts,
+                     ScopeFences fences, IndexTrust trust) {
         this.transaction = transaction;
         this.store = store;
+        this.fences = fences;
+        this.trust = trust;
         if (attempts < 1) throw new IllegalArgumentException("Expected positive attempt count");
         this.attempts = attempts;
     }
@@ -71,6 +76,7 @@ final class ScopeCoordinator {
                     if (!status.isNewTransaction()) throw new IllegalTransactionStateException("Expected new transaction");
                     operation.begin(status);
                     TransactionSynchronizationManager.registerSynchronization(operation);
+                    fences.requireProducerVersion(trust.fingerprint());
                     if (request.preview()) operation.rollback();
                     try {
                         T value = work.call();

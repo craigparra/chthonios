@@ -8,6 +8,8 @@ import org.springframework.jdbc.support.JdbcTransactionManager;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import static org.chthonios.core.conf.Components.JDBC_TEMPLATE_IAC;
 
 @Component
@@ -21,12 +23,24 @@ final class ScopeFences {
         mandatory.setPropagationBehavior(TransactionDefinition.PROPAGATION_MANDATORY);
     }
 
+    private record Held(ScopeFences owner) implements TransactionSynchronization {}
+
+    void requireProducerVersion(String version) {
+        acquire(java.util.List.of());
+        String installed = jdbc.queryForObject("select producer_version from scope_runtime where singleton=1", String.class);
+        if (!version.equals(installed)) throw new IllegalStateException("Incompatible scope producer configuration");
+    }
+
     void acquire(Collection<String> keys) {
         var ordered = new TreeSet<>(keys);
         mandatory.executeWithoutResult(status -> {
             // Always write the seeded range first. This orders even absent buckets
             // and forces an old snapshot waiting on another writer to abort.
-            if (!advance("configuration")) throw new IllegalStateException("Missing configuration fence");
+            var held = new Held(this);
+            if (!TransactionSynchronizationManager.getSynchronizations().contains(held)) {
+                if (!advance("configuration")) throw new IllegalStateException("Missing configuration fence");
+                TransactionSynchronizationManager.registerSynchronization(held);
+            }
             ordered.remove("configuration");
             for (String key : ordered) {
                 if (!advance(key)) jdbc.update("insert into scope_fence(fence_key,epoch) values (?,1)", key);

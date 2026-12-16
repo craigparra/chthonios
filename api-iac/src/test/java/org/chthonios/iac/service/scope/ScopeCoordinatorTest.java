@@ -27,9 +27,11 @@ class ScopeCoordinatorTest {
 
     ScopeDatabase setup(String engine) {
         db = new ScopeDatabase(engine, false);
-        coordinator = new ScopeCoordinator(new ScopeConfiguration().scopeTransaction(db.jdbc.getDataSource()),
-                new ScopeStore(db.jdbc), 3);
         fences = new ScopeFences(db.jdbc);
+        var trust = new IndexTrust();
+        db.jdbc.update("update scope_runtime set producer_version=?", trust.fingerprint());
+        coordinator = new ScopeCoordinator(new ScopeConfiguration().scopeTransaction(db.jdbc.getDataSource()),
+                new ScopeStore(db.jdbc), 3, fences, trust);
         db.jdbc.execute("create table attempts (id varchar(100) primary key)");
         return db;
     }
@@ -110,13 +112,24 @@ class ScopeCoordinatorTest {
             var checked = new CountDownLatch(1);
             var observations = new ArrayList<Integer>();
             var keys = List.of("rules/orders", "rules/*");
+            // Observe the reader immediately before the coordinator acquires its first fence.
+            var observed = new org.springframework.jdbc.core.JdbcTemplate(db.jdbc.getDataSource()) {
+                @Override public int update(String sql, Object... args) {
+                    if (sql.startsWith("update scope_fence") && "configuration".equals(args[0])) {
+                        observations.add(committedRows());
+                        checked.countDown();
+                    }
+                    return super.update(sql, args);
+                }
+            };
+            var readerFences = new ScopeFences(observed);
+            var other = new ScopeCoordinator(new ScopeConfiguration().scopeTransaction(db.jdbc.getDataSource()),
+                    new ScopeStore(db.jdbc), 3, readerFences, new IndexTrust());
             Future<Integer> reader = coordinator.run(request, () -> {
                 fences.acquire(keys);
                 insert();
-                var task = threads.submit(() -> coordinator.run(request, () -> {
-                    observations.add(committedRows());
-                    checked.countDown();
-                    fences.acquire(keys.reversed());
+                var task = threads.submit(() -> other.run(request, () -> {
+                    readerFences.acquire(keys.reversed());
                     return committedRows();
                 }));
                 assertTrue(checked.await(5, TimeUnit.SECONDS));
