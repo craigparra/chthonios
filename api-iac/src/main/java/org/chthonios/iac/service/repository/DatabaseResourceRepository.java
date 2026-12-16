@@ -303,6 +303,20 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
     }
 
     @Override
+    public <T extends Resource> List<T> queryAuthorityResources(Class<T> type, int limit) throws Exception {
+        if (limit < 1) throw new IllegalArgumentException("Expected positive authority budget");
+        // Use the unique (api_version, kind, namespace, name) index. This read needs
+        // neither the unrestricted total count nor selector and expansion processing.
+        var rows = jdbcTemplate.queryForList("""
+                select id, api_version, kind_val, namespace_val, name_val, labels, annotations, spec
+                from resources where api_version = ? and kind = ?
+                order by namespace, name limit ?
+                """, resourceRegistry.apiVersionForType(type), type.getSimpleName().toLowerCase(Locale.ROOT), limit + 1L);
+        if (rows.size() > limit) throw new IllegalStateException("Authority snapshot exceeds configured budget");
+        return mapResources(rows).stream().map(type::cast).toList();
+    }
+
+    @Override
     public <T extends Resource> List<T> queryKindredResources(Class<T> clazz) throws Exception {
         // Typed cache loads have a fixed API version, even when a CRD shares the kind.
         var version = resourceRegistry.apiVersionForType(clazz);

@@ -166,6 +166,11 @@ public interface ResourceRepository {
         throw new UnsupportedOperationException("queryKindredResources by class is not supported by this implementation");
     }
 
+    /** Reads a qualified authority kind in key order. Fail closed on overflow without counting all rows. */
+    default <T extends Resource> List<T> queryAuthorityResources(Class<T> type, int limit) throws Exception {
+        throw new UnsupportedOperationException("Bounded authority reads are not supported by this implementation");
+    }
+
     /** Reads every page of one qualified kind. */
     default List<Resource> queryKindredResources(String apiVersion, String kind, ResourceSelectors selectors) throws Exception {
         throw new UnsupportedOperationException("Qualified kind queries are not supported by this implementation");

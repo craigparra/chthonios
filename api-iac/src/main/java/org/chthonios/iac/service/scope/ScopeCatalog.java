@@ -80,6 +80,15 @@ final class ScopeCatalog {
         return find(canonical(key)).orElseThrow(() -> new IllegalArgumentException("Unavailable scope input"));
     }
 
+    /** Authorise every named endpoint before looking up any identity. */
+    private List<Stamp> resolve(List<Address> inputs) throws Exception {
+        var endpoints = inputs.stream().map(ScopeCatalog::canonical).toList();
+        authority.discover(endpoints);
+        var stamps = new ArrayList<Stamp>();
+        for (Address endpoint : endpoints) stamps.add(find(endpoint).orElseThrow(ScopeAuthority::unavailable));
+        return stamps;
+    }
+
     Stamp stamp(UUID instance) { return stamp(authority.address(instance)); }
 
     ScopeDefinition definition(UUID instance) {
@@ -170,7 +179,7 @@ final class ScopeCatalog {
         String approvedBy = coverage.isEmpty() ? null : authority.approval(key);
         var inputs = inputs(definition.operation());
         require(inputs.size() <= limits.getInput(), "Scope input limit");
-        var sources = inputs.stream().map(this::stamp).map(Stamp::instance).toList();
+        var sources = resolve(inputs).stream().map(Stamp::instance).toList();
         require(new HashSet<>(sources).size() == sources.size(), "Duplicate scope input");
 
         var id = existing.map(Stamp::instance).orElseGet(UUID::randomUUID);
@@ -264,8 +273,9 @@ final class ScopeCatalog {
         var key = canonical(intent.source());
         require(binding.namespace().equals(key.namespace()), "Expected source ownership");
         authority.administer(key, "grant");
-        var source = stamp(key);
-        UUID recipient = intent.recipient() == null ? null : stamp(intent.recipient()).instance();
+        var endpoints = resolve(intent.recipient() == null ? List.of(key) : List.of(key, intent.recipient()));
+        var source = endpoints.getFirst();
+        UUID recipient = intent.recipient() == null ? null : endpoints.getLast().instance();
         String namespace = intent.namespace().toLowerCase(Locale.ROOT);
         jdbc.update("""
                 insert into scope_grant(grant_id,upstream,downstream,revision,recipient_namespace,follows,onward,

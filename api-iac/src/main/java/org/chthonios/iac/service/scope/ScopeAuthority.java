@@ -1,6 +1,7 @@
 package org.chthonios.iac.service.scope;
 
 import java.util.*;
+import org.chthonios.core.lang.InvalidCredentialException;
 import org.chthonios.core.lang.ThreadLocalState;
 import org.chthonios.core.lang.UnauthorisedAccessException;
 import org.chthonios.core.model.auth.AuthenticationDetails;
@@ -54,6 +55,20 @@ final class ScopeAuthority {
     Address address(UUID id) {
         return jdbc.queryForObject("select namespace,name from scope_instance where instance=?",
                 (rs, i) -> new Address(ScopeCatalog.SCOPE, rs.getString(1), rs.getString(2)), id);
+    }
+
+    // Discovery of declarations is independent of activity observation and readiness.
+    void discover(List<Address> endpoints) throws Exception {
+        var view = authenticator.authorityView(limits.getWork());
+        try {
+            for (Address endpoint : endpoints) check(view, endpoint, "get");
+        } catch (InvalidCredentialException | UnauthorisedAccessException denied) {
+            throw unavailable();
+        }
+    }
+
+    static UnauthorisedAccessException unavailable() {
+        return new UnauthorisedAccessException("Unavailable scope input");
     }
 
     void administer(Address target, String verb) throws Exception {

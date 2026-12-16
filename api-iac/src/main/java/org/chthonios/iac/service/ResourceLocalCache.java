@@ -154,18 +154,7 @@ public class ResourceLocalCache {
 
     private <T extends Resource> List<T> query(Class<T> type) throws Exception {
         if (authorityLimit == 0) return List.copyOf(resourceRepository.queryKindredResources(type));
-        String version = type == Role.class || type == RoleBinding.class ? "rbac.chthonios.org/v1" : "iac.chthonios.org/v1";
-        var result = new ArrayList<T>();
-        while (result.size() < authorityLimit) {
-            var page = resourceRepository.queryKindredResources(version, type.getSimpleName(), ResourceSelectors.emptySet(),
-                    result.size(), authorityLimit - result.size());
-            var items = page.getSpec().getItems();
-            if (page.getMetadata().getCount() > authorityLimit || items.size() > authorityLimit - result.size()) break;
-            for (var item : items) result.add(type.cast(item));
-            if (!page.getMetadata().isContinue()) return List.copyOf(result);
-            if (items.isEmpty()) break;
-        }
-        throw new IllegalStateException("Authority snapshot exceeds configured budget");
+        return resourceRepository.queryAuthorityResources(type, authorityLimit);
     }
 
     private <T extends Resource> Map<String, T> byName(Class<T> type) throws Exception {

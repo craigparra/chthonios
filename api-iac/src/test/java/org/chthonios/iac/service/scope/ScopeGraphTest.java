@@ -17,8 +17,10 @@ import tools.jackson.databind.ObjectMapper;
 import tools.jackson.dataformat.yaml.YAMLMapper;
 import static org.chthonios.core.bus.Headers.IAM_AUTH_DETAILS;
 import static org.chthonios.iac.service.scope.ScopeDefinition.*;
+import org.chthonios.iac.service.repository.DatabaseResourceRepository;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.util.ReflectionTestUtils;
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.Mockito.*;
 
 class ScopeGraphTest {
     static List<String> engines() { return ScopeDatabase.engines(); }
@@ -29,7 +31,9 @@ class ScopeGraphTest {
     final Address c = new Address(SCOPE, "three", "c");
     final Address local = new Address(SCOPE, "two", "local");
     final ScopeLimits limits = new ScopeLimits();
-    final Map<String, List<Resource>> resources = new HashMap<>();
+    static final String RBAC = "rbac.chthonios.org/v1";
+    record Read(String sql, List<Object> args, int rows) {}
+    final List<Read> reads = new CopyOnWriteArrayList<>();
     final ObjectMapper mapper = new ObjectMapper();
     ScopeDatabase db;
     ScopeCoordinator coordinator;
@@ -37,20 +41,21 @@ class ScopeGraphTest {
     ScopeCatalog catalog;
     ScopeAuthority authority;
     ResourceAuthenticator authenticator;
+    ResourceRepository repository;
 
     ScopeDatabase setup(String engine) throws Exception {
         db = new ScopeDatabase(engine, false);
-        var repo = mock(ResourceRepository.class);
-        when(repo.queryKindredResources(anyString(),anyString(),any(),eq(0),anyInt())).thenAnswer(call -> {
-            String kind = call.getArgument(1);
-            String api = kind.startsWith("Role") ? "rbac.chthonios.org/v1" : SCOPE.apiVersion();
-            assertEquals(api, (String) call.getArgument(0));
-            var items = resources.getOrDefault(kind, List.of());
-            return new ResourceList(new ResultListMetadata(items.size(), 0, items.size()), new ResourceListSpec(items));
-        });
-        var registry = mock(ResourceRegistry.class);
-        when(registry.getCanonicalKind(anyString())).thenAnswer(call -> call.getArgument(0));
-        authenticator = new ResourceAuthenticator(registry, new ResourceLocalCache(repo), null, mapper, null);
+        var registry = new ResourceRegistry(mapper, Map.of(RBAC, "model.rbac", SCOPE.apiVersion(), "model.core"));
+        repository = new DatabaseResourceRepository(mapper, registry, null, null, 128) {};
+        var jdbc = new JdbcTemplate(db.jdbc.getDataSource()) {
+            @Override public List<Map<String,Object>> queryForList(String sql, Object... args) {
+                var rows = super.queryForList(sql, args);
+                reads.add(new Read(sql.toLowerCase(Locale.ROOT), List.of(args), rows.size()));
+                return rows;
+            }
+        };
+        ReflectionTestUtils.setField(repository, "jdbcTemplate", jdbc);
+        authenticator = new ResourceAuthenticator(registry, new ResourceLocalCache(repository), null, mapper, null);
         var store = new ScopeStore(db.jdbc);
         coordinator = new ScopeCoordinator(new ScopeConfiguration().scopeTransaction(db.jdbc.getDataSource()), store, 4);
         graph = new ScopeGraph(db.jdbc, limits);
@@ -206,19 +211,31 @@ class ScopeGraphTest {
         ThreadLocalState.headers.get().put(IAM_AUTH_DETAILS, mapper.writeValueAsString(details));
     }
 
-    void protect(String namespace) {
+    void insert(String api, String kind, String ns, String name, Object spec, Object annotations) {
+        db.jdbc.update("""
+                insert into resources(id,api_version,kind,kind_val,namespace,namespace_val,name,name_val,spec,annotations)
+                values(?,?,?,?,?,?,?,?,?,?)
+                """, UUID.randomUUID().toString(), api, kind.toLowerCase(Locale.ROOT), kind, ns, ns, name, name,
+                spec == null ? null : mapper.writeValueAsBytes(spec),
+                annotations == null ? null : mapper.writeValueAsBytes(annotations));
+    }
+
+    void protect(String namespace) { protect(namespace, "'*'"); }
+
+    void protect(String namespace, String verbs) {
+        db.jdbc.update("delete from resources where api_version=?", RBAC);
         var yaml = new YAMLMapper();
-        resources.put("Role", List.of(yaml.readValue("""
+        insert(RBAC, "Role", namespace, "root", yaml.readValue("""
                 metadata: {name: root, namespace: %s}
                 spec:
-                  rules: [{apiGroups: ['*'], resources: ['*'], verbs: ['*']}]
-                """.formatted(namespace), Role.class)));
-        resources.put("RoleBinding", List.of(yaml.readValue("""
+                  rules: [{apiGroups: ['*'], resources: ['*'], verbs: [%s]}]
+                """.formatted(namespace, verbs), Role.class).getSpec(), null);
+        insert(RBAC, "RoleBinding", namespace, "root", yaml.readValue("""
                 metadata: {name: root, namespace: %s}
                 spec:
                   subjects: [{kind: User, name: admin, apiGroup: rbac.chthonios.org}]
                   roleRef: {kind: Role, name: root, apiGroup: rbac.chthonios.org}
-                """.formatted(namespace), RoleBinding.class)));
+                """.formatted(namespace), RoleBinding.class).getSpec(), null);
     }
 
     @ParameterizedTest @MethodSource("engines")
@@ -240,11 +257,8 @@ class ScopeGraphTest {
             assertEquals(epoch, authority.epoch());
             run(() -> { catalog.apply(change); return null; });
             assertNotEquals(epoch, authority.epoch());
-            resources.put("Namespace", List.of(new YAMLMapper().readValue("""
-                    metadata:
-                      name: one
-                      annotations: {iac.chthonios.org/parent-resource: iac.chthonios.org/v1/default/Namespace/parent}
-                    """, Namespace.class)));
+            insert(SCOPE.apiVersion(), "Namespace", "", "one", null,
+                    Map.of("iac.chthonios.org/parent-resource", "iac.chthonios.org/v1/default/Namespace/parent"));
             protect("parent");
             assertThrows(UnauthorisedAccessException.class, () -> run(() -> { authority.require(b,"condition"); return null; }));
             assertThrows(UnauthorisedAccessException.class, () -> grant(new ScopeGrant(a,b)));
@@ -323,6 +337,52 @@ class ScopeGraphTest {
             assertEquals(dependency, catalog.definition(define(b, dependency).instance()));
             var ambiguous = new ScopeDefinition(new Union(List.of(alias, a)), List.of());
             assertThrows(IllegalArgumentException.class, () -> define(c, ambiguous));
+        }
+    }
+
+    @ParameterizedTest @MethodSource("engines")
+    void admissionHidesEndpoints(String engine) throws Exception {
+        try (var ignored = setup(engine)) {
+            define(a, select("one"));
+            define(c, select("three"));
+            signIn("reader");
+            protect("one", "get");
+            var absent = new Address(SCOPE, "elsewhere", "absent");
+            var hiddenSource = assertThrows(UnauthorisedAccessException.class, () -> define(b, ref(b,a)));
+            var absentSource = assertThrows(UnauthorisedAccessException.class, () -> define(b, ref(b,absent)));
+            assertEquals(hiddenSource.getMessage(), absentSource.getMessage());
+            var hiddenRecipient = assertThrows(UnauthorisedAccessException.class, () -> grant(new ScopeGrant(c,a)));
+            var absentRecipient = assertThrows(UnauthorisedAccessException.class, () -> grant(new ScopeGrant(c,absent)));
+            assertEquals(hiddenRecipient.getMessage(), absentRecipient.getMessage());
+            assertEquals(0, db.jdbc.queryForObject("select count(*) from scope_grant", Integer.class));
+            assertEquals(2, db.jdbc.queryForObject("select count(*) from scope_instance", Integer.class));
+            protect("one", "observe");
+            define(b, ref(b,a));
+            assertFalse(usable(b));
+            grant(new ScopeGrant(a,b));
+            assertTrue(usable(b));
+            assertThrows(UnauthorisedAccessException.class, () -> run(() -> { authority.require(b,"observe"); return null; }));
+        }
+    }
+
+    @ParameterizedTest @MethodSource("engines")
+    void authorityOverflowStopsBeforeCounting(String engine) throws Exception {
+        try (var ignored = setup(engine)) {
+            insert("other.org/v1", "RoleBinding", "", "foreign", null, null);
+            for (int i = 6; i > 0; i--) insert(RBAC, "RoleBinding", "", "binding" + i, null, null);
+            var view = authenticator.authorityView(2);
+            assertThrows(IllegalStateException.class, () -> view.authenticateResource(
+                    SCOPE.apiVersion(), SCOPE.kind(), "one", "a", "get"));
+            assertFalse(reads.stream().anyMatch(read -> read.sql().contains("count(")));
+            var matches = reads.stream().filter(read -> read.args().contains("rolebinding")).toList();
+            assertEquals(1, matches.size());
+            var read = matches.getFirst();
+            assertEquals(List.of(RBAC, "rolebinding", 3L), read.args());
+            assertEquals(3, read.rows());
+            assertTrue(read.sql().contains("order by namespace, name"));
+            var atLimit = repository.queryAuthorityResources(RoleBinding.class, 6);
+            assertEquals(List.of("binding1", "binding2", "binding3", "binding4", "binding5", "binding6"),
+                    atLimit.stream().map(binding -> binding.getMetadata().getName()).toList());
         }
     }
 }
