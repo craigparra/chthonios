@@ -1,7 +1,10 @@
 package org.chthonios.iac;
 
 
+import org.chthonios.iac.sdk.ResourceKnativeEvent;
+import org.chthonios.iac.service.publication.ExplicitPublisher;
 import org.chthonios.iac.service.publication.PublicationDirectory;
+import org.chthonios.iac.service.publication.PublicationSettings;
 import org.chthonios.knative.conf.KnativeProperties;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
@@ -37,6 +40,12 @@ import static org.chthonios.core.conf.Components.*;
         PACKAGE_LDAP_SDK
 })
 public class Application  {
+
+    // SDK-only consumers such as the CLI have no local publisher or IAC authority.
+    @Bean(ResourceKnativeEvent.BEAN_NAME)
+    ResourceKnativeEvent resourceKnativeEvent(PublicationSettings settings, ExplicitPublisher publisher) {
+        return new ResourceKnativeEvent(settings, publisher);
+    }
 
     @Bean
     PublicationDirectory.Connections publicationConnections(KnativeProperties properties) {

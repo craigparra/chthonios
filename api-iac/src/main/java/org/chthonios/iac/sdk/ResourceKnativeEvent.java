@@ -5,10 +5,8 @@ import org.chthonios.iac.model.core.DestinationRef;
 import org.chthonios.iac.model.core.ResourceEventContext;
 import org.chthonios.iac.service.publication.ExplicitPublisher;
 import org.chthonios.iac.service.publication.PublicationSettings;
-import org.springframework.stereotype.Component;
 
 /** Rule and Route adapter. The caller's context supplies only the resource, never authority or headers. */
-@Component(ResourceKnativeEvent.BEAN_NAME)
 public class ResourceKnativeEvent {
     public static final String BEAN_NAME = "knative";
 

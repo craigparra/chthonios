@@ -100,7 +100,7 @@ class KnativeHooksTest {
         beans.registerSingleton("results", results);
         beans.registerSingleton("publicationSettings", settings);
         beans.registerSingleton("explicitPublisher", publisher);
-        app.register(ResourceKnativeEvent.class);
+        app.registerBean(ResourceKnativeEvent.BEAN_NAME, ResourceKnativeEvent.class);
         app.refresh();
         camel = new SpringCamelContext(app);
         camel.start();
