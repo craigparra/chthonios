@@ -5,6 +5,7 @@ import tools.jackson.databind.ObjectMapper;
 import org.chthonios.iac.bus.ResourceFieldSelectorRoutes;
 import org.chthonios.iac.model.core.*;
 import org.chthonios.iac.service.ResourceRepository;
+import org.chthonios.iac.service.scope.EffectContract;
 import org.apache.commons.lang3.ObjectUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
@@ -260,6 +261,9 @@ public abstract class AbstractResourceRepository implements ResourceRepository {
      * @throws Exception if field selector evaluation fails
      */
     public ResourceList matchSelectors(List<Resource> resources, ResourceSelectors selectors, int limit, int offset, int count) throws Exception {
+        if (selectors != null && ObjectUtils.isNotEmpty(selectors.getFieldSelectors())
+                && this instanceof DatabaseResourceRepository database)
+            EffectContract.rejectUnsafe(database.writer());
         if (selectors == null || (ObjectUtils.isEmpty(selectors.getLabelSelectors()) && ObjectUtils.isEmpty(selectors.getFieldSelectors())))
             return toResourceList(resources, limit, offset, count);
 

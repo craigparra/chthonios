@@ -47,12 +47,14 @@ final class ScopeCoordinator {
     }
 
     ScopeOperation active() {
-        if (TransactionSynchronizationManager.isSynchronizationActive()) {
-            for (var sync : TransactionSynchronizationManager.getSynchronizations()) {
-                if (sync instanceof ScopeOperation op && op.belongsTo(this)) return op;
-            }
-        }
-        return null;
+        var operation = ScopeOperation.active();
+        return operation != null && operation.belongsTo(this) ? operation : null;
+    }
+
+    void authorizePublication(ScopeOperation operation, Address destination) throws Exception {
+        var root = operation.request();
+        var action = new Request(root.operationId(), "publish", destination, java.util.Optional.empty(), root.preview());
+        if (operation.includeInternal(action)) participation.conditional.preflight(operation, action);
     }
 
     <T> T run(Request request, Callable<T> work) throws Exception {
@@ -83,8 +85,9 @@ final class ScopeCoordinator {
         var headers = ThreadLocalState.headers.get();
         var caller = new HashMap<>(headers);
         List<Request> bindings = List.of();
+        var deliveryKeys = new java.util.ArrayList<String>();
         for (int attempt = 1; ; attempt++) {
-            var operation = new ScopeOperation(this, store, request, bindings);
+            var operation = new ScopeOperation(this, store, request, bindings, deliveryKeys);
             T result;
             ThreadLocalState.headers.set(new HashMap<>(caller));
             try {
@@ -106,6 +109,7 @@ final class ScopeCoordinator {
                             try {
                                 participation.conditional.check(operation);
                                 operation.applyConfiguration();
+                                operation.persistIntents();
                             } finally {
                                 ThreadLocalState.headers.set(reply);
                             }

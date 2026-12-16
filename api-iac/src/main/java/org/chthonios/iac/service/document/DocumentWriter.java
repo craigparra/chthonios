@@ -6,6 +6,8 @@ import org.chthonios.iac.model.core.DocumentSpec;
 import org.chthonios.iac.model.core.Namespace;
 import org.chthonios.iac.model.core.ResourceMetadata;
 import org.chthonios.iac.service.ResourceRepository;
+import org.chthonios.iac.service.repository.DatabaseResourceRepository;
+import org.chthonios.iac.service.scope.EffectContract;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.DisposableBean;
@@ -101,6 +103,9 @@ public class DocumentWriter implements DisposableBean {
      *                   is then unchanged, unless the save took effect before it failed
      */
     public Object write(MultipartFile file, String namespace, String contentType, String encoding, Save save) throws Exception {
+        // Multipart content would be written before the resource reaches its controller.
+        if (resourceRepository instanceof DatabaseResourceRepository database)
+            EffectContract.rejectUnsafe(database.writer());
         var previous = stored(new ResourceMetadata(DocumentStore.nameOf(file.getOriginalFilename()), namespace));
         var document = documentStore.put(file, namespace, contentType, encoding);
         Object result;

@@ -1,6 +1,8 @@
 package org.chthonios.iac.service;
 
 import org.chthonios.iac.service.controller.*;
+import org.chthonios.iac.service.scope.EffectContract;
+import org.chthonios.iac.service.scope.RepositoryParticipation;
 import org.chthonios.iac.service.publication.ExplicitPublisher;
 import org.chthonios.iac.service.publication.PublicationRules;
 import org.chthonios.iac.service.publication.ResourcePublications;
@@ -43,6 +45,13 @@ import static org.chthonios.core.conf.Components.*;
  */
 @Configuration
 public class ResourceControllerFactory implements ApplicationContextAware {
+
+    /** Admit the actual chain returned by Spring or by the dynamic CRD factory. */
+    static ResourceController checked(ResourceController controller, RepositoryParticipation writer,
+                                      String api, String kind, String verb, boolean execute) throws BadRequestException {
+        new EffectContract(controller, execute).require(writer, api, kind, verb);
+        return controller;
+    }
 
     private final ResourceAuthenticator resourceAuthenticator;
     private final ResourceIndexRoutes resourceIndexRoutes;

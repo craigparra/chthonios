@@ -1,0 +1,2 @@
+ALTER TABLE scope_intent ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE scope_intent ADD COLUMN lease_id UUID;

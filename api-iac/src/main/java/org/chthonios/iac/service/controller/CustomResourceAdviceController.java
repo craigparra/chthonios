@@ -16,6 +16,8 @@ import org.chthonios.iac.model.core.*;
 import org.chthonios.iac.service.ResourceLocalCache;
 import org.chthonios.iac.service.ResourceRegistry;
 import org.chthonios.iac.service.publication.ExplicitPublisher;
+import org.chthonios.iac.service.repository.DatabaseResourceRepository;
+import org.chthonios.iac.service.scope.EffectContract;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationContext;
@@ -148,6 +150,10 @@ public class CustomResourceAdviceController extends DelegatingController {
         if (ObjectUtils.isNotEmpty(adviceList)) {
             for ( CustomResourceAdvice cra : adviceList) {
                 if (cra.getAdvice().toString().equalsIgnoreCase(advice) && cra.getVerbs().stream().anyMatch(verb::equalsIgnoreCase)) {
+                    // Check the actual matching advice, including reads nested inside a write.
+                    // No URI, ruleset, route or expression is trusted by default.
+                    EffectContract.rejectUnsafe(resourceRegistry.getResourceRepository() instanceof DatabaseResourceRepository db
+                            ? db.writer() : null);
                     try (var scope = ExplicitPublisher.local(verb).activate()) {
                         for (CustomResourceAction action : cra.getActions()) {
                             if (StringUtils.isNotEmpty(action.getUri())){

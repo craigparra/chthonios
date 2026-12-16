@@ -4,6 +4,7 @@ import org.chthonios.iac.model.core.Resource;
 import org.chthonios.iac.service.ResourceRepository;
 import org.chthonios.iac.service.repository.DatabaseResourceRepository;
 import java.util.concurrent.Callable;
+import org.chthonios.iac.service.scope.EffectContract;
 
 /**
  * Decorator controller that persists resources to the repository before delegating to the inner controller.
@@ -39,9 +40,14 @@ public class StoreAndForwardController extends DelegatingController {
                 ? database.attemptInput(resource) : resource;
     }
 
-    private <T> T write(String verb, String namespace, String name, Callable<T> work) throws Exception {
+    private <T> T write(String verb, String namespace, String name, boolean execute, Callable<T> work) throws Exception {
         if (resourceRepository instanceof DatabaseResourceRepository database) {
-            return database.writer().internal(verb, getApiVersion(), getKind(), namespace, name, work);
+            var writer = database.writer();
+            return writer.internal(verb, getApiVersion(), getKind(), namespace, name, () -> {
+                // Direct callers may enter here without going through ResourceService.
+                new EffectContract(this,execute).require(writer,getApiVersion(),getKind(),verb);
+                return work.call();
+            });
         }
         return work.call();
     }
@@ -49,12 +55,12 @@ public class StoreAndForwardController extends DelegatingController {
     @Override
     public Resource createResource(Resource resource) throws Exception {
         var metadata = resource.getMetadata();
-        return write("create", metadata.getNamespace(), metadata.getName(), () -> super.createResource(attemptInput(resource)));
+        return write("create", metadata.getNamespace(), metadata.getName(), false, () -> super.createResource(attemptInput(resource)));
     }
 
     @Override
     public Object execute(String namespace, String name, String verb, Object context) throws Exception {
-        return write(verb, namespace, name, () -> super.execute(namespace, name, verb, context));
+        return write(verb, namespace, name, true, () -> super.execute(namespace, name, verb, context));
     }
 
     protected Resource beforeCreate(Resource resource) throws Exception {
@@ -72,7 +78,7 @@ public class StoreAndForwardController extends DelegatingController {
     @Override
     public Resource updateResource(Resource resource) throws Exception {
         var metadata = resource.getMetadata();
-        return write("update", metadata.getNamespace(), metadata.getName(), () -> {
+        return write("update", metadata.getNamespace(), metadata.getName(), false, () -> {
             var stored = resourceRepository.storeUpdate(beforeUpdate(attemptInput(resource)));
             if (!stored.changed()) return stored.resource();
             return afterUpdate(delegate.updateResource(stored.resource()));
@@ -96,7 +102,7 @@ public class StoreAndForwardController extends DelegatingController {
     }
 
     public Resource deleteResource(String namespace, String name) throws Exception {
-        return write("delete", namespace, name, () -> {
+        return write("delete", namespace, name, false, () -> {
             beforeDelete(namespace, name);
             return afterDelete(delegate.deleteResource(namespace, name), namespace, name);
         });

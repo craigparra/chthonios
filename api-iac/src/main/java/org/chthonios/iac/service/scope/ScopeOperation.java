@@ -3,12 +3,45 @@ package org.chthonios.iac.service.scope;
 import java.util.*;
 import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /** One attempt. Spring suspends its synchronizations when suspending a transaction. */
 final class ScopeOperation implements TransactionSynchronization {
     private final ScopeCoordinator owner;
     private final ScopeStore store;
     private final List<Request> bindings;
+    private final List<String> deliveryKeys;
+    private final List<ScopeIntent> intents = new ArrayList<>();
+    private IntentStore outbox;
+
+    static ScopeOperation active() {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            for (var sync : TransactionSynchronizationManager.getSynchronizations())
+                if (sync instanceof ScopeOperation operation && operation.status != null) return operation;
+        }
+        return null;
+    }
+
+    void authorizePublication(Address address) throws Exception {
+        owner.authorizePublication(this, address);
+    }
+
+    int intentCount() { return intents.size(); }
+    String deliveryKey() {
+        if (intents.size() == deliveryKeys.size()) deliveryKeys.add(UUID.randomUUID().toString());
+        return deliveryKeys.get(intents.size());
+    }
+
+    void stageIntent(IntentStore store, ScopeIntent intent) {
+        if (outbox != null && outbox != store) throw new IllegalStateException("Conflicting intent store");
+        outbox = store;
+        intents.add(intent);
+    }
+
+    void persistIntents() {
+        if (outbox != null) outbox.persist(this,intents);
+    }
+
     private final List<Request> requests = new ArrayList<>();
     private final List<Change> history = new ArrayList<>();
     private final List<Runnable> policyEdits = new ArrayList<>();
@@ -45,7 +78,8 @@ final class ScopeOperation implements TransactionSynchronization {
     void grantEdit() { grantEdit = true; }
     boolean editsGrant() { return grantEdit; }
 
-    ScopeOperation(ScopeCoordinator owner, ScopeStore store, Request request, List<Request> bindings) {
+    ScopeOperation(ScopeCoordinator owner, ScopeStore store, Request request, List<Request> bindings, List<String> deliveryKeys) {
+        this.deliveryKeys = deliveryKeys;
         this.owner = owner;
         this.store = store;
         this.bindings = bindings;
@@ -72,7 +106,7 @@ final class ScopeOperation implements TransactionSynchronization {
     void requireReplayComplete() {
         // A verified competing commit intentionally skips the entire callback.
         if (condition != null && condition.replay()) return;
-        if (requests.size() < bindings.size()) throw new IllegalStateException("Missing IAC request during retry");
+        if (requests.size() < bindings.size() || intents.size() < deliveryKeys.size()) throw new IllegalStateException("Missing IAC request during retry");
     }
 
     int requestCount() { return requests.size(); }

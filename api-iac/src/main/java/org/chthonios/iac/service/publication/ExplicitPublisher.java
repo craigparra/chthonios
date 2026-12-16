@@ -5,6 +5,7 @@ import org.chthonios.core.lang.BadRequestException;
 import org.chthonios.core.lang.ThreadLocalState;
 import org.chthonios.core.lang.ServiceUnavailableException;
 import org.chthonios.iac.service.scope.RepositoryParticipation;
+import org.chthonios.iac.service.scope.IntentStore;
 import org.chthonios.core.lang.UnauthorisedAccessException;
 import org.chthonios.iac.model.core.DestinationRef;
 import org.chthonios.iac.model.core.Namespace;
@@ -143,6 +144,10 @@ public class ExplicitPublisher {
         var id = UUID.randomUUID().toString();
         var correlation = ready.correlation() == null ? UUID.randomUUID().toString() : ready.correlation();
         var event = new Publication(source, id, type, correlation, ready.extensions(), ready.data());
+        if (ready.intent() != null) {
+            var staged = ready.intent().stage(event);
+            return new PublicationReceipt(staged.id(), correlation);
+        }
         // Keep validation and the immutable payload bound to this attempt.
         // Delivery precedes its notification and the return of the receipt.
         if (!RepositoryParticipation.deferIfCoordinated(() -> {
@@ -160,7 +165,7 @@ public class ExplicitPublisher {
         prepare(target, source, type, verb, cause, data);
     }
 
-    private record Prepared(String connection, String correlation, Map<String, String> extensions, JsonNode data) {}
+    private record Prepared(String connection, IntentStore.Prepared intent, String correlation, Map<String, String> extensions, JsonNode data) {}
 
     private Prepared prepare(DestinationRef target, String source, String type, String verb,
                              String cause, Object data) throws Exception {
@@ -185,7 +190,8 @@ public class ExplicitPublisher {
         if (cause != null && (execution == null || !cause.equals(execution.cause) || !execution.verb.equals(verb))) {
             throw new BadRequestException("Unverified publication cause");
         }
-        if (type == null || type.isBlank() || publications.reserved(type, beans, jdbc)) {
+        var store = IntentStore.protectedOperation() ? beans.getBean(IntentStore.class) : null;
+        if (type == null || type.isBlank() || publications.reserved(type, beans, jdbc, store == null ? 0 : store.workLimit())) {
             throw new BadRequestException("Missing or reserved publication type");
         }
         if (data == null) throw new BadRequestException("Missing publication data");
@@ -203,6 +209,8 @@ public class ExplicitPublisher {
         } catch (IllegalArgumentException invalid) {
             throw new BadRequestException("Invalid publication metadata or content");
         }
-        return new Prepared(directory.resolve(target), correlation, extensions, payload);
+        String connection = directory.resolve(target);
+        var intent = store == null ? null : store.prepare(target, connection);
+        return new Prepared(connection, intent, correlation, extensions, payload);
     }
 }

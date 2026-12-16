@@ -59,15 +59,17 @@ public class ResourcePublications {
     // Built-in controllers do not all have ApiGroup entries. Legacy unqualified controllers
     // have no native wire type. Read all dynamic registrations in one statement to avoid
     // stale caches and missing rows when another transaction deletes an earlier page.
-    boolean reserved(String type, ListableBeanFactory beans, JdbcTemplate jdbc) {
+    boolean reserved(String type, ListableBeanFactory beans, JdbcTemplate jdbc, int limit) {
         for (var controller : beans.getBeansOfType(ResourceController.class).values()) {
             var api = controller.getApiVersion();
             if (api.contains("/") && type.equals(nativeType(api, controller.getKind()))) return true;
         }
-        var rows = jdbc.queryForList("""
+        String sql = """
                 select kind, name_val, spec from resources
                 where api_version = 'iac.chthonios.org/v1' and kind in ('apigroup', 'customresourcedefinition')
-                """);
+                """;
+        var rows = limit == 0 ? jdbc.queryForList(sql) : jdbc.queryForList(sql + " limit ?", limit + 1L);
+        if (limit != 0 && rows.size() > limit) throw new IllegalStateException("Publication registration limit");
         for (var row : rows) {
             var spec = (byte[]) row.get("spec");
             if ("customresourcedefinition".equals(row.get("kind"))) {

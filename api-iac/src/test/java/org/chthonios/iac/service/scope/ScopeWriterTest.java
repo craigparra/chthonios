@@ -32,6 +32,10 @@ class ScopeWriterTest {
     ConditionalCommit commits;
 
     ScopeDatabase setup(String engine) throws Exception {
+        return setup(engine, true);
+    }
+
+    private ScopeDatabase setup(String engine, boolean configured) throws Exception {
         var db = f.setup(engine);
         repository = (DatabaseResourceRepository) f.repository;
         var registry = (ResourceRegistry) ReflectionTestUtils.getField(repository, "resourceRegistry");
@@ -47,25 +51,30 @@ class ScopeWriterTest {
         context.registerBean(RepositoryParticipation.class, () -> writer);
         context.registerBean(API + "/namespace/controller", ResourceController.class,
                 () -> new StoreAndForwardController(new NoopController(API, "Namespace"), repository));
-        context.registerBean(API + "/resource/controller", ResourceController.class,
-                () -> new StoreAndForwardController(new NoopController(API, KIND) {
-                    public Resource createResource(Resource resource) throws Exception {
-                        if ("fail".equals(resource.getMetadata().getName())) {
-                            cache.getNamespaceParents("one");
-                            throw new Exception("abort batch");
-                        }
-                        return resource;
-                    }
-                    public Object execute(String ns, String name, String verb, Object input) throws Exception {
-                        return repository.storeResource(item("indirect"));
-                    }
-                }, repository) {
-                    @Override public Resource patchResource(String ns, String name, Object spec) throws Exception {
-                        var resource = repository.queryResource(API, KIND, ns, name);
-                        resource.setSpec(spec);
-                        return repository.storeResource(resource, false);
-                    }
-                });
+        @EffectContract.Contained
+        class NestedWriter extends NoopController {
+            NestedWriter() { super(API, KIND); }
+            public Resource createResource(Resource resource) throws Exception {
+                if ("fail".equals(resource.getMetadata().getName())) {
+                    cache.getNamespaceParents("one");
+                    throw new Exception("abort batch");
+                }
+                return resource;
+            }
+            public Object execute(String ns, String name, String verb, Object input) throws Exception {
+                return repository.storeResource(item("indirect"));
+            }
+        }
+        @EffectContract.Contained
+        class PatchingStore extends StoreAndForwardController {
+            PatchingStore() { super(new NestedWriter(), repository); }
+            @Override public Resource patchResource(String ns, String name, Object spec) throws Exception {
+                var resource = repository.queryResource(API, KIND, ns, name);
+                resource.setSpec(spec);
+                return repository.storeResource(resource, false);
+            }
+        }
+        context.registerBean(API + "/resource/controller", ResourceController.class, PatchingStore::new);
         var transactions = new ResourceServiceTransactions(registry, repository, f.mapper, events, null, f.authenticator, null);
         service = new ResourceService(registry, repository, f.mapper, events, null, f.authenticator, null, transactions);
         context.registerBean("resourceService", ResourceService.class, () -> service);
@@ -77,7 +86,7 @@ class ScopeWriterTest {
             ReflectionTestUtils.setField(target, "maxRetries", 2);
         }
         var rule = new Rule(new TypeKey(API, KIND), List.of("one"), List.of());
-        f.activate(f.define(f.a, new ScopeDefinition(new Select(List.of(rule)), List.of())));
+        if (configured) f.activate(f.define(f.a, new ScopeDefinition(new Select(List.of(rule)), List.of())));
         return db;
     }
 
@@ -299,7 +308,7 @@ class ScopeWriterTest {
 
     @ParameterizedTest @MethodSource("engines")
     void explicitDeliveryFollowsCommit(String engine) throws Exception {
-        try (var db = setup(engine)) {
+        try (var db = setup(engine,false)) {
             var directory = mock(PublicationDirectory.class);
             var transport = mock(org.chthonios.knative.sdk.Knative.class);
             var publications = new ResourcePublications(f.mapper, "urn:test:iac");
