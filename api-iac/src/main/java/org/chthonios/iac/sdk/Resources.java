@@ -7,6 +7,8 @@ import org.chthonios.iac.model.core.CreateResourcesRequest;
 import org.chthonios.iac.model.core.ResourceSelectors;
 import org.chthonios.iac.model.core.ResultList;
 import org.chthonios.iac.service.publication.PublishRequest;
+import org.chthonios.iac.service.scope.ScopeTransport;
+import org.chthonios.core.lang.BadRequestException;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -54,6 +56,55 @@ public class Resources extends AbstractClient {
     @Value(DATABASE_QUERY_LIMIT_DEFAULT)
     private String queryLimit;
 
+    public static final String IAC_BASIS = ScopeTransport.BASIS;
+    public static final String IAC_OPERATION_ID = ScopeTransport.ID;
+
+    private static boolean preview(Map<String,String> headers, boolean requested) throws BadRequestException {
+        return headers == null || headers.keySet().stream().noneMatch(ScopeTransport::option)
+                ? requested : requested | PublishRequest.preview(headers);
+    }
+
+    private static Map<String,String> requestHeaders(Map<String,String> headers) throws BadRequestException {
+        if (headers == null || headers.keySet().stream().noneMatch(ScopeTransport::option)) return headers;
+        ScopeTransport.options(headers);
+        return new HashMap<>(headers);
+    }
+
+    public RemoteExchange<Object> observe(Map<String,String> headers, Object body) throws Exception {
+        return scope(headers, "observe", null, null, body);
+    }
+
+    public RemoteExchange<Object> enumerate(Map<String,String> headers, String namespace, String name, Object body)
+            throws Exception {
+        return scope(headers, "enumerate", namespace, name, body);
+    }
+
+    private RemoteExchange<Object> scope(Map<String,String> headers, String verb, String namespace, String name,
+                                         Object body) throws Exception {
+        var options = ScopeTransport.options(headers);
+        if (!java.util.Set.of(ScopeTransport.BASIS).containsAll(options.keySet()))
+            throw new BadRequestException("InvalidRequest");
+        var input = new RemoteExchange<>(body);
+        input.setHeaders(new HashMap<>(headers));
+        input.setHeader(IAC_API_VERSION, "iac.chthonios.org/v1");
+        input.setHeader(IAC_KIND, "ResourceScope");
+        input.setHeader(IAC_VERB, verb);
+        if (namespace != null) input.setHeader(IAC_NAMESPACE, namespace);
+        if (name != null) input.setHeader(IAC_NAME, name);
+        return request(input, new RemoteExchange<>(), new TypeReference<>(){});
+    }
+
+    /** Supply the existing IAC verb, selectors, operation ID and basis. Keep the exact same
+     * wire body and options on replay. Upserts carry a CreateResourcesRequest. */
+    public RemoteExchange<Object> conditional(Map<String,String> headers, Object body) throws Exception {
+        var options = ScopeTransport.options(headers);
+        if (!options.containsKey(ScopeTransport.ID) || !options.containsKey(IAC_VERB)
+                || ScopeTransport.read(options.get(IAC_VERB))) throw new BadRequestException("InvalidRequest");
+        var input = new RemoteExchange<>(body);
+        input.setHeaders(new HashMap<>(headers));
+        return request(input, new RemoteExchange<>(), new TypeReference<>(){});
+    }
+
     public RemoteExchange<ResultList> insertOrUpdate(Object request, boolean dryRun) throws Exception {
         return insertOrUpdate(new HashMap<>(), new CreateResourcesRequest(request), dryRun);
     }
@@ -63,59 +114,61 @@ public class Resources extends AbstractClient {
     }
 
     public RemoteExchange<ResultList> insertOrUpdate(Map<String, String> headers, String apiVersion, String namespace, String kind, String name, String relationship, CreateResourcesRequest request, boolean dryRun) throws Exception {
+        if (headers != null && headers.keySet().stream().anyMatch(ScopeTransport::option))
+            throw new BadRequestException("Use conditional for an operation receipt");
         RemoteExchange<Object> remoteExchange = new RemoteExchange<>(request);
-        remoteExchange.setHeaders(headers);
+        remoteExchange.setHeaders(requestHeaders(headers));
         remoteExchange.setHeader(IAC_API_VERSION, apiVersion);
         remoteExchange.setHeader(IAC_NAMESPACE, namespace);
         remoteExchange.setHeader(IAC_KIND, kind);
         remoteExchange.setHeader(IAC_NAME, name);
         remoteExchange.setHeader(IAC_RELATIONSHIP, relationship);
         remoteExchange.setHeader(IAC_VERB, VERB_INSERT_OR_UPDATE);
-        remoteExchange.setHeader(IAC_DRY_RUN, String.valueOf(dryRun));
+        remoteExchange.setHeader(IAC_DRY_RUN, String.valueOf(preview(headers,dryRun)));
         return request(remoteExchange, new RemoteExchange<>(), new TypeReference<>(){});
     }
 
     public RemoteExchange<Object> annotate(Map<String, String> headers, String apiVersion, String namespace, String kind, String name, String key, CreateResourcesRequest request, boolean dryRun) throws Exception {
         RemoteExchange<Object> remoteExchange = new RemoteExchange<>(request);
-        remoteExchange.setHeaders(headers);
+        remoteExchange.setHeaders(requestHeaders(headers));
         remoteExchange.setHeader(IAC_VERB, VERB_ANNOTATE);
         remoteExchange.setHeader(IAC_API_VERSION, apiVersion);
         remoteExchange.setHeader(IAC_NAMESPACE, namespace);
         remoteExchange.setHeader(IAC_KIND, kind);
         remoteExchange.setHeader(IAC_NAME, name);
         remoteExchange.setHeader(IAC_ANNOTATION_KEY, key);
-        remoteExchange.setHeader(IAC_DRY_RUN, String.valueOf(dryRun));
+        remoteExchange.setHeader(IAC_DRY_RUN, String.valueOf(preview(headers,dryRun)));
         return request(remoteExchange, new RemoteExchange<>(), new TypeReference<>(){});
     }
 
     public RemoteExchange<Object> label(Map<String, String> headers, String apiVersion, String namespace, String kind, String name, String key, CreateResourcesRequest request, boolean dryRun) throws Exception {
         RemoteExchange<Object> remoteExchange = new RemoteExchange<>(request);
-        remoteExchange.setHeaders(headers);
+        remoteExchange.setHeaders(requestHeaders(headers));
         remoteExchange.setHeader(IAC_VERB, VERB_LABEL);
         remoteExchange.setHeader(IAC_API_VERSION, apiVersion);
         remoteExchange.setHeader(IAC_NAMESPACE, namespace);
         remoteExchange.setHeader(IAC_KIND, kind);
         remoteExchange.setHeader(IAC_NAME, name);
         remoteExchange.setHeader(IAC_LABEL_KEY, key);
-        remoteExchange.setHeader(IAC_DRY_RUN, String.valueOf(dryRun));
+        remoteExchange.setHeader(IAC_DRY_RUN, String.valueOf(preview(headers,dryRun)));
         return request(remoteExchange, new RemoteExchange<>(), new TypeReference<>(){});
     }
 
     public RemoteExchange<Object> transform(Map<String, String> headers, String apiVersion, String namespace, String kind, String name, boolean dryRun, ResourceSelectors selectors) throws Exception {
         RemoteExchange<Object> remoteExchange = new RemoteExchange<>(selectors);
-        remoteExchange.setHeaders(headers);
+        remoteExchange.setHeaders(requestHeaders(headers));
         remoteExchange.setHeader(IAC_VERB, VERB_TRANSFORM);
         remoteExchange.setHeader(IAC_API_VERSION, apiVersion);
         remoteExchange.setHeader(IAC_NAMESPACE, namespace);
         remoteExchange.setHeader(IAC_KIND, kind);
         remoteExchange.setHeader(IAC_NAME, name);
-        remoteExchange.setHeader(IAC_DRY_RUN, String.valueOf(dryRun));
+        remoteExchange.setHeader(IAC_DRY_RUN, String.valueOf(preview(headers,dryRun)));
         return request(remoteExchange, new RemoteExchange<>(), new TypeReference<>(){});
     }
 
     public RemoteExchange<Object> move(Map<String, String> headers, String apiVersion, String namespace, String kind, String name, String toNamespace, String toName) throws Exception {
         RemoteExchange<Object> remoteExchange = new RemoteExchange<>();
-        remoteExchange.setHeaders(headers);
+        remoteExchange.setHeaders(requestHeaders(headers));
         remoteExchange.setHeader(IAC_VERB, VERB_MOVE);
         remoteExchange.setHeader(IAC_API_VERSION, apiVersion);
         remoteExchange.setHeader(IAC_NAMESPACE, namespace);
@@ -128,7 +181,7 @@ public class Resources extends AbstractClient {
 
     public RemoteExchange<Object> get(Map<String, String> headers, String apiVersion, String namespace, String kind, String name, ResourceSelectors selectors) throws Exception {
         RemoteExchange<Object> remoteExchange = new RemoteExchange<>(selectors);
-        remoteExchange.setHeaders(headers);
+        remoteExchange.setHeaders(requestHeaders(headers));
         remoteExchange.setHeader(IAC_VERB, VERB_GET);
         remoteExchange.setHeader(IAC_API_VERSION, apiVersion);
         remoteExchange.setHeader(IAC_NAMESPACE, namespace);
@@ -140,7 +193,7 @@ public class Resources extends AbstractClient {
 
     public RemoteExchange<Object> getResourceParent(Map<String, String> headers, String apiVersion, String namespace, String kind, String name, ResourceSelectors selectors) throws Exception {
         RemoteExchange<Object> remoteExchange = new RemoteExchange<>(selectors);
-        remoteExchange.setHeaders(headers);
+        remoteExchange.setHeaders(requestHeaders(headers));
         remoteExchange.setHeader(IAC_VERB, VERB_GET_PARENT_RESOURCE);
         remoteExchange.setHeader(IAC_API_VERSION, apiVersion);
         remoteExchange.setHeader(IAC_NAMESPACE, namespace);
@@ -151,7 +204,7 @@ public class Resources extends AbstractClient {
 
     public RemoteExchange<Object> listResourceChildren (Map<String, String> headers, String apiVersion, String namespace, String kind, String subkind, String name, ResourceSelectors selectors, String offset, String limit) throws Exception {
         RemoteExchange<Object> remoteExchange = new RemoteExchange<>(selectors);
-        remoteExchange.setHeaders(headers);
+        remoteExchange.setHeaders(requestHeaders(headers));
         remoteExchange.setHeader(IAC_VERB, VERB_LIST_SUBRESOURCES);
         remoteExchange.setHeader(IAC_API_VERSION, apiVersion);
         remoteExchange.setHeader(IAC_NAMESPACE, namespace);
@@ -169,7 +222,7 @@ public class Resources extends AbstractClient {
 
     public RemoteExchange<Object> list(Map<String, String> headers, String apiVersion, String namespace, String kind, ResourceSelectors selectors, String offset, String limit) throws Exception {
         RemoteExchange<Object> remoteExchange = new RemoteExchange<>(selectors);
-        remoteExchange.setHeaders(headers);
+        remoteExchange.setHeaders(requestHeaders(headers));
         remoteExchange.setHeader(IAC_VERB, VERB_LIST);
         remoteExchange.setHeader(IAC_API_VERSION, apiVersion);
         remoteExchange.setHeader(IAC_NAMESPACE, namespace);
@@ -181,7 +234,7 @@ public class Resources extends AbstractClient {
 
     public RemoteExchange<Object> listNamespace(Map<String, String> headers, String namespace, ResourceSelectors selectors, String offset, String limit) throws Exception {
         RemoteExchange<Object> remoteExchange = new RemoteExchange<>(selectors);
-        remoteExchange.setHeaders(headers);
+        remoteExchange.setHeaders(requestHeaders(headers));
         remoteExchange.setHeader(IAC_VERB, VERB_LIST_NAMESPACE);
         remoteExchange.setHeader(IAC_NAMESPACE, namespace);
         remoteExchange.setHeader(CHTHONIOS_QUERY_OFFSET, offset);
@@ -200,7 +253,7 @@ public class Resources extends AbstractClient {
 
     public RemoteExchange<Object> listKindred(Map<String, String> headers, String apiVersion, String kind, ResourceSelectors selectors, String offset, String limit) throws Exception {
         RemoteExchange<Object> remoteExchange = new RemoteExchange<>(selectors);
-        remoteExchange.setHeaders(headers);
+        remoteExchange.setHeaders(requestHeaders(headers));
         remoteExchange.setHeader(IAC_VERB, VERB_LIST_KIND);
         remoteExchange.setHeader(IAC_API_VERSION, apiVersion);
         remoteExchange.setHeader(IAC_KIND, kind);
@@ -220,7 +273,7 @@ public class Resources extends AbstractClient {
 
     public RemoteExchange<Object> listKindredResourcesWithName(Map<String, String> headers, String apiVersion, String kind, String name, ResourceSelectors selectors, String offset, String limit) throws Exception {
         RemoteExchange<Object> remoteExchange = new RemoteExchange<>(selectors);
-        remoteExchange.setHeaders(headers);
+        remoteExchange.setHeaders(requestHeaders(headers));
         remoteExchange.setHeader(IAC_VERB, VERB_LIST_KIND_WITH_NAME);
         remoteExchange.setHeader(IAC_API_VERSION, apiVersion);
         remoteExchange.setHeader(IAC_KIND, kind);
@@ -232,7 +285,7 @@ public class Resources extends AbstractClient {
 
     public RemoteExchange<Object> listResourceLogs(Map<String, String> headers, String apiVersion, String namespace, String kind, String name, ResourceSelectors selectors, String start, String end, String from, String to, String offset, String limit) throws Exception {
         RemoteExchange<Object> remoteExchange = new RemoteExchange<>(selectors);
-        remoteExchange.setHeaders(headers);
+        remoteExchange.setHeaders(requestHeaders(headers));
         remoteExchange.setHeader(IAC_VERB, VERB_LIST_RESOURCE_LOGS);
         remoteExchange.setHeader(IAC_API_VERSION, apiVersion);
         remoteExchange.setHeader(IAC_NAMESPACE, namespace);
@@ -249,7 +302,7 @@ public class Resources extends AbstractClient {
 
     public RemoteExchange<Object> delete(Map<String, String> headers, String apiVersion, String namespace, String kind, String name, ResourceSelectors selectors) throws Exception {
         RemoteExchange<Object> remoteExchange = new RemoteExchange<>(selectors);
-        remoteExchange.setHeaders(headers);
+        remoteExchange.setHeaders(requestHeaders(headers));
         remoteExchange.setHeader(IAC_VERB, VERB_DELETE);
         remoteExchange.setHeader(IAC_API_VERSION, apiVersion);
         remoteExchange.setHeader(IAC_NAMESPACE, namespace);
@@ -291,19 +344,19 @@ public class Resources extends AbstractClient {
             headers.keySet().removeIf(IAC_DRY_RUN::equalsIgnoreCase);
         }
         RemoteExchange<Object> remoteExchange = new RemoteExchange<>(context);
-        remoteExchange.setHeaders(headers);
+        remoteExchange.setHeaders(requestHeaders(headers));
         remoteExchange.setHeader(IAC_VERB, verb);
         remoteExchange.setHeader(IAC_API_VERSION, apiVersion);
         remoteExchange.setHeader(IAC_NAMESPACE, namespace);
         remoteExchange.setHeader(IAC_KIND, kind);
         remoteExchange.setHeader(IAC_NAME, name);
-        remoteExchange.setHeader(IAC_DRY_RUN, String.valueOf(dryRun));
+        remoteExchange.setHeader(IAC_DRY_RUN, String.valueOf(preview(headers,dryRun)));
         return request(remoteExchange, new RemoteExchange<>(), new TypeReference<>(){});
     }
 
     public RemoteExchange<ResultList> delete(Map<String, String> headers, String apiVersion, String namespace, String kind, ResourceSelectors selectors, String offset, String limit) throws Exception {
         RemoteExchange<Object> remoteExchange = new RemoteExchange<>(selectors);
-        remoteExchange.setHeaders(headers);
+        remoteExchange.setHeaders(requestHeaders(headers));
         remoteExchange.setHeader(IAC_VERB, VERB_DELETE_COLLECTION);
         remoteExchange.setHeader(IAC_API_VERSION, apiVersion);
         remoteExchange.setHeader(IAC_NAMESPACE, namespace);
@@ -315,7 +368,7 @@ public class Resources extends AbstractClient {
 
     public RemoteExchange<Object> deleteNamespace(Map<String, String> headers, String namespace, ResourceSelectors selectors, String offset, String limit) throws Exception {
         RemoteExchange<Object> remoteExchange = new RemoteExchange<>(selectors);
-        remoteExchange.setHeaders(headers);
+        remoteExchange.setHeaders(requestHeaders(headers));
         remoteExchange.setHeader(IAC_VERB, VERB_DELETE_NAMESPACE);
         remoteExchange.setHeader(IAC_NAMESPACE, namespace);
         remoteExchange.setHeader(CHTHONIOS_QUERY_OFFSET, offset);

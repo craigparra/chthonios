@@ -1,0 +1,9 @@
+---
+apiVersion: iac.chthonios.org/v1
+kind: Aliases
+metadata:
+  name: iac-chthonios-org-v1-ResourceScopePolicy
+spec:
+  apiVersion: iac.chthonios.org/v1
+  kind: ResourceScopePolicy
+  names: ['resource-scope-policy', 'resource-scope-policies', 'resourcescopepolicy', 'resourcescopepolicies']

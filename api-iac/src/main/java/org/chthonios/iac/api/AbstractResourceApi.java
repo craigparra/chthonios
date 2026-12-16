@@ -11,6 +11,7 @@ import org.chthonios.core.model.RemoteExchange;
 import org.chthonios.iac.model.core.ResourceListExpansion;
 import org.chthonios.iac.model.core.ResourceSelectors;
 import org.chthonios.iac.service.ResourceRegistry;
+import org.chthonios.iac.service.scope.ScopeTransport;
 import org.chthonios.iac.service.ResourceService;
 import org.chthonios.iac.service.publication.PublicationReceipt;
 import org.chthonios.iac.service.publication.PublishRequest;
@@ -49,7 +50,20 @@ public class AbstractResourceApi extends AbstractApi {
     @Override
     protected String getExceptionResponse(HttpServletRequest request, HttpServletResponse response,
                                           Exception failure) throws Exception {
+        var result = ScopeTransport.failure(failure);
+        if (this instanceof ScopeApi || result.status() == 409) {
+            response.setHeader("Cache-Control","no-store");
+            response.setStatus(result.status());
+            response.setContentType("application/json");
+            return objectMapper.writeValueAsString(Map.of("error",result.code()));
+        }
         return navigation.onDenial(request, response, failure) ? null : super.getExceptionResponse(request, response, failure);
+    }
+
+    @Override protected Map<String,String> readMessageHeaders(HttpServletRequest request) {
+        var headers = super.readMessageHeaders(request);
+        headers.keySet().removeIf(ScopeTransport::option);
+        return headers;
     }
 
     @Autowired
@@ -267,7 +281,7 @@ public class AbstractResourceApi extends AbstractApi {
         return values[0];
     }
 
-    private static boolean firePreview(HttpServletRequest request) throws BadRequestException {
+    protected static boolean previewRequested(HttpServletRequest request) throws BadRequestException {
         boolean requested = PublishRequest.preview(parameter(request, "dryRun"))
                 | PublishRequest.preview(parameter(request, "drRun"));
         var values = request.getHeaders(IAC_DRY_RUN);
@@ -316,11 +330,7 @@ public class AbstractResourceApi extends AbstractApi {
         String targetKind = headerOrDefault(request, IAC_KIND, kind);
         String targetVerb = headerOrDefault(request, IAC_VERB, verb);
         String targetApi = headerOrDefault(request, IAC_API_VERSION, apiVersion);
-        boolean fire = "fire".equals(targetVerb) && (StringUtils.isEmpty(targetApi) || PublishRequest.API.equals(targetApi))
-                && "RuleSet".equalsIgnoreCase(resourceRegistry.getCanonicalKind(targetKind));
-        boolean effectiveDryRun = fire
-                ? dryRun | firePreview(request)
-                : Boolean.parseBoolean(headerOrDefault(request, IAC_DRY_RUN, String.valueOf(dryRun)));
+        boolean effectiveDryRun = dryRun | previewRequested(request);
         return withRequestContext(response, getOperationHeaders(request, effectiveDryRun), () -> {
             Object result = resourceService.execute(
                     targetApi, headerOrDefault(request, IAC_NAMESPACE, namespace), targetKind,
@@ -484,7 +494,7 @@ public class AbstractResourceApi extends AbstractApi {
      */
     private Map<String, String> getOperationHeaders(HttpServletRequest request, boolean dryRun) throws Exception {
         var headers = getHeaders(request);
-        headers.put(IAC_DRY_RUN, String.valueOf(dryRun));
+        headers.put(IAC_DRY_RUN, String.valueOf(dryRun | previewRequested(request)));
         return headers;
     }
 

@@ -14,9 +14,9 @@ record MemberView(Address address, String revision, JsonNode body, String digest
         var body = intersect(mapper, get, list);
         var metadata = body.path("metadata");
         var address = new Address(new TypeKey(body.path("apiVersion").stringValue(), body.path("kind").stringValue()),
-                metadata.path("namespace").stringValue(), metadata.path("name").stringValue());
+                metadata.has("namespace") ? metadata.get("namespace").stringValue() : "", metadata.path("name").stringValue());
         var revision = metadata.path("annotations").path(Resource.Annotations.REVISION);
-        if (!(revision.isString() || revision.isIntegralNumber())) throw new RestartTraversal();
+        if (!(revision.isString() && !revision.asString().isBlank() || revision.isIntegralNumber())) throw new RestartTraversal();
         var digest = MessageDigest.getInstance("SHA-256").digest(mapper.writeValueAsBytes(body));
         return new MemberView(address, revision.asString(), body, HexFormat.of().formatHex(digest));
     }

@@ -80,6 +80,10 @@ class ScopePageTest {
     }
 
     void grant(String scopeVerbs, String get, String list) {
+        grant(scopeVerbs, get, list, false);
+    }
+
+    void grant(String scopeVerbs, String get, String list, boolean create) {
         f.protect("default");
         var yaml = new YAMLMapper();
         f.insert(RBAC, "Role", "", "consumer", yaml.readValue("""
@@ -88,8 +92,8 @@ class ScopePageTest {
                   rules:
                     - {apiGroups: [iac.chthonios.org], resources: [ResourceScope], verbs: [%s]}
                     - {apiGroups: [test.org], resources: [Claim], resourceNames: [%s], verbs: [get]}
-                    - {apiGroups: [test.org], resources: [Claim], resourceNames: [%s], verbs: [list]}
-                """.formatted(scopeVerbs, get, list), Role.class).getSpec(), null);
+                    - {apiGroups: [test.org], resources: [Claim], resourceNames: [%s], verbs: [list%s]}
+                """.formatted(scopeVerbs, get, list, create ? ",create,store,update" : ""), Role.class).getSpec(), null);
         f.insert(RBAC, "RoleBinding", "", "consumer", yaml.readValue("""
                 metadata: {name: consumer}
                 spec:
@@ -253,6 +257,9 @@ class ScopePageTest {
             var list = visible.body();
             ((tools.jackson.databind.node.ObjectNode) get.get("spec")).put("getOnly", "private");
             ((tools.jackson.databind.node.ObjectNode) list.get("spec")).put("listOnly", "private");
+            var blank = visible.body();
+            ((tools.jackson.databind.node.ObjectNode) blank.at("/metadata/annotations")).put(Resource.Annotations.REVISION, " ");
+            assertThrows(RestartTraversal.class, () -> MemberView.combine(f.mapper, blank, blank));
             var combined = MemberView.combine(f.mapper, get, list);
             assertEquals(visible, combined);
             assertEquals(HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")

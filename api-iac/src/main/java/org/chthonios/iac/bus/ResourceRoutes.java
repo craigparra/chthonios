@@ -19,6 +19,9 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import java.util.Locale;
+import java.util.Map;
+import java.nio.charset.StandardCharsets;
+import org.chthonios.iac.service.scope.ScopeTransport;
 
 import static org.chthonios.core.bus.Headers.*;
 import static org.chthonios.core.conf.Components.*;
@@ -67,6 +70,7 @@ public class ResourceRoutes extends AbstractProcessor {
     private ResourceService resourceService;
 
     @Autowired private ResourceRegistry registry;
+    @Autowired private ScopeTransport scopes;
 
     /**
      * Checks tokens on the internal route. Only the privileged route trusts identity headers.
@@ -85,9 +89,15 @@ public class ResourceRoutes extends AbstractProcessor {
                 .removeHeaders("x-chth-iam-auth-*")
                 .removeHeaders(EXCEPTION + "*")
                 .process(isolated(correlation, this::checkToken))
-                .to(privilegedProducerUriFwd)
-                .process(this::cleanReply)
-                .to(format("log:%s%s", getClass(), groupLoggingParameters));
+                .choice()
+                    .when(this::privateOperation)
+                        .process(isolated(correlation, identities, this))
+                        .process(this::cleanReply)
+                    .otherwise()
+                        .to(privilegedProducerUriFwd)
+                        .process(this::cleanReply)
+                        .to(format("log:%s%s", getClass(), groupLoggingParameters))
+                .end();
 
         from(privilegedConsumerUri)
                 .id(privilegedId)
@@ -110,6 +120,7 @@ public class ResourceRoutes extends AbstractProcessor {
     }
 
     private void cleanReply(Exchange exchange) {
+        exchange.getMessage().getHeaders().keySet().removeIf(ScopeTransport::option);
         exchange.getMessage().removeHeaders("x-chth-iam-auth-*");
         removeCredentials(exchange, false);
     }
@@ -133,6 +144,56 @@ public class ResourceRoutes extends AbstractProcessor {
      */
     @Override
     public void process(Exchange exchange) throws Exception {
+        if (!privateOperation(exchange)) {
+            try {
+                dispatch(exchange);
+            } catch (Exception problem) {
+                if (ScopeTransport.failure(problem).status() != 409) throw problem;
+                reject(exchange, problem);
+            }
+            return;
+        }
+        var message = exchange.getMessage();
+        try {
+            var options = ScopeTransport.options(message.getHeaders());
+            message.getHeaders().keySet().removeIf(ScopeTransport::option);
+            byte[] bytes = message.getBody() == null ? new byte[0] : message.getBody(byte[].class);
+            String input = StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes)).toString();
+            if (ScopeTransport.read(options.get(IAC_VERB))) {
+                setBody(exchange, scopes.read(options,input));
+                return;
+            }
+            boolean preview = PublishRequest.preview(options);
+            var original = new java.util.HashMap<>(message.getHeaders());
+            setBody(exchange, scopes.use(options, "camel", bytes, () -> {
+                message.setHeaders(new java.util.HashMap<>(original));
+                message.setHeader(IAC_DRY_RUN, String.valueOf(preview));
+                message.setBody(input);
+                dispatch(exchange);
+                return null;
+            }));
+        } catch (Exception problem) {
+            reject(exchange,problem);
+        }
+    }
+
+    private boolean privateOperation(Exchange exchange) {
+        var message = exchange.getMessage();
+        return message.getHeaders().keySet().stream().anyMatch(ScopeTransport::option)
+                || "ResourceScope".equalsIgnoreCase(message.getHeader(IAC_KIND,String.class))
+                   && ScopeTransport.read(message.getHeader(IAC_VERB,String.class));
+    }
+
+    private void reject(Exchange exchange, Exception problem) throws Exception {
+        var failure = ScopeTransport.failure(problem);
+        var message = exchange.getMessage();
+        message.setHeader(EXCEPTION, failure.code());
+        message.setHeader(EXCEPTION_MESSAGE, failure.code());
+        message.removeHeader(EXCEPTION_TRACE);
+        setBody(exchange, Map.of("error", failure.code()));
+    }
+
+    private void dispatch(Exchange exchange) throws Exception {
         ThreadLocalState.headers.get().put(IAC_DRY_RUN,exchange.getMessage().getHeader(IAC_DRY_RUN, String.class));
         var dryRun = exchange.getMessage().getHeader(IAC_DRY_RUN, String.class) != null && exchange.getMessage().getHeader(IAC_DRY_RUN, String.class).equalsIgnoreCase("true");
         if (exchange.getMessage().getHeader(IAC_VERB) != null) {

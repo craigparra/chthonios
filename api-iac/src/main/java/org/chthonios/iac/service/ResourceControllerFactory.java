@@ -196,27 +196,47 @@ public class ResourceControllerFactory implements ApplicationContextAware {
     @Bean("iac.chthonios.org/v1/cloudeventdestination/controller")
     public ResourceController cloudEventDestinationController(PublicationRules rules, ExplicitPublisher publisher,
                                                                 ResourcePublications publications) {
-        return publicationController(new CloudEventDestinationController(
-                publicationStore("CloudEventDestination"), rules, publisher, publications));
+        return declarationController(new CloudEventDestinationController(
+                declarationStore("CloudEventDestination"), rules, publisher, publications));
     }
 
     @Bean("iac.chthonios.org/v1/resourcepublicationpolicy/controller")
     public ResourceController resourcePublicationPolicyController(PublicationRules rules) {
-        return publicationController(new ResourcePublicationPolicyController(
-                publicationStore("ResourcePublicationPolicy"), rules, resourceRepository));
+        return declarationController(new ResourcePublicationPolicyController(
+                declarationStore("ResourcePublicationPolicy"), rules, resourceRepository));
     }
 
     @Bean("iac.chthonios.org/v1/resourcepublicationpolicybinding/controller")
     public ResourceController resourcePublicationPolicyBindingController(PublicationRules rules) {
-        return publicationController(new ResourcePublicationPolicyBindingController(
-                publicationStore("ResourcePublicationPolicyBinding"), rules, resourceRepository));
+        return declarationController(new ResourcePublicationPolicyBindingController(
+                declarationStore("ResourcePublicationPolicyBinding"), rules, resourceRepository));
     }
 
-    private ResourceController publicationStore(String kind) {
+    @Bean("iac.chthonios.org/v1/resourcescope/controller")
+    public ResourceController resourceScopeController() {
+        return declarationController(new ScopeController(declarationStore("ResourceScope")));
+    }
+
+    @Bean("iac.chthonios.org/v1/resourcescopebinding/controller")
+    public ResourceController resourceScopeBindingController() {
+        return declarationController(new ScopeController(declarationStore("ResourceScopeBinding")));
+    }
+
+    @Bean("iac.chthonios.org/v1/resourcescopepolicy/controller")
+    public ResourceController resourceScopePolicyController() {
+        return declarationController(new ScopeController(declarationStore("ResourceScopePolicy")));
+    }
+
+    @Bean("iac.chthonios.org/v1/resourcescopepolicybinding/controller")
+    public ResourceController resourceScopePolicyBindingController() {
+        return declarationController(new ScopeController(declarationStore("ResourceScopePolicyBinding")));
+    }
+
+    private ResourceController declarationStore(String kind) {
         return new StoreAndForwardController(new NoopController("iac.chthonios.org/v1", kind), resourceRepository);
     }
 
-    private ResourceController publicationController(ResourceController controller) {
+    private ResourceController declarationController(ResourceController controller) {
         return new RoleBasedAuthenticationController(
                 new ResourceSchemaValidationController(controller, resourceLocalCache, objectMapper, schemaValidator),
                 resourceAuthenticator);

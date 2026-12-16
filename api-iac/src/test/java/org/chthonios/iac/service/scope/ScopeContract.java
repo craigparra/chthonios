@@ -248,7 +248,7 @@ final class ScopeContract implements AutoCloseable {
         f.signIn("reviewer");
         var before = obtain(ledger);
         var cursor = first(before, ledger).cursor();
-        f.run(() -> { fixture.grant("observe,enumerate", "'*'", "'*'"); return null; });
+        f.run(() -> { fixture.grant("observe,enumerate", "'*'", "'*'", true); return null; });
         assertThrows(RestartTraversal.class, () -> next(before, cursor));
         check("continuation", RESTART);
         var after = obtain(ledger);

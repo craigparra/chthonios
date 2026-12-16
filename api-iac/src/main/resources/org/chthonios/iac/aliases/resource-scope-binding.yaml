@@ -1,0 +1,9 @@
+---
+apiVersion: iac.chthonios.org/v1
+kind: Aliases
+metadata:
+  name: iac-chthonios-org-v1-ResourceScopeBinding
+spec:
+  apiVersion: iac.chthonios.org/v1
+  kind: ResourceScopeBinding
+  names: ['resource-scope-binding', 'resource-scope-bindings', 'resourcescopebinding', 'resourcescopebindings']

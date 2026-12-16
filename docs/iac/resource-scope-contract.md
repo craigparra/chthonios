@@ -71,7 +71,7 @@ x-chth-iac-basis: <basis>
   "members":[{
     "address":{"apiVersion":"test.org/v1","kind":"Claim","namespace":"one","name":"orders"},
     "revision":"7","digest":"<sha256>",
-    "body":{"apiVersion":"test.org/v1","kind":"Claim","metadata":{"namespace":"one","name":"orders","annotations":{"iac.chthonios.org/revision":7}},"spec":{"text":"Orders"}}
+    "body":{"apiVersion":"test.org/v1","kind":"Claim","metadata":{"namespace":"one","name":"orders","labels":{"team":"ledger"},"annotations":{"iac.chthonios.org/revision":7}},"spec":{"text":"Orders"}}
   }],
   "coverage":"unknown","cursor":"<continuation>"
 }
@@ -119,7 +119,13 @@ For SDK and Camel carry the same fields as one operation. Address
 `ResourceScope` with `x-chth-iac-api-version`, `x-chth-iac-kind` and
 `x-chth-iac-verb` set to `observe` or `enumerate`, adding
 `x-chth-iac-namespace` and `x-chth-iac-name` for enumeration. Preserve
-existing mutation verbs and their inputs. Treat both new headers as private
+existing mutation verbs and their inputs. Use `Resources.observe(headers, body)`,
+`Resources.enumerate(headers, namespace, name, body)` and
+`Resources.conditional(headers, body)` in the Java SDK. For example, put
+`insert-or-update` in the verb header and supply a `CreateResourcesRequest`
+to `conditional` to receive an operation receipt. The existing
+`insertOrUpdate` has a list result type and rejects private options.
+Treat both new headers as private
 operation options. Authenticate the caller from trusted service state.
 Consume headers once at ingress before ordinary forwarding.
 Keep handles and cursors out of URLs, logged inputs, event metadata, metrics,

@@ -125,7 +125,7 @@ final class ScopePages {
     // Exact classes only. Unknown decorators and arbitrary read actions cannot run in a snapshot.
     private static final Set<Class<?>> DECORATORS = Set.of(ResourceSchemaValidationController.class,
             ResourceLogPolicyController.class, ResourceLogPolicyBindingController.class, CryptographMutator.class,
-            DocumentContentController.class, DocumentController.class, CloudEventDestinationController.class,
+            DocumentContentController.class, DocumentController.class, CloudEventDestinationController.class, ScopeController.class,
             AliasesController.class, CustomResourceDefinitionController.class, ResourcePublicationPolicyController.class,
             ResourcePublicationPolicyBindingController.class, RoleController.class, RoleBindingController.class,
             RouteCompiler.class, RuleSetCompiler.class, StoreAndForwardController.class, AsyncStoreAndForwardController.class);

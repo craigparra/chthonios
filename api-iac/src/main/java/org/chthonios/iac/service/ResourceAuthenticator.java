@@ -103,8 +103,12 @@ public class ResourceAuthenticator {
         return operationAuthority(resourceLocalCache, verb);
     }
 
+    private static boolean scopeRead(String verb) {
+        return "observe".equals(verb) || "enumerate".equals(verb) || "coverage".equals(verb);
+    }
+
     private ResourceAuthenticator operationAuthority(ResourceLocalCache cache, String verb) throws Exception {
-        var caller = requireScope(verb);
+        var caller = requireScope(scopeRead(verb) ? "get" : verb);
         if (caller != null && (caller.expires() <= System.currentTimeMillis()
                 || caller.evidenceExp() != null && caller.evidenceExp() <= java.time.Instant.now().getEpochSecond()))
             throw new UnauthorisedAccessException();
@@ -153,7 +157,9 @@ public class ResourceAuthenticator {
         var headers = ThreadLocalState.headers.get();
         String passphrase = headers.get(IAM_PASSPHRASE);
         headers.put(IAM_CRYPTOGRAPH, null);
-        var caller = requireScope(verb);
+        boolean read = "iac.chthonios.org/v1".equals(apiVersion) && "ResourceScope".equalsIgnoreCase(kind)
+                && scopeRead(verb);
+        var caller = requireScope(read ? "get" : verb);
         if (membership != null && !Objects.equals(membership.caller, caller))
             throw new UnauthorisedAccessException();
 
@@ -224,6 +230,14 @@ public class ResourceAuthenticator {
 
     private static String lower(String name) {
         return name.toLowerCase(Locale.ROOT);
+    }
+
+    /** Scope operations require a checked identity even when IAC RBAC is unmanaged. */
+    public void requireCaller(String verb) throws Exception {
+        var caller = requireScope(verb);
+        if (caller == null || caller.expires() <= System.currentTimeMillis()
+                || caller.evidenceExp() != null && caller.evidenceExp() <= java.time.Instant.now().getEpochSecond())
+            throw new InvalidCredentialException();
     }
 
     // Collection and dry-run paths also check the scope when no individual resource reaches a controller.

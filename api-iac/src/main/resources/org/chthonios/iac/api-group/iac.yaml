@@ -21,6 +21,14 @@ spec:
           verbs: ['create','update','get','list','delete','delete-collection']
         - kind: ResourcePublicationPolicyBinding
           verbs: ['create','update','get','list','delete','delete-collection']
+        - kind: ResourceScope
+          verbs: ['create','update','get','list','delete','delete-collection','observe','enumerate','coverage','condition','selectAcrossNamespaces','grant']
+        - kind: ResourceScopeBinding
+          verbs: ['create','update','get','list','delete','delete-collection']
+        - kind: ResourceScopePolicy
+          verbs: ['create','update','get','list','delete','delete-collection']
+        - kind: ResourceScopePolicyBinding
+          verbs: ['create','update','get','list','delete','delete-collection']
         - kind: ResourceLogPolicy
           verbs: [ 'create','update','get','list','delete','delete-collection' ]
         - kind: ResourceSchema

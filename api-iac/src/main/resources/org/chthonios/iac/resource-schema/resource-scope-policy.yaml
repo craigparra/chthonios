@@ -1,0 +1,53 @@
+---
+apiVersion: iac.chthonios.org/v1
+kind: ResourceSchema
+metadata:
+  name: iac-chthonios-org-v1-ResourceScopePolicy
+spec:
+  type: 'https://json-schema.org/draft/2020-12/schema'
+  schema:
+    $id: 'https://iac.chthonios.org/json-schemas/iac-chthonios-org-v1-ResourceScopePolicy'
+    $schema: 'https://json-schema.org/draft/2020-12/schema'
+    type: object
+    additionalProperties: false
+    required: [apiVersion, kind, metadata, spec]
+    properties:
+      apiVersion: {const: iac.chthonios.org/v1}
+      kind: {const: ResourceScopePolicy}
+      metadata:
+        type: object
+        required: [name]
+        additionalProperties: false
+        properties:
+          name: {$ref: 'https://iac.chthonios.org/json-schemas/iac-chthonios-org-v1-dns-label-rfc-1123'}
+          namespace:
+            anyOf:
+              - {$ref: 'https://iac.chthonios.org/json-schemas/iac-chthonios-org-v1-dns-label-rfc-1123'}
+              - {const: ''}
+          labels: {$ref: 'https://iac.chthonios.org/json-schemas/iac-chthonios-org-v1-Metadata-labels'}
+          annotations: {$ref: 'https://iac.chthonios.org/json-schemas/iac-chthonios-org-v1-Metadata-annotations'}
+      spec:
+        type: object
+        additionalProperties: false
+        required: [required]
+        properties:
+          required: {type: array, minItems: 1, uniqueItems: true, items: {$ref: '#/$defs/scope'}}
+    $defs:
+      scope:
+        type: object
+        required: [apiVersion, kind, name]
+        additionalProperties: false
+        properties:
+          apiVersion: {const: iac.chthonios.org/v1}
+          kind: {const: ResourceScope}
+          name: {type: string, minLength: 1}
+          namespace: {type: string}
+---
+apiVersion: iac.chthonios.org/v1
+kind: ResourceSchema
+metadata:
+  name: iac-chthonios-org-v1-ResourceScopePolicy-update
+spec:
+  type: 'https://json-schema.org/draft/2020-12/schema'
+  schema:
+    $ref: 'https://iac.chthonios.org/json-schemas/iac-chthonios-org-v1-ResourceScopePolicy'

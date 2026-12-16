@@ -5,6 +5,7 @@ import java.util.*;
 import java.util.concurrent.Callable;
 import org.apache.commons.codec.digest.DigestUtils;
 import org.chthonios.core.lang.ThreadLocalState;
+import org.chthonios.core.lang.UnauthorisedAccessException;
 import org.chthonios.core.model.auth.AuthenticationDetails;
 import org.chthonios.iac.service.ResourceAuthenticator;
 import org.springframework.stereotype.Component;
@@ -73,7 +74,11 @@ final class ConditionalCommit {
                 if (!digest.equals(row.get("request_digest"))) throw new InvalidBasis();
                 var access = JSON.readValue((String) row.get("permissions"), Access.class);
                 for (var permission : access.targets()) permission.authorize(view);
-                for (var scope : access.scopes()) index.authority().require(scope, "condition", view);
+                try {
+                    for (var scope : access.scopes()) index.authority().require(scope, "condition", view);
+                } catch (UnauthorisedAccessException denied) {
+                    throw new InvalidBasis();
+                }
                 receipt = new Receipt(id, Instant.ofEpochMilli(((Number) row.get("issued_at")).longValue()));
                 operation.condition(new Attempt(view, epoch, List.of(), digest, receipt, true));
                 return;

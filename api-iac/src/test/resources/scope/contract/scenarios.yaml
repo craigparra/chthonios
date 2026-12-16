@@ -25,7 +25,7 @@ recovery:
 permissions:
   continuation: RESTART
   collection: UNCHANGED
-  revokedUse: DENIED
+  revokedUse: STALE
 retry:
   preview: PREVIEW
   afterPreview: 0

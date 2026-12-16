@@ -52,6 +52,7 @@ public class ResourceApi extends AbstractResourceApi {
             @Parameter(name = "Authorization", description = "Bearer authentication header", in = ParameterIn.HEADER, schema = @Schema(type = "string")),
     })
     @io.swagger.v3.oas.annotations.parameters.RequestBody(description = "Resource(s) to provision", content = @Content(schema = @Schema(implementation = Resource.class)))
+    @ScopeApi.Mutation("insert-or-update")
     public Object insertOrUpdateMapping(HttpServletRequest request, HttpServletResponse response, @RequestParam(name = "dryRun", defaultValue = "false") boolean dryRun, @RequestBody String resourceInput) throws Exception {
         Object input = unmarshallRequestContent(request, resourceInput);
         Object result = insertOrUpdateResources(request, response, null, null, null, null, input, dryRun);
@@ -86,12 +87,14 @@ public class ResourceApi extends AbstractResourceApi {
     @Parameters({
             @Parameter(name = "Authorization", description = "Bearer authentication header", in = ParameterIn.HEADER, schema = @Schema(type = "string")),
     })
+    @ScopeApi.Mutation("delete")
     public Object deleteResourceMapping(HttpServletRequest request, HttpServletResponse response,
                                        @PathVariable(name = "namespace") String namespace,
                                        @PathVariable(name = "kind") String kind,
                                        @PathVariable(name = "name") String name,
                                        @RequestParam(required = false, name = "apiVersion") String apiVersion
     ) throws Exception {
+        if (previewRequested(request)) throw new BadRequestException("Unsupported delete preview");
         return formatResponseContent(request, response, this.deleteResource(request, response, apiVersion, namespace, kind, name));
     }
 
@@ -107,6 +110,7 @@ public class ResourceApi extends AbstractResourceApi {
             @Parameter(name = "Authorization", description = "Bearer authentication header", in = ParameterIn.HEADER, schema = @Schema(type = "string")),
     })
     @io.swagger.v3.oas.annotations.parameters.RequestBody(description = "IAC resource context to execute", content = @Content(schema = @Schema(implementation = Object.class)))
+    @ScopeApi.Mutation("action")
     public Object executeResourceMapping(HttpServletRequest request, HttpServletResponse response,
                                       @PathVariable(name = "namespace") String namespace,
                                       @PathVariable(name = "kind") String kind,
@@ -158,6 +162,7 @@ public class ResourceApi extends AbstractResourceApi {
             @Parameter(name = "Authorization", description = "Bearer authentication header", in = ParameterIn.HEADER, schema = @Schema(type = "string")),
     })
     @io.swagger.v3.oas.annotations.parameters.RequestBody(description = "IAC resource annotation(s) to add", content = @Content(schema = @Schema(implementation = Resource.class)))
+    @ScopeApi.Mutation("annotate")
     public Object annotateResourceMapping(HttpServletRequest request, HttpServletResponse response,
                                        @PathVariable(name = "namespace") String namespace,
                                        @PathVariable(name = "kind") String kind,
@@ -181,6 +186,7 @@ public class ResourceApi extends AbstractResourceApi {
             @Parameter(name = "Authorization", description = "Bearer authentication header", in = ParameterIn.HEADER, schema = @Schema(type = "string")),
     })
     @io.swagger.v3.oas.annotations.parameters.RequestBody(description = "IAC resource label(s) to add", content = @Content(schema = @Schema(implementation = Resource.class)))
+    @ScopeApi.Mutation("label")
     public Object labelResourceMapping(HttpServletRequest request, HttpServletResponse response,
                                     @PathVariable(name = "namespace") String namespace,
                                     @PathVariable(name = "kind") String kind,
@@ -203,6 +209,7 @@ public class ResourceApi extends AbstractResourceApi {
     @Parameters({
             @Parameter(name = "Authorization", description = "Bearer authentication header", in = ParameterIn.HEADER, schema = @Schema(type = "string")),
     })
+    @ScopeApi.Mutation("transform")
     public Object transformResourceMapping(HttpServletRequest request, HttpServletResponse response,
                                         @PathVariable(name = "namespace") String namespace,
                                         @PathVariable(name = "kind") String kind,
@@ -290,6 +297,7 @@ public class ResourceApi extends AbstractResourceApi {
     @Parameters({
             @Parameter(name = "Authorization", description = "Bearer authentication header", in = ParameterIn.HEADER, schema = @Schema(type = "string")),
     })
+    @ScopeApi.Mutation("move")
     public Object moveResourceToName(HttpServletRequest request, HttpServletResponse response,
                                    @PathVariable(name = "namespace") String namespace,
                                    @PathVariable(name = "kind") String kind,
@@ -297,6 +305,7 @@ public class ResourceApi extends AbstractResourceApi {
                                    @PathVariable(name = "toName") String toName,
                                    @RequestParam(required = false, name = "apiVersion") String apiVersion
     ) throws Exception {
+        if (previewRequested(request)) throw new BadRequestException("Unsupported move preview");
         return formatResponseContent(request, response, this.moveResource(request, response, apiVersion, namespace, kind, name, namespace, toName));
     }
 
@@ -309,6 +318,7 @@ public class ResourceApi extends AbstractResourceApi {
     @Parameters({
             @Parameter(name = "Authorization", description = "Bearer authentication header", in = ParameterIn.HEADER, schema = @Schema(type = "string")),
     })
+    @ScopeApi.Mutation("move")
     public Object moveResourceToNamespace(HttpServletRequest request, HttpServletResponse response,
                                       @PathVariable(name = "namespace") String namespace,
                                       @PathVariable(name = "kind") String kind,
@@ -317,6 +327,7 @@ public class ResourceApi extends AbstractResourceApi {
                                       @PathVariable(name = "toName") String toName,
                                       @RequestParam(required = false, name = "apiVersion") String apiVersion
     ) throws Exception {
+        if (previewRequested(request)) throw new BadRequestException("Unsupported move preview");
         return formatResponseContent(request, response, this.moveResource(request, response, apiVersion, namespace, kind, name, toNamespace,toName));
     }
 

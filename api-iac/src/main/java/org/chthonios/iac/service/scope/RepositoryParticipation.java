@@ -32,6 +32,8 @@ public final class RepositoryParticipation {
     private final ScopeAuthority authority;
     private final JdbcTemplate jdbc;
     private final ResourceLocalCache cache;
+    @org.springframework.beans.factory.annotation.Autowired
+    private ScopeDeclarations declarations;
     final ConditionalCommit conditional;
 
     RepositoryParticipation(ScopeCoordinator coordinator, ScopeCatalog catalog, ScopeMaintenance maintenance, ScopeAuthority authority,
@@ -256,16 +258,11 @@ public final class RepositoryParticipation {
 
     void capture(Change change) throws Exception {
         var operation = coordinator.current();
-        // Native adapters must compile declarations into trusted configuration
-        // images. Never treat raw repository JSON as a scope plan.
-        for (var side : List.of(change.before(), change.after())) {
-            if (side.isEmpty()) continue;
-            var type = side.get().address().type();
-            if (API.equals(type.apiVersion()) && DECLARATIONS.contains(type.kind().toLowerCase(Locale.ROOT)))
-                throw new BadRequestException("Scope declaration requires native admission");
-        }
         operation.record(change);
-        catalog.apply(change);
+        boolean declaration = java.util.stream.Stream.concat(change.before().stream(), change.after().stream())
+                .anyMatch(image -> ScopeCatalog.administrative(image.address().type()));
+        if (declaration && declarations == null) throw new BadRequestException("Unavailable scope admission");
+        catalog.apply(declaration ? declarations.compile(change, this) : change);
         change.before().ifPresent(old -> invalidate(old, "delete"));
         change.after().ifPresent(next -> invalidate(next, "update"));
     }
