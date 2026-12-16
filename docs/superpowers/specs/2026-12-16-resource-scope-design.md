@@ -1,6 +1,8 @@
 # ResourceScope and conditional operations in Chthonios IAC
 
-16 December 2026 · Server design · Draft for Craig's approval
+16 December 2026 · Chthonios server · Approved by Craig, including the proposed defaults
+
+The [implementation plan](../plans/2026-12-16-resource-scope.md) covers the server changes and contract tests.
 
 ## The guarantee
 
@@ -200,6 +202,6 @@ Run shared behavioural cases with the controlled service and live IAC. Run stora
 
 Before enabling protected use, migrate private state, register kinds and verbs, configure authority, verify writer participation on every replica and finish indexing. Keep newly introduced scopes unavailable until verified. Reject incompatible downgrade while active enforcement could be bypassed. Monitor protected counts of stale attempts, invalid generations, rebuild lag, budget overflow, lock retries and delivery backlog.
 
-### Proposed defaults and remaining choices
+### Approved defaults and remaining choices
 
-The coordinator approach, four kinds, authority model, set semantics, revision-checked traversal and conditional execution are design decisions. The detailed storage layout, fencing strategy, cursor and token mechanisms, coverage verb, bootstrap behaviour, declaration move restriction and policy attachment defaults above are proposed server choices for review. Leave physical table names, implementation classes, query plans, retention durations, numeric limits and tuning to the builder subject to the invariants and benchmarks. Agree the shared observable contract before committing to a transport representation. This draft authorises no implementation.
+The coordinator approach, four kinds, authority model, set semantics, revision-checked traversal and conditional execution are design decisions. The detailed storage layout, fencing strategy, cursor and token mechanisms, coverage verb, bootstrap behaviour, declaration move restriction and policy attachment defaults above are approved server defaults. Leave physical table names, implementation classes, query plans, retention durations, numeric limits and tuning to the builder subject to the invariants and benchmarks. Agree the shared observable contract before committing to a transport representation. Implementation follows review of the plan and selection of an execution approach.
