@@ -43,7 +43,7 @@ final class ScopeRebuild {
     private record Inputs(UUID instance, Map<UUID, UUID> generations,
                           Map<UUID, UUID> upstream, Set<TypeKey> indexed) {}
     private record Checkpoint(UUID generation, Inputs inputs, String scan, boolean scanned,
-                              long cursor, long watermark, int originals) {}
+                              long cursor, long watermark, int originals, int page) {}
 
     <T> T fenced(Callable<T> task) throws Exception {
         require(coordinator.active() == null, "Rebuild needs a separate transaction");
@@ -131,11 +131,11 @@ final class ScopeRebuild {
 
     private Checkpoint load(UUID generation) {
         var checkpoints = jdbc.query("""
-                select c.inputs,c.scan_cursor,c.scanned,c.capture_cursor,c.watermark,c.original_count
+                select c.inputs,c.scan_cursor,c.scanned,c.capture_cursor,c.watermark,c.original_count,c.page_size
                 from scope_checkpoint c join scope_instance i on i.building_generation=c.generation
                 where c.generation=? and i.recovery_state='Building' and c.producer_version=?
                 """, (rs, n) -> new Checkpoint(generation, JSON.readValue(rs.getString(1), Inputs.class),
-                rs.getString(2), rs.getBoolean(3), rs.getLong(4), rs.getLong(5), rs.getInt(6)), generation, trust.fingerprint());
+                rs.getString(2), rs.getBoolean(3), rs.getLong(4), rs.getLong(5), rs.getInt(6), rs.getInt(7)), generation, trust.fingerprint());
         require(!checkpoints.isEmpty(), "Abandoned scope generation");
         var checkpoint = checkpoints.getFirst();
         var inputs = checkpoint.inputs();
@@ -157,16 +157,41 @@ final class ScopeRebuild {
         return checkpoint;
     }
 
-    /** One bounded durable step. Another replica can resume at the next page
-     * or committed transaction without retaining a database snapshot or lease. */
+    private static final class SmallerPage extends RuntimeException {
+        final int size;
+        SmallerPage(int size) { this.size = size; }
+    }
+
+    /** Commit one snapshot page or a bounded batch of whole transactions.
+     * Release the writer fence between positions. Never split a committed delta. */
     void catchUp(UUID generation) throws Exception {
         try {
-            fenced(() -> {
-                var c = load(generation);
-                if (!c.scanned()) scan(c);
-                else if (c.cursor() < c.watermark()) replay(c);
-                return null;
-            });
+            int size = limits.getPage();
+            for (int i = 0; i < limits.getPage();) {
+                int requested = size;
+                try {
+                    boolean more = fenced(() -> {
+                        var c = load(generation);
+                        if (!c.scanned()) {
+                            int page = c.page() == 0 ? requested : Math.min(requested, c.page());
+                            try {
+                                scan(c, page);
+                            } catch (CandidateIndex.Overflow overflow) {
+                                if (page == 1) throw overflow;
+                                // Roll back the page, including any CAS reindex writes.
+                                throw new SmallerPage(page / 2);
+                            }
+                            return false;
+                        }
+                        if (c.cursor() < c.watermark()) replay(c);
+                        return c.watermark() - c.cursor() > 1;
+                    });
+                    if (!more) break;
+                    i++;
+                } catch (SmallerPage retry) {
+                    size = retry.size;
+                }
+            }
         } catch (Exception failure) {
             failed(generation);
             throw failure;
@@ -181,9 +206,9 @@ final class ScopeRebuild {
         maintenance.seed(c.inputs().instance(), c.inputs().generations(), changes);
     }
 
-    private void scan(Checkpoint c) throws Exception {
+    private void scan(Checkpoint c, int page) throws Exception {
         String cursor = c.scan() == null ? "" : c.scan();
-        int page = limits.getPage();
+        var partitions = maintenance.partitions(c.generation());
         // Bound each side before merging in database collation order. Deleted
         // rows can appear solely in the copy-on-write side of this union.
         var ids = jdbc.queryForList("""
@@ -203,6 +228,9 @@ final class ScopeRebuild {
             Image image;
             if (copy.isEmpty()) {
                 var row = jdbc.queryForMap("select * from resources where id=?", id);
+                var type = new TypeKey((String) row.get("api_version"), (String) row.get("kind_val"));
+                var address = new Address(type, (String) row.get("namespace_val"), (String) row.get("name_val"));
+                if (!partitions.contains(ScopeMaintenance.partition(address))) continue;
                 image = writer.image(row);
                 // Untouched rows predate registration. Verify via the real CAS
                 // producer. Any changed result joins this same stream at flush.
@@ -212,14 +240,15 @@ final class ScopeRebuild {
                 remaining--;
                 if (copy.getFirst() == null) continue;
                 image = JSON.readValue(copy.getFirst(), Image.class);
+                if (!partitions.contains(ScopeMaintenance.partition(image.address()))) continue;
             }
             creates.add(new Change("create", Optional.empty(), Optional.of(image)));
         }
         require(remaining >= 0 && (!scanned || remaining == 0), "Missing scope snapshot rows");
         seed(c, creates);
         jdbc.update("""
-                update scope_checkpoint set scan_cursor=?,scanned=?,original_count=? where generation=?
-                """, ids.isEmpty() ? cursor : ids.getLast(), scanned, remaining, c.generation());
+                update scope_checkpoint set scan_cursor=?,scanned=?,original_count=?,page_size=? where generation=?
+                """, ids.isEmpty() ? cursor : ids.getLast(), scanned, remaining, page, c.generation());
     }
 
     private void replay(Checkpoint c) {

@@ -30,7 +30,8 @@ public final class GenerationActivation {
     /** Poll by indexed due time, including previously Ready instances whose
      * partition epoch may have changed without touching the instance row. */
     public void recover() throws Exception {
-        if (jdbc.queryForList("select 1 from scope_instance limit 1").isEmpty()) return;
+        if (jdbc.queryForList("select 1 from scope_instance limit 1").isEmpty()
+                && jdbc.queryForList("select 1 from scope_retired limit 1").isEmpty()) return;
         record Job(UUID instance, UUID generation) {}
         Job job = rebuild.fenced(() -> {
             collect();
@@ -54,8 +55,7 @@ public final class GenerationActivation {
             }
             return next;
         });
-        if (job == null) return;
-        if (job.generation() == null) {
+        if (job != null && job.generation() == null) {
             try {
                 rebuild.fenced(() -> {
                     if (!jdbc.queryForList("""
@@ -70,13 +70,28 @@ public final class GenerationActivation {
                         where instance=? and building_generation is null and active_generation is null
                         """, System.currentTimeMillis() + 1000, job.instance()));
             }
-        } else {
-            try {
-                rebuild.catchUp(job.generation());
-                activate(job.generation());
-            } catch (Exception failure) {
-                rebuild.failed(job.generation());
-            }
+        }
+        // One live build progresses on every tick, independently of the
+        // number of ready scopes in the due-time sweep. The registration
+        // limit bounds the number of checkpoints considered here.
+        UUID generation = job != null && job.generation() != null ? job.generation() : rebuild.fenced(() -> {
+            var builds = jdbc.queryForList("""
+                    select c.generation from scope_checkpoint c
+                    join scope_instance i on i.building_generation=c.generation
+                    order by i.check_at,c.generation limit 1
+                    """, UUID.class);
+            if (builds.isEmpty()) return null;
+            UUID next = builds.getFirst();
+            jdbc.update("update scope_instance set check_at=? where building_generation=?",
+                    System.currentTimeMillis(), next);
+            return next;
+        });
+        if (generation == null) return;
+        try {
+            rebuild.catchUp(generation);
+            activate(generation);
+        } catch (Exception failure) {
+            rebuild.failed(generation);
         }
     }
 

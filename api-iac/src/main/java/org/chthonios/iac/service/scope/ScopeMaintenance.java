@@ -28,6 +28,10 @@ final class ScopeMaintenance {
         this.candidates = candidates;
     }
 
+    static String partition(Address address) {
+        return partition(address.type(), address.namespace());
+    }
+
     private static String partition(TypeKey type, String ns) {
         return "partition:" + ReferenceIndex.digest(type.apiVersion().length() + ":" + type.apiVersion()
                 + type.kind().length() + ":" + type.kind() + ns);
@@ -66,18 +70,24 @@ final class ScopeMaintenance {
         }
     }
 
+    Set<String> partitions(UUID generation) { return capture.partitions(generation); }
+
     boolean pinned(UUID generation) {
         return ScopeStore.pinned(jdbc, generation);
     }
 
     private void fence(List<Change> history) {
-        // Separate fixed reserve. If even the transaction image list exceeds
-        // the capture bound, invalidate via the enclosing IAC partition.
+        // The reserve bounds distinct database fences. A bulk write in one
+        // partition still needs only one fence, regardless of its row count.
         var keys = new TreeSet<String>();
-        if (history.size() > limits.getCapture()) keys.add(ALL);
-        else for (var change : history) {
-            change.before().map(Image::address).ifPresent(a -> keys.add(partition(a.type(), a.namespace())));
-            change.after().map(Image::address).ifPresent(a -> keys.add(partition(a.type(), a.namespace())));
+        for (var change : history) {
+            change.before().map(Image::address).map(ScopeMaintenance::partition).ifPresent(keys::add);
+            change.after().map(Image::address).map(ScopeMaintenance::partition).ifPresent(keys::add);
+            if (keys.size() > limits.getCapture()) {
+                keys.clear();
+                keys.add(ALL);
+                break;
+            }
         }
         for (String key : keys) {
             if (jdbc.update("update scope_fence set epoch=epoch+1 where fence_key=?", key) == 0) {

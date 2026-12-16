@@ -31,34 +31,70 @@ final class ChangeCapture {
                 rs.getBoolean(4), rs.getInt(5)), limits.getFanOut() + 1L);
         require(streams.size() <= limits.getFanOut(), "Too many scope captures");
         if (streams.isEmpty()) return;
-        boolean overflow = (long) changes.size() * streams.size() > limits.getCapture();
-        var data = overflow ? null : JSON.writeValueAsString(new Batch(changes));
+        // Root pins already include every transitive direct-selection partition.
+        // Index the bounded subscriptions once. No database call per input row.
+        var subscriptions = new HashMap<String, Set<Stream>>();
         for (var stream : streams) {
-            UUID id = stream.generation();
-            if (overflow || stream.watermark() - stream.cursor() >= limits.getRetention()) {
-                fail(jdbc, id);
-                continue;
+            for (var key : partitions(stream.generation())) {
+                subscriptions.computeIfAbsent(key, ignored -> new LinkedHashSet<>()).add(stream);
             }
-            int count = stream.originals();
-            if (!stream.scanned()) {
-                // Preserve the first image across the entire transaction, including
-                // insert/delete pairs, ID replacements and both sides of a move.
-                for (var change : changes) {
-                    if (change.before().isPresent()) {
-                        var old = change.before().get();
-                        count += remember(id, old.id(), old);
-                    }
-                    if (change.after().isPresent()) count += remember(id, change.after().get().id(), null);
+        }
+        var pending = new LinkedHashMap<Stream, List<Change>>();
+        var overflow = new HashSet<Stream>();
+        int remaining = limits.getCapture();
+        for (var change : changes) {
+            var affected = new LinkedHashSet<Stream>();
+            for (var side : List.of(change.before(), change.after())) {
+                side.map(Image::address).map(ScopeMaintenance::partition)
+                        .ifPresent(key -> affected.addAll(subscriptions.getOrDefault(key, Set.of())));
+            }
+            for (var stream : affected) {
+                if (overflow.contains(stream)) continue;
+                var batch = pending.computeIfAbsent(stream, ignored -> new ArrayList<>());
+                if (remaining == 0 || stream.watermark() - stream.cursor() >= limits.getRetention()) {
+                    remaining += batch.size();
+                    pending.remove(stream);
+                    overflow.add(stream);
+                } else {
+                    batch.add(change);
+                    remaining--;
                 }
             }
-            if (count > limits.getRetention() || jdbc.update("""
-                    update scope_checkpoint set watermark=watermark+1,original_count=? where generation=?
-                    """, count, id) != 1) {
-                fail(jdbc, id);
-                continue;
-            }
-            jdbc.update("insert into scope_capture values(?,?,?)", id, stream.watermark() + 1, data);
         }
+        overflow.forEach(stream -> fail(jdbc, stream.generation()));
+        pending.forEach(this::append);
+    }
+
+    Set<String> partitions(UUID generation) {
+        var keys = jdbc.queryForList("""
+                select fence_key from scope_partition where generation=? and fence_key<>'partition:all' limit ?
+                """, String.class, generation, limits.getWork() + 1L);
+        require(keys.size() <= limits.getWork(), "Scope partition limit");
+        return Set.copyOf(keys);
+    }
+
+    private void append(Stream stream, List<Change> changes) {
+        UUID id = stream.generation();
+        int count = stream.originals();
+        if (!stream.scanned()) {
+            // Preserve the first image across the entire transaction, including
+            // insert/delete pairs, ID replacements and both sides of a move.
+            for (var change : changes) {
+                if (change.before().isPresent()) {
+                    var old = change.before().get();
+                    count += remember(id, old.id(), old);
+                }
+                if (change.after().isPresent()) count += remember(id, change.after().get().id(), null);
+            }
+        }
+        if (count > limits.getRetention() || jdbc.update("""
+                update scope_checkpoint set watermark=watermark+1,original_count=? where generation=?
+                """, count, id) != 1) {
+            fail(jdbc, id);
+            return;
+        }
+        jdbc.update("insert into scope_capture values(?,?,?)", id, stream.watermark() + 1,
+                JSON.writeValueAsString(new Batch(changes)));
     }
 
     private int remember(UUID generation, String id, Image before) {

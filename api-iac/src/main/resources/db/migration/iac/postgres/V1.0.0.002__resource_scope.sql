@@ -6,7 +6,9 @@ CREATE TABLE scope_instance (
     UNIQUE (api_version, kind, namespace, name)
 );
 CREATE TABLE scope_generation (
-    generation UUID PRIMARY KEY, instance UUID NOT NULL REFERENCES scope_instance ON DELETE CASCADE,
+    -- Retired generations outlive a deleted instance until bounded collection.
+    -- Only the composite active pointer below can expose a generation.
+    generation UUID PRIMARY KEY, instance UUID NOT NULL,
     definition UUID NOT NULL, UNIQUE(instance, definition, generation)
 );
 ALTER TABLE scope_instance ADD FOREIGN KEY (instance,definition,active_generation)

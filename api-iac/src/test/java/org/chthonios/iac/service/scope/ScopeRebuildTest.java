@@ -304,4 +304,102 @@ class ScopeRebuildTest {
             assertEquals(List.of("cache", "dispatch"), order);
         }
     }
+
+    @ParameterizedTest @MethodSource("engines")
+    void continuousUnrelatedTrafficAndBatchReplay(String engine) throws Exception {
+        try (var db = setup(engine)) {
+            // A due-time sweep of many healthy siblings must not starve
+            // the bounded set of live captures.
+            for (int i = 0; i < 6; i++) {
+                var key = new Address(ScopeCatalog.SCOPE, "one", "healthy" + i);
+                f.activate(f.define(key, f.select("one")));
+            }
+            var child = f.define(f.b, new ScopeDefinition(new Union(List.of(f.a)), List.of()));
+            f.grant(new ScopeGrant(f.a, f.b));
+            var generation = rebuild.start(child.instance());
+            f.limits.setCapture(32);
+            var unrelated = new ArrayList<Resource>();
+            for (int i = 0; i < 40; i++) {
+                var row = w.item("noise" + i);
+                row.getMetadata().setNamespace("elsewhere");
+                unrelated.add(row);
+            }
+            w.repository.storeResources(unrelated);
+            assertEquals("Building", rebuild.state(child.instance()));
+            assertEquals(0, db.jdbc.queryForObject(
+                    "select watermark from scope_checkpoint where generation=?", Long.class, generation));
+            f.limits.setCapture(4096);
+            rebuild.catchUp(generation);
+            w.repository.moveResource(API, "elsewhere", KIND, "noise0", "one", "moved-in");
+            for (int i = 0; i < 5; i++) w.repository.storeResource(w.item("entered" + i));
+            w.repository.moveResource(API, "one", KIND, "entered0", "elsewhere", "moved-out");
+            assertEquals(7, db.jdbc.queryForObject(
+                    "select watermark from scope_checkpoint where generation=?", Long.class, generation));
+            for (int i = 0; i < 4 && !descendantReady(); i++) {
+                for (int j = 0; j < 3; j++) {
+                    var row = w.item("more" + i + "-" + j);
+                    row.getMetadata().setNamespace("elsewhere");
+                    w.repository.storeResource(row);
+                }
+                activation.recover();
+            }
+            assertEquals(generation, f.catalog.stamp(f.b).generation());
+            assertEquals(independentFullEvaluation(), Set.copyOf(db.jdbc.queryForList(
+                    "select resource_id from scope_member where generation=?", String.class, generation)));
+            assertTrue(ready());
+        }
+    }
+
+    @ParameterizedTest @MethodSource("engines")
+    void oversizedSnapshotPageShrinks(String engine) throws Exception {
+        try (var db = setup(engine)) {
+            var predicates = new ArrayList<ScopePredicate>();
+            var labels = new HashMap<String, String>();
+            for (int i = 0; i < 16; i++) {
+                String key = "key" + i;
+                predicates.add(new ScopePredicate(ScopePredicate.Source.LABEL, key, ScopePredicate.Scalar.STRING,
+                        ScopePredicate.Operator.EQUALS, List.of(f.mapper.valueToTree("yes"))));
+                labels.put(key, "yes");
+            }
+            var rows = new ArrayList<Resource>();
+            for (int i = 0; i < 128; i++) {
+                var row = w.item("labelled" + i);
+                row.getMetadata().setLabels(labels);
+                rows.add(row);
+            }
+            w.repository.storeResources(rows);
+            var rule = new Rule(new TypeKey(API, KIND), List.of("one"), predicates);
+            var scope = f.define(f.a, new ScopeDefinition(new Select(List.of(rule)), List.of()));
+            var generation = rebuild.start(scope.instance());
+            rebuild.catchUp(generation);
+            restart();
+            complete(generation);
+            assertEquals(128, activeMembers().size());
+            assertEquals(independentFullEvaluation(), activeMembers());
+        }
+    }
+
+    @ParameterizedTest @MethodSource("engines")
+    void deletingLastScopeDefersAndDrainsPrivateRows(String engine) throws Exception {
+        try (var db = setup(engine)) {
+            f.limits.setPage(1);
+            var old = w.state();
+            var abandoned = rebuild.start(old.instance());
+            for (int i = 0; i < 3; i++) w.repository.storeResource(w.item("orphan" + i));
+            f.run(() -> { f.catalog.delete(f.a); return null; });
+            assertThrows(IllegalArgumentException.class, () -> f.catalog.stamp(f.a));
+            assertFalse(activation.activate(abandoned));
+            assertEquals(3, db.jdbc.queryForObject("select count(*) from scope_member", Integer.class));
+            assertEquals(3, db.jdbc.queryForObject("select count(*) from scope_capture", Integer.class));
+            activation.recover();
+            assertTrue(db.jdbc.queryForObject("select count(*) from scope_member", Integer.class) >= 2);
+            restart();
+            for (int i = 0; i < 20; i++) activation.recover();
+            assertEquals(0, db.jdbc.queryForObject("select count(*) from scope_generation", Integer.class));
+            assertEquals(0, db.jdbc.queryForObject("select count(*) from scope_retired", Integer.class));
+            var replacement = f.define(f.a, f.select("one"));
+            assertNotEquals(old.instance(), replacement.instance());
+            assertNull(replacement.generation());
+        }
+    }
 }

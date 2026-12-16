@@ -9,6 +9,7 @@ CREATE INDEX scope_recovery_due ON scope_instance(check_at,instance);
 
 ALTER TABLE scope_checkpoint ADD COLUMN producer_version VARCHAR(128) NOT NULL;
 ALTER TABLE scope_checkpoint ADD COLUMN watermark BIGINT NOT NULL DEFAULT 0;
+ALTER TABLE scope_checkpoint ADD COLUMN page_size INTEGER;
 ALTER TABLE scope_checkpoint ADD COLUMN scanned BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE scope_checkpoint ADD COLUMN original_count INTEGER NOT NULL DEFAULT 0;
 
