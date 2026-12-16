@@ -28,6 +28,8 @@ class ScopeWriterTest {
     ResourceLocalCache cache;
     ResourceService service;
     RepositoryParticipation writer;
+    BasisService bases;
+    ConditionalCommit commits;
 
     ScopeDatabase setup(String engine) throws Exception {
         var db = f.setup(engine);
@@ -37,7 +39,10 @@ class ScopeWriterTest {
         cache = new ResourceLocalCache(repository);
         var maintenance = new ScopeMaintenance(db.jdbc, f.limits, f.catalog, f.graph,
                 new CandidateIndex(db.jdbc, f.limits, f.catalog));
-        writer = new RepositoryParticipation(f.coordinator, f.catalog, maintenance, f.authority, db.jdbc, cache);
+        bases = new BasisService(f.coordinator, new ScopeStore(db.jdbc), f.authority, f.graph, f.limits,
+                new BasisRecords(db.jdbc, f.limits, "service", "tenant", java.time.Duration.ofMinutes(15)));
+        commits = new ConditionalCommit(f.catalog, bases);
+        writer = new RepositoryParticipation(f.coordinator, f.catalog, maintenance, f.authority, db.jdbc, cache, commits);
         context.registerBean(ResourceLocalCache.class, () -> cache);
         context.registerBean(RepositoryParticipation.class, () -> writer);
         context.registerBean(API + "/namespace/controller", ResourceController.class,
@@ -349,6 +354,7 @@ class ScopeWriterTest {
     void failedPublicationDoesNotLeaveStaleRoles(String engine) throws Exception {
         try (var db = setup(engine)) {
             f.protect("one");
+            f.signIn("admin");
             assertNotNull(cache.getRole("one","root"));
             doThrow(new IllegalStateException("queue full")).when(events)
                     .publishEvent(any(Resource.class),anyString(),any(),any());

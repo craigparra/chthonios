@@ -62,10 +62,12 @@ record PolicyAliases(JdbcTemplate jdbc, ScopeLimits limits) {
 
     String resolve(TypeKey type, WorkBudget work) {
         work.charge(1);
-        var matches = jdbc.queryForList("""
-                select canonical_kind from scope_policy_alias where api_version=? and spelling=? limit 2
-                """, String.class, type.apiVersion(), type.kind());
-        require(matches.size() <= 1, "Ambiguous kind alias");
-        return matches.isEmpty() ? type.kind() : matches.getFirst();
+        // The index supplies both extrema even for many identical declarations.
+        String range = "select canonical_kind from scope_policy_alias where api_version=? and spelling=? order by canonical_kind ";
+        var first = jdbc.queryForList(range + "asc limit 1", String.class, type.apiVersion(), type.kind());
+        if (first.isEmpty()) return type.kind();
+        var last = jdbc.queryForList(range + "desc limit 1", String.class, type.apiVersion(), type.kind());
+        require(first.equals(last), "Ambiguous kind alias");
+        return first.getFirst();
     }
 }

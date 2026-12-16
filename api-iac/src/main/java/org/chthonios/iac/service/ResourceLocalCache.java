@@ -84,6 +84,15 @@ public class ResourceLocalCache {
         return new ResourceLocalCache(resourceRepository, null, limit);
     }
 
+    void freezeAuthority() throws Exception {
+        if (authorityLimit == 0) throw new IllegalStateException("Expected isolated authority view");
+        aliases.freeze();
+        namespaces.freeze();
+        cryptographs.freeze();
+        roles.freeze();
+        roleBindings.freeze();
+    }
+
     /**
      * Drops what a stored change makes out of date, so the next read loads it again. Call it once the change is
      * committed. Repeating it, or calling it out of order, only costs a load.

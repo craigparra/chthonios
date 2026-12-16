@@ -15,7 +15,22 @@ final class ScopeOperation implements TransactionSynchronization {
     private final List<Runnable> invalidations = new ArrayList<>();
     private final List<RepositoryParticipation.AfterCommit> effects = new ArrayList<>();
     private TransactionStatus status;
+    private ConditionalCommit.Attempt condition;
+    @FunctionalInterface interface ConfigurationEdit { void run() throws Exception; }
+    private final Set<Request> internal = new LinkedHashSet<>();
+    private final List<ConfigurationEdit> configuration = new ArrayList<>();
+    private boolean grantEdit;
     private int completion = STATUS_UNKNOWN;
+
+    void condition(ConditionalCommit.Attempt attempt) { condition = attempt; }
+    ConditionalCommit.Attempt condition() { return condition; }
+    boolean protectedWrite() { return condition != null; }
+    void stageConfiguration(ConfigurationEdit edit) { configuration.add(edit); }
+    void applyConfiguration() throws Exception {
+        for (var edit : configuration) edit.run();
+    }
+    void grantEdit() { grantEdit = true; }
+    boolean editsGrant() { return grantEdit; }
 
     ScopeOperation(ScopeCoordinator owner, ScopeStore store, Request request, List<Request> bindings) {
         this.owner = owner;
@@ -47,6 +62,15 @@ final class ScopeOperation implements TransactionSynchronization {
 
     int requestCount() { return requests.size(); }
     List<Request> requests() { return List.copyOf(requests); }
+    // Internal calls share their logical request's retry identity. They may
+    // add a different verb or target even if the repository reports no change.
+    boolean includeInternal(Request action) { return internal.add(action); }
+    List<Request> actions() {
+        var actions = new ArrayList<>(requests);
+        actions.addAll(internal);
+        return actions;
+    }
+
     void lock(Collection<Address> addresses) { store.lock(addresses); }
 
     // Keep both sides of every transition, including transient states and moves.

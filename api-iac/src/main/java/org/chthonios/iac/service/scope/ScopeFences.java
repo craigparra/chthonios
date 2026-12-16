@@ -26,6 +26,12 @@ final class ScopeFences {
     private record Held(ScopeFences owner) implements TransactionSynchronization {}
 
     void requireProducerVersion(String version) {
+        jdbc.execute((org.springframework.jdbc.core.ConnectionCallback<Void>) connection -> {
+            if (connection.getTransactionIsolation() != java.sql.Connection.TRANSACTION_SERIALIZABLE
+                    || connection.getAutoCommit())
+                throw new IllegalStateException("Scope operations require serializable transactions");
+            return null;
+        });
         acquire(java.util.List.of());
         String installed = jdbc.queryForObject(
                 "select case when aliases_ready then producer_version end from scope_runtime where singleton=1", String.class);

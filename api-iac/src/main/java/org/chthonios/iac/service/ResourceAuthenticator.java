@@ -94,13 +94,27 @@ public class ResourceAuthenticator {
 
     /** Pin the checked caller and resolve fresh groups at most once for the entire operation. */
     public ResourceAuthenticator operationAuthority(int limit, String verb) throws Exception {
-        var cache = resourceLocalCache.authorityView(limit);
+        return operationAuthority(resourceLocalCache.authorityView(limit), verb);
+    }
+
+    /** Recheck expiring credentials and external membership against the frozen IAC rows. */
+    public ResourceAuthenticator recheckAuthority(String verb) throws Exception {
+        if (membership == null) throw new IllegalStateException("Expected an operation authority view");
+        return operationAuthority(resourceLocalCache, verb);
+    }
+
+    private ResourceAuthenticator operationAuthority(ResourceLocalCache cache, String verb) throws Exception {
         var caller = requireScope(verb);
         if (caller != null && (caller.expires() <= System.currentTimeMillis()
                 || caller.evidenceExp() != null && caller.evidenceExp() <= java.time.Instant.now().getEpochSecond()))
             throw new UnauthorisedAccessException();
         return new ResourceAuthenticator(cache::getCanonicalKind, cache, encryptionService, objectMapper, groups,
                 new Membership(caller));
+    }
+
+    /** Pin bounded IAC rows for authorising later-discovered effective writes. */
+    public void freezeAuthority() throws Exception {
+        resourceLocalCache.freezeAuthority();
     }
 
     /** Use one effective membership snapshot for all checks and the private pagination fingerprint. */

@@ -35,7 +35,17 @@ final class Snapshot<T> {
         this.keep = keep;
     }
 
+    private boolean frozen;
+
+    // Only on a new, operation-private cache. A controller may change
+    // authority rows before all effective targets have been discovered.
+    void freeze() throws Exception {
+        value = loader.load();
+        frozen = true;
+    }
+
     T get() throws Exception {
+        if (frozen) return value;
         // A fenced operation can read its own uncommitted writes. Never
         // publish those objects (including mutable maps) to another caller.
         if (IndexTrust.protectedOperation()) return loader.load();

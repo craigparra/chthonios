@@ -211,38 +211,46 @@ final class ScopeCatalog {
     }
 
     void apply(Change change) throws Exception {
-        coordinator.current();
+        var op = coordinator.current();
         var image = change.after().or(change::before).orElseThrow();
         var key = image.address();
         require(change.before().stream().noneMatch(old -> isDeclaration(old.address()) && !old.address().equals(key)),
                 "Scope moves unsupported");
         if (isDeclaration(key)) {
-            edit(() -> {
-                require(change.before().stream().allMatch(old -> old.address().equals(key)), "Scope moves unsupported");
-                if (key.type().equals(POLICY) || key.type().equals(POLICY_BINDING)) {
-                    policies().stage(change, key);
-                } else if (key.type().equals(BINDING)) {
-                    applyBinding(change, image);
-                } else if (change.after().isEmpty()) {
-                    delete(key);
-                } else {
-                    var plan = (Compiled) ((POJONode) image.body()).getPojo();
-                    install(canonical(key), plan.definition(), plan.acrossNamespaces(), change.verb());
-                }
-                jdbc.update("""
-                        insert into scope_admin_audit(event_id,operation_id,issued_at,actor,verb,api_version,kind,namespace,name)
-                        values(?,?,?,?,?,?,?,?,?)
-                        """, UUID.randomUUID(), coordinator.current().request().operationId(), System.currentTimeMillis(),
-                        authority.actor(), change.verb(), key.type().apiVersion(), key.type().kind(), key.namespace(), key.name());
-                return null;
-            });
+            if (op.protectedWrite() && (key.type().equals(SCOPE) || key.type().equals(BINDING))) {
+                if (key.type().equals(BINDING)) op.grantEdit();
+                op.stageConfiguration(() -> applyDeclaration(change, key, image));
+            } else applyDeclaration(change, key, image);
         } else {
-            new PolicyAliases(jdbc, limits).stage(coordinator.current(), change);
-            producerChanged(change);
+            new PolicyAliases(jdbc, limits).stage(op, change);
+            if (op.protectedWrite()) op.stageConfiguration(() -> producerChanged(change));
+            else producerChanged(change);
             authority.changed(key.type());
             change.before().map(Image::address).map(Address::type).filter(t -> !t.equals(key.type()))
                     .ifPresent(authority::changed);
         }
+    }
+
+    private void applyDeclaration(Change change, Address key, Image image) throws Exception {
+        edit(() -> {
+            require(change.before().stream().allMatch(old -> old.address().equals(key)), "Scope moves unsupported");
+            if (key.type().equals(POLICY) || key.type().equals(POLICY_BINDING)) {
+                policies().stage(change, key);
+            } else if (key.type().equals(BINDING)) {
+                applyBinding(change, image);
+            } else if (change.after().isEmpty()) {
+                delete(key);
+            } else {
+                var plan = (Compiled) ((POJONode) image.body()).getPojo();
+                install(canonical(key), plan.definition(), plan.acrossNamespaces(), change.verb());
+            }
+            jdbc.update("""
+                    insert into scope_admin_audit(event_id,operation_id,issued_at,actor,verb,api_version,kind,namespace,name)
+                    values(?,?,?,?,?,?,?,?,?)
+                    """, UUID.randomUUID(), coordinator.current().request().operationId(), System.currentTimeMillis(),
+                    authority.actor(), change.verb(), key.type().apiVersion(), key.type().kind(), key.namespace(), key.name());
+            return null;
+        });
     }
 
     private boolean isDeclaration(Address address) {
@@ -369,6 +377,7 @@ final class ScopeCatalog {
     }
 
     UUID grant(ScopeGrant intent) throws Exception {
+        coordinator.current().grantEdit();
         return edit(() -> {
             var key = new Address(BINDING, canonical(intent.source()).namespace(), UUID.randomUUID().toString());
             authority.administer(key, "create");
@@ -401,6 +410,7 @@ final class ScopeCatalog {
     }
 
     void revoke(UUID id) throws Exception {
+        coordinator.current().grantEdit();
         edit(() -> {
             var binding = jdbc.queryForObject("select binding_namespace,binding_name from scope_grant where grant_id=?",
                     (rs, row) -> new Address(BINDING, rs.getString(1), rs.getString(2)), id);

@@ -154,7 +154,7 @@ class ScopePageTest {
             var maintenance = new ScopeMaintenance(db.jdbc, f.limits, f.catalog, f.graph,
                     new CandidateIndex(db.jdbc, f.limits, f.catalog));
             var writer = new RepositoryParticipation(f.coordinator, f.catalog, maintenance, f.authority, db.jdbc,
-                    context.getBean(ResourceLocalCache.class));
+                    context.getBean(ResourceLocalCache.class), new ConditionalCommit(f.catalog, service));
             context.getBeanFactory().registerSingleton("writer", writer);
             ReflectionTestUtils.setField(f.repository, "participation", context.getBeanProvider(RepositoryParticipation.class));
             var narrow = new ScopeDefinition.Sensitivity(CLAIM, List.of(List.of("spec", "text")), List.of());

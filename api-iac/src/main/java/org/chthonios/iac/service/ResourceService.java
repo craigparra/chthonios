@@ -70,7 +70,15 @@ public class ResourceService {
         }
         var canonical = kind == null ? null : resourceRegistry.getCanonicalKind(kind);
         var api = canonical != null && StringUtils.isEmpty(version) ? resourceRegistry.getApiVersion(canonical) : version;
-        return participation.run(verb, api, canonical, namespace, name, preview, work);
+        // Keep the caller's spelling as well as the controller resolution.
+        // A persisted kind may collide with another kind's alias.
+        return participation.run(verb, api, kind, namespace, name, preview, () ->
+                Objects.equals(kind, canonical) ? work.call()
+                        : participation.internal(verb, api, canonical, namespace, name, work));
+    }
+
+    private boolean skipPreviewWrite(boolean preview) {
+        return preview && (participation == null || !participation.stagePreview());
     }
 
     protected void target(String verb, String version, String kind, String namespace, String name) throws Exception {
@@ -292,7 +300,7 @@ public class ResourceService {
             }
             var current = resourceRepository.queryResource(resource.getApiVersion(), resource.getKind(), resource.getMetadata().getNamespace(), resource.getMetadata().getName());
 
-            if (dryRun) {
+            if (skipPreviewWrite(dryRun)) {
                 // Previews skip the update controller and its persistence, but still need its RoleBinding check.
                 var metadata = resource.getMetadata();
                 String target = metadata instanceof GlobalMetadata ? "default" : metadata.getNamespace();
@@ -306,7 +314,7 @@ public class ResourceService {
             if (!Objects.equals(preRevision, postRevision)) publishEvent(result, "update");
             return result;
         } catch (ResourceNotFoundException e) {
-            var result = dryRun ? resource : controller.createResource(annnotateResourceRelationship(apiVersion, namespace, kind, name, relationship,resource));
+            var result = skipPreviewWrite(dryRun) ? resource : controller.createResource(annnotateResourceRelationship(apiVersion, namespace, kind, name, relationship,resource));
             if (!dryRun) publishEvent(result, "create");
             return result;
         }
@@ -370,7 +378,7 @@ public class ResourceService {
                 resourceRegistry.convertResourceType(controller.getResource("", resource.getMetadata().getNamespace()));
             } catch (ResourceNotFoundException e) {
                 target("create", "iac.chthonios.org/v1", "Namespace", "", resource.getMetadata().getNamespace());
-                var ns = dryRun ? resource : controller.createResource(new Namespace(new GlobalMetadata(resource.getMetadata().getNamespace())));
+                var ns = skipPreviewWrite(dryRun) ? resource : controller.createResource(new Namespace(new GlobalMetadata(resource.getMetadata().getNamespace())));
                 if (!dryRun) {
                     publishEvent(ns, "create");
                 }
@@ -405,7 +413,7 @@ public class ResourceService {
         var controller = resourceRegistry.getController(apiVersion, ckind);
         var resources = resourceRepository.queryNamespaceResources(StringUtils.isNotEmpty(apiVersion) ? apiVersion : resourceRegistry.getApiVersion(kind), ckind, Namespace.sqlise(namespace), selectors, offset, limit);
         authorize(resources, "delete-collection");
-        dryRun |= ExplicitPublisher.isPreview();
+        dryRun = skipPreviewWrite(dryRun || ExplicitPublisher.isPreview());
         if (!dryRun) {
             for (Resource resource : resources.getSpec().getItems()) {
                 resourceAuthenticator.authenticateResource(resource.getApiVersion(), resource.getKind(), Namespace.sqlise(resource.getMetadata().getNamespace()), resource.getMetadata().getName(), "delete-collection");
@@ -437,7 +445,7 @@ public class ResourceService {
         }
         var resources = resourceRepository.queryNamespaceResources(namespace, offset, limit);
         authorize(resources, "delete-collection");
-        dryRun |= ExplicitPublisher.isPreview();
+        dryRun = skipPreviewWrite(dryRun || ExplicitPublisher.isPreview());
         var namespaceController = resourceRegistry.getController("iac.chthonios.org/v1", "namespace");
         if (!dryRun) {
             for (Resource resource : resources.getSpec().getItems()) {
@@ -470,7 +478,7 @@ public class ResourceService {
             String ckind = resourceRegistry.getCanonicalKind(kind);
             resourceRegistry.confirmVerbSupported(apiVersion, ckind, "delete");
             var controller = resourceRegistry.getController(apiVersion, ckind);
-            var result = preview ? new Resource(apiVersion, kind, new ResourceMetadata(name, namespace)) : controller.deleteResource(Namespace.sqlise(namespace), name);
+            var result = skipPreviewWrite(preview) ? new Resource(apiVersion, kind, new ResourceMetadata(name, namespace)) : controller.deleteResource(Namespace.sqlise(namespace), name);
             if (!preview) publishEvent(result, "delete");
             return transform(selectors, result,"delete");
         }));
@@ -799,7 +807,7 @@ public class ResourceService {
         String ckind = resourceRegistry.getCanonicalKind(kind);
         resourceRegistry.confirmVerbSupported(apiVersion, ckind, "patch");
         var controller = resourceRegistry.getController(apiVersion, ckind);
-        if (dryRun || ExplicitPublisher.isPreview()) return new Resource(apiVersion, kind, new ResourceMetadata(name, namespace), spec);
+        if (skipPreviewWrite(dryRun || ExplicitPublisher.isPreview())) return new Resource(apiVersion, kind, new ResourceMetadata(name, namespace), spec);
         var current = resourceRepository.queryResource(controller.getApiVersion(), ckind, Namespace.sqlise(namespace), name);
         var revision = Resource.Annotations.get(current, Resource.Annotations.REVISION);
         var result = controller.patchResource(namespace, name, spec);

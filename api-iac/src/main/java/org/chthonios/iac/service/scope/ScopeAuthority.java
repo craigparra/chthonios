@@ -45,6 +45,7 @@ final class ScopeAuthority {
         var key = ScopeCatalog.canonical(scope);
         try {
             check(view, key, verb);
+            if (!"observe".equals(verb)) check(view, key, "observe");
             var instances = jdbc.queryForList("""
                     select i.instance from scope_instance i join scope_definition d on d.instance=i.instance
                     where api_version=? and kind=? and namespace=? and name=? and eligible
@@ -52,8 +53,9 @@ final class ScopeAuthority {
             if (instances.isEmpty()) throw new UnauthorisedAccessException();
             for (UUID id : graph.dependencies(instances.getFirst())) {
                 var dependency = address(id);
-                if (!verb.equals("observe") || !dependency.equals(key)) check(view, dependency, "observe");
-                if (verb.equals("coverage") && !dependency.equals(key)) check(view, dependency, verb);
+                if (dependency.equals(key)) continue;
+                check(view, dependency, "observe");
+                if (verb.equals("coverage")) check(view, dependency, verb);
             }
         } catch (UnauthorisedAccessException denied) {
             throw new UnauthorisedAccessException("Scope access denied");
@@ -108,18 +110,21 @@ final class ScopeAuthority {
                 .stream().findFirst().orElse(new UUID(0, 0));
     }
 
-    void changed(TypeKey type) {
-        switch ((type.apiVersion() + "/" + type.kind()).toLowerCase(Locale.ROOT)) {
+    static boolean affectsAccess(TypeKey type) {
+        return switch ((type.apiVersion() + "/" + type.kind()).toLowerCase(Locale.ROOT)) {
             case "iac.chthonios.org/v1/apigroup", "iac.chthonios.org/v1/namespace", "iac.chthonios.org/v1/aliases",
                  "iac.chthonios.org/v1/customresourcedefinition", "iac.chthonios.org/v1/cryptograph",
-                 "rbac.chthonios.org/v1/role", "rbac.chthonios.org/v1/rolebinding" -> {
-                fences.acquire(Set.of());
-                var epoch = UUID.randomUUID();
-                if (jdbc.update("update scope_access_epoch set epoch=? where context_key='iac'", epoch) == 0) {
-                    jdbc.update("insert into scope_access_epoch values ('iac',?)", epoch);
-                }
-            }
-            default -> { }
+                 "rbac.chthonios.org/v1/role", "rbac.chthonios.org/v1/rolebinding" -> true;
+            default -> false;
+        };
+    }
+
+    void changed(TypeKey type) {
+        if (!affectsAccess(type)) return;
+        fences.acquire(Set.of());
+        var epoch = UUID.randomUUID();
+        if (jdbc.update("update scope_access_epoch set epoch=? where context_key='iac'", epoch) == 0) {
+            jdbc.update("insert into scope_access_epoch values ('iac',?)", epoch);
         }
     }
 

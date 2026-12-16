@@ -5,6 +5,18 @@ import static org.chthonios.iac.service.scope.PolicyIndex.*;
 
 /** Collect requirements for every requested address, effective step and net mutation. */
 record ScopeRequirements(PolicyIndex index) {
+    /** Result-dependent matches wait for the captured SQL images. */
+    Set<Address> unconditional(Request request) throws UnavailablePolicy {
+        if (index.jdbc().queryForList("select 1 from scope_policy_binding limit 1").isEmpty()) return Set.of();
+        var work = new WorkBudget(index.limits().getWork());
+        var target = index.requestedTarget(request.target(), work);
+        var matched = new HashSet<UUID>();
+        var always = new PolicyRule.State(PolicyRule.Presence.ANY, List.of());
+        index.match(target.resolved(), request.verb(), rule ->
+                rule.before().equals(always) && rule.after().equals(always), matched, work);
+        return index.resolve(matched, work);
+    }
+
     Set<Address> required(ScopeOperation operation) throws UnavailablePolicy {
         if (index.coordinator().current() != operation) throw new IllegalStateException("Expected active operation");
         if (index.jdbc().queryForList("select 1 from scope_policy_binding limit 1").isEmpty()) return Set.of();
@@ -12,11 +24,18 @@ record ScopeRequirements(PolicyIndex index) {
         var requested = new HashMap<Address,Set<String>>();
         var resolved = new HashSet<Address>();
         var matched = new HashSet<UUID>();
-        for (var request : operation.requests()) {
+        for (var request : operation.actions()) {
             work.charge(1);
             if (request.target() == null) continue;
             var target = index.requestedTarget(request.target(), work);
             resolved.add(target.resolved());
+            // An unchanged stored parent can share a spelling with another
+            // kind's alias. Match its own state even when only a child changed.
+            var literal = target.literal();
+            if (!literal.equals(target.resolved()) && !index.jdbc().queryForList("""
+                    select 1 from resources where api_version=? and kind=? and namespace=? and name=? limit 1
+                    """, literal.type().apiVersion(), literal.type().kind(), literal.namespace(), literal.name()).isEmpty())
+                resolved.add(literal);
             requested.computeIfAbsent(target.resolved(), ignored -> new HashSet<>()).add(request.verb());
             requested.computeIfAbsent(target.literal(), ignored -> new HashSet<>()).add(request.verb());
         }

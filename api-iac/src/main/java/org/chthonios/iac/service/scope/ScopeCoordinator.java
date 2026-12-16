@@ -56,10 +56,18 @@ final class ScopeCoordinator {
     }
 
     <T> T run(Request request, Callable<T> work) throws Exception {
+        return run(request, null, work);
+    }
+
+    <T> T run(Request request, String digest, Callable<T> work) throws Exception {
         var outer = active();
         if (outer != null) {
             try {
+                if (digest != null) throw new IllegalStateException("Nested conditional operation");
+                if (participation != null && request.token().isPresent() && !request.token().equals(outer.request().token()))
+                    throw new InvalidBasis();
                 outer.include(request);
+                if (outer.protectedWrite()) participation.conditional.preflight(outer, request);
                 if (request.preview()) outer.rollback();
                 return work.call();
             } catch (Exception | Error e) {
@@ -87,8 +95,21 @@ final class ScopeCoordinator {
                     fences.requireProducerVersion(trust.fingerprint());
                     if (request.preview()) operation.rollback();
                     try {
+                        if (participation != null && (digest != null || request.token().isPresent() || participation.configured()))
+                            participation.conditional.begin(operation, digest);
                         T value = work.call();
                         operation.requireReplayComplete();
+                        if (operation.protectedWrite()) {
+                            // Controllers cannot choose the principal for commit.
+                            var reply = ThreadLocalState.headers.get();
+                            ThreadLocalState.headers.set(new HashMap<>(caller));
+                            try {
+                                participation.conditional.check(operation);
+                                operation.applyConfiguration();
+                            } finally {
+                                ThreadLocalState.headers.set(reply);
+                            }
+                        }
                         if (participation != null) participation.flush(operation);
                         operation.applyPolicies();
                         return value;

@@ -62,7 +62,11 @@ final class BasisService {
     }
 
     List<Stamp> verify(String token, Set<Address> required, List<Stamp> echo) throws Exception {
-        return validate(token, required, echo, "condition", null).entries();
+        return verify(token, required, echo, null);
+    }
+
+    List<Stamp> verify(String token, Set<Address> required, List<Stamp> echo, ResourceAuthenticator view) throws Exception {
+        return validate(token, required, echo, "condition", view).entries();
     }
 
     private Basis validate(String token, Set<Address> required, List<Stamp> echo, String verb,

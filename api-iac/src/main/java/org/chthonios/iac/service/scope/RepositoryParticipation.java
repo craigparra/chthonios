@@ -32,9 +32,11 @@ public final class RepositoryParticipation {
     private final ScopeAuthority authority;
     private final JdbcTemplate jdbc;
     private final ResourceLocalCache cache;
+    final ConditionalCommit conditional;
 
     RepositoryParticipation(ScopeCoordinator coordinator, ScopeCatalog catalog, ScopeMaintenance maintenance, ScopeAuthority authority,
-                            @Qualifier(JDBC_TEMPLATE_IAC) JdbcTemplate jdbc, ResourceLocalCache cache) {
+                            @Qualifier(JDBC_TEMPLATE_IAC) JdbcTemplate jdbc, ResourceLocalCache cache, ConditionalCommit conditional) {
+        this.conditional = Objects.requireNonNull(conditional);
         this.coordinator = coordinator;
         this.catalog = catalog;
         this.maintenance = maintenance;
@@ -62,7 +64,7 @@ public final class RepositoryParticipation {
     // scope operations, including an outer token or recovery, never take this path.
     private record Legacy() implements TransactionSynchronization {}
 
-    private boolean configured() {
+    boolean configured() {
         if (!jdbc.queryForList("select 1 from scope_instance limit 1").isEmpty()
                 || !jdbc.queryForList("select 1 from scope_policy_binding limit 1").isEmpty()
                 || !jdbc.queryForList("select 1 from scope_policy limit 1").isEmpty()) return true;
@@ -104,11 +106,22 @@ public final class RepositoryParticipation {
         var outer = coordinator.active();
         if (outer == null) return run(verb, version, kind, namespace, name, false, work);
         try {
+            if (outer.protectedWrite() && kind != null) {
+                var target = new Address(new TypeKey(version, kind), namespace, Objects.toString(name, ""));
+                var action = new Request(outer.request().operationId(), verb, target, Optional.empty(), outer.request().preview());
+                if (outer.includeInternal(action)) conditional.preflight(outer, action);
+            }
             return work.call();
         } catch (Exception | Error failure) {
             outer.rollback();
             throw failure;
         }
+    }
+
+    /** A protected preview must take the same SQL path and roll it back. */
+    public boolean stagePreview() {
+        var op = coordinator.current();
+        return op.request().preview() && op.protectedWrite();
     }
 
     public boolean active() { return coordinator.active() != null; }

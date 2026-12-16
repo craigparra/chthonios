@@ -173,6 +173,11 @@ record PolicyIndex(JdbcTemplate jdbc, ScopeLimits limits, ScopeCoordinator coord
     }
 
     void match(Address key, String verb, Change change, Set<UUID> matches, WorkBudget work) {
+        match(key, verb, rule -> rule.matches(change), matches, work);
+    }
+
+    void match(Address key, String verb, java.util.function.Predicate<PolicyRule> accepts,
+               Set<UUID> matches, WorkBudget work) {
         if (administrative(key.type())) return;
         work.charge(1);
         var rows = jdbc.queryForList("""
@@ -184,7 +189,7 @@ record PolicyIndex(JdbcTemplate jdbc, ScopeLimits limits, ScopeCoordinator coord
         for (var row : rows) {
             var rule = JSON.readValue((String) row.get("compiled"), PolicyRule.class);
             rule.charge(work);
-            if (rule.matches(change)) matches.add((UUID) row.get("policy"));
+            if (accepts.test(rule)) matches.add((UUID) row.get("policy"));
         }
     }
 
