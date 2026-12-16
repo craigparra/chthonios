@@ -9,8 +9,10 @@ import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.StringNode;
 
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.CharBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.Charset;
@@ -18,7 +20,10 @@ import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.zip.CRC32;
+import java.util.zip.DataFormatException;
 import java.util.zip.GZIPInputStream;
+import java.util.zip.Inflater;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.chthonios.core.model.HttpEncoding.*;
@@ -81,6 +86,7 @@ public final class HttpEntities {
     }
 
     private static byte[] encodeString(String text, Charset charset) throws CharacterCodingException {
+        if (!charset.canEncode()) throw new CharacterCodingException();
         var buffer = charset.newEncoder().encode(CharBuffer.wrap(text));
         byte[] bytes = new byte[buffer.remaining()];
         buffer.get(bytes);
@@ -114,11 +120,9 @@ public final class HttpEntities {
                 byte[] bytes = entity;
                 if (!identity(coding)) {
                     if (!"gzip".equalsIgnoreCase(coding.trim())) throw new IOException();
-                    try (var gzip = new GZIPInputStream(new ByteArrayInputStream(entity))) {
-                        bytes = gzip.readNBytes(limit);
-                        if (gzip.read() != -1)
-                            return new HttpResponseContext(status, metadata, type, null, null, SIZE);
-                    }
+                    bytes = gunzip(entity, limit);
+                    if (bytes == null)
+                        return new HttpResponseContext(status, metadata, type, null, null, SIZE);
                 }
                 JsonNode body = null;
                 if (encoding == JSON) {
@@ -142,6 +146,37 @@ public final class HttpEntities {
         }
         return new HttpResponseContext(status, metadata, type, BASE64,
                 StringNode.valueOf(Base64.getEncoder().encodeToString(entity)), null);
+    }
+
+    /** Return null only for size overflow. GZIPInputStream.read silently ignores a malformed next header. */
+    private static byte[] gunzip(byte[] entity, int limit) throws IOException {
+        var output = new ByteArrayOutputStream();
+        var buffer = new byte[8192];
+        var input = ByteBuffer.wrap(entity).order(ByteOrder.LITTLE_ENDIAN);
+        try (var inflater = new Inflater(true)) {
+            do {
+                // Let the JDK parse the variable-length header, then track the exact deflate boundary.
+                var member = new ByteArrayInputStream(entity, input.position(), input.remaining());
+                try (var header = new GZIPInputStream(member)) {
+                    input.position(entity.length - member.available());
+                }
+                var crc = new CRC32();
+                inflater.reset();
+                inflater.setInput(input);
+                while (!inflater.finished()) {
+                    int count = inflater.inflate(buffer);
+                    if (count == 0 && !inflater.finished()) throw new IOException();
+                    if (count > limit - output.size()) return null;
+                    crc.update(buffer, 0, count);
+                    output.write(buffer, 0, count);
+                }
+                if (input.remaining() < 8 || input.getInt() != (int) crc.getValue()
+                        || input.getInt() != inflater.getBytesWritten()) throw new IOException();
+            } while (input.hasRemaining());
+        } catch (DataFormatException invalid) {
+            throw new IOException();
+        }
+        return output.toByteArray();
     }
 
     private static String header(Map<String, List<String>> headers, String name) {

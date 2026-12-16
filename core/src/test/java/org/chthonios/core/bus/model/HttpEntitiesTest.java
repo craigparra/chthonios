@@ -69,6 +69,30 @@ class HttpEntitiesTest {
         assertEquals("REPRESENTATION", decode(200, coded, new byte[]{1}, TEXT, 20).failure().code());
     }
 
+    @Test void decodeOnlyCharset() {
+        var invalid = assertThrows(EncodingException.class,
+                () -> encode(request.withText("text"), "text/plain;charset=ISO-2022-CN", null, 100));
+        assertEquals("REPRESENTATION", invalid.failure().code());
+    }
+
+    @Test void gzipSuffix() throws Exception {
+        var headers = Map.of("Content-Type", List.of("text/plain"), "Content-Encoding", List.of("gzip"));
+        var output = new ByteArrayOutputStream();
+        for (int i = 0; i < 2; i++) {
+            try (var gzip = new GZIPOutputStream(output)) { gzip.write('a'); }
+        }
+        assertEquals("aa", decode(200, headers, output.toByteArray(), TEXT, 100).body().stringValue());
+        output.write(1);
+        var malformed = output.toByteArray();
+        var failed = decode(200, headers, malformed, TEXT, 100);
+        assertNotNull(failed.failure());
+        assertEquals("REPRESENTATION", failed.failure().code());
+        var fallback = decode(200, headers, malformed, null, 100);
+        assertEquals(BASE64, fallback.encoding());
+        assertArrayEquals(malformed, Base64.getDecoder().decode(fallback.body().stringValue()));
+        assertEquals(List.of("gzip"), fallback.headers().get("Content-Encoding"));
+    }
+
     @Test void gzipLimits() throws Exception {
         var headers = Map.of("Content-Type", List.of("text/plain"), "CONTENT-encoding", List.of("gzip"));
         var output = new ByteArrayOutputStream();
