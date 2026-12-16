@@ -234,6 +234,33 @@ class ResourceKnativeEventTest {
     }
 
     @Test
+    void emptyGroupsDoNotHideLaterRegistrations() throws Exception {
+        registrations.add(Map.of("kind", "apigroup", "name_val", "absent.org"));
+        registrations.add(Map.of("kind", "apigroup", "name_val", "null.org", "spec", mapper.writeValueAsBytes(null)));
+        registrations.add(Map.of("kind", "apigroup", "name_val", "empty.org",
+                "spec", mapper.writeValueAsBytes(new ApiGroupSpec())));
+        var emptyVersion = new ApiGroupSpecVersion("v1", null);
+        registrations.add(Map.of("kind", "apigroup", "name_val", "unused.org",
+                "spec", mapper.writeValueAsBytes(new ApiGroupSpec(List.of(emptyVersion)))));
+        var order = new CustomResourceDefinitionSpec(false, "example.org/v2", "Order", null, null, null, false);
+        registrations.add(Map.of("kind", "customresourcedefinition", "spec", mapper.writeValueAsBytes(order)));
+
+        adapter.sendCloudEvent(SOURCE, TYPE, ctx);
+        verify(transport).send(eq("first"), any());
+        assertThrows(BadRequestException.class, () -> adapter.sendCloudEvent(SOURCE, "org.example.v2.Order", ctx));
+        verifyNoMoreInteractions(transport);
+    }
+
+    @Test
+    void catalogueReadFailuresPreventHandoff() {
+        registrations.add(Map.of("kind", "apigroup", "name_val", "broken.org", "spec", new byte[]{'['}));
+        assertThrows(tools.jackson.core.JacksonException.class, () -> adapter.sendCloudEvent(SOURCE, TYPE, ctx));
+        when(jdbc.queryForList(anyString())).thenThrow(IllegalStateException.class);
+        assertThrows(IllegalStateException.class, () -> adapter.sendCloudEvent(SOURCE, TYPE, ctx));
+        verifyNoInteractions(transport);
+    }
+
+    @Test
     void previewValidatesWireMetadataWithoutAllocatingIdsOrSending() throws Exception {
         ThreadLocalState.clear();
         try (var ids = mockStatic(UUID.class)) {

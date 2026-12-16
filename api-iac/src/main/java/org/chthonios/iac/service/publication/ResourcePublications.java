@@ -74,7 +74,11 @@ public class ResourcePublications {
                 var definition = mapper.readValue(spec, CustomResourceDefinitionSpec.class);
                 if (type.equals(nativeType(definition.getApiVersion(), definition.getKind()))) return true;
             } else {
-                for (var version : mapper.readValue(spec, ApiGroupSpec.class).getVersions()) {
+                // An ApiGroup can exist before any version or resource is registered.
+                var group = spec == null ? null : mapper.readValue(spec, ApiGroupSpec.class);
+                if (group == null || group.getVersions() == null) continue;
+                for (var version : group.getVersions()) {
+                    if (version.getResources() == null) continue;
                     var api = row.get("name_val") + "/" + version.getPath();
                     for (var resource : version.getResources()) {
                         if (type.equals(nativeType(api, resource.getKind()))) return true;
