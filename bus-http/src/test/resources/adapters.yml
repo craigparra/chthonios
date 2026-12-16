@@ -1,0 +1,36 @@
+chthonios:
+  adapter:
+    http:
+      adapters:
+        gitlab:
+          base-url: https://gitlab.example.org
+          base-path: /api/v4
+          headers:
+            PRIVATE-TOKEN: "${GITLAB_TOKEN}"
+          overrides:
+            - path: /graphql
+              base-path: /api
+              headers:
+                Authorization: "Bearer ${GITLAB_TOKEN}"
+        jira:
+          base-url: https://jira.example.org
+          base-path: /rest/api/3
+          headers:
+            Authorization: "Basic ${JIRA_BASIC}"
+          overrides:
+            - path: /graphql
+              base-path: /gateway/api
+        servicenow:
+          base-url: https://snow.example.org
+          base-path: /api
+          headers:
+            Authorization: "Basic ${SNOW_BASIC}"
+            Accept: application/json
+        slack:
+          base-url: https://slack.example.org
+          base-path: /api
+          headers:
+            Authorization: "Bearer ${SLACK_TOKEN}"
+          overrides:
+            - path: public
+              clear-headers: true

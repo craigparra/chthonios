@@ -1,0 +1,140 @@
+package org.chthonios.http.conf;
+
+import org.chthonios.core.sdk.HttpAddresses;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.boot.env.PropertiesPropertySourceLoader;
+import org.springframework.boot.env.YamlPropertySourceLoader;
+import org.springframework.core.env.MapPropertySource;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.mock.env.MockEnvironment;
+
+import java.io.IOException;
+import java.io.PrintWriter;
+import java.io.StringWriter;
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class AdapterCatalogTest {
+    private static final String PREFIX = "chthonios.adapter.http.adapters.";
+
+    private AdapterCatalog catalog(MockEnvironment env) {
+        return new AdapterCatalog(env, new HttpAddresses(env));
+    }
+
+    private AdapterCatalog load(String extension) throws IOException {
+        var env = new MockEnvironment().withProperty("version", "v4");
+        for (String key : List.of("GITLAB_TOKEN", "SLACK_TOKEN", "SNOW_BASIC", "JIRA_BASIC")) {
+            env.setProperty(key, "demo");
+        }
+        var resource = new ClassPathResource("adapters." + extension);
+        var loader = extension.equals("yml") ? new YamlPropertySourceLoader() : new PropertiesPropertySourceLoader();
+        loader.load("example", resource).forEach(env.getPropertySources()::addLast);
+        return catalog(env);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"yml", "properties"})
+    void fourDeclarations(String extension) throws IOException {
+        var catalog = load(extension);
+        assertEquals(List.of("gitlab", "jira", "servicenow", "slack"),
+                catalog.all().stream().map(AdapterDefinition::name).toList());
+        var gitlab = catalog.require("gitlab");
+        assertEquals("gitlab", gitlab.routeId());
+        assertEquals("adapter-gitlab", gitlab.endpoints().service());
+        assertEquals("https://gitlab.example.org", gitlab.origin().toString());
+        assertEquals(new AdapterDefinition.Limits(100, 8, 1048576, 8388608,
+                Duration.ofSeconds(1), Duration.ofSeconds(2), Duration.ofSeconds(10)), gitlab.limits());
+        assertFalse(catalog.all().toString().contains("demo"));
+        assertThrows(UnsupportedOperationException.class, catalog.all()::clear);
+        assertThrows(IllegalArgumentException.class, () -> catalog.require("missing"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"yml", "properties"})
+    void wholeMapReplacement(String extension) throws IOException {
+        var catalog = load(extension);
+        var gitlab = catalog.require("gitlab");
+        assertEquals(Map.of("Authorization","Bearer demo"), gitlab.select("/graphql").headers());
+        assertEquals("/api", gitlab.select("graphql").basePath());
+        assertEquals("/api/v4", gitlab.select("/graphql/").basePath());
+        assertEquals(Map.of("PRIVATE-TOKEN", "demo"), gitlab.select("/Graphql").headers());
+        assertTrue(gitlab.reservedHeaders().containsAll(List.of("private-token", "AUTHORIZATION")));
+        assertThrows(UnsupportedOperationException.class, gitlab.select("/graphql").headers()::clear);
+        var jira = catalog.require("jira");
+        assertEquals("Basic demo", jira.select("/graphql").headers().get("Authorization"));
+        assertEquals("/gateway/api", jira.select("/graphql").basePath());
+        var cleared = catalog.require("slack").select("/public");
+        assertTrue(cleared.headers().isEmpty());
+    }
+
+    @Test
+    void invalidCatalogIsAtomic() {
+        String secretMarker = "test-secret-marker";
+        for (String invalid : List.of("route-id=a", "base-url=https://user@example.org",
+                "base-url=https://example.org/path", "base-url=https://example.org?",
+                "base-url=ftp://example.org", "base-url=https://example.org:65536",
+                "consumer-uri=direct:bus-http.a.execute?block=true",
+                "consumer-uri=direct:shared?block=false", "batch-consumer-uri=direct:shared?block=false",
+                "consumer-uri=direct:shared.BATCH", "base-path=/%2e%2e/private",
+                "overrides[1].path=/graphql", "overrides[0].path=//example.org",
+                "overrides[0].clear-headers=true", "headers.Token= ", "headers.Token=${unresolved}",
+                "headers.Token=Bearer ${blank}", "headers.Token=value\nsecond",
+                "max-body-bytes=2147483647", "max-message-bytes=2147483648", "max-batch-size=0",
+                "max-concurrency=0", "capacity-timeout=0s", "response-timeout=-1s",
+                "connect-timeout=" + secretMarker)) {
+            var env = new MockEnvironment().withProperty("blank", "")
+                    .withProperty(PREFIX + "a.base-url", "https://a.example.org")
+                    .withProperty(PREFIX + "a.consumer-uri", "direct:shared?block=true")
+                    .withProperty(PREFIX + "b.base-url", "https://b.example.org")
+                    .withProperty(PREFIX + "b.overrides[0].path", "graphql")
+                    .withProperty(PREFIX + "b.overrides[0].headers.Token", secretMarker);
+            env.setActiveProfiles("standalone");
+            String[] pair = invalid.split("=", 2);
+            env.setProperty(PREFIX + "b." + pair[0], pair[1]);
+            var failure = assertThrows(IllegalArgumentException.class, () -> catalog(env), invalid);
+            var failureReport = new StringWriter();
+            failure.printStackTrace(new PrintWriter(failureReport));
+            assertFalse(failureReport.toString().contains(secretMarker));
+        }
+    }
+
+    @Test
+    void preservedEmptyMapReplacesHeaders() {
+        var env = new MockEnvironment().withProperty(PREFIX + "x.base-url", "https://example.org/")
+                .withProperty(PREFIX + "x.headers.Token", "demo");
+        env.getPropertySources().addFirst(new MapPropertySource("empty",
+                Map.of(PREFIX + "x.overrides[0].path", "/clear", PREFIX + "x.overrides[0].headers", Map.of())));
+        var definition = catalog(env).require("x");
+        assertTrue(definition.select("/clear").headers().isEmpty());
+        assertEquals("demo", definition.select("/").headers().get("token"));
+    }
+
+    @Test
+    void duplicateHeaderNamesFail() {
+        var env = new MockEnvironment().withProperty(PREFIX + "x.base-url", "https://example.org/")
+                .withProperty(PREFIX + "x.headers.Token", "demo")
+                .withProperty(PREFIX + "x.headers.tOkEn", "duplicate");
+        assertThrows(IllegalArgumentException.class, () -> catalog(env));
+    }
+
+    @Test
+    void invalidNameFails() {
+        for (String name : List.of("Upper", "1bad", "bad_name", "x.y")) {
+            var env = new MockEnvironment().withProperty(PREFIX + name + ".base-url", "https://example.org");
+            assertThrows(IllegalArgumentException.class, () -> catalog(env), name);
+        }
+    }
+
+    @Test
+    void clientsAreInert() {
+        var env = new MockEnvironment();
+        assertTrue(catalog(env).all().isEmpty());
+        var clientOnly = catalog(env.withProperty("chthonios.adapter.http.clients.a.service-name", "custom"));
+        assertEquals(0, clientOnly.all().size());
+    }
+}

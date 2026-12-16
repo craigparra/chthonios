@@ -1,0 +1,127 @@
+package org.chthonios.http.conf;
+
+import org.chthonios.core.sdk.HttpAddresses.Endpoints;
+
+import java.net.URI;
+import java.net.URISyntaxException;
+import java.time.Duration;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
+
+public final class AdapterDefinition {
+    private final Endpoints endpoints;
+    private final String routeId;
+    private final URI origin;
+    private final Settings defaults;
+    private final Map<String, Settings> overrides;
+    private final Set<String> reservedHeaders;
+    private final Limits limits;
+
+    AdapterDefinition(HttpProperties input, Endpoints endpoints) {
+        this.endpoints = endpoints;
+        routeId = input.routeId() == null ? name() : input.routeId();
+        check(routeId.matches("[a-zA-Z0-9_.-]+"), "route ID");
+        origin = origin(input.baseUrl());
+        limits = new Limits(input.maxBatchSize(), input.maxConcurrency(), input.maxBodyBytes(),
+                input.maxMessageBytes(), input.capacityTimeout(), input.connectTimeout(), input.responseTimeout());
+        defaults = new Settings(input.basePath() == null ? "/" : input.basePath(),
+                input.headers() == null ? Map.of() : input.headers());
+        var reserved = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        reserved.addAll(defaults.headers().keySet());
+        var variants = new HashMap<String, Settings>();
+        if (input.overrides() != null) {
+            for (var variant : input.overrides()) {
+                String key = path(variant.path());
+                check(!variant.clearHeaders() || variant.headers() == null, "clear-headers");
+                var headers = variant.headers() == null ? defaults.headers() : variant.headers();
+                String base = variant.basePath() == null ? defaults.basePath() : variant.basePath();
+                var settings = new Settings(base, variant.clearHeaders() ? Map.of() : headers);
+                check(variants.put(key, settings) == null, "duplicate override path");
+                reserved.addAll(settings.headers().keySet());
+            }
+        }
+        overrides = Map.copyOf(variants);
+        reservedHeaders = Collections.unmodifiableSet(reserved);
+    }
+
+    public String name() { return endpoints.name(); }
+    public String routeId() { return routeId; }
+    public URI origin() { return origin; }
+    public Endpoints endpoints() { return endpoints; }
+    public String internalUri() { return "direct:bus-http." + name() + ".execute"; }
+    public Set<String> reservedHeaders() { return reservedHeaders; }
+    public Limits limits() { return limits; }
+
+    public Settings select(String path) {
+        return overrides.getOrDefault(path(path), defaults);
+    }
+
+    public record Settings(String basePath, Map<String, String> headers) {
+        public Settings {
+            basePath = path(basePath).replaceFirst("(?<=.)/+$", "");
+            var mandatory = new TreeMap<String, String>(String.CASE_INSENSITIVE_ORDER);
+            headers.forEach((key, value) -> {
+                check(key.matches("[!#$%&'*+.^_`|~A-Za-z0-9-]+") && !mandatory.containsKey(key), "header name");
+                check(value != null && !value.isBlank() && value.equals(value.strip())
+                        && !value.contains("${") && value.chars().noneMatch(Character::isISOControl), "header value");
+                mandatory.put(key, value);
+            });
+            headers = Collections.unmodifiableMap(mandatory);
+        }
+
+        @Override public String toString() { return "Settings[redacted]"; }
+    }
+
+    public record Limits(int maxBatchSize, int maxConcurrency, int maxBodyBytes, int maxMessageBytes,
+                         Duration capacityTimeout, Duration connectTimeout, Duration responseTimeout) {
+        public Limits {
+            for (int size : new int[]{maxBatchSize, maxConcurrency, maxBodyBytes, maxMessageBytes}) {
+                check(size > 0 && size <= Integer.MAX_VALUE - 8, "size limit");
+            }
+            check(4L * ((maxBodyBytes + 2L) / 3) <= Integer.MAX_VALUE - 8, "encoded body size");
+            for (Duration timeout : List.of(capacityTimeout, connectTimeout, responseTimeout)) {
+                check(timeout.compareTo(Duration.ofMillis(1)) >= 0
+                        && timeout.compareTo(Duration.ofMillis(Integer.MAX_VALUE)) <= 0, "timeout");
+            }
+        }
+    }
+
+    private static URI origin(String value) {
+        URI uri = parse(value);
+        check(("http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme()))
+                && uri.getHost() != null && uri.getRawUserInfo() == null && !uri.getRawAuthority().endsWith(":")
+                && uri.getPort() != 0 && uri.getPort() <= 65535
+                && (uri.getRawPath().isEmpty() || uri.getRawPath().equals("/")), "origin");
+        return URI.create(value.endsWith("/") ? value.substring(0, value.length() - 1) : value);
+    }
+
+    private static String path(String value) {
+        URI uri = parse(value);
+        check(!uri.isAbsolute() && !value.startsWith("//") && !uri.getPath().startsWith("//")
+                && !uri.getPath().contains("\\") && uri.getPath().chars().noneMatch(Character::isISOControl), "path");
+        for (String segment : uri.getPath().split("/")) {
+            check(!segment.equals(".") && !segment.equals(".."), "path");
+        }
+        return value.startsWith("/") ? value : "/" + value;
+    }
+
+    private static URI parse(String value) {
+        check(value != null && !value.isBlank(), "URI");
+        try {
+            URI uri = new URI(value);
+            check(uri.getRawQuery() == null && uri.getRawFragment() == null, "URI");
+            return uri;
+        } catch (URISyntaxException ignored) {
+            throw new IllegalArgumentException("Invalid HTTP adapter URI");
+        }
+    }
+
+    private static void check(boolean valid, String field) {
+        if (!valid) throw new IllegalArgumentException("Invalid HTTP adapter " + field);
+    }
+}
