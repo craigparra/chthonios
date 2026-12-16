@@ -89,6 +89,10 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
         return participation.getObject();
     }
 
+    public Resource attemptInput(Resource resource) {
+        return RepositoryParticipation.detach(objectMapper, resource);
+    }
+
     private <T> T write(String verb, Resource resource, Callable<T> action) throws Exception {
         var metadata = resource.getMetadata();
         return writer().internal(verb, resolveVersion(resource.getApiVersion(), resource.getKind()),
@@ -109,8 +113,9 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
 
     public List<Resource> storeResources(List<Resource> resources) throws Exception {
         return writer().internal("store", null, null, null, null, () -> {
-            for (Resource resource : resources) storeResource(resource);
-            return resources;
+            var stored = new ArrayList<Resource>(resources.size());
+            for (Resource resource : resources) stored.add(storeResource(resource));
+            return stored;
         });
     }
 
@@ -451,7 +456,7 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
     }
 
     private Resource doMoveResource(String apiVersion, String namespace, String kind, String name, String toNamespace, String toName) throws Exception {
-        if (writer().requireApproval()) writer().authorizeMove(apiVersion, kind, namespace, name, toNamespace, toName);
+        writer().authorizeMove(apiVersion, kind, namespace, name, toNamespace, toName);
         var resource = queryResource(apiVersion, kind, namespace, name);
         resource.getMetadata().setNamespace(toNamespace);
         resource.getMetadata().setName(toName);
@@ -466,12 +471,12 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
 
     @Override
     public Resource storeResource(Resource resource, boolean checks) throws Exception {
-        return write("store", resource, () -> store(resource, checks)).resource();
+        return write("store", resource, () -> store(attemptInput(resource), checks)).resource();
     }
 
     @Override
     public StoreResult storeUpdate(Resource resource) throws Exception {
-        return write("update", resource, () -> store(resource, true));
+        return write("update", resource, () -> store(attemptInput(resource), true));
     }
 
     private StoreResult store(Resource resource, boolean checks) throws Exception {
@@ -498,7 +503,7 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
         if (!dryRun) {
             if (rows.isEmpty()) {
                 resource.setId(UUID.randomUUID().toString());
-                createWithIndexes(resource);
+                writer().mutate("create", resource.id, () -> insertRow(resource));
             } else {
                 var stored = mapRowToResource(rows.getFirst());
 
@@ -510,7 +515,7 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
 
                 resource.setId(rows.getFirst().get("id").toString());
                 resource.getMetadata().setAnnotations(mergeAnnotations(resource.getMetadata().getAnnotations(), stored.getMetadata().getAnnotations()));
-                updateWithIndexes(resource, ((String) rows.getFirst().get("id")));
+                writer().mutate("update", resource.id, () -> updateRow(resource, resource.id));
             }
         }
         logger.trace("Stored resource {}",resource);
@@ -889,7 +894,7 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
     }
 
     public void createWithIndexes(Resource resource) throws Exception {
-        write("create", resource, () -> writer().mutate("create", resource.id, () -> insertRow(resource)));
+        write("create", resource, () -> writer().mutate("create", resource.id, () -> insertRow(attemptInput(resource))));
     }
 
     private int insertRow(Resource resource) throws Exception {
@@ -902,7 +907,7 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
     }
 
     public void updateWithIndexes(Resource resource, String id) throws Exception {
-        write("update", resource, () -> writer().mutate("update", id, () -> updateRow(resource, id)));
+        write("update", resource, () -> writer().mutate("update", id, () -> updateRow(attemptInput(resource), id)));
     }
 
     private int updateRow(Resource resource, String id) throws Exception {

@@ -5,6 +5,7 @@ import org.chthonios.iac.model.core.*;
 import org.chthonios.iac.sdk.ResourceEvent;
 import org.chthonios.iac.service.*;
 import org.chthonios.iac.service.controller.*;
+import org.chthonios.iac.service.publication.*;
 import org.chthonios.iac.service.repository.DatabaseResourceRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -98,22 +99,23 @@ class ScopeWriterTest {
             var b = item("b");
             var expectedImages = List.of(">a", ">b", "a>a", "b>b", "b>c", "c>");
             var captured = f.run(() -> {
-                repository.storeResources(List.of(a,b));
+                var batch = repository.storeResources(List.of(a,b));
                 a.setSpec(Map.of("a",2));
                 repository.storeResource(a, false);
                 b.setSpec(Map.of("b",2));
-                repository.updateWithIndexes(b,b.id);
+                repository.updateWithIndexes(b,batch.getLast().id);
                 repository.moveResource(API,"one",KIND,"b","two","c");
                 repository.deleteResource(API,KIND,"two","c");
                 return f.coordinator.current().changes().stream().map(this::transition).toList();
             });
             assertEquals(expectedImages, captured);
-            var expectedMembership = Set.of(a.id);
+            var saved = repository.queryResource(API,KIND,"one","a");
+            var expectedMembership = Set.of(saved.id);
             assertEquals(expectedMembership, committedMembers());
             assertEquals(0, publications());
             var before = state();
             repository.storeResource(a, false);
-            repository.reIndex(db.jdbc.queryForMap("select * from resources where id=?", a.id));
+            repository.reIndex(db.jdbc.queryForMap("select * from resources where id=?", saved.id));
             assertEquals(before,state());
             a.setSpec(Map.of("a",3));
             repository.storeResource(a, false);
@@ -211,8 +213,7 @@ class ScopeWriterTest {
     @ParameterizedTest @MethodSource("engines")
     void currentProducerAndCas(String engine) throws Exception {
         try (var db = setup(engine)) {
-            var a = item("a");
-            repository.storeResource(a);
+            var a = repository.storeResource(item("a"));
             var row = db.jdbc.queryForMap("select * from resources where id=?", a.id);
             a.setSpec(Map.of("a", 3));
             repository.storeResource(a,false);
@@ -288,6 +289,95 @@ class ScopeWriterTest {
             revision = state();
             repository.reIndex(db.jdbc.queryForMap("select * from resources where id=?",a.id));
             assertEquals(revision,state());
+        }
+    }
+
+    @ParameterizedTest @MethodSource("engines")
+    void explicitDeliveryFollowsCommit(String engine) throws Exception {
+        try (var db = setup(engine)) {
+            var directory = mock(PublicationDirectory.class);
+            var transport = mock(org.chthonios.knative.sdk.Knative.class);
+            var publications = new ResourcePublications(f.mapper, "urn:test:iac");
+            var publisher = new ExplicitPublisher(directory,f.authenticator,publications,db.jdbc,context,transport);
+            var destination = new CloudEventDestination(new ResourceMetadata("reviews","one"),
+                    new CloudEventDestinationSpec("test"));
+            when(directory.resolve(new DestinationRef("one","reviews"))).thenReturn("test");
+            var controller = new CloudEventDestinationController(new NoopController(API,PublishRequest.KIND) {
+                @Override public Resource getResource(String namespace, String name) { return destination; }
+            }, null, publisher, publications);
+            context.getBeanFactory().registerSingleton(API + "/cloudeventdestination/controller",controller);
+            var input = new PublishRequest("org.example.review","review",f.mapper.readTree("{}"),false);
+            var attempts = new ArrayList<PublicationReceipt>();
+            f.run(() -> {
+                attempts.add((PublicationReceipt) service.execute(API,"one",PublishRequest.KIND,"reviews","publish",input,false));
+                verifyNoInteractions(transport);
+                if (attempts.size() == 1) throw new java.sql.SQLException("retry","40001");
+                return null;
+            });
+            assertEquals(2,attempts.size());
+            verify(transport).send(eq("test"),argThat(message -> message.id().equals(attempts.getLast().id())));
+            assertEquals(1,publications());
+        }
+    }
+
+    @ParameterizedTest @MethodSource("engines")
+    void directInputsSurviveRetry(String engine) throws Exception {
+        try (var db = setup(engine)) {
+            var a = item("a");
+            Resource.Annotations.add(a,"keep","yes");
+            Resource.Annotations.add(a,"remove","gone");
+            repository.storeResource(a);
+            var update = item("a");
+            Resource.Annotations.add(update,"remove",null);
+            var create = item("new");
+            var controller = context.getBean(API + "/resource/controller",ResourceController.class);
+            var attempts = new ArrayList<Integer>();
+            f.run(() -> {
+                repository.storeResource(update,false);
+                var result = controller.createResource(create);
+                attempts.add((Integer) Resource.Annotations.get(result,Resource.Annotations.REVISION));
+                if (attempts.size() == 1) throw new java.sql.SQLException("retry","40001");
+                return null;
+            });
+            var saved = repository.queryResource(API,KIND,"one","a");
+            assertAll(() -> assertEquals(List.of(1,1),attempts),
+                    () -> assertEquals(Map.of("keep","yes"),saved.getMetadata().getAnnotations()));
+        }
+    }
+
+    @ParameterizedTest @MethodSource("engines")
+    void failedPublicationDoesNotLeaveStaleRoles(String engine) throws Exception {
+        try (var db = setup(engine)) {
+            f.protect("one");
+            assertNotNull(cache.getRole("one","root"));
+            doThrow(new IllegalStateException("queue full")).when(events)
+                    .publishEvent(any(Resource.class),anyString(),any(),any());
+            var failure = assertThrows(IllegalStateException.class, () -> f.run(() -> {
+                service.create(item("a"));
+                repository.deleteResource(ScopeGraphTest.RBAC,"Role","one","root");
+                return null;
+            }));
+            assertEquals("Failed to announce committed resource change",failure.getMessage());
+            assertEquals(1,committedMembers().size());
+            assertNull(cache.getRole("one","root"));
+        }
+    }
+
+    @ParameterizedTest @MethodSource("engines")
+    void directMoveChecksEachAddressWithoutScopes(String engine) throws Exception {
+        try (var db = setup(engine)) {
+            f.run(() -> { f.catalog.delete(f.a); return null; });
+            assertTrue(db.jdbc.queryForList("select 1 from scope_instance").isEmpty());
+            var stored = repository.storeResource(item("a"));
+            f.signIn("reader");
+            for (String ns : List.of("one","two")) {
+                f.protect(ns);
+                assertThrows(org.chthonios.core.lang.UnauthorisedAccessException.class,
+                        () -> repository.moveResource(API,"one",KIND,"a","two","b"));
+                assertEquals(stored.id,repository.queryResource(API,KIND,"one","a").id);
+            }
+            f.signIn("admin");
+            assertEquals(stored.id,repository.moveResource(API,"one",KIND,"a","two","b").id);
         }
     }
 }

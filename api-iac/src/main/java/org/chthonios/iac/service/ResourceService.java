@@ -260,21 +260,24 @@ public class ResourceService {
         boolean preview = dryRun || ExplicitPublisher.isPreview();
         if (preview) resourceAuthenticator.requireScope("create");
         var metadata = resource.getMetadata();
-        return write("create", resource.getApiVersion(), resource.getKind(),
+        var saved = write("create", resource.getApiVersion(), resource.getKind(),
                 metadata == null ? null : metadata.getNamespace(), metadata == null ? null : metadata.getName(), preview,
                 () -> retryOnContention("inserting or updating resource", () ->
                         doInsertOrUpdate(apiVersion, namespace, kind, name, relationship, attemptInput(resource), preview)));
+        // Preserve the service's caller-visible ID without leaking a rolled-back
+        // identity or replaying the mutated request body.
+        if (!preview && participation != null && saved.getId() != null) {
+            String id = saved.getId();
+            if (participation.active()) participation.defer(() -> resource.setId(id));
+            else resource.setId(id);
+        }
+        return saved;
     }
 
     // Controllers stamp and merge their argument in place. A retry must start
     // from the caller's original revision and annotation deletions.
     private Resource attemptInput(Resource input) {
-        if (participation == null) return input;
-        var copy = objectMapper.convertValue(input, input.getClass());
-        copy.setId(input.getId());
-        if (input.getMetadata() instanceof GlobalMetadata global && !(copy.getMetadata() instanceof GlobalMetadata))
-            copy.setMetadata(objectMapper.convertValue(global, GlobalMetadata.class));
-        return copy;
+        return participation == null ? input : RepositoryParticipation.detach(objectMapper, input);
     }
 
     private Resource doInsertOrUpdate(String apiVersion, String namespace, String kind, String name, String relationship, Resource resource, boolean dryRun) throws Exception {
@@ -820,11 +823,7 @@ public class ResourceService {
         if (ExplicitPublisher.isPreview()) return;
         // Callers can edit the returned resource before either commit or asynchronous serialisation.
         // Detach nested data now, retaining the non-JSON database ID and the scope of plain resources.
-        var snapshot = objectMapper.convertValue(resource, resource.getClass());
-        snapshot.setId(resource.getId());
-        if (resource.getMetadata() instanceof GlobalMetadata global && !(snapshot.getMetadata() instanceof GlobalMetadata)) {
-            snapshot.setMetadata(objectMapper.convertValue(global, GlobalMetadata.class));
-        }
+        var snapshot = RepositoryParticipation.detach(objectMapper, resource);
         if (participation != null && participation.active()) {
             participation.defer(() -> {
                 try {

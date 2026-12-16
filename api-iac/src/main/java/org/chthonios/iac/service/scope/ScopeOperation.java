@@ -11,7 +11,8 @@ final class ScopeOperation implements TransactionSynchronization {
     private final List<Request> bindings;
     private final List<Request> requests = new ArrayList<>();
     private final List<Change> history = new ArrayList<>();
-    private final List<Runnable> effects = new ArrayList<>();
+    private final List<Runnable> invalidations = new ArrayList<>();
+    private final List<RepositoryParticipation.AfterCommit> effects = new ArrayList<>();
     private TransactionStatus status;
     private int completion = STATUS_UNKNOWN;
 
@@ -50,15 +51,22 @@ final class ScopeOperation implements TransactionSynchronization {
     // Keep both sides of every transition, including transient states and moves.
     void record(Change change) { history.add(Objects.requireNonNull(change)); }
     List<Change> changes() { return List.copyOf(history); }
-    void defer(Runnable effect) { effects.add(Objects.requireNonNull(effect)); }
+    void invalidate(Runnable callback) { invalidations.add(Objects.requireNonNull(callback)); }
+    void defer(RepositoryParticipation.AfterCommit effect) { effects.add(Objects.requireNonNull(effect)); }
 
     @Override public void afterCompletion(int result) {
         completion = result;
         status = null;
-        if (result != STATUS_COMMITTED) effects.clear();
+        if (result != STATUS_COMMITTED) {
+            invalidations.clear();
+            effects.clear();
+        }
     }
 
-    void publish() {
-        if (completion == STATUS_COMMITTED) effects.forEach(Runnable::run);
+    void publish() throws Exception {
+        if (completion != STATUS_COMMITTED) return;
+        // Failure of a transport must never prevent a later RBAC invalidation.
+        invalidations.forEach(Runnable::run);
+        for (var effect : effects) effect.run();
     }
 }

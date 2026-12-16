@@ -110,7 +110,33 @@ public final class RepositoryParticipation {
 
     public boolean active() { return coordinator.active() != null; }
 
-    public void defer(Runnable callback) { coordinator.current().defer(callback); }
+    @FunctionalInterface
+    public interface AfterCommit { void run() throws Exception; }
+
+    public void defer(Runnable callback) { coordinator.current().defer(callback::run); }
+
+    /** For effects shared by server calls and standalone SDK callers. */
+    public static boolean deferIfCoordinated(AfterCommit callback) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            for (var sync : TransactionSynchronizationManager.getSynchronizations()) {
+                if (sync instanceof ScopeOperation operation) {
+                    operation.defer(callback);
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** Take a new mutable image for each attempt, preserving private identity
+     * and the scope of untyped global resources across JSON conversion. */
+    public static Resource detach(tools.jackson.databind.ObjectMapper mapper, Resource input) {
+        var copy = mapper.convertValue(input, input.getClass());
+        copy.setId(input.getId());
+        if (input.getMetadata() instanceof GlobalMetadata global && !(copy.getMetadata() instanceof GlobalMetadata))
+            copy.setMetadata(mapper.convertValue(global, GlobalMetadata.class));
+        return copy;
+    }
 
     /** Two unique address lookups. Neither a pre-transaction cache nor a stale
      * client index annotation is authoritative about an index policy. */
@@ -202,7 +228,7 @@ public final class RepositoryParticipation {
         var key = image.address();
         var resource = new Resource(key.type().apiVersion(), key.type().kind(),
                 JSON.treeToValue(image.body().path("metadata"), ResourceMetadata.class));
-        defer(() -> cache.onChange(resource, verb));
+        coordinator.current().invalidate(() -> cache.onChange(resource, verb));
     }
 
     void flush(ScopeOperation operation) {

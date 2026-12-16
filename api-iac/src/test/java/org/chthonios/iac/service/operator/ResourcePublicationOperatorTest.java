@@ -8,6 +8,7 @@ import org.chthonios.core.model.auth.AuthenticationDetails;
 import org.chthonios.iac.conf.IacSecurity;
 import org.chthonios.iac.model.core.*;
 import org.chthonios.iac.service.ResourceService;
+import org.chthonios.iac.service.scope.RepositoryParticipation;
 import org.chthonios.iac.service.publication.PublicationDirectory;
 import org.chthonios.iac.service.publication.PublicationSettings;
 import org.chthonios.iac.service.publication.ResourcePublications;
@@ -76,6 +77,7 @@ class ResourcePublicationOperatorTest {
         }
     }
 
+    @Autowired RepositoryParticipation writer;
     @Autowired ResourcePublications publications;
     @Autowired CamelContext camel;
     @Autowired ObjectMapper mapper;
@@ -176,19 +178,14 @@ class ResourcePublicationOperatorTest {
     }
 
     @Test
-    void callerEditsBeforeCommitCannotRedirectTheStoredSnapshot(
-            @Autowired @Qualifier(JDBC_TEMPLATE_IAC) JdbcTemplate jdbc) throws Exception {
-        var transactions = new TransactionTemplate(new JdbcTransactionManager(jdbc.getDataSource()));
+    void callerEditsBeforeCommitCannotRedirectTheStoredSnapshot() throws Exception {
         String name = "detached";
-        transactions.executeWithoutResult(status -> {
-            try {
-                var returned = (Event) service.create(event(name), false);
-                returned.withNote("never stored");
-                returned.getMetadata().setNamespace("different");
-                returned.setId("edited");
-            } catch (Exception failure) {
-                throw new AssertionError(failure);
-            }
+        writer.run("create", API, "Event", "orders", name, false, () -> {
+            var returned = (Event) service.create(event(name), false);
+            returned.withNote("never stored");
+            returned.getMetadata().setNamespace("different");
+            returned.setId("edited");
+            return null;
         });
         var saved = (Event) service.get(API, "orders", "Event", name);
         var messages = ArgumentCaptor.forClass(Publication.class);
@@ -272,21 +269,35 @@ class ResourcePublicationOperatorTest {
     }
 
     @Test
-    void committedWriteSurvivesFailedHandoffAndRollbackSendsNothing(
-            @Autowired @Qualifier(JDBC_TEMPLATE_IAC) JdbcTemplate jdbc) throws Exception {
+    void unsupportedAmbientTransactionRejectsWrites(
+            @Autowired @Qualifier(JDBC_TEMPLATE_IAC) JdbcTemplate jdbc) {
         var transactions = new TransactionTemplate(new JdbcTransactionManager(jdbc.getDataSource()));
+        transactions.executeWithoutResult(status ->
+                assertThrows(org.springframework.transaction.IllegalTransactionStateException.class,
+                        () -> service.create(event("ambient"), false)));
+        assertThrows(org.chthonios.core.lang.ResourceNotFoundException.class,
+                () -> service.get(API, "orders", "Event", "ambient"));
+    }
+
+    @Test
+    void committedWriteSurvivesFailedHandoffAndRollbackSendsNothing() throws Exception {
         doThrow(new IllegalStateException("local queue full")).when(transport)
                 .send(eq("test"), argThat(p -> matches(p, "committed", "create")));
         for (String name : List.of("rolled-back", "committed")) {
-            transactions.executeWithoutResult(status -> {
-                try {
-                    service.create(event(name), false);
-                    verify(transport, after(100).never()).send(anyString(), argThat(p -> matches(p, name, "create")));
-                    if (name.equals("rolled-back")) status.setRollbackOnly();
-                } catch (Exception error) {
-                    throw new AssertionError(error);
-                }
-            });
+            var work = (java.util.concurrent.Callable<Void>) () -> {
+                service.create(event(name), false);
+                verify(transport, after(100).never()).send(anyString(), argThat(p -> matches(p, name, "create")));
+                if (name.equals("rolled-back")) throw new java.io.IOException("abort");
+                return null;
+            };
+            if (name.equals("rolled-back")) {
+                assertThrows(java.io.IOException.class,
+                        () -> writer.run("create", API, "Event", "orders", name, false, work));
+                assertThrows(org.chthonios.core.lang.ResourceNotFoundException.class,
+                        () -> service.get(API, "orders", "Event", name));
+            } else {
+                writer.run("create", API, "Event", "orders", name, false, work);
+            }
         }
         verify(transport, timeout(5000)).send(eq("test"), argThat(p -> matches(p, "committed", "create")));
         verify(transport, never()).send(anyString(), argThat(p -> matches(p, "rolled-back", "create")));

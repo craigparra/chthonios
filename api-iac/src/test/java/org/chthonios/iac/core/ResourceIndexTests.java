@@ -3,6 +3,7 @@ package org.chthonios.iac.core;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.dataformat.yaml.YAMLFactory;
 import org.chthonios.iac.AbstractIacServiceTest;
+import org.chthonios.core.lang.ThreadLocalState;
 import org.chthonios.iac.bus.ResourceIndexRoutes;
 import org.chthonios.iac.model.core.DocumentSpec;
 import org.chthonios.iac.model.core.Resource;
@@ -216,7 +217,13 @@ public class ResourceIndexTests extends AbstractIacServiceTest {
     public void reIndexingAnOldRowKeepsAMove() throws Exception {
         apply(gadget("before-move", "red"));
         var old = gadgetRow("before-move");
-        repository.moveResource(API_VERSION, "reindex", "Gadget", "before-move", "reindex", "After-Move");
+        var caller = ThreadLocalState.headers.get();
+        try {
+            ThreadLocalState.headers.set(new java.util.HashMap<>(Map.of(IAM_PASSPHRASE, "changeit")));
+            repository.moveResource(API_VERSION, "reindex", "Gadget", "before-move", "reindex", "After-Move");
+        } finally {
+            ThreadLocalState.headers.set(caller);
+        }
         try {
             repository.reIndex(old);
 

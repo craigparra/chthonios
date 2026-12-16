@@ -34,6 +34,11 @@ public class StoreAndForwardController extends DelegatingController {
         this.resourceRepository = resourceRepository;
     }
 
+    private Resource attemptInput(Resource resource) {
+        return resourceRepository instanceof DatabaseResourceRepository database
+                ? database.attemptInput(resource) : resource;
+    }
+
     private <T> T write(String verb, String namespace, String name, Callable<T> work) throws Exception {
         if (resourceRepository instanceof DatabaseResourceRepository database) {
             return database.writer().internal(verb, getApiVersion(), getKind(), namespace, name, work);
@@ -44,7 +49,7 @@ public class StoreAndForwardController extends DelegatingController {
     @Override
     public Resource createResource(Resource resource) throws Exception {
         var metadata = resource.getMetadata();
-        return write("create", metadata.getNamespace(), metadata.getName(), () -> super.createResource(resource));
+        return write("create", metadata.getNamespace(), metadata.getName(), () -> super.createResource(attemptInput(resource)));
     }
 
     @Override
@@ -56,21 +61,19 @@ public class StoreAndForwardController extends DelegatingController {
         Resource.Annotations.setPending(resource);
         Resource.Annotations.revision(resource);
         Resource.Annotations.created(resource);
-        resourceRepository.storeResource(resource);
-        return resource;
+        return resourceRepository.storeResource(resource);
     }
 
     protected Resource afterCreate(Resource resource) throws Exception {
         Resource.Annotations.setActive(resource);
-        resourceRepository.storeResource(resource, false);
-        return resource;
+        return resourceRepository.storeResource(resource, false);
     }
 
     @Override
     public Resource updateResource(Resource resource) throws Exception {
         var metadata = resource.getMetadata();
         return write("update", metadata.getNamespace(), metadata.getName(), () -> {
-            var stored = resourceRepository.storeUpdate(beforeUpdate(resource));
+            var stored = resourceRepository.storeUpdate(beforeUpdate(attemptInput(resource)));
             if (!stored.changed()) return stored.resource();
             return afterUpdate(delegate.updateResource(stored.resource()));
         });
@@ -79,8 +82,7 @@ public class StoreAndForwardController extends DelegatingController {
     protected Resource afterUpdate(Resource resource) throws Exception {
         Resource.Annotations.revision(resource);
         Resource.Annotations.modified(resource);
-        resourceRepository.storeResource(resource, false);
-        return resource;
+        return resourceRepository.storeResource(resource, false);
     }
 
     protected Resource afterGet(String namespace, String name, Resource resource) throws Exception {

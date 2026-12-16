@@ -3,6 +3,8 @@ package org.chthonios.iac.service.publication;
 import org.apache.camel.Exchange;
 import org.chthonios.core.lang.BadRequestException;
 import org.chthonios.core.lang.ThreadLocalState;
+import org.chthonios.core.lang.ServiceUnavailableException;
+import org.chthonios.iac.service.scope.RepositoryParticipation;
 import org.chthonios.core.lang.UnauthorisedAccessException;
 import org.chthonios.iac.model.core.DestinationRef;
 import org.chthonios.iac.model.core.Namespace;
@@ -140,7 +142,16 @@ public class ExplicitPublisher {
         if (isPreview()) throw new BadRequestException("Cannot issue a publication receipt during a dry run");
         var id = UUID.randomUUID().toString();
         var correlation = ready.correlation() == null ? UUID.randomUUID().toString() : ready.correlation();
-        transport.send(ready.connection(), new Publication(source, id, type, correlation, ready.extensions(), ready.data()));
+        var event = new Publication(source, id, type, correlation, ready.extensions(), ready.data());
+        // Keep validation and the immutable payload bound to this attempt.
+        // Delivery precedes its notification and the return of the receipt.
+        if (!RepositoryParticipation.deferIfCoordinated(() -> {
+            try {
+                transport.send(ready.connection(), event);
+            } catch (IllegalStateException unavailable) {
+                throw new ServiceUnavailableException("Publication unavailable");
+            }
+        })) transport.send(ready.connection(), event);
         return new PublicationReceipt(id, correlation);
     }
 

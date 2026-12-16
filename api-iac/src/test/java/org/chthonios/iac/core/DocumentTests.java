@@ -568,6 +568,7 @@ public class DocumentTests extends AbstractIacServiceTest {
     public void refusedDeleteLeavesTheContent() throws Exception {
         upload("guarded-store", "parent.txt", "one").andExpect(status().isOk());
         var stored = filesUnder("./build/guarded-store");
+        var before = objectMapper.readTree(documentJson("guarded-store", "parent.txt"));
         // Bob may delete the document, but not its child, which is deleted first.
         apply("application/yaml", """
                 apiVersion: iac.chthonios.org/v1
@@ -635,8 +636,8 @@ public class DocumentTests extends AbstractIacServiceTest {
             var bob = "Basic " + Base64.getEncoder().encodeToString("bob:bobspassword".getBytes(StandardCharsets.UTF_8));
             deleteDocument("guarded-store", "parent.txt", "Authorization", bob).andExpect(status().isForbidden());
             expectDownload("guarded-store", "parent.txt", "one");
-            assertEquals("Terminating", objectMapper.readTree(documentJson("guarded-store", "parent.txt"))
-                    .at("/metadata/annotations").get("iac.chthonios.org/state").asString());
+            // A denied child delete rolls back the parent transition as well.
+            assertEquals(before, objectMapper.readTree(documentJson("guarded-store", "parent.txt")));
         } finally {
             for (var name : new String[] {"document-deleter", "child-deleter"}) {
                 deleteRbac("rolebindings", "guarded-store", name);

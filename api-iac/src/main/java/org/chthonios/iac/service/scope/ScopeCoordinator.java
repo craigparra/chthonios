@@ -5,6 +5,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.concurrent.Callable;
 import org.chthonios.core.lang.ThreadLocalState;
+import static org.chthonios.core.bus.Headers.CONTENT_TYPE;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.transaction.UnexpectedRollbackException;
@@ -96,6 +97,10 @@ final class ScopeCoordinator {
                         throw new CheckedFailure(e);
                     }
                 });
+                // Template controllers set this reply header in the attempt.
+                // Never copy back caller identity or a rolled-back attempt.
+                if (!operation.rolledBack() && ThreadLocalState.headers.get().containsKey(CONTENT_TYPE))
+                    headers.put(CONTENT_TYPE, ThreadLocalState.headers.get().get(CONTENT_TYPE));
             } catch (RuntimeException failure) {
                 if (attempt < attempts && operation.rolledBack() && conflict(failure)) {
                     if (operation.requests().size() > bindings.size()) bindings = operation.requests();
