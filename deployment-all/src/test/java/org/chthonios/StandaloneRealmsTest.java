@@ -24,6 +24,7 @@ import org.springframework.security.authentication.TestingAuthenticationToken;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.context.SecurityContextImpl;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -31,6 +32,7 @@ import org.springframework.test.util.TestSocketUtils;
 import org.springframework.web.client.RestClient;
 import tools.jackson.databind.ObjectMapper;
 
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -166,5 +168,47 @@ class StandaloneRealmsTest {
             camel.getManagementStrategy().removeEventNotifier(observer);
             observer.stop();
         }
+    }
+}
+
+/** The combined deployment also serves IAM and IAC alongside the receiver. */
+@SpringBootTest(classes = Application.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+        "server.address=127.0.0.1",
+        "chthonios.passphrase=test-only",
+        "chthonios.service.knative.receiver.enabled=true",
+        "chthonios.service.knative.receiver.grants[0].source=urn:reviewer",
+        "chthonios.service.knative.receiver.grants[0].authorization=Bearer trigger"
+})
+@ActiveProfiles(PROFILE_IN_MEMORY)
+@DirtiesContext
+class StandaloneReceiverTest {
+    @DynamicPropertySource
+    static void freePort(DynamicPropertyRegistry properties) {
+        int http = TestSocketUtils.findAvailableTcpPort();
+        properties.add("server.port", () -> http);
+        int ldap = TestSocketUtils.findAvailableTcpPort();
+        properties.add("spring.ldap.embedded.port", () -> ldap);
+        for (String service : List.of("iam", "iac", "datastore")) {
+            properties.add("chthonios.service." + service + ".db.jdbc-url", () ->
+                    "jdbc:h2:mem:receiver-" + service + ";INIT=CREATE SCHEMA IF NOT EXISTS " + service
+                            + "\\;SET SCHEMA " + service);
+        }
+    }
+
+    @Test
+    void brokerCredentialsOnlyAuthenticateIngress(@Value("${local.server.port}") int port) {
+        var client = RestClient.builder().baseUrl("http://127.0.0.1:" + port)
+                .requestFactory(new JdkClientHttpRequestFactory()).build();
+        for (String source : List.of("urn:reviewer", "urn:other")) {
+            int status = client.post().uri("/knative/events").contentType(MediaType.APPLICATION_JSON)
+                    .header("Authorization", "Bearer trigger").header("ce-specversion", "1.0")
+                    .header("ce-id", "test").header("ce-source", source).header("ce-type", "review.completed")
+                    .body("{}").exchange((request, response) -> response.getStatusCode().value());
+            assertEquals("urn:reviewer".equals(source) ? 202 : 403, status);
+        }
+        int status = client.post().uri("/iac/resources").contentType(MediaType.APPLICATION_JSON)
+                .header("Authorization", "Bearer trigger").body("{}")
+                .exchange((request, response) -> response.getStatusCode().value());
+        assertEquals(401, status);
     }
 }

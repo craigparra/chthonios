@@ -1,0 +1,104 @@
+# Bootstrap on an isolated server. Default-namespace bindings cover all namespaces.
+apiVersion: rbac.chthonios.org/v1
+kind: Role
+metadata: {namespace: default, name: platform}
+spec:
+  rules:
+    # Also protect other executable resources, schema changes and delegation itself.
+    - {apiGroups: ['*'], resources: ['*'], verbs: ['*']}
+---
+apiVersion: rbac.chthonios.org/v1
+kind: RoleBinding
+metadata: {namespace: default, name: platform}
+spec:
+  roleRef: {apiGroup: rbac.chthonios.org, kind: Role, name: platform}
+  subjects: [{apiGroup: rbac.chthonios.org, kind: User, name: platform}]
+---
+# This CRD supplies the rehearsal's only business kind.
+apiVersion: iac.chthonios.org/v1
+kind: CustomResourceDefinition
+metadata: {name: context-chthonios-org-v1-Statement}
+spec: {apiVersion: context.chthonios.org/v1, kind: Statement, verbs: [create, update, get, list, delete]}
+---
+apiVersion: rbac.chthonios.org/v1
+kind: Role
+metadata: {namespace: orders, name: bind}
+spec:
+  rules:
+    - apiGroups: [iac.chthonios.org]
+      resources: [ResourcePublicationPolicyBinding]
+      verbs: [create, update, get, delete]
+---
+apiVersion: rbac.chthonios.org/v1
+kind: RoleBinding
+metadata: {namespace: orders, name: bind}
+spec:
+  roleRef: {apiGroup: rbac.chthonios.org, kind: Role, name: bind}
+  subjects: [{apiGroup: rbac.chthonios.org, kind: User, name: delegate}]
+---
+apiVersion: rbac.chthonios.org/v1
+kind: Role
+metadata: {namespace: orders, name: publish}
+spec:
+  rules:
+    - apiGroups: [iac.chthonios.org]
+      resources: [CloudEventDestination]
+      resourceNames: [workflow]
+      verbs: [publish]
+---
+apiVersion: rbac.chthonios.org/v1
+kind: RoleBinding
+metadata: {namespace: orders, name: publish}
+spec:
+  roleRef: {apiGroup: rbac.chthonios.org, kind: Role, name: publish}
+  subjects: [{apiGroup: rbac.chthonios.org, kind: User, name: author}]
+---
+apiVersion: rbac.chthonios.org/v1
+kind: Role
+metadata: {namespace: orders, name: request}
+spec:
+  rules:
+    - {apiGroups: [iac.chthonios.org], resources: [Event], resourceNames: [request], verbs: [create]}
+---
+apiVersion: rbac.chthonios.org/v1
+kind: RoleBinding
+metadata: {namespace: orders, name: request}
+spec:
+  roleRef: {apiGroup: rbac.chthonios.org, kind: Role, name: request}
+  subjects: [{apiGroup: rbac.chthonios.org, kind: User, name: author}]
+---
+apiVersion: rbac.chthonios.org/v1
+kind: Role
+metadata: {namespace: orders, name: transition}
+spec:
+  rules:
+    - apiGroups: [context.chthonios.org]
+      resources: [Statement]
+      resourceNames: [ledger-dependency]
+      verbs: [get, update]
+---
+apiVersion: rbac.chthonios.org/v1
+kind: RoleBinding
+metadata: {namespace: orders, name: transition}
+spec:
+  roleRef: {apiGroup: rbac.chthonios.org, kind: Role, name: transition}
+  subjects:
+    - {apiGroup: rbac.chthonios.org, kind: User, name: author}
+    - {apiGroup: rbac.chthonios.org, kind: User, name: 'client:completion'}
+---
+# POST /resources verifies that the target namespace already exists.
+apiVersion: rbac.chthonios.org/v1
+kind: Role
+metadata: {namespace: default, name: check-orders}
+spec:
+  rules:
+    - {apiGroups: [iac.chthonios.org], resources: [Namespace], resourceNames: [orders], verbs: [get]}
+---
+apiVersion: rbac.chthonios.org/v1
+kind: RoleBinding
+metadata: {namespace: default, name: check-orders}
+spec:
+  roleRef: {apiGroup: rbac.chthonios.org, kind: Role, name: check-orders}
+  subjects:
+    - {apiGroup: rbac.chthonios.org, kind: User, name: author}
+    - {apiGroup: rbac.chthonios.org, kind: User, name: delegate}

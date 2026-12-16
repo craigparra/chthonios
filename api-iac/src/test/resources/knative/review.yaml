@@ -1,0 +1,97 @@
+apiVersion: iac.chthonios.org/v1
+kind: CloudEventDestination
+metadata: {namespace: orders, name: audit}
+spec: {connectionRef: direct}
+---
+apiVersion: iac.chthonios.org/v1
+kind: CloudEventDestination
+metadata: {namespace: orders, name: workflow}
+spec: {connectionRef: broker}
+---
+apiVersion: iac.chthonios.org/v1
+kind: ResourcePublicationPolicy
+metadata: {name: review}
+spec:
+  destinations: [{namespace: orders, name: audit}]
+  namespaces: [orders]
+  rules:
+    - {apiGroups: [iac.chthonios.org], resources: [Event], verbs: [create], resourceNames: [request]}
+    - {apiGroups: [context.chthonios.org], resources: [Statement], verbs: [update], resourceNames: [ledger-dependency]}
+---
+apiVersion: iac.chthonios.org/v1
+kind: ResourcePublicationPolicyBinding
+metadata: {namespace: orders, name: review}
+spec:
+  policyRef: {apiGroup: iac.chthonios.org, kind: ResourcePublicationPolicy, name: review}
+  rules:
+    - {apiGroups: [iac.chthonios.org], resources: [Event], verbs: [create], resourceNames: [request]}
+    - {apiGroups: [context.chthonios.org], resources: [Statement], verbs: [update], resourceNames: [ledger-dependency]}
+---
+apiVersion: context.chthonios.org/v1
+kind: Statement
+metadata: {namespace: orders, name: ledger-dependency, annotations: {reviewState: Ready}}
+spec: {subject: ledger}
+---
+apiVersion: iac.chthonios.org/v1
+kind: RuleSet
+metadata: {namespace: orders, name: review, labels: {workflow: review}}
+spec: |
+  import org.chthonios.iac.model.core.Resource
+  import org.chthonios.iac.model.core.ResourceEventContext
+  rule "request review"
+  when
+    $ctx : ResourceEventContext(verb == "create", resource.kind == "Event",
+        resource.metadata.namespace == "orders", resource.metadata.name == "request")
+  then
+    Resource item = (Resource) resourceService.withContext($ctx)
+        .get("context.chthonios.org/v1", "orders", "Statement", "ledger-dependency");
+    if ("Ready".equals(Resource.Annotations.get(item, "reviewState"))) {
+      int next = Integer.parseInt(Resource.Annotations.getString(item, Resource.Annotations.REVISION)) + 1;
+      Resource.Annotations.add(item, "reviewState", "Pending");
+      Resource.Annotations.add(item, "reviewId", $ctx.getId());
+      Resource.Annotations.add(item, "pendingRevision", next);
+      Resource.Annotations.add(item, "expires", $ctx.getTimestamp() + 300000L);
+      resourceService.update(item);
+    }
+  end
+  rule "send committed review"
+  when
+    $ctx : ResourceEventContext(verb == "update", resource.kind == "Statement",
+        resource.metadata.namespace == "orders", resource.metadata.name == "ledger-dependency",
+        resource.metadata.annotations["reviewState"] == "Pending",
+        resource.metadata.annotations["reviewId"] != null,
+        resource.metadata.annotations["iac.chthonios.org/revision"] == resource.metadata.annotations["pendingRevision"])
+  then
+    knative.sendCloudEvent(cloudEventSource, "org.chthonios.context.evidence.review", $ctx);
+  end
+  rule "observe committed completion"
+  when
+    $ctx : ResourceEventContext(verb == "update", resource.kind == "Statement",
+        resource.metadata.namespace == "orders", resource.metadata.name == "ledger-dependency",
+        resource.metadata.annotations["reviewState"] == "Completed")
+  then
+    applicationContext.getBean("observedReviews", java.util.Queue.class).add($ctx.getResource());
+  end
+---
+apiVersion: iac.chthonios.org/v1
+kind: RuleSession
+metadata: {namespace: orders, name: review}
+spec:
+  ruleSetSelector: {matchLabels: {workflow: review}}
+  kinds:
+    iac.chthonios.org/v1/Event: [create]
+    context.chthonios.org/v1/Statement: [update]
+---
+apiVersion: iac.chthonios.org/v1
+kind: Route
+metadata: {namespace: orders, name: review-completion}
+spec:
+  id: review-completion
+  dsl: yaml
+  definition: |
+    - route:
+        id: review-completion
+        from:
+          uri: "seda:PRIVILEGED.TOPIC.KNATIVE.V1?multipleConsumers=true&discardIfNoConsumers=true"
+          steps:
+            - process: {ref: finishReview}
