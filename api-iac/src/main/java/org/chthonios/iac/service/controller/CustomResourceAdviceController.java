@@ -1,7 +1,11 @@
 package org.chthonios.iac.service.controller;
 
-import org.chthonios.iac.model.core.*;
-import tools.jackson.databind.ObjectMapper;
+import org.apache.camel.Exchange;
+import org.apache.camel.Processor;
+import org.apache.camel.ProducerTemplate;
+import org.apache.camel.http.base.HttpOperationFailedException;
+import org.apache.commons.lang3.ObjectUtils;
+import org.apache.commons.lang3.StringUtils;
 import org.chthonios.core.lang.BadRequestException;
 import org.chthonios.core.lang.ResourceNotFoundException;
 import org.chthonios.core.lang.ThreadLocalState;
@@ -11,25 +15,17 @@ import org.chthonios.iac.bus.ExpressionRoutes;
 import org.chthonios.iac.model.core.*;
 import org.chthonios.iac.service.ResourceLocalCache;
 import org.chthonios.iac.service.ResourceRegistry;
-import org.apache.camel.Exchange;
-import org.apache.camel.Processor;
-import org.apache.camel.ProducerTemplate;
-import org.apache.camel.http.base.HttpOperationFailedException;
-import org.apache.commons.lang3.ObjectUtils;
-import org.apache.commons.lang3.StringUtils;
-import org.kie.api.runtime.KieSession;
+import org.chthonios.iac.service.publication.ExplicitPublisher;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationContext;
 import org.springframework.http.HttpStatus;
+import tools.jackson.databind.ObjectMapper;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
 import static org.chthonios.core.bus.Headers.*;
-import static org.chthonios.core.conf.Properties.IAC_KNATIVE_PRODUCER_SOURCE;
 
 /**
  * Decorator controller that applies pre/post advice expressions from a CRD definition.
@@ -42,9 +38,6 @@ import static org.chthonios.core.conf.Properties.IAC_KNATIVE_PRODUCER_SOURCE;
  * @since 1.0.0
  */
 public class CustomResourceAdviceController extends DelegatingController {
-
-    @Value(IAC_KNATIVE_PRODUCER_SOURCE)
-    protected String cloudEventSource;
 
     private final Logger logger = LoggerFactory.getLogger(CustomResourceAdviceController.class);
     private final ResourceLocalCache resourceLocalCache;
@@ -155,40 +148,42 @@ public class CustomResourceAdviceController extends DelegatingController {
         if (ObjectUtils.isNotEmpty(adviceList)) {
             for ( CustomResourceAdvice cra : adviceList) {
                 if (cra.getAdvice().toString().equalsIgnoreCase(advice) && cra.getVerbs().stream().anyMatch(verb::equalsIgnoreCase)) {
-                    for ( CustomResourceAction action : cra.getActions()) {
-                        if (StringUtils.isNotEmpty(action.getUri())){
-                            payload = request(action.getUri(), resource, payload, verb, subject, auth, execute);
-                        }
-                        if (ObjectUtils.isNotEmpty(action.getExpression())){
-                            payload =  this.expressionRoutes.evaluate(action.getExpression().getLang(), action.getExpression().getExpression(), payload);
-                        }
-                        if (ObjectUtils.isNotEmpty(action.getRuleSet())){
-                            payload =  fire(resource,action.getRuleSet(), payload);
-                        }
-                        if (ObjectUtils.isNotEmpty(action.getRouteRef())){
-                            var routeRef = action.getRouteRef().split("\\.");
-                            var name = routeRef[0];
-                            var namespace = routeRef.length > 1 ? routeRef[1] : (resource.getMetadata().getNamespace() != null ? resource.getMetadata().getNamespace() : "");
-                            var route = (Route)resourceRegistry.getResourceRepository().queryResource("iac.chthonios.org/v1","Route",namespace,name);
-                            Object obj = (route.getSpec().getDefinition());
-                            obj = ((List<Map<String,Object>>)obj).getFirst();
-                            obj = ((Map<String,Object>)obj).get("from");
-                            obj = ((Map<String,Object>)obj).get("uri");
-                            payload = request( obj.toString(), resource, payload, verb, subject, auth, execute);
-                        }
-                        if (ObjectUtils.isNotEmpty(action.getExpressionRef())){
-                            var expRef = action.getExpressionRef().split("\\.");
-                            var name = expRef[0];
-                            var namespace = expRef.length > 1 ? expRef[1] : (resource.getMetadata().getNamespace() != null ? resource.getMetadata().getNamespace() : "");
-                            var expression = (Expression)resourceRegistry.getResourceRepository().queryResource("iac.chthonios.org/v1","Expression",namespace,name);
-                            payload = expressionRoutes.evaluate(expression.getSpec().getLang(), expression.getSpec().getExpression(), payload);
-                        }
-                        if (ObjectUtils.isNotEmpty(action.getRuleSetRef())){
-                            var rsRef = action.getRuleSetRef().split("\\.");
-                            var name = rsRef[0];
-                            var namespace = rsRef.length > 1 ? rsRef[1] : (resource.getMetadata().getNamespace() != null ? resource.getMetadata().getNamespace() : "");
-                            var ruleset = (RuleSet)resourceRegistry.getResourceRepository().queryResource("iac.chthonios.org/v1","RuleSet",namespace,name);
-                            payload = fire(resource,ruleset.getSpec(), payload);
+                    try (var scope = ExplicitPublisher.local(verb).activate()) {
+                        for (CustomResourceAction action : cra.getActions()) {
+                            if (StringUtils.isNotEmpty(action.getUri())){
+                                payload = request(action.getUri(), resource, payload, verb, subject, auth, execute);
+                            }
+                            if (ObjectUtils.isNotEmpty(action.getExpression())){
+                                payload =  this.expressionRoutes.evaluate(action.getExpression().getLang(), action.getExpression().getExpression(), payload);
+                            }
+                            if (ObjectUtils.isNotEmpty(action.getRuleSet())){
+                                payload =  fire(resource,action.getRuleSet(), payload);
+                            }
+                            if (ObjectUtils.isNotEmpty(action.getRouteRef())){
+                                var routeRef = action.getRouteRef().split("\\.");
+                                var name = routeRef[0];
+                                var namespace = routeRef.length > 1 ? routeRef[1] : (resource.getMetadata().getNamespace() != null ? resource.getMetadata().getNamespace() : "");
+                                var route = (Route)resourceRegistry.getResourceRepository().queryResource("iac.chthonios.org/v1","Route",namespace,name);
+                                Object obj = (route.getSpec().getDefinition());
+                                obj = ((List<Map<String,Object>>)obj).getFirst();
+                                obj = ((Map<String,Object>)obj).get("from");
+                                obj = ((Map<String,Object>)obj).get("uri");
+                                payload = request( obj.toString(), resource, payload, verb, subject, auth, execute);
+                            }
+                            if (ObjectUtils.isNotEmpty(action.getExpressionRef())){
+                                var expRef = action.getExpressionRef().split("\\.");
+                                var name = expRef[0];
+                                var namespace = expRef.length > 1 ? expRef[1] : (resource.getMetadata().getNamespace() != null ? resource.getMetadata().getNamespace() : "");
+                                var expression = (Expression)resourceRegistry.getResourceRepository().queryResource("iac.chthonios.org/v1","Expression",namespace,name);
+                                payload = expressionRoutes.evaluate(expression.getSpec().getLang(), expression.getSpec().getExpression(), payload);
+                            }
+                            if (ObjectUtils.isNotEmpty(action.getRuleSetRef())){
+                                var rsRef = action.getRuleSetRef().split("\\.");
+                                var name = rsRef[0];
+                                var namespace = rsRef.length > 1 ? rsRef[1] : (resource.getMetadata().getNamespace() != null ? resource.getMetadata().getNamespace() : "");
+                                var ruleset = (RuleSet)resourceRegistry.getResourceRepository().queryResource("iac.chthonios.org/v1","RuleSet",namespace,name);
+                                payload = fire(resource,ruleset.getSpec(), payload);
+                            }
                         }
                     }
                     // Advice actions re-serialise the resource (id is @JsonIgnore) and deserialise the
@@ -257,42 +252,6 @@ public class CustomResourceAdviceController extends DelegatingController {
 
     protected Object fire(Resource resource, Object drl, Object context) throws Exception {
         var ruleSet = new RuleSet(resource.getMetadata(), drl);
-        KieSession kieSession = RuleSetController.kieContainer(ruleSet).newKieSession();
-        kieSession.setGlobal("applicationContext", applicationContext);
-        kieSession.setGlobal("resourceService", applicationContext.getBean("resourceService"));
-        kieSession.setGlobal("resourceRepository", applicationContext.getBean("resourceRepository"));
-        kieSession.setGlobal("cloudEventSource", cloudEventSource);
-        var result = context;
-
-        try {
-            if (context instanceof List<?> list) {
-                var listResult = new ArrayList<>();
-
-                for (Object element : list) {
-                    listResult.add(sessionInsert(kieSession, element));
-                }
-
-                result = listResult;
-            } else {
-                result = sessionInsert(kieSession, context);
-            }
-
-            kieSession.fireAllRules();
-        } finally {
-            kieSession.dispose();
-        }
-
-        return result;
-    }
-
-    private Object sessionInsert(KieSession session, Object object) throws Exception {
-        try {
-            var resource = resourceRegistry.convertResourceType(object);
-            session.insert(resource);
-            return resource;
-        } catch (org.chthonios.core.lang.BadRequestException e) {
-            session.insert(object);
-            return object;
-        }
+        return RuleSetController.fire(ruleSet, context, applicationContext, resourceRegistry, applicationContext.getEnvironment());
     }
 }

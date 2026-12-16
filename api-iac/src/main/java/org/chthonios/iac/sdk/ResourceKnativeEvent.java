@@ -8,8 +8,10 @@ import org.chthonios.iac.service.publication.PublicationSettings;
 import org.springframework.stereotype.Component;
 
 /** Rule and Route adapter. The caller's context supplies only the resource, never authority or headers. */
-@Component("knative")
+@Component(ResourceKnativeEvent.BEAN_NAME)
 public class ResourceKnativeEvent {
+    public static final String BEAN_NAME = "knative";
+
     private final PublicationSettings settings;
     private final ExplicitPublisher publisher;
 

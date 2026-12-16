@@ -1,25 +1,22 @@
 package org.chthonios.iac.service.operator;
 
+import jakarta.annotation.PreDestroy;
+import org.apache.camel.Exchange;
+import org.apache.commons.lang3.StringUtils;
 import org.chthonios.core.lang.BadRequestException;
 import org.chthonios.iac.bus.watcher.AbstractLeaderElectedResourceEventWatcher;
-import org.chthonios.iac.service.ResourceRepository;
-import org.chthonios.iac.service.ResourceService;
-import org.chthonios.iac.service.repository.AbstractResourceRepository;
 import org.chthonios.iac.model.core.Resource;
+import org.chthonios.iac.model.core.ResourceEventContext;
 import org.chthonios.iac.model.core.ResourceSelectors;
 import org.chthonios.iac.model.core.RuleSession;
 import org.chthonios.iac.model.core.RuleSet;
-import org.apache.camel.Exchange;
-import org.apache.commons.lang3.StringUtils;
-import org.apache.commons.lang3.exception.ExceptionUtils;
-import org.drools.model.codegen.ExecutableModelProject;
-import org.kie.api.KieServices;
-import org.kie.api.builder.KieBuilder;
-import org.kie.api.builder.KieFileSystem;
-import org.kie.api.builder.KieModule;
-import org.kie.api.conf.EventProcessingOption;
+import org.chthonios.iac.service.ResourceRepository;
+import org.chthonios.iac.service.ResourceService;
+import org.chthonios.iac.service.controller.RuleSetCompiler;
+import org.chthonios.iac.service.publication.ExplicitPublisher;
+import org.chthonios.iac.service.repository.AbstractResourceRepository;
+import org.kie.api.event.rule.*;
 import org.kie.api.runtime.KieSession;
-import org.kie.internal.io.ResourceFactory;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.BeansException;
@@ -33,9 +30,10 @@ import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 import static org.chthonios.core.bus.Headers.*;
 import static org.chthonios.core.conf.Components.IAC_RESOURCE_SERVICE;
@@ -56,11 +54,9 @@ public class RuleSessionExecutionOperator extends AbstractLeaderElectedResourceE
 
     private final ResourceRepository resourceRepository;
     private final ResourceService resourceService;
+    private final Environment environment;
+    private final Map<String, ActiveSession> sessions = new ConcurrentHashMap<>();
 
-    private final Map<String, KieSession> kieSessionMap = new HashMap<>();
-    private final Map<String, RuleSession> ruleSessionMap = new HashMap<>();
-
-    private Environment environment;
     private ApplicationContext applicationContext;
 
     public RuleSessionExecutionOperator(ResourceRepository resourceRepository, @Qualifier(IAC_RESOURCE_SERVICE) ResourceService resourceService, Environment environment) {
@@ -71,8 +67,6 @@ public class RuleSessionExecutionOperator extends AbstractLeaderElectedResourceE
 
     @Value(IAC_OPERATOR_RULE_SESSION_EXECUTION_ID)
     protected String watcherId;
-    @Value(IAC_KNATIVE_PRODUCER_SOURCE)
-    protected String cloudEventSource;
 
     public String getWatcherId() {
         return watcherId;
@@ -98,68 +92,42 @@ public class RuleSessionExecutionOperator extends AbstractLeaderElectedResourceE
 
     @Override
     protected boolean filter(Exchange exchange) throws Exception {
-        String resourceEventKind = String.format(
-                "%s/%s",
-                exchange.getIn().getHeader(IAC_EVENT_API_VERSION, String.class),
-                exchange.getIn().getHeader(IAC_EVENT_KIND, String.class)
-        );
-        String resourceEventVerb = exchange.getIn().getHeader(IAC_EVENT_VERB, String.class);
-        for (String rsKey : ruleSessionMap.keySet()) {
-            RuleSession ruleSession = ruleSessionMap.get(rsKey);
-            if (ruleSession.getSpec().getKinds() == null) {
-                return true;
-            }
-            for (String kind : ruleSession.getSpec().getKinds().keySet().stream().filter(key -> key.equalsIgnoreCase(resourceEventKind)).toList()) {
-                var verbs = ruleSession.getSpec().getKinds().get(kind);
-                if (verbs == null) {
-                    return true;
-                } else if (verbs.stream().anyMatch(verb -> verb.equalsIgnoreCase(resourceEventVerb))) {
-                    return true;
-                }
-            }
-        }
-        return false; // drop event;
+        var message = exchange.getIn();
+        String kind = message.getHeader(IAC_EVENT_API_VERSION) + "/" + message.getHeader(IAC_EVENT_KIND);
+        String verb = message.getHeader(IAC_EVENT_VERB, String.class);
+        return sessions.values().stream().anyMatch(session -> session.matches(kind, verb));
     }
 
     @Override
     public void process(Exchange exchange) throws Exception {
-        Resource resource = exchange.getIn().getBody(Resource.class);
-        String verb =  exchange.getIn().getHeader(IAC_EVENT_VERB, String.class);
-
-        for (String rsKey : ruleSessionMap.keySet()) {
-            RuleSession ruleSession = ruleSessionMap.get(rsKey);
-            var kieSession = kieSessionMap.get(String.format("%s/%s", ruleSession.getMetadata().getNamespace(), ruleSession.getMetadata().getName()));
-            if (ruleSession.getSpec().getKinds() == null) {
-                kieSession.insert(resource);
-                kieSession.insert(getResourceEventContext(exchange));
-                logger.trace(String.format("Inserted Resource as Rule Fact:\n %s", getResourceEventContext(exchange).toString()));
-            }
-            for (String kind : ruleSession.getSpec().getKinds().keySet().stream().filter(key -> key.equalsIgnoreCase(String.format("%s/%s", resource.getApiVersion(), resource.getKind()))).toList()) {
-                var verbs = ruleSession.getSpec().getKinds().get(kind);
-                if (verbs == null) {
-                    kieSession.insert(resource);
-                    kieSession.insert(getResourceEventContext(exchange));
-                } else if (verbs.stream().anyMatch(v -> v.equalsIgnoreCase(verb))) {
-                    kieSession.insert(resource);
-                    kieSession.insert(getResourceEventContext(exchange));
-                }
-                logger.trace(String.format("Inserted Resource as Rule Fact for kind %s:\n %s", kind, getResourceEventContext(exchange).toString()));
-            }
+        // The watcher has already isolated the trusted local identity and correlation.
+        var execution = ExplicitPublisher.captureNative(exchange);
+        var resource = exchange.getIn().getBody(Resource.class);
+        String kind = resource.getApiVersion() + "/" + resource.getKind();
+        String verb = exchange.getIn().getHeader(IAC_EVENT_VERB, String.class);
+        for (var session : sessions.values()) {
+            if (session.matches(kind, verb)) session.insert(getResourceEventContext(exchange), execution);
         }
     }
 
+    private static String key(Resource resource) {
+        return resource.getMetadata().getNamespace() + "/" + resource.getMetadata().getName();
+    }
+
     public void loadRuleSession(Resource resource) throws Exception {
-        var ruleSession = (RuleSession) resource;
-        kieSessionMap.put(String.format("%s/%s", ruleSession.getMetadata().getNamespace(), ruleSession.getMetadata().getName()), kieSession(ruleSession));
-        ruleSessionMap.put(String.format("%s/%s", ruleSession.getMetadata().getNamespace(), ruleSession.getMetadata().getName()), ruleSession);
+        var old = sessions.put(key(resource), startSession((RuleSession) resource));
+        if (old != null) old.close();
     }
 
     public void unloadRuleSession(Resource resource) {
-        var ruleSession = (RuleSession) resource;
-        ruleSessionMap.remove(String.format("%s/%s", ruleSession.getMetadata().getNamespace(), ruleSession.getMetadata().getName()));
-        kieSessionMap.get(String.format("%s/%s", ruleSession.getMetadata().getNamespace(), ruleSession.getMetadata().getName())).halt();
-        kieSessionMap.get(String.format("%s/%s", ruleSession.getMetadata().getNamespace(), ruleSession.getMetadata().getName())).dispose();
-        kieSessionMap.remove(String.format("%s/%s", ruleSession.getMetadata().getNamespace(), ruleSession.getMetadata().getName()));
+        var old = sessions.remove(key(resource));
+        if (old != null) old.close();
+    }
+
+    @PreDestroy
+    public void shutdown() {
+        sessions.values().forEach(ActiveSession::close);
+        sessions.clear();
     }
 
     @EventListener
@@ -196,65 +164,110 @@ public class RuleSessionExecutionOperator extends AbstractLeaderElectedResourceE
     }
 
     public KieSession kieSession(RuleSession ruleSession) throws Exception {
+        return startSession(ruleSession).kie;
+    }
+
+    private ActiveSession startSession(RuleSession ruleSession) throws Exception {
+        KieSession kie = null;
         try {
-            KieServices kieServices = KieServices.Factory.get();
-            // STREAM MODE
-            var config = KieServices.Factory.get().newKieBaseConfiguration();
-            config.setOption(EventProcessingOption.STREAM);
-
-            KieFileSystem kieFileSystem = kieServices.newKieFileSystem();
-            var rs = ResourceFactory.newByteArrayResource("""
-                    global org.chthonios.iac.service.ResourceService resourceService;
-                    global org.chthonios.iac.service.ResourceRegistry resourceRegistry;
-                    global org.chthonios.iac.service.ResourceRepository resourceRepository;
-                    global org.chthonios.iac.sdk.ResourceKnativeEvent knative;
-                    global org.springframework.context.ApplicationContext applicationContext;
-                    global org.springframework.core.env.Environment environment;
-                    global java.lang.String cloudEventSource;
-                    """.getBytes());
-            rs.setSourcePath("globals.drl");
-            rs.setTargetPath(rs.getSourcePath());
-            kieFileSystem.write(rs);
-
-            for (RuleSet ruleSet : loadRuleSets(ruleSession)) {
-                if (ruleSet.getSpec() != null) {
-                    rs = ResourceFactory.newByteArrayResource(RuleSet.marshallToDrl(ruleSet).getBytes());
-                    rs.setSourcePath(String.format("%s/%s.drl", ruleSet.getMetadata().getNamespace(), ruleSet.getMetadata().getName()));
-                    rs.setTargetPath(rs.getSourcePath());
-                    kieFileSystem.write(rs);
-                }
-            }
-            KieBuilder kieBuilder = kieServices.newKieBuilder(kieFileSystem);
-            kieBuilder.buildAll(ExecutableModelProject.class);  // kieBuilder.buildAll();  // deprecated non-executable model? require drools-mvel dependency
-            KieModule kieModule = kieBuilder.getKieModule();
-
-            var kieContainer = kieServices.newKieContainer(kieModule.getReleaseId());
-            var kieSession = kieContainer.newKieSession();
-
-            kieSession.setGlobal("applicationContext", applicationContext);
-            kieSession.setGlobal("environment", environment);
-            kieSession.setGlobal("resourceService", resourceService);
-            kieSession.setGlobal("resourceRepository", resourceRepository);
-            kieSession.setGlobal("cloudEventSource", cloudEventSource);
-            kieSession.setGlobal("resourceRegistry", applicationContext.getBean("resourceRegistry"));
-
-            new Thread(() -> {
-                var halted = false;
-               while (!halted) {
-                   try {
-                        kieSession.fireUntilHalt();
-                        halted = true;
-                   } catch (Exception e) {
-                       logger.error("Exception caught while asserting fact for rule session, stacktrace is:\n{}", ExceptionUtils.getStackTrace(e));
-                   }
-               }
-            }).start();
-
-            return kieSession;
+            kie = RuleSetCompiler.kieContainer(loadRuleSets(ruleSession)).newKieSession();
+            RuleSetCompiler.bindGlobals(kie, applicationContext, environment, resourceService, resourceRepository);
+            var session = new ActiveSession(ruleSession, kie);
+            Thread.ofPlatform().daemon().name("iac-rules-" + key(ruleSession)).start(session::fire);
+            return session;
         } catch (Exception e) {
+            if (kie != null) kie.dispose();
             ruleSession.getMetadata().getAnnotations().put(Resource.Annotations.STATE, Resource.Annotations.STATE_FAILED);
             ruleSession.getMetadata().getAnnotations().put(Resource.Annotations.STATE_FAILED_REASON, e.getMessage());
             throw new BadRequestException("Error loading rule session: " + e.getMessage());
+        }
+    }
+
+    /** One firing thread per session. Authority follows the actual matched facts, never a mutable event ID. */
+    private final class ActiveSession extends DefaultAgendaEventListener {
+        private final RuleSession ruleSession;
+        private final KieSession kie;
+        private final Map<Object, ExplicitPublisher.Execution> origins = new IdentityHashMap<>();
+        private ExplicitPublisher.Scope active;
+        private volatile boolean closed;
+
+        ActiveSession(RuleSession ruleSession, KieSession kie) {
+            this.ruleSession = ruleSession;
+            this.kie = kie;
+            kie.addEventListener(this);
+            kie.addEventListener(new DefaultRuleRuntimeEventListener() {
+                @Override public void objectDeleted(ObjectDeletedEvent event) {
+                    origins.remove(event.getOldObject());
+                }
+                @Override public void objectUpdated(ObjectUpdatedEvent event) {
+                    if (event.getOldObject() != event.getObject()) origins.remove(event.getOldObject());
+                }
+            });
+        }
+
+        boolean matches(String kind, String verb) {
+            var kinds = ruleSession.getSpec().getKinds();
+            return kinds == null || kinds.entrySet().stream().anyMatch(entry ->
+                    entry.getKey().equalsIgnoreCase(kind) && (entry.getValue() == null ||
+                            entry.getValue().stream().anyMatch(v -> v.equalsIgnoreCase(verb))));
+        }
+
+        void insert(ResourceEventContext ctx, ExplicitPublisher.Execution execution) {
+            // Atomic in active mode: a rule must not see a partially registered event.
+            kie.submit(session -> {
+                origins.merge(ctx.resource, execution, (old, next) -> ExplicitPublisher.unbound());
+                origins.put(ctx, execution);
+                session.insert(ctx.resource);
+                session.insert(ctx);
+            });
+        }
+
+        @Override public void beforeMatchFired(BeforeMatchFiredEvent event) {
+            clearScope();
+            ExplicitPublisher.Execution selected = null;
+            for (Object fact : event.getMatch().getObjects()) {
+                var origin = origins.get(fact);
+                if (origin == null) continue;
+                if (selected != null && selected != origin) {
+                    selected = null;
+                    break;
+                }
+                selected = origin;
+            }
+            active = (selected == null ? ExplicitPublisher.unbound() : selected).activate();
+        }
+
+        @Override public void afterMatchFired(AfterMatchFiredEvent event) {
+            clearScope();
+        }
+
+        private void clearScope() {
+            if (active != null) {
+                active.close();
+                active = null;
+            }
+        }
+
+        void fire() {
+            try (var outer = ExplicitPublisher.unbound().activate()) {
+                while (!closed) {
+                    try {
+                        kie.fireUntilHalt();
+                        return;
+                    } catch (Exception e) {
+                        logger.error("Rule session failed to fire ({})", e.getClass().getSimpleName());
+                    } finally {
+                        // Drools can omit afterMatchFired when a consequence throws.
+                        clearScope();
+                    }
+                }
+            }
+        }
+
+        void close() {
+            closed = true;
+            kie.halt();
+            kie.dispose();
         }
     }
 }

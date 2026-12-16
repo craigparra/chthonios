@@ -1,32 +1,24 @@
 package org.chthonios.iac.service.controller;
 
+import org.apache.coyote.BadRequestException;
 import org.chthonios.iac.model.core.Resource;
 import org.chthonios.iac.model.core.RuleSet;
 import org.chthonios.iac.service.ResourceRegistry;
 import org.chthonios.iac.service.ResourceRepository;
-import org.apache.coyote.BadRequestException;
-import org.drools.model.codegen.ExecutableModelProject;
-import org.kie.api.KieServices;
-import org.kie.api.builder.KieBuilder;
-import org.kie.api.builder.KieFileSystem;
-import org.kie.api.builder.KieModule;
-import org.kie.api.conf.EventProcessingOption;
+import org.chthonios.iac.service.ResourceService;
+import org.chthonios.iac.service.publication.ExplicitPublisher;
 import org.kie.api.runtime.KieContainer;
 import org.kie.api.runtime.KieSession;
-import org.kie.internal.io.ResourceFactory;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationContext;
 import org.springframework.core.env.Environment;
 
 import java.util.ArrayList;
 import java.util.List;
 
-import static org.chthonios.core.conf.Properties.IAC_KNATIVE_PRODUCER_SOURCE;
-
 /**
  * Controller for the {@code RuleSet} resource kind that manages Drools KIE containers.
  *
- * <p>Caches compiled KIE containers in memory after first load. Provides a static
+ * <p>Provides a static
  * factory method {@link #kieContainer(RuleSet)} used by {@link RuleSetCompiler} to
  * pre-validate DRL sources. Supports {@code execute} to fire a rule session against
  * a context object.</p>
@@ -35,13 +27,10 @@ import static org.chthonios.core.conf.Properties.IAC_KNATIVE_PRODUCER_SOURCE;
  */
 public class RuleSetController extends DefaultController {
 
-    @Value(IAC_KNATIVE_PRODUCER_SOURCE)
-    protected String cloudEventSource;
-
-    private ResourceRepository resourceRepository;
-    private ResourceRegistry resourceRegistry;
-    private ApplicationContext applicationContext;
-    private Environment environment;
+    private final ResourceRepository resourceRepository;
+    private final ResourceRegistry resourceRegistry;
+    private final ApplicationContext applicationContext;
+    private final Environment environment;
 
     public RuleSetController(String apiVersion, String kind, ResourceRepository resourceRepository, ResourceRegistry resourceRegistry, ApplicationContext applicationContext, Environment environment) {
         super(apiVersion, kind);
@@ -52,35 +41,7 @@ public class RuleSetController extends DefaultController {
     }
 
     public static KieContainer kieContainer(RuleSet ruleSet) throws Exception {
-        KieServices kieServices = KieServices.Factory.get();
-        // STREAM MODE
-        var config = KieServices.Factory.get().newKieBaseConfiguration();
-        config.setOption(EventProcessingOption.STREAM);
-
-        KieFileSystem kieFileSystem = kieServices.newKieFileSystem();
-        var rs = ResourceFactory.newByteArrayResource("""
-                global org.chthonios.iac.service.ResourceService resourceService;
-                global org.chthonios.iac.service.ResourceRegistry resourceRegistry;
-                global org.chthonios.iac.service.ResourceRepository resourceRepository;
-                global org.springframework.context.ApplicationContext applicationContext;
-                global org.springframework.core.env.Environment environment;
-                global java.lang.String cloudEventSource;
-                """.getBytes());
-        rs.setSourcePath("globals.drl");
-        rs.setTargetPath(rs.getSourcePath());
-        kieFileSystem.write(rs);
-        if (ruleSet.getSpec() != null) {
-            rs = ResourceFactory.newByteArrayResource(RuleSet.marshallToDrl(ruleSet).getBytes());
-            rs.setSourcePath(String.format("%s/%s.drl", ruleSet.getMetadata().getNamespace(), ruleSet.getMetadata().getName()));
-            rs.setTargetPath(rs.getSourcePath());
-            kieFileSystem.write(rs);
-        }
-
-        KieBuilder kieBuilder = kieServices.newKieBuilder(kieFileSystem);
-        kieBuilder.buildAll(ExecutableModelProject.class);  // kieBuilder.buildAll();  // deprecated non-executable model? require drools-mvel dependency
-        KieModule kieModule = kieBuilder.getKieModule();
-
-        return kieServices.newKieContainer(kieModule.getReleaseId());
+        return RuleSetCompiler.kieContainer(List.of(ruleSet));
     }
 
     public Resource createResource(Resource resource) throws Exception {
@@ -115,37 +76,37 @@ public class RuleSetController extends DefaultController {
     }
 
     protected Object fire(RuleSet ruleSet, Object context) throws Exception {
-        KieSession kieSession = kieContainer(ruleSet).newKieSession();
-        kieSession.setGlobal("applicationContext", applicationContext);
-        kieSession.setGlobal("environment", environment);
-        kieSession.setGlobal("resourceService", applicationContext.getBean("resourceService"));
-        kieSession.setGlobal("resourceRegistry", applicationContext.getBean("resourceRegistry"));
-        kieSession.setGlobal("resourceRepository", applicationContext.getBean("resourceRepository"));
-        kieSession.setGlobal("cloudEventSource", cloudEventSource);
-        var result = context;
+        try (var scope = ExplicitPublisher.local("fire").activate()) {
+            return fire(ruleSet, context, applicationContext, resourceRegistry, environment);
+        }
+    }
 
-        try {
+    static Object fire(RuleSet ruleSet, Object context, ApplicationContext applicationContext,
+                       ResourceRegistry resourceRegistry, Environment environment) throws Exception {
+        var result = context;
+        try (var kieSession = kieContainer(ruleSet).newKieSession()) {
+            RuleSetCompiler.bindGlobals(kieSession, applicationContext, environment,
+                    applicationContext.getBean("resourceService", ResourceService.class),
+                    applicationContext.getBean("resourceRepository", ResourceRepository.class));
             if (context instanceof List<?> list) {
                 var listResult = new ArrayList<>();
 
                 for (Object element : list) {
-                    listResult.add(sessionInsert(kieSession, element));
+                    listResult.add(sessionInsert(kieSession, element, resourceRegistry));
                 }
 
                 result = listResult;
             } else {
-                result = sessionInsert(kieSession, context);
+                result = sessionInsert(kieSession, context, resourceRegistry);
             }
 
             kieSession.fireAllRules();
-        } finally {
-            kieSession.dispose();
         }
 
         return result;
     }
 
-    private Object sessionInsert(KieSession session, Object object) throws Exception {
+    private static Object sessionInsert(KieSession session, Object object, ResourceRegistry resourceRegistry) throws Exception {
         try {
             var resource = resourceRegistry.convertResourceType(object);
             session.insert(resource);

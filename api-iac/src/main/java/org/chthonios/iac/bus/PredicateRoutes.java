@@ -1,6 +1,8 @@
 package org.chthonios.iac.bus;
 
 import org.chthonios.core.lang.BadRequestException;
+import org.chthonios.iac.sdk.ResourceKnativeEvent;
+import org.chthonios.iac.service.publication.ExplicitPublisher;
 import org.apache.camel.Exchange;
 import org.apache.camel.Processor;
 import org.apache.camel.ProducerTemplate;
@@ -118,7 +120,9 @@ public class PredicateRoutes extends RouteBuilder implements Processor, Applicat
                 throw new BadRequestException(String.format("Malformed field selector: %s.  Error is:\n %s", expressionAsString, e.getMessage()));
             }
 
-            try {
+            try (var scope = ExplicitPublisher.local(null).activate()) {
+                exchange.setProperty("knative", applicationContext.getBean(ResourceKnativeEvent.class));
+                exchange.setProperty("cloudEventSource", cloudEventSource);
                 exchange.getIn().setBody(predicate.matches(exchange));
             } catch (Exception e) {
                 throw new BadRequestException(String.format("Malformed field selectors: Error is:\n %s", e.getMessage()));
@@ -144,7 +148,6 @@ public class PredicateRoutes extends RouteBuilder implements Processor, Applicat
                 exchange.setProperty("applicationContext", applicationContext);
                 exchange.setProperty("resourceService", applicationContext.getBean("resourceService"));
                 exchange.setProperty("resourceRepository", applicationContext.getBean("resourceRepository"));
-                exchange.setProperty("cloudEventSource", cloudEventSource);
 
                 exchange.getIn().setBody(object);
             }

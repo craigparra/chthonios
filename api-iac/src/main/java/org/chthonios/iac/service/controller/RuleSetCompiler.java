@@ -1,25 +1,32 @@
 package org.chthonios.iac.service.controller;
 
+import org.apache.commons.lang3.StringUtils;
 import org.chthonios.core.lang.BadRequestException;
 import org.chthonios.iac.model.core.Resource;
 import org.chthonios.iac.model.core.ResourceSelectors;
 import org.chthonios.iac.model.core.RuleSession;
 import org.chthonios.iac.model.core.RuleSet;
+import org.chthonios.iac.sdk.ResourceKnativeEvent;
 import org.chthonios.iac.service.ResourceRepository;
+import org.chthonios.iac.service.ResourceService;
 import org.chthonios.iac.service.repository.AbstractResourceRepository;
-import org.apache.commons.lang3.StringUtils;
+import org.drools.drl.parser.DrlParser;
 import org.drools.model.codegen.ExecutableModelProject;
 import org.kie.api.KieServices;
 import org.kie.api.builder.KieBuilder;
 import org.kie.api.builder.KieFileSystem;
 import org.kie.api.builder.KieModule;
-import org.kie.api.conf.EventProcessingOption;
 import org.kie.api.runtime.KieContainer;
-import org.kie.internal.io.ResourceFactory;
+import org.kie.api.runtime.KieSession;
+import org.springframework.context.ApplicationContext;
+import org.springframework.core.env.Environment;
 import org.springframework.util.ObjectUtils;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+
+import static org.chthonios.core.conf.Properties.IAC_KNATIVE_PRODUCER_SOURCE;
 
 /**
  * Decorator controller that compiles a {@link RuleSet}
@@ -32,7 +39,7 @@ import java.util.List;
  */
 public class RuleSetCompiler extends DelegatingController {
 
-    private ResourceRepository resourceRepository;
+    private final ResourceRepository resourceRepository;
 
     public RuleSetCompiler(ResourceController delegate, ResourceRepository resourceRepository) {
         super(delegate);
@@ -91,41 +98,66 @@ public class RuleSetCompiler extends DelegatingController {
 
     private KieContainer kieSession(RuleSession ruleSession, RuleSet ruleSetIn) throws Exception {
         try {
-            KieServices kieServices = KieServices.Factory.get();
-            // STREAM MODE
-            var config = KieServices.Factory.get().newKieBaseConfiguration();
-            config.setOption(EventProcessingOption.STREAM);
-
-            KieFileSystem kieFileSystem = kieServices.newKieFileSystem();
-            var rs = ResourceFactory.newByteArrayResource("""
-                    global org.chthonios.iac.service.ResourceService resourceService;
-                    global org.chthonios.iac.service.ResourceRegistry resourceRegistry;
-                    global org.chthonios.iac.service.ResourceRepository resourceRepository;
-                    global org.chthonios.iac.sdk.ResourceKnativeEvent knative;
-                    global org.springframework.context.ApplicationContext applicationContext;
-                    global java.lang.String cloudEventSource;
-                    """.getBytes());
-            rs.setSourcePath("globals.drl");
-            rs.setTargetPath(rs.getSourcePath());
-            kieFileSystem.write(rs);
-
-            for (RuleSet ruleSet : loadRuleSets(ruleSession, ruleSetIn)) {
-                if (ruleSet.getSpec() != null) {
-                    rs = ResourceFactory.newByteArrayResource(RuleSet.marshallToDrl(ruleSet).getBytes());
-                    rs.setSourcePath(String.format("%s/%s.drl", ruleSet.getMetadata().getNamespace(), ruleSet.getMetadata().getName()));
-                    rs.setTargetPath(rs.getSourcePath());
-                    kieFileSystem.write(rs);
-                }
-            }
-            KieBuilder kieBuilder = kieServices.newKieBuilder(kieFileSystem);
-            kieBuilder.buildAll(ExecutableModelProject.class);  // kieBuilder.buildAll();  // deprecated non-executable model? require drools-mvel dependency
-            KieModule kieModule = kieBuilder.getKieModule();
-
-            return kieServices.newKieContainer(kieModule.getReleaseId());
+            return kieContainer(loadRuleSets(ruleSession, ruleSetIn));
         } catch (Exception e) {
             ruleSession.getMetadata().getAnnotations().put(Resource.Annotations.STATE, Resource.Annotations.STATE_FAILED);
             ruleSession.getMetadata().getAnnotations().put(Resource.Annotations.STATE_FAILED_REASON, e.getMessage());
             throw new org.chthonios.core.lang.BadRequestException("Error loading rule session: " + e.getMessage());
+        }
+    }
+
+    private static final String GLOBALS = """
+                global org.chthonios.iac.service.ResourceService resourceService;
+                global org.chthonios.iac.service.ResourceRegistry resourceRegistry;
+                global org.chthonios.iac.service.ResourceRepository resourceRepository;
+                global org.chthonios.iac.sdk.ResourceKnativeEvent knative;
+                global org.springframework.context.ApplicationContext applicationContext;
+                global org.springframework.core.env.Environment environment;
+                global java.lang.String cloudEventSource;
+                """;
+
+    /** Globals are package-scoped in DRL. Compile each package with the same declarations. */
+    public static KieContainer kieContainer(List<RuleSet> rules) throws Exception {
+        KieServices kieServices = KieServices.Factory.get();
+        KieFileSystem kieFileSystem = kieServices.newKieFileSystem();
+        var packages = new HashSet<String>();
+        for (RuleSet ruleSet : rules) {
+            if (ruleSet.getSpec() == null) continue;
+            String drl = RuleSet.marshallToDrl(ruleSet);
+            var parsed = new DrlParser().parse(false, drl);
+            String pkg = parsed == null || parsed.getName() == null ? "" : parsed.getName();
+            if (packages.add(pkg)) {
+                String header = pkg.isEmpty() ? "" : "package " + pkg + ";\n";
+                kieFileSystem.write("src/main/resources/globals-" + packages.size() + ".drl", header + GLOBALS);
+            }
+            var metadata = ruleSet.getMetadata();
+            kieFileSystem.write("src/main/resources/%s/%s.drl".formatted(metadata.getNamespace(), metadata.getName()), drl);
+        }
+        KieBuilder kieBuilder = kieServices.newKieBuilder(kieFileSystem);
+        kieBuilder.buildAll(ExecutableModelProject.class);
+        KieModule kieModule = kieBuilder.getKieModule();
+
+        return kieServices.newKieContainer(kieModule.getReleaseId());
+    }
+
+    /** The factory constructs nested controllers directly, outside Spring's field injection. */
+    public static void bindGlobals(KieSession session, ApplicationContext app, Environment environment,
+                                   ResourceService service, ResourceRepository repository) {
+        for (var pkg : session.getKieBase().getKiePackages()) {
+            for (var global : pkg.getGlobalVariables()) {
+                String name = global.getName();
+                switch (name) {
+                    case "applicationContext" -> session.setGlobal(name, app);
+                    case "environment" -> session.setGlobal(name, environment);
+                    case "resourceService" -> session.setGlobal(name, service);
+                    case "resourceRepository" -> session.setGlobal(name, repository);
+                    case "resourceRegistry" -> session.setGlobal(name, app.getBean(name));
+                    case ResourceKnativeEvent.BEAN_NAME ->
+                            session.setGlobal(name, app.getBean(name, ResourceKnativeEvent.class));
+                    case "cloudEventSource" ->
+                            session.setGlobal(name, environment.resolvePlaceholders(IAC_KNATIVE_PRODUCER_SOURCE));
+                }
+            }
         }
     }
 }

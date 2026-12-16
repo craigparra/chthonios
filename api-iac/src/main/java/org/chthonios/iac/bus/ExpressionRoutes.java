@@ -1,6 +1,8 @@
 package org.chthonios.iac.bus;
 
 import org.chthonios.core.lang.BadRequestException;
+import org.chthonios.iac.sdk.ResourceKnativeEvent;
+import org.chthonios.iac.service.publication.ExplicitPublisher;
 import org.apache.camel.Exchange;
 import org.apache.camel.Expression;
 import org.apache.camel.Processor;
@@ -123,7 +125,9 @@ public class ExpressionRoutes extends RouteBuilder implements Processor, Applica
             }
 
 
-            try {
+            try (var scope = ExplicitPublisher.local(null).activate()) {
+                exchange.setProperty("knative", applicationContext.getBean(ResourceKnativeEvent.class));
+                exchange.setProperty("cloudEventSource", cloudEventSource);
                 exchange.getIn().setBody(expression.evaluate(exchange, Object.class));
             } catch (Exception e) {
                 throw new BadRequestException(String.format("Malformed expression: Error is:\n %s", e.getMessage()));
@@ -149,7 +153,6 @@ public class ExpressionRoutes extends RouteBuilder implements Processor, Applica
                 exchange.setProperty("applicationContext", applicationContext);
                 exchange.setProperty("resourceService", applicationContext.getBean("resourceService"));
                 exchange.setProperty("resourceRepository", applicationContext.getBean("resourceRepository"));
-                exchange.setProperty("cloudEventSource", cloudEventSource);
 
                 exchange.getIn().setBody(object);
             }
