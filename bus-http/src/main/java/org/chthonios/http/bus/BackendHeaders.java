@@ -1,0 +1,87 @@
+package org.chthonios.http.bus;
+
+import org.chthonios.core.model.HttpRequestContext;
+import org.chthonios.http.conf.AdapterDefinition;
+
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
+import java.util.regex.Pattern;
+
+final class BackendHeaders {
+    private static final Pattern TOKEN = Pattern.compile("[!#$%&'*+.^_`|~A-Za-z0-9-]+");
+    private static final Set<String> PROTECTED = Set.of(
+            "authorization", "proxy-authorization", "www-authenticate", "proxy-authenticate",
+            "authentication-info", "proxy-authentication-info", "private-token", "x-api-key",
+            "cookie", "cookie2", "set-cookie", "set-cookie2",
+            "host", "connection", "proxy-connection", "keep-alive", "upgrade", "te", "trailer",
+            "transfer-encoding", "content-length", "expect", "forwarded", "via", "x-real-ip",
+            "x-original-url", "x-rewrite-url", "x-http-method-override");
+
+    private BackendHeaders() {}
+
+    static boolean token(String value) {
+        return value != null && TOKEN.matcher(value).matches();
+    }
+
+    private static boolean protectedField(AdapterDefinition adapter, String name) {
+        String key = name.toLowerCase(Locale.ROOT);
+        return adapter.reservedHeaders().contains(name) || PROTECTED.contains(key)
+                || key.startsWith("camel") || key.startsWith("x-camel-") || key.startsWith("x-chth-")
+                || key.startsWith("x-chthonios-") || key.startsWith("x-forwarded-");
+    }
+
+    private static boolean validValue(String value) {
+        return value != null && value.chars().noneMatch(Character::isISOControl);
+    }
+
+    static Map<String, String> request(AdapterDefinition adapter, AdapterDefinition.Settings settings,
+                                       HttpRequestContext request) {
+        var result = new TreeMap<String, String>(String.CASE_INSENSITIVE_ORDER);
+        if (request.headers() != null) {
+            request.headers().forEach((name, value) -> {
+                if (!token(name) || !validValue(value)
+                        || (!name.equalsIgnoreCase("Content-Type") && protectedField(adapter, name))
+                        || result.putIfAbsent(name, value) != null) throw new InvalidItem();
+            });
+        }
+        String type = request.contentType();
+        String supplied = result.remove("Content-Type");
+        if (type == null) type = supplied;
+        if (type != null) {
+            if (type.isBlank() || !validValue(type) || (supplied != null && !type.equals(supplied)))
+                throw new InvalidItem();
+            if (adapter.reservedHeaders().contains("Content-Type")) {
+                if (!type.equals(settings.headers().get("Content-Type"))) throw new InvalidItem();
+            } else {
+                result.put("Content-Type", type);
+            }
+        }
+        result.putAll(settings.headers());
+        return Collections.unmodifiableMap(result);
+    }
+
+    static Map<String, List<String>> response(AdapterDefinition adapter, Map<String, List<String>> fields) {
+        var nominees = new TreeSet<String>(String.CASE_INSENSITIVE_ORDER);
+        fields.forEach((name, values) -> {
+            if ("Connection".equalsIgnoreCase(name)) {
+                for (String value : values) {
+                    for (String field : value.split(",")) nominees.add(field.trim());
+                }
+            }
+        });
+        var result = new LinkedHashMap<String, List<String>>();
+        fields.forEach((name, values) -> {
+            if (token(name) && !name.equalsIgnoreCase("Content-Type") && !protectedField(adapter, name)
+                    && !nominees.contains(name) && values.stream().allMatch(BackendHeaders::validValue)) {
+                result.put(name, List.copyOf(values));
+            }
+        });
+        return Collections.unmodifiableMap(result);
+    }
+}

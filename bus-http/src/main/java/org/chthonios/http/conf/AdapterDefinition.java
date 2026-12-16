@@ -12,6 +12,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public final class AdapterDefinition {
     private final Endpoints endpoints;
@@ -103,14 +105,25 @@ public final class AdapterDefinition {
     private static String path(String value) {
         check(value != null && !value.isBlank() && !value.matches("[A-Za-z][A-Za-z0-9+.-]*:.*"), "path");
         String normalized = value.startsWith("/") ? value : "/" + value;
-        URI uri = parse(normalized);
-        check(!normalized.startsWith("//") && !uri.getPath().startsWith("//")
-                && !uri.getPath().contains("\\") && uri.getPath().chars().noneMatch(Character::isISOControl), "path");
-        for (String segment : uri.getPath().split("/")) {
-            check(!segment.equals(".") && !segment.equals(".."), "path");
+        check(!normalized.startsWith("//"), "path");
+        // Decode only a validation copy. Keep the exact escapes for matching and dispatch.
+        String decoded = parse(normalized).getPath();
+        for (int depth = 1; ; depth++) {
+            check(!decoded.startsWith("//") && !decoded.contains("\\")
+                    && decoded.chars().noneMatch(Character::isISOControl), "path");
+            for (String segment : decoded.split("/")) {
+                check(!segment.equals(".") && !segment.equals(".."), "path");
+            }
+            Matcher escapes = ESCAPE.matcher(decoded);
+            if (!escapes.find()) return normalized;
+            // Bound work on recursively escaped input and fail closed.
+            check(depth < 8, "path");
+            decoded = escapes.replaceAll(match -> Matcher.quoteReplacement(
+                    Character.toString(Integer.parseInt(match.group(1), 16))));
         }
-        return normalized;
     }
+
+    private static final Pattern ESCAPE = Pattern.compile("%([0-9a-fA-F]{2})");
 
     private static URI parse(String value) {
         check(value != null && !value.isBlank(), "URI");
