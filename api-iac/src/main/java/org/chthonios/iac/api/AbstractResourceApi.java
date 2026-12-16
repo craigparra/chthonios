@@ -257,6 +257,10 @@ public class AbstractResourceApi extends AbstractApi {
     }
 
     private static String parameter(HttpServletRequest request, String name) throws BadRequestException {
+        // Spring also binds name[] to a scalar @RequestParam. Never ignore an alternate selector or preview.
+        if (request.getParameterMap().keySet().stream().anyMatch(key -> key.startsWith(name + "["))) {
+            throw new BadRequestException("Expected a scalar publication parameter");
+        }
         var values = request.getParameterValues(name);
         if (values == null) return null;
         if (values.length != 1) throw new BadRequestException("Ambiguous publication parameter");

@@ -6,6 +6,7 @@ import org.chthonios.core.auth.TokenChecker;
 import org.chthonios.core.lang.BadRequestException;
 import org.chthonios.core.lang.RemoteException;
 import org.chthonios.core.lang.ThreadLocalState;
+import org.chthonios.core.model.RemoteExchange;
 import org.chthonios.core.model.auth.AuthenticationDetails;
 import org.chthonios.iac.model.core.*;
 import org.chthonios.iac.model.rbac.*;
@@ -28,6 +29,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.util.TestSocketUtils;
+import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.JsonNode;
 
@@ -258,6 +260,54 @@ class DestinationPublishTest {
             assertEquals(Map.of("dryRun", true), reply.getBody());
         }
         assertNoPublication();
+    }
+
+    @Test
+    void rejectsBracketedPreviewAndSelectorAliases() throws Exception {
+        for (String suffix : List.of("&drRun%5B%5D=true", "&dryRun%5B%5D=true", "&drRun%5B0%5D=true",
+                "&dryRun=false&drRun%5B%5D=true", "&drRun=false&drRun%5B%5D=true",
+                "&dryRun=true&dryRun%5B%5D=false", "&apiVersion%5B%5D=other/v1")) {
+            assertEquals(400, request(PUBLISH + suffix, "alice", "{}", "ce-type", TYPE,
+                    IAC_DRY_RUN, "false").statusCode(), suffix);
+        }
+        assertEquals(400, request(PATH + "/publish?apiVersion%5B%5D=" + API, "alice", "{}",
+                IAC_API_VERSION, API, "ce-type", TYPE).statusCode());
+        assertNoPublication();
+    }
+
+    @Test
+    void sdkDestinationAliasesKeepPreview() throws Exception {
+        save(new Aliases(new GlobalMetadata("test-destination-alias"), new AliasesSpec(API, KIND, List.of("targets"))));
+        var remote = new Resources() {
+            @Override protected String getRemoteUri() { return "direct:publish-test"; }
+        };
+        remote.setProducer(camel);
+        remote.setObjectMapper(mapper);
+        for (Resources client : List.of(sdk, remote)) {
+            for (String alias : List.of("cloud-event-destinations", "targets")) {
+                var headers = new HashMap<>(Map.of(IAM_TOKEN, "alice", "ce-type", TYPE, IAC_DRY_RUN, "true"));
+                var reply = client.execute(headers, API, "default", alias, NAME, "publish", "test", false);
+                assertEquals(Map.of("dryRun", true), reply.getBody());
+            }
+        }
+        assertNoPublication();
+    }
+
+    @Test
+    void unrelatedSdkPublishKeepsItsOwnMetadata() throws Exception {
+        var client = new Resources() {
+            @Override
+            public <In, Out> RemoteExchange<Out> request(RemoteExchange<In> input, RemoteExchange<Out> response,
+                                                        TypeReference<Out> type) {
+                response.setHeaders(input.getHeaders());
+                return response;
+            }
+        };
+        var headers = new HashMap<>(Map.of("ce-type", "one,two", "dryRun", "legacy", IAC_NAME, "before"));
+        var result = client.execute(headers, "example.org/v1", "default", "Newsletter", "after", "publish", "news", false);
+        assertEquals("one,two", result.getHeader("ce-type"));
+        assertEquals("legacy", result.getHeader("dryRun"));
+        assertEquals("after", result.getHeader(IAC_NAME));
     }
 
     @Test

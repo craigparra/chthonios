@@ -6,7 +6,9 @@ import org.chthonios.core.model.RemoteExchange;
 import org.chthonios.iac.model.core.CreateResourcesRequest;
 import org.chthonios.iac.model.core.ResourceSelectors;
 import org.chthonios.iac.model.core.ResultList;
+import org.chthonios.iac.service.ResourceRegistry;
 import org.chthonios.iac.service.publication.PublishRequest;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -48,6 +50,9 @@ public class Resources extends AbstractClient {
     public static String VERB_DELETE = "delete";
     public static String VERB_DELETE_COLLECTION = "delete-collection";
     public static String VERB_DELETE_NAMESPACE = "delete-namespace";
+
+    @Autowired(required = false)
+    private ResourceRegistry registry;
 
     @Value(IAC_QUEUE_URI_SDK)
     protected String uri;
@@ -258,9 +263,35 @@ public class Resources extends AbstractClient {
         return request(remoteExchange, new RemoteExchange<>(), new TypeReference<>(){});
     }
 
+    private boolean destinationKind(String kind) throws Exception {
+        if (kind == null) return false;
+        if (registry != null) return PublishRequest.KIND.equalsIgnoreCase(registry.getCanonicalKind(kind));
+        // Standalone SDK clients have only the built-in aliases.
+        return switch (kind.toLowerCase(Locale.ROOT)) {
+            case "cloudeventdestination", "cloudeventdestinations", "cloud-event-destination", "cloud-event-destinations" -> true;
+            default -> false;
+        };
+    }
+
+    private boolean destinationPublish(Map<String, String> headers, String apiVersion, String kind, String verb) throws Exception {
+        if (headers == null) headers = Map.of();
+        if (!PublishRequest.VERB.equalsIgnoreCase(verb) && headers.entrySet().stream()
+                .noneMatch(e -> IAC_VERB.equalsIgnoreCase(e.getKey()) && PublishRequest.VERB.equalsIgnoreCase(e.getValue()))) {
+            return false;
+        }
+        if (apiVersion != null && !PublishRequest.API.equals(apiVersion) && headers.entrySet().stream()
+                .noneMatch(e -> IAC_API_VERSION.equalsIgnoreCase(e.getKey()) && PublishRequest.API.equals(e.getValue()))) {
+            return false;
+        }
+        if (destinationKind(kind)) return true;
+        for (var entry : headers.entrySet()) {
+            if (IAC_KIND.equalsIgnoreCase(entry.getKey()) && destinationKind(entry.getValue())) return true;
+        }
+        return false;
+    }
+
     public RemoteExchange<Object> execute(Map<String, String> headers, String apiVersion, String namespace, String kind, String name, String verb, Object context, boolean dryRun) throws Exception {
-        if (PublishRequest.VERB.equalsIgnoreCase(verb) || headers != null && headers.entrySet().stream()
-                .anyMatch(e -> IAC_VERB.equalsIgnoreCase(e.getKey()) && PublishRequest.VERB.equalsIgnoreCase(e.getValue()))) {
+        if (destinationPublish(headers, apiVersion, kind, verb)) {
             headers = headers == null ? new HashMap<>() : new HashMap<>(headers);
             var metadata = PublishRequest.metadata(headers);
             PublishRequest.selector(verb, metadata.get(IAC_VERB));
@@ -271,6 +302,13 @@ public class Resources extends AbstractClient {
             dryRun |= PublishRequest.preview(metadata);
             headers.keySet().removeIf(key -> PublishRequest.HEADERS.contains(key.toLowerCase(Locale.ROOT)));
             headers.putAll(metadata);
+        } else if (PublishRequest.API.equals(apiVersion) && PublishRequest.VERB.equals(verb) && headers != null) {
+            // A remote IAC registry can know a destination alias the client hasn't seen.
+            // Do not overwrite an existing preview before the receiving route resolves the kind.
+            headers = new HashMap<>(headers);
+            for (var header : headers.entrySet()) {
+                if (IAC_DRY_RUN.equalsIgnoreCase(header.getKey())) dryRun |= PublishRequest.preview(header.getValue());
+            }
         }
         RemoteExchange<Object> remoteExchange = new RemoteExchange<>(context);
         remoteExchange.setHeaders(headers);
