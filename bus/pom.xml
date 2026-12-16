@@ -18,6 +18,7 @@
 
     <modules>
         <module>../bus-ldap</module>
+        <module>../bus-knative</module>
         <module>../db-schemas</module>
         <module>../deployment</module>
     </modules>
