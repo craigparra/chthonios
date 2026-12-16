@@ -60,12 +60,22 @@ public class GroupLookup {
      * @throws ServiceUnavailableException when IAM cannot answer
      */
     public Set<String> groups(AuthenticationDetails caller) throws ServiceUnavailableException {
+        return groups(caller, false);
+    }
+
+    /** Resolve membership at a protected operation boundary without reusing an older answer. */
+    public Set<String> freshGroups(AuthenticationDetails caller) throws ServiceUnavailableException {
+        return groups(caller, true);
+    }
+
+    private Set<String> groups(AuthenticationDetails caller, boolean fresh) throws ServiceUnavailableException {
         if (caller.subject().startsWith("client:")) {
             return Set.of();
         }
         String realm = caller.realm();
         requireFresh(caller);
-        Set<String> groups = all(new Key(realm, lower(caller.subject()), caller.evidenceId()), caller.subject());
+        Set<String> groups = fresh ? load(realm, caller.subject(), caller.evidenceId())
+                : all(new Key(realm, lower(caller.subject()), caller.evidenceId()), caller.subject());
         requireFresh(caller);
         if (caller.groupLimit() != null) {
             Set<String> limit = caller.groupLimit().stream().map(GroupLookup::lower).collect(Collectors.toSet());

@@ -3,6 +3,7 @@ package org.chthonios.iac.service.scope;
 import java.time.Instant;
 import java.util.*;
 import org.chthonios.core.lang.UnauthorisedAccessException;
+import org.chthonios.iac.service.ResourceAuthenticator;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -40,7 +41,7 @@ final class BasisService {
         var keys = canonical(scopes);
         if (keys.isEmpty()) throw new InvalidBasis();
         var request = new Request(UUID.randomUUID().toString(), "observe", null, Optional.empty(), false);
-        return coordinator.run(request, () -> records.issue(snapshot(keys, "observe")));
+        return coordinator.run(request, () -> records.issue(snapshot(keys, "observe", null)));
     }
 
     // Verification must share the caller's transaction with the page read or conditional write.
@@ -49,7 +50,11 @@ final class BasisService {
     }
 
     List<Stamp> observe(String token, Set<Address> required) throws Exception {
-        return validate(token, required, null, "observe");
+        return validate(token, required, null, "observe", null).entries();
+    }
+
+    Basis observePage(String token, Address scope, ResourceAuthenticator view) throws Exception {
+        return validate(token, Set.of(scope), null, "observe", view);
     }
 
     List<Stamp> verify(String token, Set<Address> required) throws Exception {
@@ -57,25 +62,29 @@ final class BasisService {
     }
 
     List<Stamp> verify(String token, Set<Address> required, List<Stamp> echo) throws Exception {
-        return validate(token, required, echo, "condition");
+        return validate(token, required, echo, "condition", null).entries();
     }
 
-    private List<Stamp> validate(String token, Set<Address> required, List<Stamp> echo, String verb) throws Exception {
+    private Basis validate(String token, Set<Address> required, List<Stamp> echo, String verb,
+                           ResourceAuthenticator view) throws Exception {
         coordinator.current();
         Basis basis = records.load(token);
         var entries = basis.entries();
         if (entries.isEmpty() || entries.size() > limits.getInput()) throw new InvalidBasis();
         var keys = entries.stream().map(Stamp::scope).toList();
-        var current = snapshot(keys, verb);
+        var current = snapshot(keys, verb, view);
         if (!current.equals(entries) || !keys.containsAll(canonical(required))
                 || (echo != null && !entries.equals(echo)) || !Instant.now().isBefore(basis.expiresAt()))
             throw new InvalidBasis();
-        return entries;
+        return basis;
     }
 
-    private List<Stamp> snapshot(List<Address> keys, String verb) throws Exception {
+    private List<Stamp> snapshot(List<Address> keys, String verb, ResourceAuthenticator view) throws Exception {
         try {
-            for (Address key : keys) authority.require(key, verb);
+            for (Address key : keys) {
+                if (view == null) authority.require(key, verb);
+                else authority.require(key, verb, view);
+            }
         } catch (UnauthorisedAccessException denied) {
             throw new InvalidBasis();
         }

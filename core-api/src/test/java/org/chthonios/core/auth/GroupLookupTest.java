@@ -50,6 +50,16 @@ class GroupLookupTest {
     }
 
     @Test
+    void freshGroupsBypassesSharedCacheAndHonoursLimits() throws Exception {
+        assertEquals(ALL, lookup.groups(BOB));
+        iam.groups = List.of("Billing", "Ops");
+        assertEquals(Set.of("Billing"), lookup.freshGroups(user("default", "Bob", List.of("billing"))));
+        assertEquals(ALL, lookup.groups(BOB));
+        iam.groupStatus = 503;
+        assertThrows(ServiceUnavailableException.class, () -> lookup.freshGroups(BOB));
+    }
+
+    @Test
     void linkedUserNeverBorrowsAnotherSessionGroups() throws Exception {
         var lookup = new GroupLookup(iam, tokens, nanos::get, Clock.fixed(Instant.ofEpochSecond(10), ZoneOffset.UTC));
         var ldapAlice = user("default", "alice", null);

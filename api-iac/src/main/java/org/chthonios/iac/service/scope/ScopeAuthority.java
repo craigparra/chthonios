@@ -32,8 +32,11 @@ final class ScopeAuthority {
     }
 
     void require(Address scope, String verb) throws Exception {
+        require(scope, verb, authenticator.authorityView(limits.getWork()));
+    }
+
+    void require(Address scope, String verb, ResourceAuthenticator view) throws Exception {
         fences.acquire(Set.of());
-        var view = authenticator.authorityView(limits.getWork());
         var key = ScopeCatalog.canonical(scope);
         try {
             check(view, key, verb);
@@ -98,7 +101,7 @@ final class ScopeAuthority {
 
     void changed(TypeKey type) {
         switch ((type.apiVersion() + "/" + type.kind()).toLowerCase(Locale.ROOT)) {
-            case "iac.chthonios.org/v1/namespace", "iac.chthonios.org/v1/aliases",
+            case "iac.chthonios.org/v1/apigroup", "iac.chthonios.org/v1/namespace", "iac.chthonios.org/v1/aliases",
                  "iac.chthonios.org/v1/customresourcedefinition", "iac.chthonios.org/v1/cryptograph",
                  "rbac.chthonios.org/v1/role", "rbac.chthonios.org/v1/rolebinding" -> {
                 fences.acquire(Set.of());

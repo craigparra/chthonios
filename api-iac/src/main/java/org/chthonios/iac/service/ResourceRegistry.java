@@ -314,11 +314,17 @@ public class ResourceRegistry implements ApplicationContextAware {
      */
     public void confirmVerbSupported(String apiVersion, String kind, String verb) throws Exception {
         if (StringUtils.isEmpty(apiVersion)) apiVersion = getApiVersion(kind);
+        confirmVerbSupported(getResourceLocalCache(), apiVersion, kind, verb);
+    }
+
+    /** Check the qualified verb using the caller's isolated authority snapshot. */
+    public static void confirmVerbSupported(ResourceLocalCache cache, String apiVersion, String kind, String verb)
+            throws Exception {
         var group = apiVersion.substring(0, apiVersion.lastIndexOf("/"));
         var version = apiVersion.substring(apiVersion.lastIndexOf("/") + 1);
         ApiGroup apiGroup = null;
         try {
-            apiGroup = getResourceLocalCache().findApiGroup(group);
+            apiGroup = cache.findApiGroup(group);
         } catch (ResourceNotFoundException rnf){
             // if the ApiGroup is not found, then allow the verb and delegate to the in-built controller verbs
             return;

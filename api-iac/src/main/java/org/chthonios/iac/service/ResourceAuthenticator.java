@@ -17,6 +17,8 @@ import tools.jackson.databind.ObjectMapper;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
+import java.util.Objects;
 
 import static org.chthonios.core.bus.Headers.*;
 
@@ -44,6 +46,8 @@ public class ResourceAuthenticator {
     private final EncryptionService encryptionService;
     private final ObjectMapper objectMapper;
     private final GroupLookup groups;
+    private record Membership(AuthenticationDetails caller, Set<String> effective) {}
+    private final Membership pageMembership;
 
     /**
      * Creates a new {@code ResourceAuthenticator}.
@@ -57,22 +61,41 @@ public class ResourceAuthenticator {
     @org.springframework.beans.factory.annotation.Autowired
     public ResourceAuthenticator(ResourceRegistry resourceRegistry, ResourceLocalCache resourceLocalCache,
                                  EncryptionService encryptionService, ObjectMapper objectMapper, GroupLookup groups) {
-        this(resourceRegistry::getCanonicalKind, resourceLocalCache, encryptionService, objectMapper, groups);
+        this(resourceRegistry::getCanonicalKind, resourceLocalCache, encryptionService, objectMapper, groups, null);
     }
 
     private ResourceAuthenticator(KindResolver kinds, ResourceLocalCache resourceLocalCache,
-                                  EncryptionService encryptionService, ObjectMapper objectMapper, GroupLookup groups) {
+                                  EncryptionService encryptionService, ObjectMapper objectMapper, GroupLookup groups,
+                                  Membership pageMembership) {
         this.kinds = kinds;
         this.resourceLocalCache = resourceLocalCache;
         this.encryptionService = encryptionService;
         this.objectMapper = objectMapper;
         this.groups = groups;
+        this.pageMembership = pageMembership;
     }
 
     /** Read aliases, roles, bindings and parents anew inside the current transaction. */
     public ResourceAuthenticator authorityView(int limit) {
         var view = resourceLocalCache.authorityView(limit);
-        return new ResourceAuthenticator(view::getCanonicalKind, view, encryptionService, objectMapper, groups);
+        return new ResourceAuthenticator(view::getCanonicalKind, view, encryptionService, objectMapper, groups, null);
+    }
+
+    /** Use one effective membership snapshot for all checks and the private pagination fingerprint. */
+    public record PageAuthority(ResourceAuthenticator authenticator, ResourceLocalCache cache, Set<String> groups) {}
+
+    public PageAuthority pageAuthority(int limit) throws Exception {
+        var cache = resourceLocalCache.authorityView(limit);
+        var caller = requireScope("enumerate");
+        boolean external = caller != null && cache.getRoleBindingsKindXRefMap().values().stream()
+                .flatMap(List::stream).distinct().flatMap(binding -> binding.getSpec().getSubjects().stream())
+                .anyMatch(subject -> RoleBindingSpec.validSubject(subject) && "Group".equalsIgnoreCase(subject.getKind())
+                        && !"system:authenticated".equalsIgnoreCase(subject.getName())
+                        && !"system:unauthenticated".equalsIgnoreCase(subject.getName()));
+        Set<String> effective = external ? Set.copyOf(groups.freshGroups(caller)) : Set.of();
+        var view = new ResourceAuthenticator(cache::getCanonicalKind, cache, encryptionService, objectMapper, groups,
+                new Membership(caller, effective));
+        return new PageAuthority(view, cache, effective);
     }
 
     /**
@@ -96,6 +119,8 @@ public class ResourceAuthenticator {
         String passphrase = headers.get(IAM_PASSPHRASE);
         headers.put(IAM_CRYPTOGRAPH, null);
         var caller = requireScope(verb);
+        if (pageMembership != null && !Objects.equals(pageMembership.caller(), caller))
+            throw new UnauthorisedAccessException();
 
         kind = kinds.canonical(kind);
         var bindings = resourceLocalCache.getRoleBindingsForKind(apiVersion, kind);
@@ -144,8 +169,9 @@ public class ResourceAuthenticator {
         }
         if (!ruleMatched) return;
         // Ask IAM only after every chance of a direct match. An unavailable lookup must propagate as a 503.
-        if (!allowedGroups.isEmpty() && groups.groups(caller).stream().anyMatch(group -> allowedGroups.contains(lower(group)))) {
-            return;
+        if (!allowedGroups.isEmpty()) {
+            var effective = pageMembership == null ? groups.groups(caller) : pageMembership.effective();
+            if (effective.stream().anyMatch(group -> allowedGroups.contains(lower(group)))) return;
         }
         if (caller == null && StringUtils.isEmpty(passphrase)) {
             if (userAllowed && passphrase == null) throw new InteractiveLoginRequiredException();
