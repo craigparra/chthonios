@@ -2,6 +2,7 @@ package org.chthonios.core.bus;
 
 import tools.jackson.core.type.TypeReference;
 import org.chthonios.core.model.HttpRequestContext;
+import org.chthonios.core.model.HttpEncoding;
 import org.apache.camel.Exchange;
 import org.apache.camel.processor.aggregate.GroupedBodyAggregationStrategy;
 import org.springframework.beans.factory.annotation.Value;
@@ -133,7 +134,11 @@ public abstract class AbstractHttpProcessor extends AbstractProcessor {
             );
 
         // Set HTTP body
-        exchange.getMessage().setBody(httpRequestContext.body());
+        var body = httpRequestContext.body();
+        if (body != null && body.isString() && httpRequestContext.encoding() != HttpEncoding.JSON)
+            exchange.getMessage().setBody(body.stringValue());
+        else
+            exchange.getMessage().setBody(body == null ? null : body.toString());
 
         // Set HTTP endpoint
         exchange.getMessage().setHeader(Exchange.TO_ENDPOINT, getServerUrl());

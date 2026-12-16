@@ -45,6 +45,6 @@ class HttpRequestContextTest {
         assertEquals(params,     ctx.queryParams());
         assertEquals("DELETE",   ctx.method());
         assertEquals("/res/1",   ctx.path());
-        assertEquals("payload",  ctx.body());
+        assertEquals("payload",  ctx.body().stringValue());
     }
 }
