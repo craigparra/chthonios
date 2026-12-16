@@ -48,7 +48,7 @@ class AdapterCatalogTest {
         assertEquals("adapter-gitlab", gitlab.endpoints().service());
         assertEquals("https://gitlab.example.org", gitlab.origin().toString());
         assertEquals(new AdapterDefinition.Limits(100, 8, 1048576, 8388608,
-                Duration.ofSeconds(1), Duration.ofSeconds(2), Duration.ofSeconds(10)), gitlab.limits());
+                Duration.ofSeconds(5), Duration.ofSeconds(2), Duration.ofSeconds(10)), gitlab.limits());
         assertFalse(catalog.all().toString().contains("demo"));
         assertThrows(UnsupportedOperationException.class, catalog.all()::clear);
         assertThrows(IllegalArgumentException.class, () -> catalog.require("missing"));
