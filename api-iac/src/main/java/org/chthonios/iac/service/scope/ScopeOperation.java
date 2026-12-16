@@ -8,15 +8,17 @@ import org.springframework.transaction.support.TransactionSynchronization;
 final class ScopeOperation implements TransactionSynchronization {
     private final ScopeCoordinator owner;
     private final ScopeStore store;
+    private final List<Request> bindings;
     private final List<Request> requests = new ArrayList<>();
     private final List<Change> history = new ArrayList<>();
     private final List<Runnable> effects = new ArrayList<>();
     private TransactionStatus status;
     private int completion = STATUS_UNKNOWN;
 
-    ScopeOperation(ScopeCoordinator owner, ScopeStore store, Request request) {
+    ScopeOperation(ScopeCoordinator owner, ScopeStore store, Request request, List<Request> bindings) {
         this.owner = owner;
         this.store = store;
+        this.bindings = bindings;
         include(request);
     }
 
@@ -26,7 +28,21 @@ final class ScopeOperation implements TransactionSynchronization {
     boolean rolledBack() { return completion == STATUS_ROLLED_BACK; }
 
     Request request() { return requests.getFirst(); }
-    void include(Request request) { requests.add(Objects.requireNonNull(request)); }
+
+    // Callers must reuse logical child IDs and order across attempts. Only a
+    // previously unreached suffix may introduce new requests on retry.
+    void include(Request request) {
+        int index = requests.size();
+        if (index < bindings.size() && !bindings.get(index).equals(request)) {
+            throw new IllegalStateException("IAC request changed during retry");
+        }
+        requests.add(Objects.requireNonNull(request));
+    }
+
+    void requireReplayComplete() {
+        if (requests.size() < bindings.size()) throw new IllegalStateException("Missing IAC request during retry");
+    }
+
     List<Request> requests() { return List.copyOf(requests); }
     void lock(Collection<Address> addresses) { store.lock(addresses); }
 

@@ -161,4 +161,34 @@ class ScopeCoordinatorTest {
             });
         }
     }
+
+    @ParameterizedTest @MethodSource("engines")
+    void retryBindsNestedInputs(String engine) throws Exception {
+        try (var ignored = setup(engine)) {
+            var child = new Request("child", "delete", address, Optional.of("A"), false);
+            var changedToken = new Request("child", "delete", address, Optional.of("B"), false);
+            var changedId = new Request("replacement", "delete", address, Optional.of("A"), false);
+            for (var replay : List.of(Optional.of(changedToken), Optional.of(changedId), Optional.<Request>empty())) {
+                assertThrows(IllegalStateException.class, () -> replayChild(child, replay));
+                assertEquals(0, committedRows());
+            }
+            replayChild(child, Optional.of(child));
+            assertEquals(1, committedRows());
+        }
+    }
+
+    private void replayChild(Request child, Optional<Request> replay) throws Exception {
+        var attempts = new AtomicInteger();
+        coordinator.run(request, () -> {
+            boolean first = attempts.incrementAndGet() == 1;
+            insert();
+            var nested = first ? Optional.of(child) : replay;
+            if (nested.isPresent()) coordinator.run(nested.get(), () -> null);
+            if (first) {
+                assertEquals(List.of(request, child), coordinator.current().requests());
+                throw new SQLException("serialization failure", "40001");
+            }
+            return null;
+        });
+    }
 }

@@ -2,6 +2,7 @@ package org.chthonios.iac.service.scope;
 
 import java.sql.SQLException;
 import java.util.HashMap;
+import java.util.List;
 import java.util.concurrent.Callable;
 import org.chthonios.core.lang.ThreadLocalState;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -60,8 +61,9 @@ final class ScopeCoordinator {
 
         var headers = ThreadLocalState.headers.get();
         var caller = new HashMap<>(headers);
+        List<Request> bindings = List.of();
         for (int attempt = 1; ; attempt++) {
-            var operation = new ScopeOperation(this, store, request);
+            var operation = new ScopeOperation(this, store, request, bindings);
             T result;
             ThreadLocalState.headers.set(new HashMap<>(caller));
             try {
@@ -71,7 +73,9 @@ final class ScopeCoordinator {
                     TransactionSynchronizationManager.registerSynchronization(operation);
                     if (request.preview()) operation.rollback();
                     try {
-                        return work.call();
+                        T value = work.call();
+                        operation.requireReplayComplete();
+                        return value;
                     } catch (RuntimeException e) {
                         throw e;
                     } catch (Exception e) {
@@ -79,7 +83,10 @@ final class ScopeCoordinator {
                     }
                 });
             } catch (RuntimeException failure) {
-                if (attempt < attempts && operation.rolledBack() && conflict(failure)) continue;
+                if (attempt < attempts && operation.rolledBack() && conflict(failure)) {
+                    if (operation.requests().size() > bindings.size()) bindings = operation.requests();
+                    continue;
+                }
                 if (failure instanceof CheckedFailure checked) throw (Exception) checked.getCause();
                 throw failure;
             } finally {
