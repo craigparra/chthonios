@@ -72,7 +72,8 @@ public final class AdapterDefinition {
             headers.forEach((key, value) -> {
                 check(key.matches("[!#$%&'*+.^_`|~A-Za-z0-9-]+") && !mandatory.containsKey(key), "header name");
                 check(value != null && !value.isBlank() && value.equals(value.strip())
-                        && !value.contains("${") && value.chars().noneMatch(Character::isISOControl), "header value");
+                        && !value.contains("${")
+                        && value.chars().noneMatch(c -> c != '\t' && Character.isISOControl(c)), "header value");
                 mandatory.put(key, value);
             });
             headers = Collections.unmodifiableMap(mandatory);

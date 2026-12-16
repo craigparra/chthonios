@@ -37,7 +37,7 @@ final class BackendHeaders {
     }
 
     private static boolean validValue(String value) {
-        return value != null && value.chars().noneMatch(Character::isISOControl);
+        return value != null && value.chars().noneMatch(c -> c != '\t' && Character.isISOControl(c));
     }
 
     static Map<String, String> request(AdapterDefinition adapter, AdapterDefinition.Settings settings,

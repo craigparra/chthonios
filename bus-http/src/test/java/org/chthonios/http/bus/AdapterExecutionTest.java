@@ -146,12 +146,12 @@ class AdapterExecutionTest {
     }
 
     @Test void orderByIndex() {
-        Exchange main = results.aggregate(null, item(2, 3, 201));
+        Exchange main = results.aggregate(null, item(2, 3, 202));
         Exchange other = results.aggregate(null, item(0, 1, 503));
         main = results.aggregate(main, item(1, 3, 400));
         main = results.aggregate(main, item(0, 3, 201));
         var statusesInInputOrder = results.finish(main).stream().map(HttpResponseContext::status).toList();
-        assertEquals(List.of(201,400,201), statusesInInputOrder);
+        assertEquals(List.of(201, 400, 202), statusesInInputOrder);
         assertEquals(503, results.finish(other).getFirst().status());
     }
 
@@ -240,6 +240,41 @@ class AdapterExecutionTest {
         }
     }
 
+    @Test void interruptedShutdownDrainsCallerOverflow() throws Exception {
+        var worker = new Gate();
+        var overflow = new Gate();
+        try (var execution = adapter("gitlab", 1, 1, "1s")) {
+            var pool = execution.executor();
+            try {
+                pool.submit(() -> { worker.hold(); return null; });
+                assertTrue(worker.entered());
+                pool.submit(() -> {});
+                var caller = Thread.startVirtualThread(() -> pool.submit(() -> {
+                    overflow.hold();
+                    return null;
+                }));
+                assertTrue(overflow.entered());
+                var close = new FutureTask<>(() -> {
+                    execution.close();
+                    return Thread.currentThread().isInterrupted();
+                });
+                var closing = Thread.startVirtualThread(close);
+                worker.release();
+                assertTrue(pool.awaitTermination(5, SECONDS));
+                closing.interrupt();
+                assertThrows(java.util.concurrent.TimeoutException.class,
+                        () -> close.get(100, java.util.concurrent.TimeUnit.MILLISECONDS));
+                overflow.release();
+                assertTrue(close.get(5, SECONDS));
+                caller.join(5000);
+                assertFalse(caller.isAlive());
+            } finally {
+                worker.release();
+                overflow.release();
+            }
+        }
+    }
+
     @Test void shutdownAccountsForEverySubmission() throws Exception {
         var outstandingAfterClose = new AtomicInteger(3);
         var gate = new Gate();
@@ -254,7 +289,9 @@ class AdapterExecutionTest {
             var last = pool.submit(outstandingAfterClose::decrementAndGet);
             var closing = Thread.startVirtualThread(execution::close);
             try {
-                while (!pool.isShutdown() && closing.isAlive()) Thread.onSpinWait();
+                long until = System.nanoTime() + SECONDS.toNanos(2);
+                while (!pool.isShutdown() && closing.isAlive() && System.nanoTime() < until) Thread.onSpinWait();
+                assertTrue(pool.isShutdown());
                 assertThrows(RejectedExecutionException.class, () -> pool.submit(() -> {}));
                 assertEquals("CAPACITY", execution.execute(post("/late")).failure().code());
             } finally {
