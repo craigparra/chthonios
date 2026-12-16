@@ -151,6 +151,22 @@ class ResourceAuthenticatorTest {
         when(repository.queryKindredResources(RoleBinding.class)).thenReturn(List.of(groupsFirst, reader));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"", "default"})
+    void localGrantCannotOverrideDefaultNamespaceProtection(String target) throws Exception {
+        var globalRole = yaml.convertValue(role, Role.class);
+        globalRole.getMetadata().setNamespace("");
+        var globalReader = yaml.convertValue(reader, RoleBinding.class);
+        globalReader.getMetadata().setNamespace("");
+        globalReader.getSpec().setSubjects(List.of(new ResourceRef("User", "admin", "rbac.chthonios.org")));
+        when(repository.queryKindredResources(Role.class)).thenReturn(List.of(globalRole, role));
+        when(repository.queryKindredResources(RoleBinding.class)).thenReturn(List.of(globalReader, reader));
+
+        assertDoesNotThrow(() -> get("topic", "bob"));
+        assertDoesNotThrow(() -> get(target, "admin"));
+        assertThrows(UnauthorisedAccessException.class, () -> get(target, "bob"));
+    }
+
     @Test
     void dryRunsAndMovesStillNeedWriteScope() {
         signIn("default", "alice", "iac:read");

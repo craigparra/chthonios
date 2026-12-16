@@ -91,7 +91,7 @@ public class ResourceAuthenticator {
         boolean userAllowed = false;
         for (var binding : bindings) {
             String owner = binding.getMetadata().getNamespace();
-            if (StringUtils.isNotEmpty(namespace) && !"default".equals(namespace) && !covers(owner, namespace, parents)) {
+            if (!covers(owner, namespace, parents)) {
                 continue;
             }
             var role = resourceLocalCache.getRole(owner, binding.getSpec().getRoleRef().getName());
