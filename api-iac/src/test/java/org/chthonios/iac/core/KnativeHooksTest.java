@@ -20,6 +20,7 @@ import org.chthonios.knative.sdk.Knative;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.support.TestPropertySourceUtils;
@@ -306,6 +307,48 @@ class KnativeHooksTest {
         fireNative("first");
         caller("bob");
         fireNative("ambiguous");
+        assertTrue(accepted.isEmpty());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "ResourceEventContext(verb == \"reinserted\", $payload : resource)",
+            "$payload : Resource(kind == \"Reinserted\")"
+    })
+    void reinsertedFactsCannotBorrowAnotherCallersGrant(String pattern) throws Exception {
+        loadSession("""
+                import org.chthonios.iac.model.core.Resource
+                import org.chthonios.iac.model.core.ResourceEventContext
+                rule "retain" when ResourceEventContext(subject == "alice") then
+                  applicationContext.getBean("results", java.util.Queue.class).add("retained");
+                end
+                rule "reinsert" when
+                  $bob : ResourceEventContext(subject == "bob", verb == "create", $original : resource)
+                  $r : Resource(this == $original)
+                then
+                  delete($bob);
+                  delete($r);
+                  $bob.setVerb("reinserted");
+                  $r.setKind("Reinserted");
+                  insert($bob);
+                  insert($r);
+                end
+                rule "join" when
+                  $alice : ResourceEventContext(subject == "alice")
+                  %s
+                then
+                  try {
+                    knative.sendCloudEvent(cloudEventSource, "review", $alice, $payload);
+                    applicationContext.getBean("results", java.util.Queue.class).add("sent");
+                  } catch (org.chthonios.core.lang.UnauthorisedAccessException denied) {
+                    applicationContext.getBean("results", java.util.Queue.class).add("denied");
+                  }
+                end
+                """.formatted(pattern));
+        caller("alice");
+        fireNative("retained");
+        caller("bob");
+        fireNative("denied");
         assertTrue(accepted.isEmpty());
     }
 

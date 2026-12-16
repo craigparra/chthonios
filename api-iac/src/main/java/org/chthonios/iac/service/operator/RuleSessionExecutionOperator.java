@@ -226,9 +226,10 @@ public class RuleSessionExecutionOperator extends AbstractLeaderElectedResourceE
             clearScope();
             ExplicitPublisher.Execution selected = null;
             for (Object fact : event.getMatch().getObjects()) {
+                if (!(fact instanceof Resource || fact instanceof ResourceEventContext)) continue;
+                // A deleted and reinserted fact must never inherit another fact's grant.
                 var origin = origins.get(fact);
-                if (origin == null) continue;
-                if (selected != null && selected != origin) {
+                if (origin == null || (selected != null && selected != origin)) {
                     selected = null;
                     break;
                 }
