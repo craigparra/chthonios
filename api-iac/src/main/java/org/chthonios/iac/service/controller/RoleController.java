@@ -56,7 +56,7 @@ public class RoleController extends DelegatingController implements ResourceCont
         for (var rule : role.getSpec().getRules()) {
             for (var resource : rule.getResources()) {
                 for (var apiGroup : rule.getApiGroups()) {
-                    var ref = String.format("%s/%s",apiGroup,resource);
+                    var ref = String.format("%s/%s", apiGroup, resourceRegistry.getCanonicalKind(resource));
                     if (ObjectUtils.isNotEmpty(roleBindingsKindXRefMap.get(ref))) {
                         final var rl = role;
                         if (roleBindingsKindXRefMap.get(ref).stream().anyMatch(r -> Objects.equals(rl.getMetadata().getNamespace(), r.getMetadata().getNamespace()) && Objects.equals(rl.getMetadata().getName(), r.getMetadata().getName()))) {

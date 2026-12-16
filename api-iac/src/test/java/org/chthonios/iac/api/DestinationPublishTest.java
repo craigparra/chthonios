@@ -134,8 +134,8 @@ class DestinationPublishTest {
         binding.setApiVersion(role.getApiVersion());
         binding.setKind("RoleBinding");
         binding.setMetadata(new ResourceMetadata(verb, ""));
-        binding.setSpec(new RoleBindingSpec(List.of(new ResourceRef("User", user, null)),
-                new ResourceRef("Role", verb, null)));
+        binding.setSpec(new RoleBindingSpec(List.of(new ResourceRef("User", user, "rbac.chthonios.org")),
+                new ResourceRef("Role", verb, "rbac.chthonios.org")));
         save(binding);
     }
 

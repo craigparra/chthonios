@@ -99,10 +99,10 @@ public interface ResourceRepository {
 
     /**
      * Queries all resources of a kind across namespaces, limited to one API version when given. A kind may be
-     * defined in more than one API group (for example {@code Statement}), so without an apiVersion the result
-     * mixes them. Implementations that don't support the filter ignore the apiVersion.
+     * defined in multiple API groups. The aggregating repository rejects ambiguous unqualified queries.
+     * The database repository also supports explicit cross-version scans for internal use.
      *
-     * @param apiVersion the API version to match, or empty for any
+     * @param apiVersion the API version to match, or empty to leave resolution to the repository
      * @param kind       the resource kind
      * @param selectors  label and field selectors
      * @param offset     pagination offset
@@ -117,7 +117,7 @@ public interface ResourceRepository {
     /**
      * Queries resources of a kind with a name across namespaces, limited to one API version when given.
      *
-     * @param apiVersion the API version to match, or empty for any
+     * @param apiVersion the API version to match, or empty to leave resolution to the repository
      * @param kind       the resource kind
      * @param name       the resource name
      * @param selectors  label and field selectors
@@ -169,6 +169,11 @@ public interface ResourceRepository {
 
     default <T extends Resource> List<T> queryKindredResources(Class<T> clazz) throws Exception {
         throw new UnsupportedOperationException("queryKindredResources by class is not supported by this implementation");
+    }
+
+    /** Reads every page of one qualified kind. */
+    default List<Resource> queryKindredResources(String apiVersion, String kind, ResourceSelectors selectors) throws Exception {
+        throw new UnsupportedOperationException("Qualified kind queries are not supported by this implementation");
     }
 
     default List<Resource> queryKindredResources(String kind, ResourceSelectors selectors) throws Exception {

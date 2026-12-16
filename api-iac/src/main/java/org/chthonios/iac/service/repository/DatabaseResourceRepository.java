@@ -297,19 +297,10 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
 
     @Override
     public <T extends Resource> List<T> queryKindredResources(Class<T> clazz) throws Exception {
-        ResourceList resources = queryKindredResources(clazz.getSimpleName(), 0, queryLimit);
-        var page = 1;
-        while (resources.getMetadata().isContinue()) {
-            var next = queryKindredResources(clazz.getSimpleName(), queryLimit * page, queryLimit);
-            page++;
-            resources.add(next);
-        }
-
-        return resources.getSpec().getItems().stream().map(r -> {
-            @SuppressWarnings("unchecked")
-            T specificResource = (T) r;
-            return specificResource;
-        }).toList();
+        // Typed cache loads have a fixed API version, even when a CRD shares the kind.
+        var version = resourceRegistry.apiVersionForType(clazz);
+        return queryKindredResources(version, clazz.getSimpleName(), ResourceSelectors.emptySet())
+                .stream().map(clazz::cast).toList();
     }
 
     @Override
@@ -319,10 +310,15 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
 
     @Override
     public List<Resource> queryKindredResources(String kind, ResourceSelectors selectors) throws Exception {
-        ResourceList resources = queryKindredResources(kind, selectors, 0, queryLimit);
+        return queryKindredResources(null, kind, selectors);
+    }
+
+    @Override
+    public List<Resource> queryKindredResources(String apiVersion, String kind, ResourceSelectors selectors) throws Exception {
+        ResourceList resources = queryKindredResources(apiVersion, kind, selectors, 0, queryLimit);
         var page = 1;
         while (resources.getMetadata().isContinue()) {
-            var next = queryKindredResources(kind, selectors, queryLimit * page, queryLimit);
+            var next = queryKindredResources(apiVersion, kind, selectors, queryLimit * page, queryLimit);
             page++;
             resources.add(next);
         }
@@ -363,7 +359,9 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
             var cid = ThreadLocalState.headers.get().get(CORRELATION_ID);
             var start = System.currentTimeMillis();
             var hasApiVersion = StringUtils.isNotEmpty(apiVersion);
-            var indexPolicy = hasApiVersion ? resourceRegistry.getResourceLocalCache().getResourceIndexPolicyName(apiVersion, kind) : kind;
+            // Loading the index policies themselves must not recursively request the policy cache.
+            boolean indexed = selectors != null && (ObjectUtils.isNotEmpty(selectors.getFilters()) || ObjectUtils.isNotEmpty(selectors.getSorts()));
+            var indexPolicy = hasApiVersion && indexed ? resourceRegistry.getResourceLocalCache().getResourceIndexPolicyName(apiVersion, kind) : kind;
             var conditions = "where kind = ?" + (name != null ? " and name = ?" : "") + (hasApiVersion ? " and api_version = ?" : "") + "\n";
             List<Object> params = new ArrayList<>();
             params.add(kind.toLowerCase());

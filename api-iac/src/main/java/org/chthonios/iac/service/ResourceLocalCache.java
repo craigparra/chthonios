@@ -87,12 +87,16 @@ public class ResourceLocalCache {
                  "iac.chthonios.org/v1/resourcepublicationpolicybinding" -> {
                 if (publications != null) publications.configurationChanged();
             }
-            case "iac.chthonios.org/v1/aliases" -> aliases.clear();
+            case "iac.chthonios.org/v1/aliases" -> {
+                aliases.clear();
+                roleBindings.clear();
+            }
             case "iac.chthonios.org/v1/apigroup" -> apiGroups.clear();
             case "iac.chthonios.org/v1/cryptograph" -> cryptographs.clear();
             case "iac.chthonios.org/v1/customresourcedefinition" -> {
                 resourceSchemas.clear();
                 aliases.clear();
+                roleBindings.clear();
                 customResourceDefinitions.clear();
             }
             case "iac.chthonios.org/v1/namespace" -> {
@@ -185,11 +189,17 @@ public class ResourceLocalCache {
         return aliases.get();
     }
 
+    String getCanonicalKind(String kind) throws Exception {
+        if (kind == null || "*".equals(kind)) return kind;
+        String qualified = getAliases().get(kind.toLowerCase(Locale.ROOT));
+        return qualified == null ? kind : qualified.substring(qualified.lastIndexOf('/') + 1);
+    }
+
     private Map<String, String> loadAliases() throws Exception {
         var map = new HashMap<String, String>();
         for (var resource : query(Aliases.class)) {
             for (String alias : resource.spec.names) {
-                map.put(alias.toLowerCase(), resource.spec.apiVersion + "/" + resource.spec.kind);
+                map.put(alias.toLowerCase(Locale.ROOT), resource.spec.apiVersion + "/" + resource.spec.kind);
             }
         }
         return Collections.unmodifiableMap(map);
@@ -307,7 +317,7 @@ public class ResourceLocalCache {
     }
 
     private Map<String, List<RoleBinding>> loadRoleBindings() throws Exception {
-        var map = new HashMap<String, List<RoleBinding>>();
+        var map = new TreeMap<String, List<RoleBinding>>(String.CASE_INSENSITIVE_ORDER);
         for (var roleBinding : query(RoleBinding.class)) {
             var metadata = roleBinding.getMetadata();
             var roleName = roleBinding.getSpec().getRoleRef().getName();
@@ -318,7 +328,9 @@ public class ResourceLocalCache {
                 continue;
             }
             for (var rule : role.getSpec().getRules()) {
-                addByKind(map, rule.getApiGroups(), rule.getResources(), roleBinding);
+                for (String kind : rule.getResources()) {
+                    addByKind(map, rule.getApiGroups(), List.of(getCanonicalKind(kind)), roleBinding);
+                }
             }
         }
         return Collections.unmodifiableMap(map);

@@ -129,8 +129,8 @@ class ResourceKnativeEventTest {
                 List.of("ledger"), List.of("iac.chthonios.org")))));
         var binding = new RoleBinding();
         binding.setMetadata(new ResourceMetadata("publishers", "sales"));
-        binding.setSpec(new RoleBindingSpec(List.of(new ResourceRef("User", "alice", null)),
-                new ResourceRef("Role", "publisher", null)));
+        binding.setSpec(new RoleBindingSpec(List.of(new ResourceRef("User", "alice", "rbac.chthonios.org")),
+                new ResourceRef("Role", "publisher", "rbac.chthonios.org")));
         when(cache.getRoleBindingsForKind(API, KIND)).thenReturn(List.of(binding));
         when(cache.getRole("sales", "publisher")).thenReturn(role);
     }

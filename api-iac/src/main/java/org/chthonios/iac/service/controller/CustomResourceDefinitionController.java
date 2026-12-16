@@ -60,6 +60,11 @@ public class CustomResourceDefinitionController extends DelegatingController {
     }
 
     private void validateCustomResourceDefinition(CustomResourceDefinition customResourceDefinition, boolean create) throws Exception {
+        var spec = customResourceDefinition.getSpec();
+        if (spec.getApiVersion().equalsIgnoreCase(ResourceRegistry.builtInApiVersion(spec.getKind()))) {
+            throw new BadRequestException("A built-in resource already defines %s/%s."
+                    .formatted(spec.getApiVersion(), spec.getKind()));
+        }
         var crds = resourceRepository.queryKindredResources(CustomResourceDefinition.class);
         var found = crds.stream().anyMatch(
                 crd -> crd.getSpec().getApiVersion().equalsIgnoreCase(customResourceDefinition.getSpec().getApiVersion()) &&

@@ -19,31 +19,16 @@ spec:
         enum: ["User","Group","Cryptograph"]
       name:
         type: 'string'
-    anyOf:
-      - if:
-          properties:
-            kind:
-              const: 'Cryptograph'
-        then:
-          properties:
-            apiGroup:
-              const: 'iac.chthonios.org'
-        else:
-          properties:
-            apiGroup:
-              const: 'rbac.chthonios.org'
-      - if:
-            properties:
-              kind:
-                const: 'Group'
-        then:
-          properties:
-            name:
-              anyOf:
-                - $ref: "https://iac.chthonios.org/json-schemas/iac-chthonios-org-v1-dns-label-rfc-1123"
-                - const: 'system:authenticated'
-                - const: 'system:unauthenticated'
-        else:
-          properties:
-            name:
-              $ref: "https://iac.chthonios.org/json-schemas/iac-chthonios-org-v1-dns-label-rfc-1123"
+        minLength: 1
+    if:
+      properties:
+        kind:
+          const: 'Cryptograph'
+    then:
+      properties:
+        apiGroup:
+          const: 'iac.chthonios.org'
+    else:
+      properties:
+        apiGroup:
+          const: 'rbac.chthonios.org'

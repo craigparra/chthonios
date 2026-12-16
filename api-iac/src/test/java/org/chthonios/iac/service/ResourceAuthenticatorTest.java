@@ -10,6 +10,7 @@ import org.chthonios.core.lang.UnauthorisedAccessException;
 import org.chthonios.core.model.auth.AuthenticationDetails;
 import org.chthonios.core.sdk.Iam;
 import org.chthonios.encryption.service.EncryptionService;
+import org.chthonios.iac.model.core.Aliases;
 import org.chthonios.iac.model.core.Cryptograph;
 import org.chthonios.iac.model.core.CryptographSpec;
 import org.chthonios.iac.model.core.Namespace;
@@ -136,7 +137,50 @@ class ResourceAuthenticatorTest {
     }
 
     private void bind(String kind, String name) {
-        reader.getSpec().setSubjects(List.of(new ResourceRef(kind, name, "rbac.chthonios.org")));
+        reader.getSpec().setSubjects(List.of(new ResourceRef(kind, name, "Cryptograph".equals(kind) ? "iac.chthonios.org" : "rbac.chthonios.org")));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"User", "Group"})
+    void directoryRulesMatchLowercaseControllersOnlyInTheirOwnGroup(String kind) throws Exception {
+        var rule = role.getSpec().getRules().getFirst();
+        rule.setApiGroups(List.of("rbac.chthonios.org"));
+        rule.setResources(List.of(kind));
+        signIn("default", "alice", "iac:read");
+        assertThrows(UnauthorisedAccessException.class, () ->
+                authenticator.authenticateResource("rbac.chthonios.org/v1", kind.toLowerCase(), "topic", "x", "get"));
+        authenticator.authenticateResource("custom.test/v1", kind, "topic", "x", "get");
+        signIn("default", "bob", "iac:read");
+        authenticator.authenticateResource("rbac.chthonios.org/v1", kind.toLowerCase(), "topic", "x", "get");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"User", "Group"})
+    void customResourceReferencesCannotGrantAccessEvenInStoredBindings(String kind) throws Exception {
+        reader.getSpec().setSubjects(List.of(new ResourceRef(kind, "bob", "custom.test")));
+        when(groups.groups(any())).thenReturn(Set.of("bob"));
+        assertThrows(UnauthorisedAccessException.class, () -> get("topic", "bob"));
+        verifyNoInteractions(groups);
+    }
+
+    @Test
+    void aliasInRuleOrRequestCannotSkipTheBinding() throws Exception {
+        var aliases = yaml.readValue("""
+                apiVersion: iac.chthonios.org/v1
+                kind: Aliases
+                spec: {apiVersion: rbac.chthonios.org/v1, kind: User, names: [users]}
+                """, Aliases.class);
+        when(repository.queryKindredResources(Aliases.class)).thenReturn(List.of(aliases));
+        when(registry.getCanonicalKind("users")).thenReturn("User");
+        var rule = role.getSpec().getRules().getFirst();
+        rule.setApiGroups(List.of("custom.test"));
+        rule.setResources(List.of("users"));
+        signIn("default", "alice", "iac:read");
+        for (String kind : List.of("User", "users")) {
+            assertThrows(UnauthorisedAccessException.class, () ->
+                    authenticator.authenticateResource("custom.test/v1", kind, "topic", "x", "get"), kind);
+        }
+        authenticator.authenticateResource("rbac.chthonios.org/v1", "user", "topic", "x", "get");
     }
 
     private void alsoBindGroups() throws Exception {
@@ -145,7 +189,9 @@ class ResourceAuthenticatorTest {
                 kind: RoleBinding
                 metadata: {namespace: topic, name: groups}
                 spec:
-                  subjects: [{kind: Group, name: Ops}, {kind: Group, name: Editors}]
+                  subjects:
+                    - {kind: Group, name: Ops, apiGroup: rbac.chthonios.org}
+                    - {kind: Group, name: Editors, apiGroup: rbac.chthonios.org}
                   roleRef: {kind: Role, name: reader, apiGroup: rbac.chthonios.org}
                 """, RoleBinding.class);
         when(repository.queryKindredResources(RoleBinding.class)).thenReturn(List.of(groupsFirst, reader));

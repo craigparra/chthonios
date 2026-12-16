@@ -20,6 +20,7 @@ import org.springframework.stereotype.Component;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -161,12 +162,30 @@ public class ResourceRegistry implements ApplicationContextAware {
     }
 
     public String getApiVersion(String kind) throws Exception {
-        return switch (getCanonicalKind(kind).toLowerCase()) {
+        return customResourceApiVersion(kind);
+    }
+
+    /** Resolve unqualified names against the same candidates used for role validation. */
+    public String customResourceApiVersion(String kind) throws Exception {
+        return resolveApiVersion(getCanonicalKind(kind), false);
+    }
+
+    /** Typed repository reads must not depend on loading aliases or CRDs from that repository. */
+    public String apiVersionForType(Class<? extends Resource> type) {
+        return apiVersionPackageMap.entrySet().stream()
+                .filter(entry -> type.getPackageName().equals("org.chthonios.iac." + entry.getValue()))
+                .map(Map.Entry::getKey).findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("No API version registered for " + type.getName()));
+    }
+
+    public static String builtInApiVersion(String kind) {
+        return switch (kind.toLowerCase(Locale.ROOT)) {
             case "configmap",
                  "pod",
                  "service" -> "v1";
             case "aliases",
                  "apigroup",
+                 "cloudeventdestination",
                  "cryptograph",
                  "customresourcedefinition",
                  "doc",
@@ -177,6 +196,8 @@ public class ResourceRegistry implements ApplicationContextAware {
                  "producer",
                  "resource",
                  "resourceindexpolicy",
+                 "resourcepublicationpolicy",
+                 "resourcepublicationpolicybinding",
                  "resourcelogpolicy",
                  "resourcelogpolicybinding",
                  "resourceschema",
@@ -191,13 +212,12 @@ public class ResourceRegistry implements ApplicationContextAware {
                  "role",
                  "rolebinding",
                  "user" -> "rbac.chthonios.org/v1";
-            default -> customResourceApiVersion(kind);
+            default -> null;
         };
     }
 
     public String getCanonicalKind(String kind) throws Exception {
-        String ckind = getResourceLocalCache().getAliases().get(kind != null ? kind.toLowerCase() : null);
-        return ckind != null ? ckind.substring(ckind.lastIndexOf("/") + 1) : kind;
+        return getResourceLocalCache().getCanonicalKind(kind);
     }
 
     public Class<? extends Resource> customResourceType(String apiVersion, String kind) throws Exception {
@@ -208,32 +228,25 @@ public class ResourceRegistry implements ApplicationContextAware {
         return crd.getSpec().isGlobal() ? GlobalResource.class : Resource.class;
     }
 
-    public String customResourceApiVersion(String kind) throws Exception {
-        return customResourceApiVersion(kind, false);
-    }
-
-    private String customResourceApiVersion(String kind, boolean refreshed) throws Exception {
-        var ckind = getCanonicalKind(kind);
+    private String resolveApiVersion(String kind, boolean refreshed) throws Exception {
         var apiVersions = getResourceLocalCache().getApiVersions();
-        var cached = apiVersions.get(ckind);
-        if (cached instanceof BadRequestException bre) {
-            throw bre;
-        }
-        if (cached instanceof String apiVersion) {
-            return apiVersion;
-        }
-        var crds = getResourceLocalCache().getCustomResourceDefinitions();
-        var candidates = crds.stream().filter(crd -> crd.getSpec().getKind().equalsIgnoreCase(kind)).toList();
+        var cached = apiVersions.get(kind);
+        if (cached instanceof BadRequestException bre) throw bre;
+        if (cached instanceof String apiVersion) return apiVersion;
+
+        var candidates = definedVersions(kind);
         if (candidates.size() > 1) {
-            var apis = candidates.stream().map(crd -> crd.getSpec().getApiVersion()).toList();
-            var err = new BadRequestException(String.format("Ambiguous unspecified apiVersion found for %s, candidates are [%s].", kind, apis));
-            apiVersions.put(ckind, err);
+            var err = new BadRequestException("Ambiguous unspecified apiVersion found for %s, candidates are %s."
+                    .formatted(kind, candidates));
+            apiVersions.put(kind, err);
             throw err;
         }
         if (candidates.size() == 1) {
-            return candidates.getFirst().getSpec().getApiVersion();
+            apiVersions.put(kind, candidates.getFirst());
+            return candidates.getFirst();
         }
 
+        var crds = getResourceLocalCache().getCustomResourceDefinitions();
         var kinds = new ArrayList<String>();
         var apis = new ArrayList<String>();
         for (var crd : crds) {
@@ -244,44 +257,45 @@ public class ResourceRegistry implements ApplicationContextAware {
         }
         if (kinds.size() > 1) {
             var err = new BadRequestException(String.format("Ambiguous unspecified apiVersion found for %s, candidates are [%s].", kind, apis));
-            apiVersions.put(ckind, err);
+            apiVersions.put(kind, err);
             throw err;
         }
         if (kinds.size() == 1) {
-            apiVersions.put(ckind, apis.getFirst());
+            apiVersions.put(kind, apis.getFirst());
             return apis.getFirst();
         }
         if (!refreshed) {
             // it may have been created by another instance, whose event hasn't arrived
             getResourceLocalCache().refreshCustomResourceDefinitions();
-            return customResourceApiVersion(kind, true);
+            return resolveApiVersion(kind, true);
         }
-        apiVersions.put(ckind, "iac.chthonios.org/v1");
+        apiVersions.put(kind, "iac.chthonios.org/v1");
         return "iac.chthonios.org/v1";
     }
 
-    /**
-     * Returns every API version that defines a kind: each CustomResourceDefinition of the kind, or, when
-     * there are none, the built-in API version. Unlike {@link #getApiVersion(String)} this doesn't fail for a
-     * kind defined in more than one API group. Callers should still confirm the kind exists in a returned
-     * API version, as an unknown kind resolves to {@code iac.chthonios.org/v1}.
-     *
-     * @param kind the kind or one of its aliases
-     * @return the API versions defining the kind, possibly empty
-     */
-    public List<String> getApiVersions(String kind) throws Exception {
-        var ckind = getCanonicalKind(kind);
+    /** Includes both the built-in version and any CRDs with the same canonical kind. */
+    private List<String> definedVersions(String kind) throws Exception {
         var versions = new ArrayList<String>();
+        var builtin = builtInApiVersion(kind);
+        if (builtin != null) versions.add(builtin);
         for (var crd : getResourceLocalCache().getCustomResourceDefinitions()) {
-            if (crd.getSpec().getKind().equalsIgnoreCase(ckind) && !versions.contains(crd.getSpec().getApiVersion())) {
-                versions.add(crd.getSpec().getApiVersion());
+            var spec = crd.getSpec();
+            if (spec.getKind().equalsIgnoreCase(kind) && !versions.contains(spec.getApiVersion())) {
+                versions.add(spec.getApiVersion());
             }
         }
+        return versions;
+    }
+
+    /** Lists all candidates for role validation, retaining the legacy fallback for unknown kinds. */
+    public List<String> getApiVersions(String kind) throws Exception {
+        var canonical = getCanonicalKind(kind);
+        var versions = definedVersions(canonical);
         if (versions.isEmpty()) {
             try {
-                versions.add(getApiVersion(ckind));
+                versions.add(getApiVersion(canonical));
             } catch (BadRequestException ignored) {
-                // ambiguous by alias only: no CRD defines the canonical kind itself
+                // An ambiguous alias alone cannot identify a kind.
             }
         }
         return versions;

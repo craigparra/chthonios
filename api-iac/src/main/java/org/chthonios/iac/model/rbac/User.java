@@ -28,7 +28,7 @@ public class User extends GlobalResource {
      * @param spec     the user spec
      */
     public User(GlobalMetadata metadata, UserSpec spec) {
-        super("iac.chthonios.org/v1", "User", metadata);
+        super("rbac.chthonios.org/v1", "User", metadata);
         this.spec = spec;
     }
 

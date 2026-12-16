@@ -70,6 +70,16 @@ public class RoleBindingSpec {
         this.roleRef = roleRef;
     }
 
+    /** Only IAM principals and IAC cryptographs can grant access through a binding. */
+    public static boolean validSubject(ResourceRef subject) {
+        if (subject == null || subject.getName() == null || subject.getName().isBlank()) return false;
+        return switch (subject.getKind()) {
+            case "User", "Group" -> "rbac.chthonios.org".equals(subject.getApiGroup());
+            case "Cryptograph" -> "iac.chthonios.org".equals(subject.getApiGroup());
+            case null, default -> false;
+        };
+    }
+
     @Override
     public String toString() {
         return "RoleBindingSpec{" +

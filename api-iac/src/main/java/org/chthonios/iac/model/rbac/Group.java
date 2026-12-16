@@ -27,7 +27,7 @@ public class Group extends GlobalResource {
      * @param spec     the group spec containing member user names
      */
     public Group(GlobalMetadata metadata, GroupSpec spec) {
-        super("iac.chthonios.org/v1", "Group", metadata);
+        super("rbac.chthonios.org/v1", "Group", metadata);
         this.spec = spec;
     }
 

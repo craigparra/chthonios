@@ -90,6 +90,39 @@ Write previews (`dryRun`) require `iac:write` on a token. An update preview chec
 RoleBindings. Previews of a new resource, a single-resource delete or a patch skip the controller's RoleBinding
 check. They return only the supplied data, without exposing the stored resource or saving changes.
 
+A Role rule names the resources it protects. A RoleBinding names the principals that receive access.
+For example, this rule covers custom `User` resources in `customers.example`.
+
+```yaml
+rules:
+  - apiGroups: [customers.example]
+    resources: [User]
+    verbs: [get]
+```
+
+The corresponding binding can grant access to an IAM user in the `partners` realm.
+
+```yaml
+subjects:
+  - apiGroup: rbac.chthonios.org
+    kind: User
+    name: partners:bob
+```
+
+Use `rbac.chthonios.org` for `User` and `Group` subjects and `iac.chthonios.org` for `Cryptograph`.
+Custom resources named `User` or `Group` store application data. Creating one cannot establish an
+IAM identity or group membership. A role with `apiGroups: ["*"]` still covers every matching group.
+
+When several definitions share a kind, supply the resource's full `apiVersion` on requests, including
+requests for the built-in directory projections. For example, use `customers.example/v1` to read the
+custom resource and `rbac.chthonios.org/v1` to read the directory projection. An ambiguous request
+without a version returns HTTP 400.
+
+Before upgrading, check existing RoleBinding subjects for missing or incorrect API groups.
+IAC rejects invalid subjects on creation and ignores them when evaluating stored bindings.
+The binding's rules still apply. Existing databases keep their stored schemas when the service
+starts, and the runtime check applies even with the older schema.
+
 Use these names in RoleBinding subjects. The prefix prevents a user in another realm inheriting a local user's access.
 
 | Kind | In `default` | In `partners` |

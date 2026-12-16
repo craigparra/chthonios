@@ -4,6 +4,7 @@ package org.chthonios.iac.service.controller;
 import org.chthonios.core.lang.BadRequestException;
 import org.chthonios.iac.model.core.Resource;
 import org.chthonios.iac.model.rbac.RoleBinding;
+import org.chthonios.iac.model.rbac.RoleBindingSpec;
 import org.chthonios.iac.service.ResourceLocalCache;
 import org.apache.commons.lang3.StringUtils;
 
@@ -44,6 +45,11 @@ public class RoleBindingController extends DelegatingController {
     }
 
     private void validateRoleBinding(RoleBinding roleBinding) throws Exception {
+        for (var subject : roleBinding.getSpec().getSubjects()) {
+            if (!RoleBindingSpec.validSubject(subject)) {
+                throw new BadRequestException("Invalid RoleBinding subject: " + subject);
+            }
+        }
         if (StringUtils.isEmpty(roleBinding.getMetadata().getNamespace())) {
             if (resourceLocalCache.getRole(roleBinding.getSpec().getRoleRef().getName()) == null) {
                 throw new BadRequestException(String.format("RoleBinding %s failed: attempting to reference role %s that does not exist.",

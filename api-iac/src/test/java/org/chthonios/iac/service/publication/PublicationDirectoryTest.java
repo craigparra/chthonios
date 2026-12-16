@@ -147,6 +147,22 @@ class PublicationDirectoryTest {
     }
 
     @Test
+    void identityKindPublicationOnlyMatchesItsConfiguredApiGroup() throws Exception {
+        var groups = List.of("alpha.test", "beta.test", "rbac.chthonios.org");
+        for (String kind : List.of("User", "Group")) {
+            for (String selected : groups) {
+                var rule = new ResourceRule(List.of("create"), List.of(kind), null, List.of(selected));
+                var snapshot = indexed(rule, 3);
+                for (String group : groups) {
+                    var changed = new Resource(group + "/v1", kind, statement.getMetadata());
+                    assertEquals(group.equals(selected) ? Map.of(analytics, "remote") : Map.of(),
+                            snapshot.select(changed, "create"));
+                }
+            }
+        }
+    }
+
+    @Test
     void repeatedAndWildcardAlternativesIndexOncePerDimension() throws Exception {
         var repeated = new ResourceRule(Collections.nCopies(32, "create"), Collections.nCopies(32, "Statement"),
                 null, Collections.nCopies(32, "context.chthonios.org"));

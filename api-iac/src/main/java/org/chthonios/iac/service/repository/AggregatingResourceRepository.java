@@ -2,6 +2,8 @@ package org.chthonios.iac.service.repository;
 
 import org.chthonios.core.lang.BadRequestException;
 import org.chthonios.iac.model.core.*;
+import org.chthonios.iac.model.rbac.Group;
+import org.chthonios.iac.model.rbac.User;
 import org.chthonios.iac.service.ResourceRegistry;
 import org.chthonios.iac.service.ResourceRepository;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -15,13 +17,8 @@ import java.util.List;
 import static org.chthonios.core.conf.Components.*;
 
 /**
- * Primary {@link ResourceRepository} implementation that delegates to the appropriate
- * backing repository based on the resource kind.
- *
- * <p>Routes requests to the database repository for most kinds, to the Kubernetes repository
- * for Istio/networking kinds ({@code security.istio.io}, {@code networking.istio.io}),
- * and to the LDAP repository for {@code user} and {@code group} kinds.
- * Namespace-scoped queries combine results from the database and Kubernetes repositories.</p>
+ * Routes the built-in RBAC User and Group to LDAP. Custom resources with
+ * the same kind names in other API groups are database-backed.
  *
  * @since 1.0.0
  */
@@ -54,7 +51,7 @@ public class AggregatingResourceRepository implements ResourceRepository {
      */
     @Override
     public ResourceList queryKindredResources(String kind, int offset, int limit) throws Exception {
-        return selectRepository(kind).queryKindredResources(kind, offset, limit);
+        return queryKindredResources(null, kind, ResourceSelectors.emptySet(), offset, limit);
     }
 
     /**
@@ -62,7 +59,7 @@ public class AggregatingResourceRepository implements ResourceRepository {
      */
     @Override
     public ResourceList queryKindredResources(String kind, ResourceSelectors selectors, int offset, int limit) throws Exception {
-        return selectListRepository(kind, selectors).queryKindredResources(kind, selectors, offset, limit);
+        return queryKindredResources(null, kind, selectors, offset, limit);
     }
 
     /**
@@ -70,7 +67,8 @@ public class AggregatingResourceRepository implements ResourceRepository {
      */
     @Override
     public ResourceList queryNamespaceResources(String apiVersion, String kind, String namespace, ResourceSelectors selectors, int offset, int limit) throws Exception {
-        return selectListRepository(kind, selectors).queryNamespaceResources(apiVersion, kind, namespace, selectors, offset, limit);
+        apiVersion = resolveVersion(apiVersion, kind);
+        return selectListRepository(apiVersion, kind, selectors).queryNamespaceResources(apiVersion, kind, namespace, selectors, offset, limit);
     }
 
     /**
@@ -104,7 +102,8 @@ public class AggregatingResourceRepository implements ResourceRepository {
      */
     @Override
     public List<Resource> queryNamespaceResources(String apiVersion, String kind, String namespace, ResourceSelectors selectors) throws Exception {
-        return selectRepository(kind).queryNamespaceResources(apiVersion, kind, namespace, selectors);
+        apiVersion = resolveVersion(apiVersion, kind);
+        return selectListRepository(apiVersion, kind, selectors).queryNamespaceResources(apiVersion, kind, namespace, selectors);
     }
 
     /**
@@ -112,7 +111,8 @@ public class AggregatingResourceRepository implements ResourceRepository {
      */
     @Override
     public List<ResourceMetadata> queryResourceNames(String apiVersion, String kind, List<String> namespaces) throws Exception {
-        return selectRepository(kind).queryResourceNames(apiVersion, kind, namespaces);
+        apiVersion = resolveVersion(apiVersion, kind);
+        return selectRepository(apiVersion, kind).queryResourceNames(apiVersion, kind, namespaces);
     }
 
     /**
@@ -120,7 +120,8 @@ public class AggregatingResourceRepository implements ResourceRepository {
      */
     @Override
     public Resource queryResource(String apiVersion, String kind, String namespace, String name) throws Exception {
-        return selectRepository(kind).queryResource(apiVersion, kind, namespace, name);
+        apiVersion = resolveVersion(apiVersion, kind);
+        return selectRepository(apiVersion, kind).queryResource(apiVersion, kind, namespace, name);
     }
 
     /**
@@ -128,7 +129,7 @@ public class AggregatingResourceRepository implements ResourceRepository {
      */
     @Override
     public ResourceList queryKindredResourcesWithName(String kind, String name, ResourceSelectors selectors, int offset, int limit) throws Exception {
-        return selectListRepository(kind, selectors).queryKindredResourcesWithName(kind, name, selectors, offset, limit);
+        return queryKindredResourcesWithName(null, kind, name, selectors, offset, limit);
     }
 
     /**
@@ -136,7 +137,8 @@ public class AggregatingResourceRepository implements ResourceRepository {
      */
     @Override
     public ResourceList queryKindredResources(String apiVersion, String kind, ResourceSelectors selectors, int offset, int limit) throws Exception {
-        return selectListRepository(kind, selectors).queryKindredResources(apiVersion, kind, selectors, offset, limit);
+        apiVersion = resolveVersion(apiVersion, kind);
+        return selectListRepository(apiVersion, kind, selectors).queryKindredResources(apiVersion, kind, selectors, offset, limit);
     }
 
     /**
@@ -144,7 +146,8 @@ public class AggregatingResourceRepository implements ResourceRepository {
      */
     @Override
     public ResourceList queryKindredResourcesWithName(String apiVersion, String kind, String name, ResourceSelectors selectors, int offset, int limit) throws Exception {
-        return selectListRepository(kind, selectors).queryKindredResourcesWithName(apiVersion, kind, name, selectors, offset, limit);
+        apiVersion = resolveVersion(apiVersion, kind);
+        return selectListRepository(apiVersion, kind, selectors).queryKindredResourcesWithName(apiVersion, kind, name, selectors, offset, limit);
     }
 
     /**
@@ -152,7 +155,8 @@ public class AggregatingResourceRepository implements ResourceRepository {
      */
     @Override
     public Resource moveResource(String apiVersion, String namespace, String kind, String name, String toNamespace, String toName) throws Exception {
-        return selectRepository(kind).moveResource(apiVersion, namespace, kind, name, toNamespace, toName);
+        apiVersion = resolveVersion(apiVersion, kind);
+        return selectRepository(apiVersion, kind).moveResource(apiVersion, namespace, kind, name, toNamespace, toName);
     }
 
     /**
@@ -168,12 +172,12 @@ public class AggregatingResourceRepository implements ResourceRepository {
      */
     @Override
     public StoreResult storeUpdate(Resource resource) throws Exception {
-        return dbResourceRepository.storeUpdate(resource);
+        return selectRepository(resource).storeUpdate(resource);
     }
 
     @Override
     public Resource storeResource(Resource resource) throws Exception {
-        return dbResourceRepository.storeResource(resource);
+        return selectRepository(resource).storeResource(resource);
     }
 
     /**
@@ -181,7 +185,7 @@ public class AggregatingResourceRepository implements ResourceRepository {
      */
     @Override
     public Resource storeResource(Resource resource, boolean checks) throws Exception {
-        return dbResourceRepository.storeResource(resource, checks);
+        return selectRepository(resource).storeResource(resource, checks);
     }
 
     /**
@@ -189,7 +193,8 @@ public class AggregatingResourceRepository implements ResourceRepository {
      */
     @Override
     public Resource deleteResource(String apiVersion, String kind, String namespace, String name) throws Exception {
-        return selectRepository(kind).deleteResource(apiVersion, kind, namespace, name);
+        apiVersion = resolveVersion(apiVersion, kind);
+        return selectRepository(apiVersion, kind).deleteResource(apiVersion, kind, namespace, name);
     }
 
     /**
@@ -213,7 +218,8 @@ public class AggregatingResourceRepository implements ResourceRepository {
      */
     @Override
     public <T extends Resource> List<T> queryKindredResources(Class<T> clazz) throws Exception {
-        return dbResourceRepository.queryKindredResources(clazz);
+        var repository = clazz == User.class || clazz == Group.class ? ldapResourceRepository : dbResourceRepository;
+        return repository.queryKindredResources(clazz);
     }
 
     /**
@@ -221,38 +227,44 @@ public class AggregatingResourceRepository implements ResourceRepository {
      */
     @Override
     public List<Resource> queryKindredResources(String kind, ResourceSelectors selectors) throws Exception {
-        return selectRepository(kind).queryKindredResources(kind, selectors);
+        return queryKindredResources(null, kind, selectors);
+    }
+
+    @Override
+    public List<Resource> queryKindredResources(String apiVersion, String kind, ResourceSelectors selectors) throws Exception {
+        apiVersion = resolveVersion(apiVersion, kind);
+        return selectListRepository(apiVersion, kind, selectors).queryKindredResources(apiVersion, kind, selectors);
     }
 
     /**
      * {@inheritDoc}
      */
     public ResourceList queryResourceLog(String apiVersion, String kind, String namespace, String name, Long start, Long end, Long from, Long to,ResourceSelectors selectors, int offset, int limit) throws Exception {
-        return dbResourceRepository.queryResourceLog(apiVersion, kind, namespace, name, start, end, from, to, selectors, offset, limit);
+        return dbResourceRepository.queryResourceLog(resolveVersion(apiVersion, kind), kind, namespace, name, start, end, from, to, selectors, offset, limit);
     }
 
-    private ResourceRepository selectListRepository(String kind, ResourceSelectors selectors) throws Exception {
-        var repository = selectRepository(kind);
+    private String resolveVersion(String apiVersion, String kind) throws Exception {
+        return apiVersion == null || apiVersion.isEmpty() ? resourceRegistry.getApiVersion(kind) : apiVersion;
+    }
+
+    private ResourceRepository selectListRepository(String apiVersion, String kind, ResourceSelectors selectors) throws Exception {
+        var repository = selectRepository(apiVersion, kind);
         if (selectors != null && selectors.getExpansion() != null && repository != dbResourceRepository) {
             throw new BadRequestException("expand requires a database-backed kind.");
         }
         return repository;
     }
 
-    /**
-     * Selects the appropriate backing repository for the given resource kind.
-     *
-     * <p>Routes LDAP kinds ({@code user}, {@code group}) to the LDAP repository and all others to the
-     * database repository. Routing is by kind name only: resolving the kind's apiVersion here would fail
-     * for a kind defined in more than one API group (for example {@code Statement} in
-     * {@code context.chthonios.org/v1} and {@code rdf.chthonios.org/v1}), even when the caller knows it.</p>
-     *
-     * @param kind the resource kind to route
-     * @return the backing repository to use
-     */
-    private ResourceRepository selectRepository(String kind) throws Exception {
-        return ("user".equalsIgnoreCase(kind) || "group".equalsIgnoreCase(kind))
-                ? ldapResourceRepository
-                :  dbResourceRepository;
+    private ResourceRepository selectRepository(Resource resource) throws Exception {
+        if (resource.getApiVersion() == null || resource.getApiVersion().isEmpty()) {
+            resource.setApiVersion(resourceRegistry.getApiVersion(resource.getKind()));
+        }
+        return selectRepository(resource.getApiVersion(), resource.getKind());
+    }
+
+    private ResourceRepository selectRepository(String apiVersion, String kind) {
+        boolean directory = "rbac.chthonios.org/v1".equalsIgnoreCase(apiVersion)
+                && ("User".equalsIgnoreCase(kind) || "Group".equalsIgnoreCase(kind));
+        return directory ? ldapResourceRepository : dbResourceRepository;
     }
 }

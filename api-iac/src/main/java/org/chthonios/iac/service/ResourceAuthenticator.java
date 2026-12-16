@@ -10,6 +10,7 @@ import org.chthonios.core.lang.UnauthorisedAccessException;
 import org.chthonios.core.model.auth.AuthenticationDetails;
 import org.chthonios.encryption.service.EncryptionService;
 import org.chthonios.iac.model.rbac.Role;
+import org.chthonios.iac.model.rbac.RoleBindingSpec;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
 
@@ -79,6 +80,7 @@ public class ResourceAuthenticator {
         headers.put(IAM_CRYPTOGRAPH, null);
         var caller = requireScope(verb);
 
+        kind = resourceRegistry.getCanonicalKind(kind);
         var bindings = resourceLocalCache.getRoleBindingsForKind(apiVersion, kind);
         var parents = resourceLocalCache.getNamespaceParents(namespace);
         if (bindings.stream().noneMatch(rb -> covers(rb.getMetadata().getNamespace(), namespace, parents))) {
@@ -100,6 +102,8 @@ public class ResourceAuthenticator {
             }
             ruleMatched = true;
             for (var subject : binding.getSpec().getSubjects()) {
+                // Keep the rule in force even if a legacy binding contains an invalid subject.
+                if (!RoleBindingSpec.validSubject(subject)) continue;
                 String candidate = subject.getName();
                 if ("Cryptograph".equalsIgnoreCase(subject.getKind())) {
                     if (StringUtils.isNotEmpty(passphrase) && matchesPassphrase(owner, candidate, passphrase)) return;

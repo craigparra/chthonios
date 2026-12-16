@@ -56,6 +56,10 @@ and every push to `main` publishes an `unstable` Docker image.
   the version on `GET /kinds/{kind}` and `GET /kinds/{kind}/{name}` with the `apiVersion` query
   parameter or `x-chth-iac-api-version` header. Role rules validate the kind in the named API
   groups, and `ResourceIndexPolicy.spec.apiVersion` scopes indexing and reindexing to one version.
+- IAC routes custom `User` and `Group` resources to the database. Only `rbac.chthonios.org/v1`
+  uses the directory for these kinds. Specify `apiVersion` when a kind is ambiguous. Review
+  [RoleBinding subject API groups](docs/service-authentication.md#scopes-and-rolebindings)
+  before upgrading. Subjects with missing or incorrect API groups no longer grant access.
 - Compose includes Neo4j and Apache Jena Fuseki with persistent data volumes.
 - `.github/workflows/publish-unstable.yml`: on every push to `main` (or a manual run), builds and tests
   the project, then pushes `deployment-all` to Docker Hub as `docker.io/craigparra/chthonios` for

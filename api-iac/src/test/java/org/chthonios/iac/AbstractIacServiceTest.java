@@ -30,15 +30,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  *
  * <p>The application primes the core resources and the {@code chthonios} Cryptograph on startup
  * ({@link ResourceInitialiser}), with {@code chthonios.passphrase} from the
- * {@code in-memory} profile. This class adds the test fixtures on top, once per JVM: the RBAC roles and
- * role bindings the tests authorise against. The in-memory database outlives each Spring context, so
- * later contexts find them already loaded.</p>
+ * {@code in-memory} profile. This class installs the RBAC fixtures once per database. Most Spring
+ * contexts share the in-memory database. Tests defining colliding RBAC kinds use a separate one.</p>
  *
  * @since 1.0.0
  */
 public class AbstractIacServiceTest {
-
-    private static volatile boolean fixturesLoaded = false;
 
     protected final ObjectMapper objectMapper;
     protected final YAMLFactory yamlFactory;
@@ -74,11 +71,10 @@ public class AbstractIacServiceTest {
         synchronized (AbstractIacServiceTest.class) {
             // MockMvc starts its own servlet. IAM's in-process bus dispatch uses the application's servlet.
             if (servlet.getServletConfig() == null) servlet.init(new MockServletConfig(context));
-            if (fixturesLoaded) return;
+            if (resourceLocalCache.getRole("super") != null) return;
             apply(roles);
             apply(roleBindings);
             resourceLocalCache.clear();
-            fixturesLoaded = true;
         }
     }
 
