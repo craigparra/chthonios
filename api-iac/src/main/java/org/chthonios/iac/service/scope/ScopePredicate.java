@@ -50,7 +50,7 @@ record ScopePredicate(Source source, String key, Scalar scalar, Operator operato
         if (source == Source.INDEX && present) require(scalar.accepts(value), "Incompatible index value");
         if (operator == Operator.EXISTS) return present;
         if (operator == Operator.DOES_NOT_EXIST) return !present;
-        if (!present) return false;
+        if (!present || value.isContainer()) return false;
 
         return switch (operator) {
             case EQUALS, IN -> operands.stream().anyMatch(v -> equal(value, v));

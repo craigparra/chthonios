@@ -122,4 +122,24 @@ class ScopeCompilerTest {
         assertThrows(IllegalArgumentException.class, () -> new ScopePredicate(Source.INDEX, "n",
                 Scalar.NUMBER, Operator.IN, List.of(json.stringNode("1"))));
     }
+
+    @ParameterizedTest
+    @CsvSource({"GREATER_THAN,false", "GREATER_THAN_OR_EQUAL,true", "LESS_THAN,false", "LESS_THAN_OR_EQUAL,true"})
+    void equalOrderedOperands(Operator operator, boolean expected) {
+        assertEquals(expected, number(operator, 2).matches(image(json.numberNode(2), "")));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"NOT_EQUALS,object", "NOT_IN,object", "NOT_EQUALS,array", "NOT_IN,array"})
+    void negativeComparisonRequiresScalarAnnotation(Operator operator, String key) {
+        var body = json.objectNode();
+        var annotations = body.putObject("metadata").putObject("annotations");
+        annotations.putObject("object").put("child", 1);
+        annotations.putArray("array").add(1);
+        var item = new Image("1", new Address(type, "", "sample"), body, Map.of());
+        var predicate = new ScopePredicate(Source.ANNOTATION, key, Scalar.STRING, operator, List.of(json.stringNode("1")));
+        var exists = new ScopePredicate(Source.ANNOTATION, key, Scalar.STRING, Operator.EXISTS, List.of());
+        assertTrue(exists.matches(item));
+        assertFalse(predicate.matches(item));
+    }
 }
