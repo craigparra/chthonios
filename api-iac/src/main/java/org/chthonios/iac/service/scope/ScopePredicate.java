@@ -1,0 +1,76 @@
+package org.chthonios.iac.service.scope;
+
+import tools.jackson.databind.JsonNode;
+import java.util.List;
+import java.util.Objects;
+import static org.chthonios.iac.service.scope.ScopeTypes.require;
+
+record ScopePredicate(Source source, String key, Scalar scalar, Operator operator, List<JsonNode> operands) {
+    enum Source { LABEL, ANNOTATION, INDEX }
+    enum Scalar {
+        STRING, NUMBER, BOOLEAN, NULL;
+
+        boolean accepts(JsonNode value) {
+            return switch (this) {
+                case STRING -> value.isString();
+                case NUMBER -> value.isNumber();
+                case BOOLEAN -> value.isBoolean();
+                case NULL -> value.isNull();
+            };
+        }
+    }
+    enum Operator {
+        EQUALS, IN, NOT_EQUALS, NOT_IN, EXISTS, DOES_NOT_EXIST,
+        GREATER_THAN, GREATER_THAN_OR_EQUAL, LESS_THAN, LESS_THAN_OR_EQUAL
+    }
+
+    ScopePredicate {
+        Objects.requireNonNull(source);
+        Objects.requireNonNull(scalar);
+        require(key != null && !key.isEmpty(), "Empty predicate key");
+        operands = operands.stream().map(JsonNode::deepCopy).toList();
+        int count = operands.size();
+        switch (operator) {
+            case EXISTS, DOES_NOT_EXIST -> require(count == 0, "Presence takes no operands");
+            case IN, NOT_IN -> require(count > 0, "Membership requires operands");
+            case EQUALS, NOT_EQUALS -> require(count == 1, "Equality requires one operand");
+            default -> require(count == 1 && source == Source.INDEX
+                    && (scalar == Scalar.STRING || scalar == Scalar.NUMBER), "Invalid ordered comparison");
+        }
+        require(operands.stream().allMatch(scalar::accepts), "Incompatible operand");
+    }
+
+    boolean matches(Image image) {
+        var value = switch (source) {
+            case INDEX -> image.index(key);
+            case LABEL -> image.metadata("labels", key);
+            case ANNOTATION -> image.metadata("annotations", key);
+        };
+        boolean present = value != null && !(source == Source.INDEX && value.isNull());
+        if (source == Source.INDEX && present) require(scalar.accepts(value), "Incompatible index value");
+        if (operator == Operator.EXISTS) return present;
+        if (operator == Operator.DOES_NOT_EXIST) return !present;
+        if (!present) return false;
+
+        return switch (operator) {
+            case EQUALS, IN -> operands.stream().anyMatch(v -> equal(value, v));
+            case NOT_EQUALS, NOT_IN -> operands.stream().noneMatch(v -> equal(value, v));
+            case GREATER_THAN -> compare(value) > 0;
+            case GREATER_THAN_OR_EQUAL -> compare(value) >= 0;
+            case LESS_THAN -> compare(value) < 0;
+            case LESS_THAN_OR_EQUAL -> compare(value) <= 0;
+            default -> throw new IllegalStateException();
+        };
+    }
+
+    private boolean equal(JsonNode left, JsonNode right) {
+        return left.isNumber() && right.isNumber() ? left.decimalValue().compareTo(right.decimalValue()) == 0
+                : left.equals(right);
+    }
+
+    private int compare(JsonNode value) {
+        var operand = operands.getFirst();
+        return scalar == Scalar.NUMBER ? value.decimalValue().compareTo(operand.decimalValue())
+                : value.stringValue().compareTo(operand.stringValue());
+    }
+}
