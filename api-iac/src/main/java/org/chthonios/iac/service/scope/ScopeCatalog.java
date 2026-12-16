@@ -130,7 +130,8 @@ final class ScopeCatalog {
                 where api_version=? and kind=? and namespace=? and name=?
                 """, (rs, i) -> new Stamp(key, rs.getObject(1, UUID.class), rs.getObject(2, UUID.class),
                 rs.getObject(3, UUID.class), rs.getObject(4, UUID.class)),
-                key.type().apiVersion(), key.type().kind(), key.namespace(), key.name()).stream().findFirst();
+                key.type().apiVersion(), key.type().kind(), key.namespace(), key.name()).stream().findFirst()
+                .map(stamp -> ScopeStore.checked(jdbc, stamp));
     }
 
     /** Internal identity only. Null generation means no active collection. */
@@ -266,7 +267,7 @@ final class ScopeCatalog {
         return stamp(key);
     }
 
-    private List<Address> inputs(Operation operation) {
+    static List<Address> inputs(Operation operation) {
         return switch (operation) {
             case Select ignored -> List.of();
             case Reference ref -> List.of(ref.targetScope());

@@ -90,6 +90,8 @@ class ScopeGraphTest {
     void activate(Stamp stamp) {
         UUID id = UUID.randomUUID();
         db.jdbc.update("insert into scope_generation values (?,?,?)", id, stamp.instance(), stamp.definition());
+        new ScopeMaintenance(db.jdbc, limits, catalog, graph, new CandidateIndex(db.jdbc, limits, catalog))
+                .pin(stamp.instance(), id);
         db.jdbc.update("update scope_instance set active_generation=? where instance=?", id, stamp.instance());
     }
 

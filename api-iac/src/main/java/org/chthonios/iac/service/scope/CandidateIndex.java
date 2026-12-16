@@ -1,8 +1,5 @@
 package org.chthonios.iac.service.scope;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.*;
 import org.chthonios.iac.service.ResourceLocalCache;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -27,10 +24,10 @@ final class CandidateIndex {
     }
 
     static final class Overflow extends IllegalStateException {
-        Overflow() { super("Scope candidate budget exceeded"); }
+        Overflow() { super("Scope work budget exceeded"); }
     }
 
-    private static List<Rule> direct(ScopeDefinition definition) {
+    static List<Rule> direct(ScopeDefinition definition) {
         return switch (definition.operation()) {
             case Select select -> select.rules();
             case Reference ref -> List.of(ref.source());
@@ -44,12 +41,7 @@ final class CandidateIndex {
         String scalar = value == null ? "" : value.isNumber()
                 ? value.decimalValue().stripTrailingZeros().toString() : value.toString();
         String text = namespace.length() + ":" + namespace + source + name.length() + ":" + name + scalar;
-        try {
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
-                    .digest(text.getBytes(StandardCharsets.UTF_8)));
-        } catch (NoSuchAlgorithmException impossible) {
-            throw new AssertionError(impossible);
-        }
+        return ReferenceIndex.digest(text);
     }
 
     private static Set<String> anchors(String ns, Rule rule) {
@@ -125,7 +117,11 @@ final class CandidateIndex {
     }
 
     Set<UUID> lookup(Change change) {
-        var search = new Search();
+        return lookup(change, new WorkBudget(limits.getWork()));
+    }
+
+    Set<UUID> lookup(Change change, WorkBudget work) {
+        var search = new Search(work);
         change.before().ifPresent(search::include);
         change.after().ifPresent(search::include);
         return Set.copyOf(search.result);
@@ -133,12 +129,9 @@ final class CandidateIndex {
 
     private final class Search {
         final Set<UUID> result = new HashSet<>();
-        int remaining = limits.getWork();
+        final WorkBudget work;
 
-        void charge(int amount) {
-            if (amount > remaining) throw new Overflow();
-            remaining -= amount;
-        }
+        Search(WorkBudget work) { this.work = work; }
 
         void include(Image image) {
             var type = image.address().type();
@@ -147,8 +140,8 @@ final class CandidateIndex {
                     select field_name, scalar_type from scope_index_field
                     where api_version=? and kind=? and namespace=? limit ?
                     """, (rs, i) -> new Field(type, ns, rs.getString(1), Scalar.valueOf(rs.getString(2))),
-                    type.apiVersion(), type.kind(), ns, remaining + 1L);
-            charge(fields.size());
+                    type.apiVersion(), type.kind(), ns, work.probe());
+            work.charge(fields.size());
             // An absent result is a failed projection. Only explicit index null is missing.
             for (var field : fields) {
                 var value = image.index(field.name());
@@ -162,27 +155,31 @@ final class CandidateIndex {
             project(keys, ns, Source.INDEX, image.indexes().entrySet());
             var candidates = new HashSet<UUID>();
             for (var key : keys) {
-                charge(1);
+                work.charge(1);
                 var hits = bucket(type, key);
                 if (hits.size() > limits.getBucket()) throw new Overflow();
-                charge(hits.size());
+                work.charge(hits.size());
                 candidates.addAll(hits);
             }
             for (var id : candidates) {
-                if (direct(catalog.definition(id)).stream().anyMatch(rule -> rule.matches(image))) result.add(id);
+                if (work.matches(direct(catalog.definition(id)), image)) result.add(id);
             }
+            // Bound the raw index walk as well as the result, including retired and shadow generations.
             var inverse = jdbc.queryForList("""
-                    select g.instance from scope_member m join scope_generation g on g.generation=m.generation
-                    join scope_instance i on i.instance=g.instance and i.active_generation=g.generation
-                    where m.resource_id=? limit ?
+                    select generation from scope_member where resource_id=? limit ?
                     """, UUID.class, image.id(), limits.getBucket() + 1L);
             if (inverse.size() > limits.getBucket()) throw new Overflow();
-            charge(inverse.size());
-            result.addAll(inverse);
+            work.charge(inverse.size());
+            for (var generation : inverse) {
+                result.addAll(jdbc.queryForList("""
+                        select g.instance from scope_generation g join scope_instance i on i.instance=g.instance
+                        where g.generation=? and i.active_generation=g.generation
+                        """, UUID.class, generation));
+            }
         }
 
         void project(Set<String> keys, String ns, Source source, Collection<Map.Entry<String,JsonNode>> entries) {
-            charge(entries.size());
+            work.charge(entries.size());
             for (var entry : entries) {
                 var value = entry.getValue();
                 if (source == Source.INDEX && value.isNull()) continue;

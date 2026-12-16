@@ -17,6 +17,7 @@ class ScopeStoreTest {
         db.jdbc.update("insert into scope_instance(instance,api_version,kind,namespace,name,definition,revision) values(?,?,?,?,?,?,?)",
                 s.instance(), key.type().apiVersion(), key.type().kind(), "", key.name(), s.definition(), s.revision());
         db.jdbc.update("insert into scope_generation(generation,instance,definition) values(?,?,?)", s.generation(),s.instance(),s.definition());
+        db.jdbc.update("insert into scope_partition values (?, 'partition:all', 0)", s.generation());
         db.jdbc.update("update scope_instance set active_generation=? where instance=?", s.generation(),s.instance());
         return s;
     }

@@ -1,0 +1,174 @@
+package org.chthonios.iac.service.scope;
+
+import java.util.*;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Component;
+import static org.chthonios.core.conf.Components.JDBC_TEMPLATE_IAC;
+import static org.chthonios.iac.service.scope.ScopeTypes.require;
+
+/** Runs once under the outer operation's configuration fence, before commit. */
+@Component
+final class ScopeMaintenance {
+    private static final String ALL = "partition:all";
+    private final JdbcTemplate jdbc;
+    private final ScopeLimits limits;
+    private final ScopeCatalog catalog;
+    private final ScopeGraph graph;
+    private final CandidateIndex candidates;
+
+    ScopeMaintenance(@Qualifier(JDBC_TEMPLATE_IAC) JdbcTemplate jdbc, ScopeLimits limits,
+                     ScopeCatalog catalog, ScopeGraph graph, CandidateIndex candidates) {
+        this.jdbc = jdbc;
+        this.limits = limits;
+        this.catalog = catalog;
+        this.graph = graph;
+        this.candidates = candidates;
+    }
+
+    private static String partition(TypeKey type, String ns) {
+        return "partition:" + ReferenceIndex.digest(type.apiVersion().length() + ":" + type.apiVersion()
+                + type.kind().length() + ":" + type.kind() + ns);
+    }
+
+    private void verifyShadow(UUID instance, UUID generation) {
+        require(!jdbc.queryForList("""
+                select 1 from scope_generation g join scope_instance i
+                on g.instance=i.instance and g.definition=i.definition
+                where g.generation=? and g.instance=?
+                and (i.active_generation is null or i.active_generation<>g.generation)
+                """, Integer.class, generation, instance).isEmpty(), "Invalid shadow generation");
+    }
+
+    /** Register once per fresh generation, at the fenced snapshot boundary.
+     * Promotion must check pinned() again and must never refresh a stale pin. */
+    void pin(UUID instance, UUID generation) {
+        verifyShadow(instance, generation);
+        var partitions = new LinkedHashSet<String>();
+        var work = new WorkBudget(limits.getWork());
+        for (var id : graph.dependencies(instance)) {
+            for (var rule : CandidateIndex.direct(catalog.definition(id))) {
+                work.charge(1L + rule.namespaces().size());
+                for (var ns : rule.namespaces()) partitions.add(partition(rule.type(), ns));
+            }
+        }
+        partitions.add(ALL); // Sentinel installed last.
+        for (String key : partitions) {
+            if (jdbc.queryForList("select epoch from scope_fence where fence_key=?", Long.class, key).isEmpty()) {
+                jdbc.update("insert into scope_fence values(?,0)", key);
+            }
+            require(jdbc.update("""
+                    insert into scope_partition(generation,fence_key,epoch)
+                    select ?,fence_key,epoch from scope_fence where fence_key=?
+                    """, generation, key) == 1, "Missing partition fence");
+        }
+    }
+
+    boolean pinned(UUID generation) {
+        return ScopeStore.pinned(jdbc, generation);
+    }
+
+    private void fence(List<Change> history) {
+        // Separate fixed reserve. If even the transaction image list exceeds
+        // the capture bound, invalidate via the enclosing IAC partition.
+        var keys = new TreeSet<String>();
+        if (history.size() > limits.getCapture()) keys.add(ALL);
+        else for (var change : history) {
+            change.before().map(Image::address).ifPresent(a -> keys.add(partition(a.type(), a.namespace())));
+            change.after().map(Image::address).ifPresent(a -> keys.add(partition(a.type(), a.namespace())));
+        }
+        for (String key : keys) {
+            if (jdbc.update("update scope_fence set epoch=epoch+1 where fence_key=?", key) == 0) {
+                // No activation has registered this partition yet.
+                jdbc.update("insert into scope_fence values(?,1)", key);
+            }
+        }
+    }
+
+    private Map<String,Change> net(List<Change> history, WorkBudget work) {
+        work.charge(history.size());
+        var result = new HashMap<String, Change>();
+        for (var change : history) {
+            change.before().ifPresent(image -> {
+                var previous = result.get(image.id());
+                result.put(image.id(), new Change(change.verb(),
+                        previous == null ? change.before() : previous.before(), Optional.empty()));
+            });
+            change.after().ifPresent(image -> {
+                var previous = result.get(image.id());
+                result.put(image.id(), new Change(change.verb(),
+                        previous == null ? Optional.empty() : previous.before(), change.after()));
+            });
+        }
+        result.values().removeIf(delta -> delta.before().isEmpty() && delta.after().isEmpty());
+        return result;
+    }
+
+    void apply(ScopeOperation operation) {
+        try {
+            maintain(operation.changes());
+        } catch (RuntimeException | Error failure) {
+            operation.rollback();
+            throw failure;
+        }
+    }
+
+    private void maintain(List<Change> history) {
+        if (history.isEmpty()) return;
+        var work = new WorkBudget(limits.getWork());
+        Map<String,Change> mutations;
+        List<UUID> order;
+        try {
+            mutations = net(history, work);
+            var roots = new HashSet<UUID>();
+            for (var mutation : mutations.values()) roots.addAll(candidates.lookup(mutation, work));
+            order = graph.affected(roots, work);
+        } catch (CandidateIndex.Overflow overflow) {
+            fence(history);
+            return;
+        }
+        // The entire invalidation list is known and bounded by closure before
+        // the first expansion or membership write. Never expose partial work.
+        try {
+            var generations = new HashMap<Address,UUID>();
+            var contributions = new SetContributions(jdbc, work, mutations, generations);
+            for (var id : order) {
+                var stamp = catalog.stamp(id);
+                if (stamp.generation() == null) continue;
+                generations.put(stamp.scope(), stamp.generation());
+                var definition = catalog.definition(id);
+                for (var input : ScopeCatalog.inputs(definition.operation())) {
+                    work.charge(1);
+                    generations.computeIfAbsent(ScopeCatalog.canonical(input), key -> catalog.stamp(key).generation());
+                }
+                if (contributions.update(stamp.scope(), definition)) {
+                    require(jdbc.update("""
+                            update scope_instance set revision=? where instance=? and active_generation=?
+                            """, UUID.randomUUID(), id, stamp.generation()) == 1, "Changed scope generation");
+                }
+            }
+        } catch (CandidateIndex.Overflow overflow) {
+            for (UUID id : order) {
+                require(jdbc.update("update scope_instance set active_generation=null where instance=?", id) == 1,
+                        "Missing scope to invalidate");
+            }
+        }
+    }
+
+    /** Seed successive snapshot pages as creates, then replay whole committed
+     * transactions. Use private generations for the entire input closure.
+     * Overflow escapes so the rebuild transaction rolls back, never promotes. */
+    void seed(UUID instance, Map<UUID,UUID> shadow, List<Change> changes) {
+        var work = new WorkBudget(limits.getCapture());
+        var generations = new HashMap<Address, UUID>();
+        var pass = new SetContributions(jdbc, work, net(changes, work), generations);
+        for (var id : graph.dependencies(instance)) {
+            var stamp = catalog.stamp(id);
+            var generation = Objects.requireNonNull(shadow.get(id));
+            verifyShadow(id, generation);
+            require(pinned(generation), "Stale partition snapshot");
+            generations.put(stamp.scope(), generation);
+            pass.update(stamp.scope(), catalog.definition(id));
+        }
+    }
+}

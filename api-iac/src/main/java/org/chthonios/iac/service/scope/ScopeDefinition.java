@@ -23,7 +23,13 @@ record ScopeDefinition(Operation operation, List<Sensitivity> sensitivity) {
         Exclusion { exclusions = List.copyOf(exclusions); }
     }
     record Reference(Rule source, String sourceIndex, Address targetScope, TypeKey targetType,
-                     String targetNamespace, ReferenceEnd end) implements Operation {}
+                     String targetNamespace, ReferenceEnd end, ScopePredicate.Scalar scalar) implements Operation {
+        Reference(Rule source, String sourceIndex, Address targetScope, TypeKey targetType,
+                  String targetNamespace, ReferenceEnd end) {
+            this(source, sourceIndex, targetScope, targetType, targetNamespace, end,
+                    end instanceof QualifiedName ? ScopePredicate.Scalar.STRING : null);
+        }
+    }
     sealed interface ReferenceEnd permits QualifiedName, IndexedValue {}
     record QualifiedName() implements ReferenceEnd {}
     record IndexedValue(String index) implements ReferenceEnd {}

@@ -67,7 +67,7 @@ final class ScopeCompiler {
             case IndexedValue target -> require(field(targetType, target.index()) == sourceType, "Incompatible join");
         }
         return new Reference(source, reference.sourceIndex(), scope(reference.targetScope()), targetType,
-                namespace(reference.targetNamespace()), reference.end());
+                namespace(reference.targetNamespace()), reference.end(), sourceType);
     }
 
     private Rule rule(Rule rule) throws Exception {

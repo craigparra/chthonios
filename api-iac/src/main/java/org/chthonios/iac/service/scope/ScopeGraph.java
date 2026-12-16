@@ -35,6 +35,12 @@ final class ScopeGraph {
         return new Traversal(false).walk(roots);
     }
 
+    List<UUID> affected(Set<UUID> roots, WorkBudget budget) {
+        var traversal = new Traversal(false);
+        traversal.budget = budget;
+        return traversal.walk(roots);
+    }
+
     List<UUID> dependencies(UUID root) {
         return new Traversal(true).walk(Set.of(root));
     }
@@ -55,11 +61,18 @@ final class ScopeGraph {
         final boolean upstream;
         final Map<UUID,List<UUID>> cache = new HashMap<>();
         long work;
+        WorkBudget budget;
+
+        void closure(int count) {
+            if (count <= limits.getClosure()) return;
+            if (budget != null) throw new CandidateIndex.Overflow();
+            throw new IllegalArgumentException("Scope closure limit");
+        }
 
         Traversal(boolean upstream) { this.upstream = upstream; }
 
         List<UUID> walk(Set<UUID> roots) {
-            require(roots.size() <= limits.getClosure(), "Scope closure limit");
+            closure(roots.size());
             var heights = new LinkedHashMap<UUID,Integer>();
             var visiting = new HashSet<UUID>();
             for (var root : new TreeSet<>(roots)) visit(root, heights, visiting);
@@ -71,9 +84,10 @@ final class ScopeGraph {
             if (heights.containsKey(id)) return heights.get(id);
             require(visiting.add(id), "Scope cycle");
             require(visiting.size() <= limits.getDepth(), "Scope depth limit");
-            require(visiting.size() + heights.size() <= limits.getClosure(), "Scope closure limit");
+            closure(visiting.size() + heights.size());
             var edges = cache.computeIfAbsent(id, key -> {
                 var result = adjacent(key, upstream);
+                if (budget != null) budget.charge(1L + result.size());
                 work += 1L + result.size();
                 require(work <= limits.getWork(), "Scope graph work limit");
                 return result;

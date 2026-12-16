@@ -24,12 +24,28 @@ final class ScopeStore {
         mandatoryTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_MANDATORY);
     }
 
+    static boolean pinned(JdbcTemplate jdbc, UUID generation) {
+        return !jdbc.queryForList("""
+                select 1 from scope_partition p where p.generation=? and p.fence_key='partition:all'
+                and not exists (
+                    select 1 from scope_partition s join scope_fence f on s.fence_key=f.fence_key
+                    where s.generation=? and f.epoch<>s.epoch
+                )
+                """, Integer.class, generation, generation).isEmpty();
+    }
+
+    static Stamp checked(JdbcTemplate jdbc, Stamp stamp) {
+        if (stamp.generation() == null || pinned(jdbc, stamp.generation())) return stamp;
+        return new Stamp(stamp.scope(), stamp.instance(), stamp.definition(), null, stamp.revision());
+    }
+
     Optional<Stamp> current(Address key) {
         return jdbc.query("select instance,definition,active_generation,revision from scope_instance" + KEY
                         + " and active_generation is not null",
                 (rs, i) -> new Stamp(key, rs.getObject(1, UUID.class), rs.getObject(2, UUID.class),
                         rs.getObject(3, UUID.class), rs.getObject(4, UUID.class)),
-                key.type().apiVersion(), key.type().kind(), key.namespace(), key.name()).stream().findFirst();
+                key.type().apiVersion(), key.type().kind(), key.namespace(), key.name()).stream().findFirst()
+                .filter(stamp -> pinned(jdbc, stamp.generation()));
     }
 
     /** Holds existing scope rows until the enclosing IAC transaction completes.
