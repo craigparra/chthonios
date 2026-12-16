@@ -152,6 +152,7 @@ public final class HttpAddresses {
     }
 
     private void configureReply(Map<String, String> options, String reply, String prefix) {
+        if (prefix.equals(JMS)) options.forEach(HttpAddresses::checkReplyOption);
         if (reply != null) {
             options.putIfAbsent("replyToType", "Exclusive");
             options.putIfAbsent("replyTo", reply + "." + instance);
@@ -165,6 +166,18 @@ public final class HttpAddresses {
             throw new IllegalArgumentException("Conflicting HTTP adapter reply options");
         }
         if (address != null) destination(address);
+    }
+
+    // Camel can bind dashed and nested configuration properties to the same JMS setting.
+    private static void checkReplyOption(String key, String value) {
+        String option = key.substring(key.lastIndexOf('.') + 1).replace("-", "").replace("_", "");
+        if ("replyToOverride".equalsIgnoreCase(option)
+                || "replyTo".equalsIgnoreCase(option) && !"replyTo".equals(key)
+                || "replyToType".equalsIgnoreCase(option) && !"replyToType".equals(key)
+                || "disableReplyTo".equalsIgnoreCase(option) && !"false".equalsIgnoreCase(value)
+                || "exchangePattern".equalsIgnoreCase(option) && !"InOut".equalsIgnoreCase(value)) {
+            throw new IllegalArgumentException("HTTP adapter requires managed JMS request/reply");
+        }
     }
 
     private String http(String uri) {

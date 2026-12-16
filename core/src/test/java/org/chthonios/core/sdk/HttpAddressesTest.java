@@ -76,6 +76,23 @@ class HttpAddressesTest {
     }
 
     @Test
+    void rejectsDisabledOrOverriddenJmsReplies() {
+        var addresses = new HttpAddresses(env);
+        for (String option : new String[]{"disableReplyTo=true", "replyToOverride=R", "exchangePattern=InOnly",
+                "disable-reply-to=true", "configuration.replyToOverride=R", "reply-to=R", "configuration.replyToType=Shared"}) {
+            String unsafe = "jms:queue:Q?" + option;
+            for (String property : new String[]{"sdk-uri", "batch-sdk-uri"}) {
+                var client = new MockEnvironment().withProperty(CLIENT + property, unsafe);
+                assertThrows(IllegalArgumentException.class, () -> new HttpAddresses(client), property + " " + option);
+            }
+            assertThrows(IllegalArgumentException.class, () -> addresses.server("gitlab", null, unsafe, null));
+            assertThrows(IllegalArgumentException.class, () -> addresses.server("gitlab", null, null, unsafe));
+        }
+        env.setProperty(CLIENT + "sdk-uri", "jms:queue:Q?disableReplyTo=false&exchangePattern=InOut");
+        assertEquals("jms:queue:Q.BATCH?disableReplyTo=false&exchangePattern=InOut", client().batch());
+    }
+
+    @Test
     void managedResolverUsesDeploymentSuffix() {
         env.setActiveProfiles("amq-exclusive-reply-to");
         env.setProperty("location", "#{'syd'.toUpperCase()}");
