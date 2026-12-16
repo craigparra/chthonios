@@ -1,12 +1,17 @@
 package org.chthonios.iac.service.publication;
 
 import org.chthonios.core.model.auth.AuthenticationDetails;
+import org.chthonios.iac.model.core.ApiGroupSpec;
+import org.chthonios.iac.model.core.CustomResourceDefinitionSpec;
 import org.chthonios.iac.model.core.GlobalMetadata;
 import org.chthonios.iac.model.core.Namespace;
 import org.chthonios.iac.model.core.Resource;
 import org.chthonios.iac.model.core.ResourceEventContext;
+import org.chthonios.iac.service.controller.ResourceController;
 import org.chthonios.knative.model.Publication;
+import org.springframework.beans.factory.ListableBeanFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.JsonGenerator;
 import tools.jackson.databind.*;
@@ -45,6 +50,39 @@ public class ResourcePublications {
             throw new IllegalArgumentException("Expected a qualified resource kind");
         }
         return String.join(".", Arrays.asList(parts[0].split("\\.")).reversed()) + "." + parts[1] + "." + kind;
+    }
+
+    public String source() {
+        return source;
+    }
+
+    // Built-in controllers do not all have ApiGroup entries. Legacy unqualified controllers
+    // have no native wire type. Read all dynamic registrations in one statement to avoid
+    // stale caches and missing rows when another transaction deletes an earlier page.
+    boolean reserved(String type, ListableBeanFactory beans, JdbcTemplate jdbc) {
+        for (var controller : beans.getBeansOfType(ResourceController.class).values()) {
+            var api = controller.getApiVersion();
+            if (api.contains("/") && type.equals(nativeType(api, controller.getKind()))) return true;
+        }
+        var rows = jdbc.queryForList("""
+                select kind, name_val, spec from resources
+                where api_version = 'iac.chthonios.org/v1' and kind in ('apigroup', 'customresourcedefinition')
+                """);
+        for (var row : rows) {
+            var spec = (byte[]) row.get("spec");
+            if ("customresourcedefinition".equals(row.get("kind"))) {
+                var definition = mapper.readValue(spec, CustomResourceDefinitionSpec.class);
+                if (type.equals(nativeType(definition.getApiVersion(), definition.getKind()))) return true;
+            } else {
+                for (var version : mapper.readValue(spec, ApiGroupSpec.class).getVersions()) {
+                    var api = row.get("name_val") + "/" + version.getPath();
+                    for (var resource : version.getResources()) {
+                        if (type.equals(nativeType(api, resource.getKind()))) return true;
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     public JsonNode safeData(Object content) {
