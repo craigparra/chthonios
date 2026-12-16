@@ -46,9 +46,11 @@ public class StoreAndForwardController extends DelegatingController {
         return resource;
     }
 
-    protected Resource beforeUpdate(Resource resource) throws Exception {
-        resourceRepository.storeResource(resource);
-        return resource;
+    @Override
+    public Resource updateResource(Resource resource) throws Exception {
+        var stored = resourceRepository.storeUpdate(beforeUpdate(resource));
+        if (!stored.changed()) return stored.resource();
+        return afterUpdate(delegate.updateResource(stored.resource()));
     }
 
     protected Resource afterUpdate(Resource resource) throws Exception {

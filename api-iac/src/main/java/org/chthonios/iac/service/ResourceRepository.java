@@ -140,6 +140,13 @@ public interface ResourceRepository {
         return new ResourceList(md, spec);
     }
 
+    /** The checked store may return the current row unchanged for an idempotent request. */
+    record StoreResult(Resource resource, boolean changed) {}
+
+    default StoreResult storeUpdate(Resource resource) throws Exception {
+        return new StoreResult(storeResource(resource), true);
+    }
+
     default Resource storeResource(Resource resource) throws Exception {
         throw new UnsupportedOperationException("storeResource is not supported by this implementation");
     }

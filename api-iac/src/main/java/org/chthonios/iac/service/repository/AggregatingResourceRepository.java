@@ -167,6 +167,11 @@ public class AggregatingResourceRepository implements ResourceRepository {
      * {@inheritDoc}
      */
     @Override
+    public StoreResult storeUpdate(Resource resource) throws Exception {
+        return dbResourceRepository.storeUpdate(resource);
+    }
+
+    @Override
     public Resource storeResource(Resource resource) throws Exception {
         return dbResourceRepository.storeResource(resource);
     }

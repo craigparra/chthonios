@@ -240,7 +240,7 @@ public class ResourceService {
             if (resource.getMetadata() == null) resource.setMetadata(new ResourceMetadata());
             if (nameGenEnabled && StringUtils.isEmpty(resource.getMetadata().getName()))
                 resource.getMetadata().setName(datastore.sequence(iacDatastoreNamespace,iacDatastoreNamespaceSecret,iacDatastoreNamespaceSalt,iacDatastoreNamespaceIterations, iacDatastoreSequenceType,iacDatastoreMnemonic, iacDatastoreMnemonicRandom).getBody());
-            resourceRepository.queryResource(resource.getApiVersion(), resource.getKind(), resource.getMetadata().getNamespace(), resource.getMetadata().getName());
+            var current = resourceRepository.queryResource(resource.getApiVersion(), resource.getKind(), resource.getMetadata().getNamespace(), resource.getMetadata().getName());
 
             if (dryRun) {
                 // Previews skip the update controller and its persistence, but still need its RoleBinding check.
@@ -250,10 +250,10 @@ public class ResourceService {
                         target, metadata.getName(), "update");
                 return resource;
             }
-            var preRevision = Resource.Annotations.get(resource, Resource.Annotations.REVISION);
+            var preRevision = Resource.Annotations.get(current, Resource.Annotations.REVISION);
             var result = controller.updateResource(annnotateResourceRelationship(apiVersion, namespace, kind, name, relationship,resource));
             var postRevision = Resource.Annotations.get(result, Resource.Annotations.REVISION);
-            if (preRevision != postRevision) publishEvent(result, "update");
+            if (!Objects.equals(preRevision, postRevision)) publishEvent(result, "update");
             return result;
         } catch (ResourceNotFoundException e) {
             var result = dryRun ? resource : controller.createResource(annnotateResourceRelationship(apiVersion, namespace, kind, name, relationship,resource));
@@ -693,8 +693,13 @@ public class ResourceService {
         String ckind = resourceRegistry.getCanonicalKind(kind);
         resourceRegistry.confirmVerbSupported(apiVersion, ckind, "patch");
         var controller = resourceRegistry.getController(apiVersion, ckind);
-        var result = dryRun ? new Resource(apiVersion, kind, new ResourceMetadata(name, namespace), spec) : controller.patchResource(namespace, name, spec);
-        if (!dryRun) publishEvent(result, "patch");
+        if (dryRun) return new Resource(apiVersion, kind, new ResourceMetadata(name, namespace), spec);
+        var current = resourceRepository.queryResource(controller.getApiVersion(), ckind, Namespace.sqlise(namespace), name);
+        var revision = Resource.Annotations.get(current, Resource.Annotations.REVISION);
+        var result = controller.patchResource(namespace, name, spec);
+        if (!Objects.equals(revision, Resource.Annotations.get(result, Resource.Annotations.REVISION))) {
+            publishEvent(result, "patch");
+        }
         return result;
     }
 

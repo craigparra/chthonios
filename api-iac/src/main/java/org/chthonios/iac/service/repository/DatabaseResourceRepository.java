@@ -440,6 +440,15 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
 
     @Override
     public Resource storeResource(Resource resource, boolean checks) throws Exception {
+        return store(resource, checks).resource();
+    }
+
+    @Override
+    public StoreResult storeUpdate(Resource resource) throws Exception {
+        return store(resource, true);
+    }
+
+    private StoreResult store(Resource resource, boolean checks) throws Exception {
         logger.trace("Storing resource {}",resource);
         var dryRun = Boolean.parseBoolean((String) ((Map) ThreadLocalState.headers.get()).get(IAC_DRY_RUN));
 
@@ -464,7 +473,7 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
                 var stored = mapRowToResource(rows.getFirst());
 
                 if (checks && isIdempotent(resource, stored)) {
-                    return stored;
+                    return new StoreResult(stored, false);
                 }
                 if (checks) optimisticLock(resource, stored);
 
@@ -475,7 +484,7 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
             }
         }
         logger.trace("Stored resource {}",resource);
-        return resource;
+        return new StoreResult(resource, !dryRun);
     }
 
     private Map<String, Object> mergeAnnotations(Map<String, Object> update, Map<String, Object> stored) {

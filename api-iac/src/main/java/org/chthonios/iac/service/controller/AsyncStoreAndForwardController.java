@@ -11,55 +11,22 @@ import org.chthonios.iac.service.ResourceRepository;
  *
  * @since 1.0.0
  */
-public class AsyncStoreAndForwardController extends DelegatingController {
-
-    protected ResourceRepository resourceRepository;
+public class AsyncStoreAndForwardController extends StoreAndForwardController {
 
     public AsyncStoreAndForwardController() {
     }
 
     public AsyncStoreAndForwardController(ResourceController delegate, ResourceRepository resourceRepository) {
-        super(delegate);
-        this.resourceRepository = resourceRepository;
+        super(delegate, resourceRepository);
     }
 
-    public ResourceRepository getResourceRepository() {
-        return resourceRepository;
-    }
-
-    public void setResourceRepository(ResourceRepository resourceRepository) {
-        this.resourceRepository = resourceRepository;
-    }
-
-    protected Resource beforeCreate(Resource resource) throws Exception {
-        Resource.Annotations.setPending(resource);
-        Resource.Annotations.revision(resource);
-        Resource.Annotations.created(resource);
-        resourceRepository.storeResource(resource);
-        return resource;
-    }
-
+    @Override
     protected Resource afterCreate(Resource resource) throws Exception {
         resourceRepository.storeResource(resource, false);
         return resource;
     }
 
-    protected Resource beforeUpdate(Resource resource) throws Exception {
-        resourceRepository.storeResource(resource);
-        return resource;
-    }
-
-    protected Resource afterUpdate(Resource resource) throws Exception {
-        Resource.Annotations.revision(resource);
-        Resource.Annotations.modified(resource);
-        resourceRepository.storeResource(resource, false);
-        return resource;
-    }
-
-    protected Resource afterGet(String namespace, String name, Resource resource) throws Exception {
-        return resource != null ? resourceRepository.storeResource(resource) : resourceRepository.queryResource(this.getApiVersion(),this.getKind(), namespace,name);
-    }
-
+    @Override
     protected void beforeDelete(String namespace, String name) throws Exception{
         var resource = resourceRepository.queryResource(this.getApiVersion(),this.getKind(), namespace,name);
         Resource.Annotations.setTerminating(resource);
@@ -67,6 +34,7 @@ public class AsyncStoreAndForwardController extends DelegatingController {
         resourceRepository.storeResource(resource, false);
     }
 
+    @Override
     protected Resource afterDelete( Resource resource, String namespace, String name) throws Exception{
         return resourceRepository.queryResource(this.getApiVersion(),this.getKind(), namespace,name);
     }

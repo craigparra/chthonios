@@ -81,6 +81,7 @@ class DocumentContentControllerTest {
             if (document == null) throw new ResourceNotFoundException("none");
             return copy(document);
         });
+        when(repository.storeUpdate(any())).thenCallRealMethod();
         when(repository.storeResource(any())).thenAnswer(i -> store(i.getArgument(0)));
         when(repository.storeResource(any(), anyBoolean())).thenAnswer(i -> store(i.getArgument(0)));
 
