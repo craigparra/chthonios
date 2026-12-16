@@ -14,6 +14,7 @@ import org.chthonios.iac.model.core.*;
 import org.chthonios.iac.bus.ResourceFieldSelectorRoutes;
 import org.chthonios.iac.bus.ResourceOutputTransformerRoutes;
 import org.chthonios.iac.service.ResourceRegistry;
+import org.chthonios.iac.service.scope.IndexTrust;
 import com.zaxxer.hikari.HikariDataSource;
 import org.apache.commons.lang3.ArrayUtils;
 import org.apache.commons.lang3.ObjectUtils;
@@ -74,6 +75,9 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
     private int queryLimit;
 
     private final ResourceOutputTransformerRoutes resourceOutputTransformerRoutes;
+
+    @Autowired
+    private IndexTrust indexTrust = new IndexTrust();
 
     /** Guards resources_log timestamp generation so no two rows in this JVM share a millisecond. */
     private final AtomicLong lastLogTimestamp = new AtomicLong(0);
@@ -820,8 +824,9 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
         var rip = resourceRegistry.getResourceLocalCache().getResourceIndexPolicy(resource.getApiVersion(), resource.getKind());
         Map<String, Object> indexes = new HashMap<>();
         if (rip != null) {
+            var items = IndexTrust.protectedOperation() ? indexTrust.approvedItems(rip) : rip.getSpec().getItems();
             var annotations = new HashMap<String,Object>();
-            for (ResourceIndexPolicySpecItem item : rip.getSpec().getItems()) {
+            for (ResourceIndexPolicySpecItem item : items) {
                 try {
                     if (item.getExpression() != null) {
                         var result = resourceOutputTransformerRoutes.transform(

@@ -2,6 +2,13 @@ package org.chthonios.iac.service.scope;
 
 import java.util.*;
 import java.util.concurrent.Callable;
+import java.util.stream.Stream;
+import org.chthonios.iac.service.ResourceLocalCache;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.event.ContextRefreshedEvent;
+import org.springframework.context.event.EventListener;
+import org.springframework.jdbc.support.JdbcTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -38,6 +45,8 @@ final class ScopeCatalog {
     private final ScopeCoordinator coordinator;
     private final ScopeFences fences;
     private final ScopeLimits limits;
+    @Autowired
+    private IndexTrust trust = new IndexTrust();
 
     ScopeCatalog(@Qualifier(JDBC_TEMPLATE_IAC) JdbcTemplate jdbc, ScopeGraph graph, ScopeAuthority authority,
                  ScopeCoordinator coordinator, ScopeFences fences, ScopeLimits limits) {
@@ -47,6 +56,55 @@ final class ScopeCatalog {
         this.coordinator = coordinator;
         this.fences = fences;
         this.limits = limits;
+    }
+
+    /** On deployment only, visit producer-dependent roots in bounded pages under the configuration fence. */
+    @EventListener(ContextRefreshedEvent.class)
+    void checkProducers() {
+        var transaction = new TransactionTemplate(
+                new JdbcTransactionManager(jdbc.getDataSource()));
+        transaction.executeWithoutResult(status -> {
+            fences.acquire(Set.of());
+            String version = trust.fingerprint();
+            if (jdbc.update("update scope_runtime set producer_version=? where singleton=1 and producer_version<>?",
+                    version, version) == 0) return;
+            UUID cursor = null;
+            while (true) {
+                var page = cursor == null
+                        ? jdbc.queryForList("select distinct instance from scope_producer order by instance limit ?",
+                                UUID.class, limits.getPage())
+                        : jdbc.queryForList("select distinct instance from scope_producer where instance>? order by instance limit ?",
+                                UUID.class, cursor, limits.getPage());
+                if (page.isEmpty()) break;
+                page.forEach(this::invalidate);
+                cursor = page.getLast();
+            }
+        });
+    }
+
+    private void producerChanged(Change change) {
+        var names = new HashSet<String>();
+        for (var image : Stream.concat(change.before().stream(), change.after().stream()).toList()) {
+            var type = image.address().type();
+            if (!SCOPE.apiVersion().equals(type.apiVersion()) || !"ResourceIndexPolicy".equalsIgnoreCase(type.kind())) continue;
+            String name = image.address().name();
+            String version = image.body().path("spec").path("apiVersion").asString("");
+            if (version.isEmpty()) version = SCOPE.apiVersion();
+            names.add(name.toLowerCase(Locale.ROOT));
+            names.add(ResourceLocalCache.qualifiedResourceIndexPolicyName(version, name)
+                    .toLowerCase(Locale.ROOT));
+        }
+        if (names.isEmpty()) return;
+        fences.acquire(Set.of());
+        var roots = new HashSet<UUID>();
+        for (var name : names) {
+            roots.addAll(jdbc.queryForList("select instance from scope_producer where policy_name=? limit ?",
+                    UUID.class, name, limits.getWork() + 1L));
+            require(roots.size() <= limits.getWork(), "Scope producer fan-out limit");
+        }
+        for (UUID id : graph.affected(roots)) {
+            jdbc.update("update scope_instance set active_generation=null where instance=?", id);
+        }
     }
 
     static Address canonical(Address key) {
@@ -132,6 +190,7 @@ final class ScopeCatalog {
                 edit(() -> install(canonical(key), plan.definition(), plan.acrossNamespaces(), change.verb()));
             }
         } else {
+            producerChanged(change);
             authority.changed(key.type());
             change.before().map(Image::address).map(Address::type).filter(t -> !t.equals(key.type()))
                     .ifPresent(authority::changed);
@@ -202,6 +261,7 @@ final class ScopeCatalog {
                 """, id, JSON.writeValueAsString(definition), inputs.size(), approvedBy,
                 coverage.isEmpty() ? null : JSON.writeValueAsString(coverage));
         for (UUID source : sources) jdbc.update("insert into scope_dependency values (?,?)", source, id);
+        new CandidateIndex(jdbc, limits, this).install(id, definition);
         authority.refresh(graph.validate(id));
         return stamp(key);
     }
