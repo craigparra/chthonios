@@ -27,6 +27,8 @@ public final class HttpAddresses {
     private static final Pattern DESTINATION = Pattern.compile("[A-Za-z0-9_.-]+");
     private static final String JMS = "jms:queue:";
     private static final String DIRECT = "direct:";
+    // Allow 13 waves of 8 calls at 10 seconds per backend, plus transport and dispatch.
+    private static final long BATCH_WAIT_MS = 180_000;
     private static final String HTTP_OPTIONS = "httpMethod=POST&skipControlHeaders=true&bridgeEndpoint=true"
             + "&httpClientConfigurer=#bean:clusterPassphrases";
 
@@ -43,6 +45,7 @@ public final class HttpAddresses {
     private final String instance;
     private final String exchange;
     private final String httpOptions;
+    private final long httpResponseTimeout;
     private final Map<String, Endpoints> clients;
     private final Set<URI> targets;
 
@@ -59,6 +62,8 @@ public final class HttpAddresses {
         exchange = httpMode() ? environment.getProperty("chthonios.service.http.url", "http://localhost:8080")
                 .replaceFirst("/+$", "") + "/http/exchange/http" : null;
         httpOptions = httpMode() ? environment.getProperty("chthonios.cluster.http.options", HTTP_OPTIONS) : null;
+        httpResponseTimeout = httpMode()
+                ? environment.getProperty("camel.component.http.response-timeout", Long.class, BATCH_WAIT_MS) : 0;
 
         var configured = Binder.get(environment).bind("chthonios.adapter.http.clients",
                 Bindable.mapOf(String.class, Client.class)).orElse(Map.of());
@@ -137,6 +142,7 @@ public final class HttpAddresses {
 
         String prefix = profile.equals("standalone") || httpMode() ? DIRECT : JMS;
         String root = "PRIVILEGED.QUEUE.ADAPTER." + name.toUpperCase(Locale.ROOT);
+        boolean conventional = single == null && batch == null;
         if (single == null) single = prefix + root + ".REQ.V1";
         String first = queue(single, prefix);
         Map<String, String> options = options(single);
@@ -150,6 +156,8 @@ public final class HttpAddresses {
             throw new IllegalArgumentException("HTTP adapter destinations must differ");
         }
         Map<String, String> batchOptions = options(batch);
+        if (producer && conventional && prefix.equals(JMS))
+            batchOptions.put("requestTimeout", Long.toString(BATCH_WAIT_MS));
         String reply = producer && instance != null ? root + ".REP.V1" : null;
         configureReply(options, reply, prefix);
         configureReply(batchOptions, reply == null ? null : reply + suffix, prefix);
@@ -199,6 +207,9 @@ public final class HttpAddresses {
         var merged = options("?" + HTTP_OPTIONS);
         merge(merged, options("?" + httpOptions));
         merge(merged, options(uri));
+        // SDK-only applications can have camel-http without its Spring Boot component binding.
+        if (!merged.containsKey("httpClient.responseTimeout"))
+            merged.putIfAbsent("responseTimeout", Long.toString(httpResponseTimeout));
         return endpoint(url, merged);
     }
 

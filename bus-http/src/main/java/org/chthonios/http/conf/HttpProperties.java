@@ -17,7 +17,7 @@ record HttpProperties(String baseUrl, String basePath, String serviceName, Strin
                       List<PathOverride> overrides,
                       @DefaultValue("100") int maxBatchSize, @DefaultValue("8") int maxConcurrency,
                       @DefaultValue("1048576") int maxBodyBytes, @DefaultValue("8388608") int maxMessageBytes,
-                      @DefaultValue("1s") Duration capacityTimeout, @DefaultValue("2s") Duration connectTimeout,
+                      @DefaultValue("5s") Duration capacityTimeout, @DefaultValue("2s") Duration connectTimeout,
                       @DefaultValue("10s") Duration responseTimeout) {
 
     record PathOverride(String path, String basePath, Map<String, String> headers, boolean clearHeaders) {

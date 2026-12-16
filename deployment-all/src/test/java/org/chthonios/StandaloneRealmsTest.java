@@ -3,8 +3,11 @@ package org.chthonios;
 import org.apache.camel.CamelContext;
 import org.apache.camel.spi.CamelEvent;
 import org.apache.camel.support.EventNotifierSupport;
+import org.chthonios.core.sdk.HttpAdapters;
 import org.chthonios.core.sdk.Iam.Reply;
 import org.chthonios.core.sdk.Iam;
+import org.chthonios.http.bus.HttpAdapterRoutes;
+import org.chthonios.http.conf.AdapterCatalog;
 import org.chthonios.iac.service.operator.ResourcePublicationOperator;
 import org.chthonios.iac.service.publication.PublicationDirectory;
 import org.chthonios.knative.api.KnativeApi;
@@ -71,6 +74,17 @@ class StandaloneRealmsTest {
         properties.add("spring.ldap.embedded.port", () -> port);
         int http = TestSocketUtils.findAvailableTcpPort();
         properties.add("server.port", () -> http);
+    }
+
+    @Test
+    void emptyBundle(@Autowired ApplicationContext context, @Autowired CamelContext camel) {
+        assertEquals(1, context.getBeansOfType(HttpAdapters.class).size());
+        assertEquals(1, context.getBeansOfType(HttpAdapterRoutes.class).size());
+        assertTrue(context.getBean(AdapterCatalog.class).all().isEmpty());
+        var emptyAdapterRoutes = camel.getRoutes().stream()
+                .filter(route -> route.getEndpoint().getEndpointUri().contains("bus-http."))
+                .toList();
+        assertEquals(0, emptyAdapterRoutes.size());
     }
 
     @Test

@@ -2,6 +2,7 @@ package org.chthonios.http.bus;
 
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.classic.spi.ThrowableProxyUtil;
 import ch.qos.logback.core.read.ListAppender;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.apache.camel.Message;
@@ -314,7 +315,9 @@ class HttpAdapterRoutesTest {
         adapters.request("gitlab", post("/payload-canary"));
         String diagnostics = message.getHeaders() + message.getBody(String.class) + invalid.failure().message()
                 + camel.getRouteDefinitions() + registry.getMeters().stream().map(m -> m.getId()).toList()
-                + logs.list.stream().map(ILoggingEvent::getFormattedMessage).toList();
+                + logs.list.stream().map(event -> event.getFormattedMessage()
+                        + (event.getThrowableProxy() == null ? "" : ThrowableProxyUtil.asString(event.getThrowableProxy())))
+                        .toList();
         assertFalse(diagnostics.contains("canary"));
     }
 }
