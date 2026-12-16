@@ -135,6 +135,52 @@ class PublicationDirectoryTest {
         verifyNoInteractions(registry);
     }
 
+    private PublicationSnapshot indexed(ResourceRule rule, int expectedEntries) throws Exception {
+        when(registry.getCanonicalKind(anyString())).thenAnswer(call -> call.getArgument(0));
+        var snapshot = new PublicationSnapshot(List.of(destination, policy, binding("orders", "terms", rule)),
+                new PublicationRules(registry), settings, connections);
+        // Count stored references as well as keys. A repeated term may otherwise amplify a single list.
+        var index = (Map<?, ?>) ReflectionTestUtils.getField(snapshot, "index");
+        assertNotNull(index);
+        assertEquals(expectedEntries, index.values().stream().mapToInt(entries -> ((Collection<?>) entries).size()).sum());
+        return snapshot;
+    }
+
+    @Test
+    void repeatedAndWildcardAlternativesIndexOncePerDimension() throws Exception {
+        var repeated = new ResourceRule(Collections.nCopies(32, "create"), Collections.nCopies(32, "Statement"),
+                null, Collections.nCopies(32, "context.chthonios.org"));
+        var exact = indexed(repeated, 3);
+        assertEquals(Map.of(analytics, "remote"), exact.select(statement, "create"));
+        assertTrue(exact.select(statement, "update").isEmpty());
+        var many = Collections.nCopies(1024, "*");
+        var wildcard = indexed(new ResourceRule(many, many, null, many), 3);
+        assertEquals(Map.of(analytics, "remote"), wildcard.select(statement, "send"));
+        var alternatives = List.of("irrelevant", "*", "other", "*");
+        var any = indexed(new ResourceRule(alternatives, alternatives, alternatives, alternatives), 3);
+        assertEquals(Map.of(analytics, "remote"), any.select(statement, "update"));
+    }
+
+    @Test
+    void distinctAlternativesUseLinearSpaceAndRequireTheSameRule() throws Exception {
+        var terms = java.util.stream.IntStream.range(0, 32).mapToObj(i -> "term" + i).toList();
+        var snapshot = indexed(new ResourceRule(terms, terms, null, terms), 3 * terms.size());
+        var changed = new Resource("term31/v1", "term17", statement.getMetadata());
+        assertEquals(Map.of(analytics, "remote"), snapshot.select(changed, "term0"));
+        assertTrue(snapshot.select(changed, "other").isEmpty());
+        rows.addAll(List.of(destination, policy, binding("orders", "create", create),
+                binding("orders", "others", new ResourceRule(terms, terms, null, terms))));
+        var directory = directory();
+        directory.refresh();
+        assertTrue(directory.select(statement, "term0").isEmpty());
+        assertTrue(directory.select(changed, "create").isEmpty());
+
+        // Only exercise a billion combinations after the bounded check above has passed.
+        var many = java.util.stream.IntStream.range(0, 1024).mapToObj(i -> "term" + i).toList();
+        var large = indexed(new ResourceRule(many, many, null, many), 3 * many.size());
+        assertEquals(Map.of(analytics, "remote"), large.select(changed, "term1023"));
+    }
+
     @Test
     void expiryAndRevalidation() throws Exception {
         settings.setDefaultConnection("local");

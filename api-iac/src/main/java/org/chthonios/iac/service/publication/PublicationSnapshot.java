@@ -13,11 +13,17 @@ final class PublicationSnapshot {
     // Neither field is a legal identifier. Explicit resolution only consults stored destinations.
     private static final DestinationRef AUTOMATIC = new DestinationRef("", "");
 
-    private record Key(String namespace, String group, String kind, String verb) {}
+    private enum Dimension { GROUP, KIND, VERB }
+    private record Key(String namespace, Dimension dimension, String term) {}
+    private record Candidates(Set<Integer> exact, Set<Integer> wildcard) {
+        boolean contains(int id) { return exact.contains(id) || wildcard.contains(id); }
+        int size() { return exact.size() + wildcard.size(); }
+    }
     private record Grant(Set<String> names, Map<DestinationRef, String> targets) {}
 
     private final Map<DestinationRef, String> destinations;
-    private final Map<Key, List<Grant>> index;
+    private final Map<Key, Set<Integer>> index;
+    private final List<Grant> grants;
     private final Map<DestinationRef, String> automatic;
 
     PublicationSnapshot(List<Resource> resources, PublicationRules rules, PublicationSettings settings,
@@ -55,7 +61,8 @@ final class PublicationSnapshot {
                 && fallback != null && !fallback.isBlank() && connections.isConfigured(fallback)
                 ? Map.of(AUTOMATIC, fallback) : Map.of();
 
-        var grants = new HashMap<Key, List<Grant>>();
+        var ids = new HashMap<Key, Set<Integer>>();
+        var entries = new ArrayList<Grant>();
         for (var binding : bindings) {
             try {
                 var policy = policies.get(rules.policyName(binding));
@@ -67,31 +74,42 @@ final class PublicationSnapshot {
                     if (connection == null) throw new BadRequestException("Unresolved publication destination");
                     targets.put(ref, connection);
                 }
-                index(grants, binding, Map.copyOf(targets));
+                String namespace = Namespace.normalise(binding.getMetadata().getNamespace());
+                var resolvedTargets = Map.copyOf(targets);
+                for (var rule : binding.getSpec().getRules()) {
+                    int id = entries.size();
+                    entries.add(new Grant(terms(rule.getResourceNames()), resolvedTargets));
+                    index(ids, namespace, Dimension.GROUP, rule.getApiGroups(), id);
+                    index(ids, namespace, Dimension.KIND, rule.getResources(), id);
+                    index(ids, namespace, Dimension.VERB, rule.getVerbs(), id);
+                }
             } catch (BadRequestException invalid) {
                 // Validation diagnostics are fixed messages, never the submitted rules or transport details.
                 log.warn("Ignoring publication binding: {}", invalid.getMessage());
             }
         }
-        grants.replaceAll((key, entries) -> List.copyOf(entries));
-        index = Map.copyOf(grants);
+        ids.replaceAll((key, values) -> Set.copyOf(values));
+        index = Map.copyOf(ids);
+        grants = List.copyOf(entries);
     }
 
-    private static void index(Map<Key, List<Grant>> grants, ResourcePublicationPolicyBinding binding,
-                              Map<DestinationRef, String> targets) {
-        String namespace = Namespace.normalise(binding.getMetadata().getNamespace());
-        for (var rule : binding.getSpec().getRules()) {
-            var names = rule.getResourceNames();
-            var grant = new Grant(names == null ? Set.of() : Set.copyOf(names), targets);
-            for (String group : rule.getApiGroups()) {
-                for (String kind : rule.getResources()) {
-                    for (String verb : rule.getVerbs()) {
-                        var key = new Key(namespace, group, kind, verb);
-                        grants.computeIfAbsent(key, ignored -> new ArrayList<>()).add(grant);
-                    }
-                }
-            }
+    private static Set<String> terms(List<String> values) {
+        if (values == null || values.isEmpty() || values.contains("*")) return Set.of("*");
+        return Set.copyOf(values);
+    }
+
+    // Store each rule ID once per distinct term, never once per combination of terms.
+    private static void index(Map<Key, Set<Integer>> ids, String namespace, Dimension dimension,
+                              List<String> values, int id) {
+        for (String term : terms(values)) {
+            var key = new Key(namespace, dimension, term);
+            ids.computeIfAbsent(key, ignored -> new HashSet<>()).add(id);
         }
+    }
+
+    private Candidates candidates(String namespace, Dimension dimension, String value) {
+        return new Candidates(index.getOrDefault(new Key(namespace, dimension, value), Set.of()),
+                index.getOrDefault(new Key(namespace, dimension, "*"), Set.of()));
     }
 
     String resolve(DestinationRef ref) {
@@ -110,15 +128,18 @@ final class PublicationSnapshot {
         var metadata = resource.getMetadata();
         String namespace = Namespace.normalise(metadata.getNamespace());
         var result = new HashMap<DestinationRef, String>();
-        // The native event contains the canonical stored kind. Only the binding may use wildcards.
-        for (String group : List.of(api.substring(0, slash), "*")) {
-            for (String kind : List.of(resource.getKind(), "*")) {
-                for (String action : List.of(verb, "*")) {
-                    for (var grant : index.getOrDefault(new Key(namespace, group, kind, action), List.of())) {
-                        if (grant.names.isEmpty() || grant.names.contains("*") || grant.names.contains(metadata.getName())) {
-                            result.putAll(grant.targets);
-                        }
-                    }
+        // Probe from the smallest dimension, intersecting IDs so every term belongs to one rule.
+        var groups = candidates(namespace, Dimension.GROUP, api.substring(0, slash));
+        var kinds = candidates(namespace, Dimension.KIND, resource.getKind());
+        var verbs = candidates(namespace, Dimension.VERB, verb);
+        var smallest = groups.size() < kinds.size() ? groups : kinds;
+        if (verbs.size() < smallest.size()) smallest = verbs;
+        for (var ids : List.of(smallest.exact, smallest.wildcard)) {
+            for (int id : ids) {
+                if (!groups.contains(id) || !kinds.contains(id) || !verbs.contains(id)) continue;
+                var grant = grants.get(id);
+                if (grant.names.contains("*") || grant.names.contains(metadata.getName())) {
+                    result.putAll(grant.targets);
                 }
             }
         }
