@@ -34,7 +34,12 @@ import static org.chthonios.core.bus.Headers.*;
 @Component
 public class ResourceAuthenticator {
 
-    private final ResourceRegistry resourceRegistry;
+    @FunctionalInterface
+    private interface KindResolver {
+        String canonical(String kind) throws Exception;
+    }
+
+    private final KindResolver kinds;
     private final ResourceLocalCache resourceLocalCache;
     private final EncryptionService encryptionService;
     private final ObjectMapper objectMapper;
@@ -49,13 +54,25 @@ public class ResourceAuthenticator {
      * @param objectMapper        Jackson mapper for deserialising authentication details
      * @param groups              lookup for memberships needed by matching RoleBindings
      */
+    @org.springframework.beans.factory.annotation.Autowired
     public ResourceAuthenticator(ResourceRegistry resourceRegistry, ResourceLocalCache resourceLocalCache,
                                  EncryptionService encryptionService, ObjectMapper objectMapper, GroupLookup groups) {
-        this.resourceRegistry = resourceRegistry;
+        this(resourceRegistry::getCanonicalKind, resourceLocalCache, encryptionService, objectMapper, groups);
+    }
+
+    private ResourceAuthenticator(KindResolver kinds, ResourceLocalCache resourceLocalCache,
+                                  EncryptionService encryptionService, ObjectMapper objectMapper, GroupLookup groups) {
+        this.kinds = kinds;
         this.resourceLocalCache = resourceLocalCache;
         this.encryptionService = encryptionService;
         this.objectMapper = objectMapper;
         this.groups = groups;
+    }
+
+    /** Read aliases, roles, bindings and parents anew inside the current transaction. */
+    public ResourceAuthenticator authorityView(int limit) {
+        var view = resourceLocalCache.authorityView(limit);
+        return new ResourceAuthenticator(view::getCanonicalKind, view, encryptionService, objectMapper, groups);
     }
 
     /**
@@ -80,7 +97,7 @@ public class ResourceAuthenticator {
         headers.put(IAM_CRYPTOGRAPH, null);
         var caller = requireScope(verb);
 
-        kind = resourceRegistry.getCanonicalKind(kind);
+        kind = kinds.canonical(kind);
         var bindings = resourceLocalCache.getRoleBindingsForKind(apiVersion, kind);
         var parents = resourceLocalCache.getNamespaceParents(namespace);
         if (bindings.stream().noneMatch(rb -> covers(rb.getMetadata().getNamespace(), namespace, parents))) {
@@ -174,7 +191,7 @@ public class ResourceAuthenticator {
                 continue;
             }
             for (String resource : rule.getResources()) {
-                if ("*".equals(resource) || kind.equalsIgnoreCase(resourceRegistry.getCanonicalKind(resource))) {
+                if ("*".equals(resource) || kind.equalsIgnoreCase(kinds.canonical(resource))) {
                     return true;
                 }
             }

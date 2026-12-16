@@ -1,0 +1,301 @@
+package org.chthonios.iac.service.scope;
+
+import java.util.*;
+import java.util.concurrent.Callable;
+import com.fasterxml.jackson.annotation.JsonSubTypes;
+import com.fasterxml.jackson.annotation.JsonTypeInfo;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Component;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.POJONode;
+import static org.chthonios.core.conf.Components.JDBC_TEMPLATE_IAC;
+import static org.chthonios.iac.service.scope.ScopeDefinition.*;
+import static org.chthonios.iac.service.scope.ScopeTypes.require;
+
+@Component
+final class ScopeCatalog {
+    static final TypeKey SCOPE = new TypeKey("iac.chthonios.org/v1", "ResourceScope");
+    private static final TypeKey BINDING = new TypeKey(SCOPE.apiVersion(), "ResourceScopeBinding");
+
+    // Closed private persistence format for compiled definitions, independent of the native DTOs.
+    @JsonTypeInfo(use = JsonTypeInfo.Id.NAME)
+    @JsonSubTypes({@JsonSubTypes.Type(Select.class), @JsonSubTypes.Type(Union.class),
+            @JsonSubTypes.Type(Intersection.class), @JsonSubTypes.Type(Exclusion.class),
+            @JsonSubTypes.Type(Reference.class)})
+    private interface Operations {}
+    @JsonTypeInfo(use = JsonTypeInfo.Id.NAME)
+    @JsonSubTypes({@JsonSubTypes.Type(QualifiedName.class), @JsonSubTypes.Type(IndexedValue.class)})
+    private interface Ends {}
+    private static final JsonMapper JSON = JsonMapper.builder()
+            .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+            .addMixIn(Operation.class, Operations.class).addMixIn(ReferenceEnd.class, Ends.class).build();
+
+    private final JdbcTemplate jdbc;
+    private final ScopeGraph graph;
+    private final ScopeAuthority authority;
+    private final ScopeCoordinator coordinator;
+    private final ScopeFences fences;
+    private final ScopeLimits limits;
+
+    ScopeCatalog(@Qualifier(JDBC_TEMPLATE_IAC) JdbcTemplate jdbc, ScopeGraph graph, ScopeAuthority authority,
+                 ScopeCoordinator coordinator, ScopeFences fences, ScopeLimits limits) {
+        this.jdbc = jdbc;
+        this.graph = graph;
+        this.authority = authority;
+        this.coordinator = coordinator;
+        this.fences = fences;
+        this.limits = limits;
+    }
+
+    static Address canonical(Address key) {
+        require(SCOPE.apiVersion().equals(key.type().apiVersion()) && SCOPE.kind().equalsIgnoreCase(key.type().kind()),
+                "Expected qualified ResourceScope");
+        return new Address(SCOPE, key.namespace().toLowerCase(Locale.ROOT), key.name().toLowerCase(Locale.ROOT));
+    }
+
+    private <T> T edit(Callable<T> work) throws Exception {
+        var operation = coordinator.current();
+        try {
+            fences.acquire(Set.of());
+            return work.call();
+        } catch (Exception | Error failure) {
+            operation.rollback();
+            throw failure;
+        }
+    }
+
+    private Optional<Stamp> find(Address key) {
+        return jdbc.query("""
+                select instance,definition,active_generation,revision from scope_instance
+                where api_version=? and kind=? and namespace=? and name=?
+                """, (rs, i) -> new Stamp(key, rs.getObject(1, UUID.class), rs.getObject(2, UUID.class),
+                rs.getObject(3, UUID.class), rs.getObject(4, UUID.class)),
+                key.type().apiVersion(), key.type().kind(), key.namespace(), key.name()).stream().findFirst();
+    }
+
+    /** Internal identity only. Null generation means no active collection. */
+    Stamp stamp(Address key) {
+        return find(canonical(key)).orElseThrow(() -> new IllegalArgumentException("Unavailable scope input"));
+    }
+
+    Stamp stamp(UUID instance) { return stamp(authority.address(instance)); }
+
+    ScopeDefinition definition(UUID instance) {
+        String compiled = jdbc.queryForObject("select compiled from scope_definition where instance=?", String.class, instance);
+        return JSON.readValue(compiled, ScopeDefinition.class);
+    }
+
+    boolean eligible(UUID instance) {
+        return jdbc.queryForObject("select eligible from scope_definition where instance=?", Boolean.class, instance);
+    }
+
+    // Synthetic configuration images carry trusted compiled objects in memory.
+    // Never interpret arbitrary JSON fields as a compiled plan.
+    private record Compiled(ScopeDefinition definition, boolean acrossNamespaces) {}
+
+    static Image compiled(Address key, ScopeDefinition definition, boolean acrossNamespaces) {
+        return new Image(key.name(), canonical(key), new POJONode(new Compiled(definition, acrossNamespaces)), Map.of());
+    }
+
+    static Image binding(Address key, ScopeGrant grant) {
+        require(key.type().equals(BINDING), "Expected qualified ResourceScopeBinding");
+        var address = new Address(BINDING, key.namespace().toLowerCase(Locale.ROOT), key.name().toLowerCase(Locale.ROOT));
+        require(address.namespace().equals(canonical(grant.source()).namespace()), "Expected source ownership");
+        return new Image(key.name(), address, new POJONode(grant), Map.of());
+    }
+
+    void apply(Change change) throws Exception {
+        coordinator.current();
+        var image = change.after().or(change::before).orElseThrow();
+        var key = image.address();
+        require(change.before().stream().noneMatch(old -> isDeclaration(old.address()) && !old.address().equals(key)),
+                "Scope moves unsupported");
+        if (isDeclaration(key)) {
+            require(change.before().stream().allMatch(old -> old.address().equals(key)), "Scope moves unsupported");
+            if (key.type().equals(BINDING)) {
+                edit(() -> { applyBinding(change, image); return null; });
+            } else if (change.after().isEmpty()) {
+                delete(key);
+            } else {
+                var plan = (Compiled) ((POJONode) image.body()).getPojo();
+                edit(() -> install(canonical(key), plan.definition(), plan.acrossNamespaces(), change.verb()));
+            }
+        } else {
+            authority.changed(key.type());
+            change.before().map(Image::address).map(Address::type).filter(t -> !t.equals(key.type()))
+                    .ifPresent(authority::changed);
+        }
+    }
+
+    private boolean isDeclaration(Address address) {
+        return address.type().equals(SCOPE) || address.type().equals(BINDING);
+    }
+
+    private void applyBinding(Change change, Image image) throws Exception {
+        var key = image.address();
+        authority.administer(key, change.verb());
+        UUID removedSource = null;
+        if (change.before().isPresent()) {
+            if (change.after().isPresent() && change.before().get().body().equals(image.body())) return;
+            // Deleting an endpoint already removed the private grant.
+            for (UUID id : jdbc.queryForList("""
+                    select grant_id from scope_grant where binding_namespace=? and binding_name=?
+                    """, UUID.class, key.namespace(), key.name())) removedSource = remove(id);
+        }
+        // Evaluate the final grant set. An in-place edit need not break a still-valid path.
+        if (change.after().isPresent()) {
+            add(key, (ScopeGrant) ((POJONode) image.body()).getPojo());
+        }
+        if (removedSource != null) authority.refresh(graph.affected(Set.of(removedSource)));
+    }
+
+    /** The caller supplies the result of ScopeCompiler.compile with the trusted schema. */
+    Stamp define(Address key, ScopeDefinition definition) throws Exception {
+        return define(key, definition, false);
+    }
+
+    Stamp define(Address key, ScopeDefinition definition, boolean acrossNamespaces) throws Exception {
+        return edit(() -> install(canonical(key), definition, acrossNamespaces, null));
+    }
+
+    private Stamp install(Address key, ScopeDefinition definition, boolean acrossNamespaces, String verb) throws Exception {
+        var existing = find(key);
+        authority.administer(key, verb != null ? verb : existing.isEmpty() ? "create" : "update");
+        var coverage = coverage(key, definition.operation());
+        require(coverage.isEmpty() || key.namespace().isEmpty() && acrossNamespaces,
+                "Direct selection outside scope ownership");
+        if (existing.isPresent() && definition(existing.get().instance()).equals(definition)) return existing.get();
+        String approvedBy = coverage.isEmpty() ? null : authority.approval(key);
+        var inputs = inputs(definition.operation());
+        require(inputs.size() <= limits.getInput(), "Scope input limit");
+        var sources = inputs.stream().map(this::stamp).map(Stamp::instance).toList();
+        require(new HashSet<>(sources).size() == sources.size(), "Duplicate scope input");
+
+        var id = existing.map(Stamp::instance).orElseGet(UUID::randomUUID);
+        var revision = UUID.randomUUID();
+        if (existing.isEmpty()) {
+            jdbc.update("""
+                    insert into scope_instance(instance,api_version,kind,namespace,name,definition,revision)
+                    values(?,?,?,?,?,?,?)
+                    """, id, SCOPE.apiVersion(), SCOPE.kind(), key.namespace(), key.name(), revision, UUID.randomUUID());
+        } else {
+            // Hold every old downstream generation unavailable until independently rebuilt.
+            invalidate(id);
+            jdbc.update("update scope_instance set definition=? where instance=?", revision, id);
+            jdbc.update("delete from scope_dependency where downstream=?", id);
+            jdbc.update("delete from scope_definition where instance=?", id);
+        }
+        jdbc.update("""
+                insert into scope_definition(instance,compiled,input_count,approved_by,approved_coverage)
+                values (?,?,?,?,?)
+                """, id, JSON.writeValueAsString(definition), inputs.size(), approvedBy,
+                coverage.isEmpty() ? null : JSON.writeValueAsString(coverage));
+        for (UUID source : sources) jdbc.update("insert into scope_dependency values (?,?)", source, id);
+        authority.refresh(graph.validate(id));
+        return stamp(key);
+    }
+
+    private List<Address> inputs(Operation operation) {
+        return switch (operation) {
+            case Select ignored -> List.of();
+            case Reference ref -> List.of(ref.targetScope());
+            case Intersection intersection -> intersection.inputs();
+            case Union union -> union.inputs();
+            case Exclusion exclusion -> {
+                var all = new ArrayList<>(exclusion.exclusions());
+                all.add(exclusion.base());
+                yield all;
+            }
+        };
+    }
+
+    private Set<String> coverage(Address key, Operation operation) {
+        var rules = switch (operation) {
+            case Select select -> select.rules();
+            case Reference ref -> List.of(ref.source());
+            default -> List.<Rule>of();
+        };
+        require(rules.size() <= limits.getInput(), "Scope rule limit");
+        var result = new TreeSet<String>();
+        long work = 0;
+        for (var rule : rules) {
+            require(rule.namespaces().size() <= limits.getInput() && rule.predicates().size() <= limits.getInput(),
+                    "Scope rule complexity limit");
+            for (var predicate : rule.predicates()) work += 1L + predicate.operands().size();
+            require(work <= limits.getWork(), "Scope predicate work limit");
+            for (String ns : rule.namespaces()) {
+                if (!key.namespace().equalsIgnoreCase(ns)) result.add(ns);
+            }
+        }
+        return result;
+    }
+
+    private void invalidate(UUID id) {
+        for (UUID affected : graph.affected(Set.of(id))) {
+            jdbc.update("update scope_instance set active_generation=null where instance=?", affected);
+        }
+    }
+
+    void delete(Address key) throws Exception {
+        edit(() -> {
+            authority.administer(canonical(key), "delete");
+            var id = stamp(key).instance();
+            var order = graph.affected(Set.of(id));
+            for (UUID affected : order) jdbc.update("update scope_instance set active_generation=null where instance=?", affected);
+            jdbc.update("delete from scope_instance where instance=?", id);
+            // Cascaded edges stay absent even after recreation. Expected input counts survive.
+            authority.refresh(order.subList(1, order.size()));
+            return null;
+        });
+    }
+
+    UUID grant(ScopeGrant intent) throws Exception {
+        return edit(() -> {
+            var key = new Address(BINDING, canonical(intent.source()).namespace(), UUID.randomUUID().toString());
+            authority.administer(key, "create");
+            return add(key, intent);
+        });
+    }
+
+    private UUID add(Address binding, ScopeGrant intent) throws Exception {
+        var id = UUID.randomUUID();
+        var key = canonical(intent.source());
+        require(binding.namespace().equals(key.namespace()), "Expected source ownership");
+        authority.administer(key, "grant");
+        var source = stamp(key);
+        UUID recipient = intent.recipient() == null ? null : stamp(intent.recipient()).instance();
+        String namespace = intent.namespace().toLowerCase(Locale.ROOT);
+        jdbc.update("""
+                insert into scope_grant(grant_id,upstream,downstream,revision,recipient_namespace,follows,onward,
+                                        binding_namespace,binding_name) values(?,?,?,?,?,?,?,?,?)
+                """, id, source.instance(), recipient, source.definition(), namespace, intent.follows(), intent.onward(),
+                binding.namespace(), binding.name());
+        require(jdbc.queryForList("select grant_id from scope_grant where upstream=? limit ?",
+                UUID.class, source.instance(), limits.getBucket() + 1L).size() <= limits.getBucket(), "Source grant limit");
+        if (recipient != null) {
+            require(jdbc.queryForList("select grant_id from scope_grant where downstream=? limit ?",
+                    UUID.class, recipient, limits.getBucket() + 1L).size() <= limits.getBucket(), "Recipient grant limit");
+        }
+        authority.refresh(graph.affected(Set.of(source.instance())));
+        return id;
+    }
+
+    void revoke(UUID id) throws Exception {
+        edit(() -> {
+            var binding = jdbc.queryForObject("select binding_namespace,binding_name from scope_grant where grant_id=?",
+                    (rs, row) -> new Address(BINDING, rs.getString(1), rs.getString(2)), id);
+            authority.administer(binding, "delete");
+            authority.refresh(graph.affected(Set.of(remove(id))));
+            return null;
+        });
+    }
+
+    private UUID remove(UUID id) throws Exception {
+        var source = jdbc.queryForObject("select upstream from scope_grant where grant_id=?", UUID.class, id);
+        authority.administer(authority.address(source), "grant");
+        jdbc.update("delete from scope_grant where grant_id=?", id);
+        return source;
+    }
+}

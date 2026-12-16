@@ -32,6 +32,7 @@ public class ResourceLocalCache {
 
     private final ResourceRepository resourceRepository;
     private final PublicationDirectory publications;
+    private final int authorityLimit;
 
     /** The definitions, with the API versions (or errors) that {@link ResourceRegistry} has resolved from them. */
     private record CustomResourceDefinitions(List<CustomResourceDefinition> items, Map<String, Object> apiVersions) {}
@@ -68,8 +69,19 @@ public class ResourceLocalCache {
 
     @Autowired
     public ResourceLocalCache(ResourceRepository resourceRepository, PublicationDirectory publications) {
+        this(resourceRepository, publications, 0);
+    }
+
+    private ResourceLocalCache(ResourceRepository resourceRepository, PublicationDirectory publications, int authorityLimit) {
         this.resourceRepository = resourceRepository;
         this.publications = publications;
+        this.authorityLimit = authorityLimit;
+    }
+
+    /** Isolated read view for one fenced authorisation check. No publication or shared snapshots. */
+    ResourceLocalCache authorityView(int limit) {
+        if (limit < 1) throw new IllegalArgumentException("Expected positive authority budget");
+        return new ResourceLocalCache(resourceRepository, null, limit);
     }
 
     /**
@@ -141,7 +153,19 @@ public class ResourceLocalCache {
     }
 
     private <T extends Resource> List<T> query(Class<T> type) throws Exception {
-        return List.copyOf(resourceRepository.queryKindredResources(type));
+        if (authorityLimit == 0) return List.copyOf(resourceRepository.queryKindredResources(type));
+        String version = type == Role.class || type == RoleBinding.class ? "rbac.chthonios.org/v1" : "iac.chthonios.org/v1";
+        var result = new ArrayList<T>();
+        while (result.size() < authorityLimit) {
+            var page = resourceRepository.queryKindredResources(version, type.getSimpleName(), ResourceSelectors.emptySet(),
+                    result.size(), authorityLimit - result.size());
+            var items = page.getSpec().getItems();
+            if (page.getMetadata().getCount() > authorityLimit || items.size() > authorityLimit - result.size()) break;
+            for (var item : items) result.add(type.cast(item));
+            if (!page.getMetadata().isContinue()) return List.copyOf(result);
+            if (items.isEmpty()) break;
+        }
+        throw new IllegalStateException("Authority snapshot exceeds configured budget");
     }
 
     private <T extends Resource> Map<String, T> byName(Class<T> type) throws Exception {
