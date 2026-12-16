@@ -208,10 +208,8 @@ public class ResourceRegistry implements ApplicationContextAware {
                  "template"-> "iac.chthonios.org/v1";
             case "authorizationpolicy" -> "security.istio.io/v1beta1";
             case "serviceentry" -> "networking.istio.io/v1alpha3";
-            case "group",
-                 "role",
-                 "rolebinding",
-                 "user" -> "rbac.chthonios.org/v1";
+            case "role",
+                 "rolebinding" -> "rbac.chthonios.org/v1";
             default -> null;
         };
     }

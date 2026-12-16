@@ -18,7 +18,7 @@ import static org.chthonios.core.conf.Components.*;
  * Spring Boot entry point for the Chthonios IAC (Integration as Code) service.
  *
  * <p>Bootstraps the application with component scanning across all required
- * Chthonios core, Knative, LDAP, encryption, and IAC packages.</p>
+ * Chthonios core, Knative, encryption, and IAC packages.</p>
  *
  * @since 1.0.0
  */
@@ -36,8 +36,7 @@ import static org.chthonios.core.conf.Components.*;
         PACKAGE_ENCRYPTION_SERVICE,
         PACKAGE_IAC,
         "org.chthonios.knative",
-        PACKAGE_KUBERNETES_SDK,
-        PACKAGE_LDAP_SDK
+        PACKAGE_KUBERNETES_SDK
 })
 public class Application  {
 

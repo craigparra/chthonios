@@ -8,10 +8,8 @@ import org.springframework.core.env.Environment;
 import tools.jackson.databind.ObjectMapper;
 import com.networknt.schema.JsonSchemaFactory;
 import com.networknt.schema.SpecVersion;
-import org.chthonios.ldap.sdk.Ldap;
 import org.chthonios.core.lang.BadRequestException;
 import org.chthonios.encryption.service.EncryptionService;
-import org.chthonios.iac.conf.LdapProperties;
 import org.chthonios.iac.bus.ExpressionRoutes;
 import org.chthonios.iac.bus.PredicateRoutes;
 import org.chthonios.iac.bus.ResourceIndexRoutes;
@@ -61,8 +59,6 @@ public class ResourceControllerFactory implements ApplicationContextAware {
     private final PredicateRoutes predicateRoutes;
     private final RouteOperator routeOperator;
     private ApplicationContext applicationContext;
-    private final Ldap ldap;
-    private final LdapProperties ldapProperties;
     private final TemplateService templateService;
     private final ResourceSchemaValidator schemaValidator;
 
@@ -83,8 +79,6 @@ public class ResourceControllerFactory implements ApplicationContextAware {
             ExpressionRoutes expressionRoutes,
             PredicateRoutes predicateRoutes,
             RouteOperator routeOperator,
-            Ldap ldap,
-            LdapProperties ldapProperties,
             TemplateService templateService,
             ResourceSchemaValidator schemaValidator,
             Environment environment
@@ -103,8 +97,6 @@ public class ResourceControllerFactory implements ApplicationContextAware {
         this.expressionRoutes = expressionRoutes;
         this.predicateRoutes = predicateRoutes;
         this.routeOperator = routeOperator;
-        this.ldap = ldap;
-        this.ldapProperties = ldapProperties;
         this.templateService = templateService;
         this.schemaValidator = schemaValidator;
         this.environment = environment;
@@ -412,23 +404,6 @@ public class ResourceControllerFactory implements ApplicationContextAware {
                         resourceLocalCache,
                         objectMapper,
                         schemaValidator),
-                resourceAuthenticator);
-    }
-
-
-    @Bean("rbac.chthonios.org/v1/user/controller")
-    public ResourceController userPolicyController() {
-        return new RoleBasedAuthenticationController(
-                new LDAPController("rbac.chthonios.org/v1", "user",
-                        ldap, ldapProperties),
-                resourceAuthenticator);
-    }
-
-    @Bean("rbac.chthonios.org/v1/group/controller")
-    public ResourceController groupController() {
-        return new RoleBasedAuthenticationController(
-                new LDAPController("rbac.chthonios.org/v1", "group",
-                        ldap, ldapProperties),
                 resourceAuthenticator);
     }
 

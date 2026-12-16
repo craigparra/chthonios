@@ -2,9 +2,13 @@ package org.chthonios.iac.core;
 
 import org.chthonios.core.lang.BadRequestException;
 import org.chthonios.iac.AbstractIacServiceTest;
+import org.chthonios.iac.model.core.Resource;
+import org.chthonios.iac.model.core.ResourceSelectors;
 import org.chthonios.iac.model.rbac.Role;
 import org.chthonios.iac.model.rbac.RoleBinding;
 import org.chthonios.iac.service.ResourceRegistry;
+import org.chthonios.iac.service.ResourceRepository;
+import org.chthonios.iac.service.repository.DatabaseResourceRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -12,6 +16,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.ApplicationContext;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -28,6 +33,7 @@ import java.util.Set;
 import static org.chthonios.core.bus.Headers.IAM_PASSPHRASE;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.boot.test.context.SpringBootTest.WebEnvironment.MOCK;
@@ -69,6 +75,23 @@ public class KindInSeveralApiGroupsTests extends AbstractIacServiceTest {
     }
 
     @Test
+    void databaseIsTheOnlyResourceRepository(@Autowired ApplicationContext context) {
+        assertEquals(Set.of("resourceRepository"), context.getBeansOfType(ResourceRepository.class).keySet());
+        assertSame(context.getBean(DatabaseResourceRepository.class), registry.getResourceRepository());
+    }
+
+    @Test
+    void rbacExposesRolesAndBindingsOnly() throws Exception {
+        var group = registry.getResourceRepository().findApiGroup("rbac.chthonios.org");
+        var kinds = group.getSpec().getVersions().getFirst().getResources().stream().map(r -> r.getKind()).toList();
+        assertEquals(Set.of("Role", "RoleBinding"), Set.copyOf(kinds));
+        for (String kind : List.of("User", "Group")) {
+            assertThrows(BadRequestException.class, () -> registry.getController("rbac.chthonios.org/v1", kind));
+            assertThrows(BadRequestException.class, () -> registry.getResourceType("rbac.chthonios.org/v1", kind));
+        }
+    }
+
+    @Test
     void customRolesAndBindingsStayOutOfTypedRbacReads() throws Exception {
         var api = "app.twins.test/v1";
         for (var type : List.of(Role.class, RoleBinding.class)) {
@@ -84,8 +107,8 @@ public class KindInSeveralApiGroupsTests extends AbstractIacServiceTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"User", "Group"})
-    void directoryKindsAreReservedOnlyInTheirOwnApiVersion(String kind) throws Exception {
+    @ValueSource(strings = {"Role", "RoleBinding"})
+    void builtInKindsAreReservedInTheirOwnApiVersion(String kind) throws Exception {
         mvc.perform(MockMvcRequestBuilders.post("/resources")
                         .content(crd("rbac.chthonios.org/v1").replace("Twin", kind))
                         .contentType("application/yaml").header(IAM_PASSPHRASE, "changeit"))
@@ -94,13 +117,13 @@ public class KindInSeveralApiGroupsTests extends AbstractIacServiceTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"User", "Group"})
-    void onlyRbacSubjectsMayBindDirectoryRoles(String kind) throws Exception {
+    void onlyRbacSubjectsMayBindCustomResourceRoles(String kind) throws Exception {
         apply("""
                 apiVersion: rbac.chthonios.org/v1
                 kind: Role
                 metadata: {namespace: subject-test, name: reader-%1$s}
                 spec:
-                  rules: [{apiGroups: [rbac.chthonios.org], resources: [%1$s], verbs: [get]}]
+                  rules: [{apiGroups: [alpha.twins.test], resources: [Twin], verbs: [get]}]
                 """.formatted(kind));
         var binding = """
                 apiVersion: rbac.chthonios.org/v1
@@ -118,21 +141,34 @@ public class KindInSeveralApiGroupsTests extends AbstractIacServiceTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"User", "Group"})
-    void directoryAndCustomKindsRemainDistinct(String kind) throws Exception {
-        assertEquals("rbac.chthonios.org/v1", registry.getApiVersion(kind));
-        apply(crd(ALPHA).replace("Twin", kind));
-        assertThrows(BadRequestException.class, () -> registry.getApiVersion(kind));
-        apply(crd(BETA).replace("Twin", kind));
-        assertEquals(Set.of("rbac.chthonios.org/v1", ALPHA, BETA), Set.copyOf(registry.getApiVersions(kind)));
-        assertThrows(BadRequestException.class, () -> registry.getApiVersion(kind + "s"));
+    void subjectNamesBehaveLikeOrdinaryCustomKinds(String kind) throws Exception {
+        var plural = kind.toLowerCase() + "s";
+        assertEquals(plural, registry.getCanonicalKind(plural));
+        apply(crd(ALPHA).replace("Twin", kind).replace("verbs:", "aliases: [" + plural + "]\n  verbs:"));
+        assertEquals(ALPHA, registry.getApiVersion(kind));
+        assertEquals(ALPHA, registry.getApiVersion(plural));
         var namespace = "identity-twins";
-        apply((twin(ALPHA, namespace) + twin(BETA, namespace)).replace("Twin", kind));
+        apply(twin(ALPHA, namespace).replace("Twin", kind));
+        var single = mvc.perform(MockMvcRequestBuilders.get("/kinds/{kind}", plural)
+                        .header(IAM_PASSPHRASE, "changeit"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertTrue(single.contains(ALPHA), single);
+
+        apply(crd(BETA).replace("Twin", kind));
+        assertEquals(Set.of(ALPHA, BETA), Set.copyOf(registry.getApiVersions(kind)));
+        assertThrows(BadRequestException.class, () -> registry.getApiVersion(plural));
+        var repository = registry.getResourceRepository();
+        assertThrows(BadRequestException.class, () -> repository.queryKindredResources(kind, 0, 10));
+        assertThrows(BadRequestException.class, () -> repository.queryKindredResources(kind, ResourceSelectors.emptySet()));
+        assertThrows(BadRequestException.class, () -> repository.queryResource("", kind, "identity-twins", "twin-1"));
+        assertThrows(BadRequestException.class, () -> repository.storeResource(new Resource(null, kind, null)));
+        apply(twin(BETA, namespace).replace("Twin", kind));
         for (var api : Set.of(ALPHA, BETA)) {
             var body = mvc.perform(MockMvcRequestBuilders.get("/namespaces/{ns}/{kind}/twin-1", namespace, kind)
                             .queryParam("apiVersion", api).header(IAM_PASSPHRASE, "changeit"))
                     .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
             assertTrue(body.contains(api), body);
-            var names = registry.getResourceRepository().queryResourceNames(api, kind, List.of(namespace));
+            var names = repository.queryResourceNames(api, kind, List.of(namespace));
             assertEquals(1, names.size());
             assertEquals("twin-1", names.getFirst().getName());
         }
@@ -143,8 +179,8 @@ public class KindInSeveralApiGroupsTests extends AbstractIacServiceTest {
         mvc.perform(MockMvcRequestBuilders.delete(path + "moved")
                         .queryParam("apiVersion", ALPHA).header(IAM_PASSPHRASE, "changeit"))
                 .andExpect(status().isOk());
-        assertTrue(registry.getResourceRepository().queryResourceNames(ALPHA, kind, List.of(namespace)).isEmpty());
-        var remaining = mvc.perform(MockMvcRequestBuilders.get("/kinds/{kind}/twin-1", kind + "s")
+        assertTrue(repository.queryResourceNames(ALPHA, kind, List.of(namespace)).isEmpty());
+        var remaining = mvc.perform(MockMvcRequestBuilders.get("/kinds/{kind}/twin-1", plural)
                         .queryParam("apiVersion", BETA).header(IAM_PASSPHRASE, "changeit"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertTrue(remaining.contains(BETA), remaining);

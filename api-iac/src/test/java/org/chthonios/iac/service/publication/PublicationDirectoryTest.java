@@ -147,8 +147,8 @@ class PublicationDirectoryTest {
     }
 
     @Test
-    void identityKindPublicationOnlyMatchesItsConfiguredApiGroup() throws Exception {
-        var groups = List.of("alpha.test", "beta.test", "rbac.chthonios.org");
+    void customKindPublicationOnlyMatchesItsConfiguredApiGroup() throws Exception {
+        var groups = List.of("alpha.test", "beta.test");
         for (String kind : List.of("User", "Group")) {
             for (String selected : groups) {
                 var rule = new ResourceRule(List.of("create"), List.of(kind), null, List.of(selected));

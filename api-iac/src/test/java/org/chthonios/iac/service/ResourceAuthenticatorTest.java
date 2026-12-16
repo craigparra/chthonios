@@ -142,16 +142,16 @@ class ResourceAuthenticatorTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"User", "Group"})
-    void directoryRulesMatchLowercaseControllersOnlyInTheirOwnGroup(String kind) throws Exception {
+    void customKindRulesMatchLowercaseRequestsOnlyInTheirOwnApiGroup(String kind) throws Exception {
         var rule = role.getSpec().getRules().getFirst();
-        rule.setApiGroups(List.of("rbac.chthonios.org"));
+        rule.setApiGroups(List.of("alpha.test"));
         rule.setResources(List.of(kind));
         signIn("default", "alice", "iac:read");
         assertThrows(UnauthorisedAccessException.class, () ->
-                authenticator.authenticateResource("rbac.chthonios.org/v1", kind.toLowerCase(), "topic", "x", "get"));
+                authenticator.authenticateResource("alpha.test/v1", kind.toLowerCase(), "topic", "x", "get"));
         authenticator.authenticateResource("custom.test/v1", kind, "topic", "x", "get");
         signIn("default", "bob", "iac:read");
-        authenticator.authenticateResource("rbac.chthonios.org/v1", kind.toLowerCase(), "topic", "x", "get");
+        authenticator.authenticateResource("alpha.test/v1", kind.toLowerCase(), "topic", "x", "get");
     }
 
     @ParameterizedTest
@@ -168,7 +168,7 @@ class ResourceAuthenticatorTest {
         var aliases = yaml.readValue("""
                 apiVersion: iac.chthonios.org/v1
                 kind: Aliases
-                spec: {apiVersion: rbac.chthonios.org/v1, kind: User, names: [users]}
+                spec: {apiVersion: custom.test/v1, kind: User, names: [users]}
                 """, Aliases.class);
         when(repository.queryKindredResources(Aliases.class)).thenReturn(List.of(aliases));
         when(registry.getCanonicalKind("users")).thenReturn("User");
@@ -180,7 +180,7 @@ class ResourceAuthenticatorTest {
             assertThrows(UnauthorisedAccessException.class, () ->
                     authenticator.authenticateResource("custom.test/v1", kind, "topic", "x", "get"), kind);
         }
-        authenticator.authenticateResource("rbac.chthonios.org/v1", "user", "topic", "x", "get");
+        authenticator.authenticateResource("alpha.test/v1", "user", "topic", "x", "get");
     }
 
     private void alsoBindGroups() throws Exception {

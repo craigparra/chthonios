@@ -15,8 +15,7 @@ import static org.chthonios.core.conf.Components.*;
                 PACKAGE_DATASTORE,
                 PACKAGE_ENCRYPTION,
                 PACKAGE_IAC,
-                PACKAGE_IAM,
-                PACKAGE_LDAP_SDK
+                PACKAGE_IAM
         }
 )
 public class TestConf {

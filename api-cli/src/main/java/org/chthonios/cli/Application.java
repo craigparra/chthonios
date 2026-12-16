@@ -21,14 +21,13 @@ import static org.chthonios.core.conf.Components.*;
         PACKAGE_ENCRYPTION_SERVICE,
         PACKAGE_GITLAB_SDK,
         PACKAGE_IAC_SDK,
-        PACKAGE_KUBERNETES_SDK,
-        PACKAGE_LDAP_SDK
+        PACKAGE_KUBERNETES_SDK
 })
 /**
  * Spring Boot application entry point for the Chthonios CLI service.
  *
  * <p>Bootstraps the CLI service with all required Chthonios component packages scanned,
- * including core, encryption, IAC, LDAP, and other SDK packages.
+ * including core, encryption, IAC, and other SDK packages.
  *
  * @author Chthonios
  * @since 1.0.0

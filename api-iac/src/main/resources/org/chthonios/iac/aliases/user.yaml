@@ -1,9 +1,0 @@
----
-apiVersion: iac.chthonios.org/v1
-kind: Aliases
-metadata:
-  name: iac-chthonios-org-v1-User
-spec:
-  apiVersion: rbac.chthonios.org/v1
-  kind: User
-  names: [ 'user', 'users' ]

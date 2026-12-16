@@ -1,7 +1,6 @@
 package org.chthonios.iac.service.repository;
 
 import org.chthonios.core.lang.ConflictException;
-import org.chthonios.iac.model.core.*;
 import org.chthonios.iac.service.ResourceRepository;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.type.TypeReference;
@@ -52,7 +51,7 @@ import static org.chthonios.core.conf.Properties.DATABASE_QUERY_LIMIT_DEFAULT;
  *
  * @since 1.0.0
  */
-@Component("dbRepository")
+@Component("resourceRepository")
 public class DatabaseResourceRepository extends AbstractResourceRepository {
 
     /** The columns a resource is read from (see {@link #mapRowToResource}). All the others are worked out from them. */
@@ -84,6 +83,10 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
         this.resourceOutputTransformerRoutes = resourceOutputTransformerRoutes;
     }
 
+    private String resolveVersion(String apiVersion, String kind) throws Exception {
+        return StringUtils.isEmpty(apiVersion) ? resourceRegistry.getApiVersion(kind) : apiVersion;
+    }
+
     public List<Resource> storeResources(List<Resource> resources) throws Exception {
         for (Resource resource : resources) {
             storeResource(resource);
@@ -107,6 +110,7 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
 
     @Override
     public Resource queryResource(String apiVersion, String kind, String namespace, String name) throws Exception {
+        apiVersion = resolveVersion(apiVersion, kind);
         List<Map<String, Object>> rows = null;
         if (name != null && !name.isEmpty()) {
             var start = System.currentTimeMillis();
@@ -151,6 +155,7 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
 
     @Override
     public List<ResourceMetadata> queryResourceNames(String apiVersion, String kind, List<String> namespaces) throws Exception {
+        apiVersion = resolveVersion(apiVersion, kind);
         var params = new ArrayList<Object>(List.of(apiVersion, kind.toLowerCase()));
         namespaces.forEach(n -> params.add(n.toLowerCase()));
         return jdbcTemplate.query(String.format("""
@@ -190,6 +195,7 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
 
     @Override
     public List<Resource> queryNamespaceResources(String apiVersion, String kind, String namespace, ResourceSelectors selectors) throws Exception {
+        apiVersion = resolveVersion(apiVersion, kind);
         ResourceList resources = queryNamespaceResources(apiVersion, kind, namespace, selectors, 0, queryLimit);
         var page = 1;
         while (resources.getMetadata().isContinue()) {
@@ -202,6 +208,7 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
 
     @Override
     public ResourceList queryNamespaceResources(String apiVersion, String kind, String namespace, ResourceSelectors selectors, int offset, int limit) throws Exception {
+        apiVersion = resolveVersion(apiVersion, kind);
         if (selectors != null && selectors.getExpansion() != null) {
             return expansionQuery.execute(this, apiVersion, kind, namespace, null, selectors, offset, ceiling(limit));
         }
@@ -210,7 +217,7 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
         var start = System.currentTimeMillis();
         // Index columns come from the policy for this apiVersion and kind (qualified name first, then bare kind).
         var indexPolicy = resourceRegistry.getResourceLocalCache()
-                .getResourceIndexPolicyName(apiVersion != null ? apiVersion : "iac.chthonios.org/v1", kind);
+                .getResourceIndexPolicyName(apiVersion, kind);
         rows = jdbcTemplate.queryForList("""
                         select count(*) as count 
                         from resources r 
@@ -219,7 +226,7 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
                         and namespace = ?
                         """ + getWhereClauseConditions(selectors, indexPolicy),
                 ArrayUtils.addAll(new Object[]{
-                                apiVersion != null ? apiVersion : "iac.chthonios.org/v1",
+                                apiVersion,
                                 kind.toLowerCase(),
                                 namespace.toLowerCase()
                         }, getWhereClauseVariables(selectors, indexPolicy)
@@ -240,7 +247,7 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
                         + getOrderByClause(selectors, indexPolicy)
                         + " LIMIT ? OFFSET ?",
                 ArrayUtils.addAll(new Object[]{
-                                apiVersion != null ? apiVersion : "iac.chthonios.org/v1",
+                                apiVersion,
                                 kind.toLowerCase(),
                                 namespace.toLowerCase()
                         },
@@ -256,12 +263,12 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
 
     @Override
     public ResourceList queryNamespaceResources(String namespace, int offset, int limit) throws Exception {
-        return queryNamespaceResources(namespace, null, offset, limit);
+        return queryNamespaceResources(Namespace.sqlise(namespace), null, offset, limit);
     }
 
     @Override
     public ResourceList queryNamespaceSubResources(String namespace, ResourceSelectors selectors, int offset, int limit) throws Exception {
-        return queryNamespaceResources(namespace, selectors, offset, limit);
+        return queryNamespaceResources(Namespace.sqlise(namespace), selectors, offset, limit);
     }
 
     public ResourceList queryNamespaceResources(String namespace, ResourceSelectors selectors, int offset, int limit) throws Exception {
@@ -315,6 +322,7 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
 
     @Override
     public List<Resource> queryKindredResources(String apiVersion, String kind, ResourceSelectors selectors) throws Exception {
+        apiVersion = resolveVersion(apiVersion, kind);
         ResourceList resources = queryKindredResources(apiVersion, kind, selectors, 0, queryLimit);
         var page = 1;
         while (resources.getMetadata().isContinue()) {
@@ -345,11 +353,10 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
     }
 
     /**
-     * Queries resources of a kind across namespaces, optionally limited to an API version and a name.
-     * With an apiVersion, index columns come from that API version's index policy (qualified name first,
-     * then the bare kind); without one they come from the bare kind's policy, as before.
+     * Queries one API version of a kind across namespaces, optionally limited to a name.
      */
     private ResourceList queryKindred(String apiVersion, String kind, String name, ResourceSelectors selectors, int offset, int limit) throws Exception {
+        apiVersion = resolveVersion(apiVersion, kind);
         if (selectors != null && selectors.getExpansion() != null) {
             return expansionQuery.execute(this, apiVersion, kind, null, name, selectors, offset, ceiling(limit));
         }
@@ -358,15 +365,12 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
         if (kind != null && !kind.isEmpty()) {
             var cid = ThreadLocalState.headers.get().get(CORRELATION_ID);
             var start = System.currentTimeMillis();
-            var hasApiVersion = StringUtils.isNotEmpty(apiVersion);
             // Loading the index policies themselves must not recursively request the policy cache.
             boolean indexed = selectors != null && (ObjectUtils.isNotEmpty(selectors.getFilters()) || ObjectUtils.isNotEmpty(selectors.getSorts()));
-            var indexPolicy = hasApiVersion && indexed ? resourceRegistry.getResourceLocalCache().getResourceIndexPolicyName(apiVersion, kind) : kind;
-            var conditions = "where kind = ?" + (name != null ? " and name = ?" : "") + (hasApiVersion ? " and api_version = ?" : "") + "\n";
-            List<Object> params = new ArrayList<>();
-            params.add(kind.toLowerCase());
+            var indexPolicy = indexed ? resourceRegistry.getResourceLocalCache().getResourceIndexPolicyName(apiVersion, kind) : kind;
+            var conditions = "where api_version = ? and kind = ?" + (name != null ? " and name = ?" : "") + "\n";
+            List<Object> params = new ArrayList<>(List.of(apiVersion, kind.toLowerCase()));
             if (name != null) params.add(name.toLowerCase());
-            if (hasApiVersion) params.add(apiVersion);
 
             rows = jdbcTemplate.queryForList("select count(*) as count from resources r " + conditions
                             + getWhereClauseConditions(selectors, indexPolicy),
@@ -406,6 +410,7 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
 
     @Override
     public Resource moveResource(String apiVersion, String namespace, String kind, String name, String toNamespace, String toName) throws Exception {
+        apiVersion = resolveVersion(apiVersion, kind);
 
         jdbcTemplate.update("""
                         update resources 
@@ -448,6 +453,9 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
     }
 
     private StoreResult store(Resource resource, boolean checks) throws Exception {
+        if (StringUtils.isEmpty(resource.getApiVersion())) {
+            resource.setApiVersion(resourceRegistry.getApiVersion(resource.getKind()));
+        }
         logger.trace("Storing resource {}",resource);
         var dryRun = Boolean.parseBoolean((String) ((Map) ThreadLocalState.headers.get()).get(IAC_DRY_RUN));
 
@@ -512,6 +520,7 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
 
     @Override
     public Resource deleteResource(String apiVersion, String kind, String namespace, String name) throws Exception {
+        apiVersion = resolveVersion(apiVersion, kind);
         var res = this.queryResource(apiVersion, kind, namespace, name);
 
         var parentRelation = getRelation(apiVersion, namespace, kind, name);
@@ -607,6 +616,7 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
     }
 
     public ResourceList queryResourceLog(String apiVersion, String kind, String namespace, String name, Long start, Long end, Long from, Long to, ResourceSelectors selectors, int offset, int limit) throws Exception {
+        apiVersion = resolveVersion(apiVersion, kind);
         List<Map<String, Object>> rows = null;
 
         rows = jdbcTemplate.queryForList("""
@@ -619,7 +629,7 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
                                 and revision >= ? and revision <= ?
                                 and timestamp >= ? and timestamp <= ?
                         """,
-                apiVersion != null ? apiVersion : "iac.chthonios.org/v1",
+                apiVersion,
                 kind.toLowerCase(),
                 namespace.toLowerCase(),
                 name.toLowerCase(),
@@ -644,7 +654,7 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
                             order by revision desc 
                             LIMIT ? OFFSET ?
                             """,
-                    apiVersion != null ? apiVersion : "iac.chthonios.org/v1",
+                    apiVersion,
                     kind.toLowerCase(),
                     namespace.toLowerCase(),
                     name.toLowerCase(),

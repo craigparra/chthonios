@@ -1,5 +1,5 @@
 /**
- * Provides IAC resource repository functionality, supporting remote LDAP, k8s and regular (local) database resources.
+ * Stores and queries IAC resources in the database.
  *
  * @since 1.0.0
  */

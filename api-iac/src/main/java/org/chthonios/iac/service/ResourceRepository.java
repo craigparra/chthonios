@@ -2,7 +2,6 @@ package org.chthonios.iac.service;
 
 
 import org.chthonios.iac.model.core.*;
-import org.chthonios.iac.model.core.*;
 import org.chthonios.iac.service.repository.DatabaseResourceRepository;
 
 import java.util.List;
@@ -10,10 +9,8 @@ import java.util.List;
 /**
  * Repository abstraction for IAC resource persistence and retrieval operations.
  *
- * <p>All methods provide default implementations that throw {@link UnsupportedOperationException},
- * allowing concrete implementations to override only the operations they support.
- * The primary implementation is {@link DatabaseResourceRepository};
- * Kubernetes and LDAP implementations handle specific resource kinds.</p>
+ * <p>{@link DatabaseResourceRepository} stores all built-in and custom resources.
+ * An omitted API version must resolve to a single version for the requested kind.</p>
  *
  * @since 1.0.0
  */
@@ -98,9 +95,7 @@ public interface ResourceRepository {
     }
 
     /**
-     * Queries all resources of a kind across namespaces, limited to one API version when given. A kind may be
-     * defined in multiple API groups. The aggregating repository rejects ambiguous unqualified queries.
-     * The database repository also supports explicit cross-version scans for internal use.
+     * Queries one API version of a kind across namespaces.
      *
      * @param apiVersion the API version to match, or empty to leave resolution to the repository
      * @param kind       the resource kind
@@ -115,7 +110,7 @@ public interface ResourceRepository {
     }
 
     /**
-     * Queries resources of a kind with a name across namespaces, limited to one API version when given.
+     * Queries one API version of a named resource across namespaces.
      *
      * @param apiVersion the API version to match, or empty to leave resolution to the repository
      * @param kind       the resource kind

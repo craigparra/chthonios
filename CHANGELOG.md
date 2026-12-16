@@ -56,10 +56,6 @@ and every push to `main` publishes an `unstable` Docker image.
   the version on `GET /kinds/{kind}` and `GET /kinds/{kind}/{name}` with the `apiVersion` query
   parameter or `x-chth-iac-api-version` header. Role rules validate the kind in the named API
   groups, and `ResourceIndexPolicy.spec.apiVersion` scopes indexing and reindexing to one version.
-- IAC routes custom `User` and `Group` resources to the database. Only `rbac.chthonios.org/v1`
-  uses the directory for these kinds. Specify `apiVersion` when a kind is ambiguous. Review
-  [RoleBinding subject API groups](docs/service-authentication.md#scopes-and-rolebindings)
-  before upgrading. Subjects with missing or incorrect API groups no longer grant access.
 - Compose includes Neo4j and Apache Jena Fuseki with persistent data volumes.
 - `.github/workflows/publish-unstable.yml`: on every push to `main` (or a manual run), builds and tests
   the project, then pushes `deployment-all` to Docker Hub as `docker.io/craigparra/chthonios` for
@@ -303,6 +299,10 @@ ends that branch because `boundedObject` is false.
 
 ### Removed
 
+- IAC no longer exposes LDAP-backed `User` or `Group` resources or supplies their aliases.
+  These names remain valid [RoleBinding subjects](docs/service-authentication.md#scopes-and-rolebindings).
+  IAM resolves group membership. Custom resources with either name use the database.
+
 - The policy gateway (`bus-policy`), IAM's `/auth/*` paths, UUID session tokens and the trusted IAM queue.
   Use [IAM realms](docs/iam-realms.md) over HTTP or the bus. There is no compatibility endpoint.
 - The `x-chth-iam-auth-roles` header. Events and custom advice calls no longer carry group memberships.
@@ -404,6 +404,12 @@ ends that branch because `boundedObject` is false.
   loopback on an ephemeral port (`LoopbackHazelcast`).
 
 ### Upgrade notes
+
+- For an existing development database, remove the old `iac-chthonios-org-v1-User` and
+  `iac-chthonios-org-v1-Group` aliases and the two directory entries in the
+  [RBAC ApiGroup](api-iac/src/main/resources/org/chthonios/iac/api-group/rbac.yaml).
+  Startup only seeds a new database. Keep `User` and `Group` subjects in RoleBindings with
+  `apiGroup: rbac.chthonios.org`. Missing or incorrect subject API groups no longer grant access.
 
 **Breaking change for development databases.** IAM now installs one schema on an empty H2 or PostgreSQL
 database. The old proof-of-concept migrations cannot be upgraded in place. Use a fresh IAM database or a new

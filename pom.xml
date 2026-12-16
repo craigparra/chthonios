@@ -75,6 +75,7 @@
         <kie.version>7.74.1.Final</kie.version>
         <logstash.logback.encoder>8.1</logstash.logback.encoder>
         <mapstruct.version>1.5.5.Final</mapstruct.version>
+        <micrometer.version>1.18.0</micrometer.version>
         <minio.version>8.6.0</minio.version>
         <okhttp.version>5.1.0</okhttp.version>
         <poi.version>5.2.5</poi.version>

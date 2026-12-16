@@ -109,19 +109,21 @@ subjects:
     name: partners:bob
 ```
 
-Use `rbac.chthonios.org` for `User` and `Group` subjects and `iac.chthonios.org` for `Cryptograph`.
-Custom resources named `User` or `Group` store application data. Creating one cannot establish an
-IAM identity or group membership. A role with `apiGroups: ["*"]` still covers every matching group.
+The built-in `rbac.chthonios.org/v1` resources are `Role` and `RoleBinding`. In a binding,
+`User` and `Group` identify IAM principals and require `apiGroup: rbac.chthonios.org`.
+A `Cryptograph` subject requires `apiGroup: iac.chthonios.org`. IAC rejects invalid subjects
+when a binding is created. Invalid subjects in stored bindings grant no access, and the
+binding's rules still apply.
 
-When several definitions share a kind, supply the resource's full `apiVersion` on requests, including
-requests for the built-in directory projections. For example, use `customers.example/v1` to read the
-custom resource and `rbac.chthonios.org/v1` to read the directory projection. An ambiguous request
-without a version returns HTTP 400.
+IAC checks the caller's realm and subject directly for a user match. When a rule needs
+group membership, IAC looks it up through IAM and applies any group limit on the token.
+IAM resolves memberships across the realm's configured sources. A token's group limit
+alone cannot establish membership.
 
-Before upgrading, check existing RoleBinding subjects for missing or incorrect API groups.
-IAC rejects invalid subjects on creation and ignores them when evaluating stored bindings.
-The binding's rules still apply. Existing databases keep their stored schemas when the service
-starts, and the runtime check applies even with the older schema.
+A custom `User` or `Group` stores application data in the IAC database. Creating one cannot
+establish an IAM identity or membership. A rule with `apiGroups: ["*"]` covers all API groups
+that define the requested kind. When several groups define it, supply the full `apiVersion`,
+such as `customers.example/v1`. An ambiguous request without a version returns HTTP 400.
 
 Use these names in RoleBinding subjects. The prefix prevents a user in another realm inheriting a local user's access.
 

@@ -11,7 +11,3 @@ spec:
           verbs: ['create','update','get','list','delete','delete-collection']
         - kind: RoleBinding
           verbs: ['create','update','get','list','delete','delete-collection']
-        - kind: User
-          verbs: ['get','list']
-        - kind: Group
-          verbs: [ 'get','list' ]

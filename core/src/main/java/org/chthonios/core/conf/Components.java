@@ -60,9 +60,6 @@ public class Components {
     public static final String IAC_API_VERSIONS_PACKAGE_MAP = "apiVersionPackageMap";
     public static final String IAC_DOCUMENT_STORES = "documentStores";
     public static final String IAC_FLYWAY_MIGRATIONS = "iacFlywayMigrations";
-    public static final String IAC_REPOSITORY_DB = "dbRepository";
-    public static final String IAC_REPOSITORY_KUBERNETES = "k8sRepository";
-    public static final String IAC_REPOSITORY_LDAP = "ldapResourceRepository";
     public static final String IAC_RESOURCE_SERVICE = "resourceService";
     public static final String IAC_TEMPLATE_ENGINE_HTML = "htmlTemplateEngine";
     public static final String IAC_TEMPLATE_ENGINE_JS = "jsTemplateEngine";
