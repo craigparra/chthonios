@@ -2,6 +2,8 @@ package org.chthonios.iac.service.operator;
 
 import org.apache.camel.CamelContext;
 import org.apache.camel.support.DefaultExchange;
+import org.chthonios.core.lang.ConflictException;
+import org.chthonios.core.lang.ThreadLocalState;
 import org.chthonios.core.model.auth.AuthenticationDetails;
 import org.chthonios.iac.conf.IacSecurity;
 import org.chthonios.iac.model.core.*;
@@ -140,6 +142,62 @@ class ResourcePublicationOperatorTest {
         assertEquals(2, Resource.Annotations.get(saved, Resource.Annotations.REVISION));
         assertEquals(event.getId(), saved.getId());
         service.delete(saved);
+    }
+
+    @Test
+    void authenticatedReloadAndReappliedManifestAreSilent() throws Exception {
+        var context = new ResourceEventContext();
+        context.setAuthenticationDetails(new AuthenticationDetails("default", "editor", List.of("iac"),
+                List.of("iac:write"), null, List.of(), Long.MAX_VALUE));
+        service.withContext(context);
+        try {
+            String name = "unchanged-authenticated";
+            var original = event(name);
+            Resource.Annotations.add(original, "review", "pending");
+            service.create(original, false);
+            var loaded = (Event) service.get(API, "orders", "Event", name);
+            assertEquals("editor", Resource.Annotations.get(loaded, Resource.Annotations.CREATED_BY));
+            assertEquals(1, Resource.Annotations.get(service.update(loaded, false), Resource.Annotations.REVISION));
+
+            var manifest = event(name);
+            manifest.getSpec().setTime(original.getSpec().getTime());
+            Resource.Annotations.add(manifest, "review", "pending");
+            assertEquals(1, Resource.Annotations.get(service.update(manifest, false), Resource.Annotations.REVISION));
+            verify(transport, timeout(5000)).send(eq("test"), argThat(p -> matches(p, name, "create")));
+            verify(transport, after(300).never()).send(anyString(), argThat(p -> matches(p, name, "update")));
+
+            Resource.Annotations.add(manifest, "review", "done");
+            assertEquals(2, Resource.Annotations.get(service.update(manifest, false), Resource.Annotations.REVISION));
+            assertThrows(ConflictException.class, () -> service.update(loaded.withNote("stale"), false));
+            verify(transport, timeout(5000)).send(eq("test"), argThat(p -> matches(p, name, "update")));
+        } finally {
+            ThreadLocalState.clear();
+        }
+    }
+
+    @Test
+    void callerEditsBeforeCommitCannotRedirectTheStoredSnapshot(
+            @Autowired @Qualifier(JDBC_TEMPLATE_IAC) JdbcTemplate jdbc) throws Exception {
+        var transactions = new TransactionTemplate(new JdbcTransactionManager(jdbc.getDataSource()));
+        String name = "detached";
+        transactions.executeWithoutResult(status -> {
+            try {
+                var returned = (Event) service.create(event(name), false);
+                returned.withNote("never stored");
+                returned.getMetadata().setNamespace("different");
+                returned.setId("edited");
+            } catch (Exception failure) {
+                throw new AssertionError(failure);
+            }
+        });
+        var saved = (Event) service.get(API, "orders", "Event", name);
+        var messages = ArgumentCaptor.forClass(Publication.class);
+        verify(transport, timeout(5000)).send(eq("test"), argThat(p -> matches(p, name, "create")));
+        verify(transport, atLeastOnce()).send(eq("test"), messages.capture());
+        var sent = messages.getAllValues().stream().filter(p -> matches(p, name, "create")).findFirst().orElseThrow();
+        assertEquals("orders", sent.extensions().get(IAC_EVENT_NAMESPACE));
+        assertEquals(saved.getId(), sent.extensions().get(IAC_EVENT_RESOURCE_ID));
+        assertEquals(mapper.valueToTree(saved), sent.data());
     }
 
     @Test

@@ -718,20 +718,27 @@ public class ResourceService {
             announce(resource, verb, executeContext, executeResult);
             return;
         }
+        // Callers can keep editing the returned resource before the outer transaction commits.
+        // Detach nested data now, retaining the non-JSON database ID and the scope of plain resources.
+        var snapshot = objectMapper.convertValue(resource, resource.getClass());
+        snapshot.setId(resource.getId());
+        if (resource.getMetadata() instanceof GlobalMetadata global && !(snapshot.getMetadata() instanceof GlobalMetadata)) {
+            snapshot.setMetadata(objectMapper.convertValue(global, GlobalMetadata.class));
+        }
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
             public void afterCommit() {
                 try {
-                    announce(resource, verb, executeContext, executeResult);
+                    announce(snapshot, verb, executeContext, executeResult);
                 } catch (Exception e) {
-                    throw new IllegalStateException(String.format("Committed %s of %s/%s, but its event wasn't sent.", verb, resource.getApiVersion(), resource.getKind()), e);
+                    throw new IllegalStateException(String.format("Committed %s of %s/%s, but its event wasn't sent.", verb, snapshot.getApiVersion(), snapshot.getKind()), e);
                 }
             }
 
             @Override
             public void afterCompletion(int status) {
                 // Reads made inside the transaction may have cached what it has now undone.
-                if (status != STATUS_COMMITTED) resourceRegistry.getResourceLocalCache().onChange(resource, verb);
+                if (status != STATUS_COMMITTED) resourceRegistry.getResourceLocalCache().onChange(snapshot, verb);
             }
         });
     }

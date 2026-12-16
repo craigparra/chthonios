@@ -1,6 +1,8 @@
 package org.chthonios.iac.service;
 
+import org.chthonios.iac.model.core.GlobalMetadata;
 import org.chthonios.iac.model.core.Resource;
+import tools.jackson.databind.ObjectMapper;
 import org.chthonios.iac.model.core.ResourceMetadata;
 import org.chthonios.iac.sdk.ResourceEvent;
 import org.chthonios.iac.service.controller.AsyncStoreAndForwardController;
@@ -16,7 +18,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 /**
@@ -27,6 +29,7 @@ class ResourceServiceChangeTest {
     private final List<String> calls = new ArrayList<>();
     private final Resource resource = new Resource("v1", "Kind", new ResourceMetadata("name", "ns"));
     private ResourceService service;
+    private Resource announced;
 
     @BeforeEach
     void setUp() {
@@ -51,9 +54,10 @@ class ResourceServiceChangeTest {
             @Override
             public void publishEvent(Resource resource, String verb, Object executeContext, Object executeResult) {
                 calls.add("event " + verb);
+                announced = resource;
             }
         };
-        service = new ResourceService(registry, null, null, event, null, null, null, null);
+        service = new ResourceService(registry, null, new ObjectMapper(), event, null, null, null, null);
     }
 
     @AfterEach
@@ -90,6 +94,20 @@ class ResourceServiceChangeTest {
         complete(TransactionSynchronization.STATUS_COMMITTED);
 
         assertEquals(List.of("cache update", "event update"), calls);
+    }
+
+    @Test
+    void detachedSnapshotRetainsGlobalMetadataAndDatabaseIdentity() throws Exception {
+        resource.setMetadata(new GlobalMetadata("original"));
+        resource.setId("original-id");
+        beginTransaction();
+        service.publishEvent(resource, "update");
+        resource.getMetadata().setName("changed");
+        resource.setId("changed-id");
+        complete(TransactionSynchronization.STATUS_COMMITTED);
+        assertInstanceOf(GlobalMetadata.class, announced.getMetadata());
+        assertEquals("original", announced.getMetadata().getName());
+        assertEquals("original-id", announced.getId());
     }
 
     @Test

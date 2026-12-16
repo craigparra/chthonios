@@ -6,6 +6,7 @@ import org.chthonios.iac.service.ResourceRepository;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 import org.chthonios.core.lang.BadRequestException;
 import org.chthonios.core.lang.ResourceNotFoundException;
 import org.chthonios.core.lang.ThreadLocalState;
@@ -769,38 +770,21 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
         return jdbcTemplate.queryForList(sql, String.class, params.toArray());
     }
 
+    // Compare the annotations that would actually be stored, including deletions. Ignore only
+    // the server's modification stamps. A stale revision must still reach optimisticLock.
+    private ObjectNode comparableResource(Resource resource, Map<String, Object> annotations) {
+        ObjectNode data = objectMapper.valueToTree(resource);
+        var effective = annotations == null ? new HashMap<String, Object>() : new HashMap<>(annotations);
+        effective.remove(Resource.Annotations.MODIFIED_BY);
+        effective.remove(Resource.Annotations.MODIFIED_AT);
+        ((ObjectNode) data.get("metadata")).set("annotations", objectMapper.valueToTree(effective));
+        return data;
+    }
+
     public boolean isIdempotent(Resource source, Resource target) throws Exception {
-        var idempotent = false;
-        var srcSha256 = sha256(source);
-        if (srcSha256.equals(sha256(target)))
-            idempotent = true;
-        else if (source.getMetadata().getAnnotations() == null) {
-            var tgt = resourceRegistry.clone(target);
-            tgt.getMetadata().setAnnotations(null);
-            if (srcSha256.equals(sha256(tgt)))
-                idempotent = true;
-        } else if (source.getMetadata().getAnnotations() != null &&
-                (
-                        (source.getMetadata().getAnnotations().size() == 1 &&
-                                ((
-                                        source.getMetadata().getAnnotations().get(Resource.Annotations.VERSION) != null &&
-                                                source.getMetadata().getAnnotations().get(Resource.Annotations.VERSION).equals(target.getMetadata().getAnnotations().get(Resource.Annotations.VERSION))
-                                ) || source.getMetadata().getAnnotations().get(Resource.Annotations.MODIFIED_BY) != null
-                                )) ||
-                                (source.getMetadata().getAnnotations().size() == 2 &&
-                                        source.getMetadata().getAnnotations().get(Resource.Annotations.VERSION) != null &&
-                                        source.getMetadata().getAnnotations().get(Resource.Annotations.VERSION).equals(target.getMetadata().getAnnotations().get(Resource.Annotations.VERSION)) &&
-                                        source.getMetadata().getAnnotations().get(Resource.Annotations.MODIFIED_BY) != null
-                                )
-                )
-        ) {
-            var src = resourceRegistry.clone(source);
-            var tgt = resourceRegistry.clone(target);
-            src.getMetadata().setAnnotations(null);
-            tgt.getMetadata().setAnnotations(null);
-            if (sha256(src).equals(sha256(tgt)))
-                idempotent = true;
-        }
+        var stored = target.getMetadata().getAnnotations();
+        var merged = mergeAnnotations(source.getMetadata().getAnnotations(), stored);
+        var idempotent = comparableResource(source, merged).equals(comparableResource(target, stored));
 
         if (idempotent)
             logger.debug("Idempotent update to resource {}/{} for x-chth-correlation-id {}, no change applied.",
