@@ -3,6 +3,7 @@ package org.chthonios.core.sdk;
 import org.apache.camel.component.http.HttpClientConfigurer;
 import org.apache.hc.client5.http.impl.classic.HttpClientBuilder;
 import org.apache.hc.core5.http.ProtocolException;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.context.properties.bind.Bindable;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.core.env.Environment;
@@ -32,6 +33,7 @@ public class ClusterPassphrases implements HttpClientConfigurer {
 
     private final Environment environment;
     private final List<String> keys;
+    private final Set<URI> adapterTargets;
 
     /**
      * Loads the ordered cluster key list, stripping surrounding whitespace and discarding blank
@@ -41,7 +43,13 @@ public class ClusterPassphrases implements HttpClientConfigurer {
      * @throws IllegalArgumentException if a key contains a comma or a character outside printable ASCII
      */
     public ClusterPassphrases(Environment environment) {
+        this(environment, HttpAddresses.httpMode(environment) ? new HttpAddresses(environment) : null);
+    }
+
+    @Autowired
+    ClusterPassphrases(Environment environment, HttpAddresses addresses) {
         this.environment = environment;
+        adapterTargets = addresses != null && addresses.httpMode() ? addresses.clusterTargets() : Set.of();
         keys = Binder.get(environment).bind("chthonios.cluster.passphrase", Bindable.listOf(String.class))
                 .orElse(List.of()).stream().map(String::strip).filter(key -> !key.isEmpty()).toList();
         for (String key : keys) {
@@ -103,7 +111,7 @@ public class ClusterPassphrases implements HttpClientConfigurer {
      * @return the set of destination addresses with Camel query options removed
      */
     private Set<URI> configuredTargets() {
-        return Stream.of(CACHE_QUEUE_URI_SDK, CACHE_QUEUE_URI_FWD_VERSIONS_SIZE,
+        var services = Stream.of(CACHE_QUEUE_URI_SDK, CACHE_QUEUE_URI_FWD_VERSIONS_SIZE,
                         CACHE_QUEUE_URI_FWD_VERSIONS_LIST, CACHE_QUEUE_URI_FWD_VERSIONS_CLEAR,
                         CACHE_QUEUE_URI_FWD_VERSIONS_PUSH, CLI_QUEUE_URI_SDK, DATASTORE_QUEUE_URI_SDK,
                         ENCRYPTION_QUEUE_URI_SDK, HEALTH_QUEUE_URI_SDK, IAC_QUEUE_URI_SDK,
@@ -111,7 +119,8 @@ public class ClusterPassphrases implements HttpClientConfigurer {
                         IAM_QUEUE_URI_REALMS_SDK, JWT_QUEUE_URI_SDK, LDAP_QUEUE_URI_SDK, VERSIONS_QUEUE_URI_SDK)
                 .map(environment::resolveRequiredPlaceholders)
                 .filter(uri -> uri.startsWith("http://") || uri.startsWith("https://"))
-                .map(ClusterPassphrases::endpointAddress)
+                .map(ClusterPassphrases::endpointAddress);
+        return Stream.concat(services, adapterTargets.stream())
                 .collect(Collectors.toUnmodifiableSet());
     }
 

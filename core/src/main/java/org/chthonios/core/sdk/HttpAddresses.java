@@ -52,14 +52,7 @@ public final class HttpAddresses {
 
     @Autowired
     HttpAddresses(Environment environment, ConfigurableBeanFactory factory) {
-        String active = "amq";
-        String[] profiles = environment.getActiveProfiles();
-        for (String candidate : profiles.length == 0 ? environment.getDefaultProfiles() : profiles) {
-            if (Set.of("amq", "amq-exclusive-reply-to", "standalone", "http").contains(candidate)) {
-                active = candidate;
-            }
-        }
-        profile = active;
+        profile = transportProfile(environment);
         suffix = destination(environment.resolveRequiredPlaceholders(HTTP_PARALLEL_QUEUE_SUFFIX));
         instance = profile.equals("amq-exclusive-reply-to")
                 ? replySuffix(environment, factory) : null;
@@ -99,6 +92,22 @@ public final class HttpAddresses {
 
     public Set<URI> clusterTargets() {
         return targets;
+    }
+
+    private static String transportProfile(Environment environment) {
+        String active = "amq";
+        String[] profiles = environment.getActiveProfiles();
+        for (String candidate : profiles.length == 0 ? environment.getDefaultProfiles() : profiles) {
+            if (Set.of("amq", "amq-exclusive-reply-to", "standalone", "http").contains(candidate)) {
+                active = candidate;
+            }
+        }
+        return active;
+    }
+
+    /** For conditional registration before the managed addresses are available. */
+    public static boolean httpMode(Environment environment) {
+        return transportProfile(environment).equals("http");
     }
 
     public boolean httpMode() {

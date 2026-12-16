@@ -8,6 +8,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 
+import java.util.concurrent.Callable;
+
 import static org.chthonios.core.bus.Headers.CLUSTER_PASSPHRASE;
 
 /**
@@ -36,6 +38,11 @@ public abstract class AbstractMessageApi extends AbstractApi {
      */
     protected abstract String getConsumerUri();
 
+    /** Resolve an authenticated request before reducing repeated headers to single values. */
+    protected String resolveConsumerUri(HttpServletRequest request) {
+        return getConsumerUri();
+    }
+
     /**
      * Authenticates the cluster peer and relays the request body to this binding’s consumer URI. A
      * missing, invalid or duplicate cluster passphrase produces HTTP 401 before SDK dispatch.
@@ -50,6 +57,12 @@ public abstract class AbstractMessageApi extends AbstractApi {
     @PostMapping(value = {"", "/"}, produces = "application/json")
     public String post(HttpServletRequest request, HttpServletResponse response,
                        @RequestBody(required = false) String body) throws Exception {
+        return relay(request, response, () -> body);
+    }
+
+    /** Dynamic bindings can defer reading a bounded body until after authentication and selection. */
+    protected String relay(HttpServletRequest request, HttpServletResponse response, Callable<String> body)
+            throws Exception {
         try {
             var credentials = request.getHeaders(CLUSTER_PASSPHRASE);
             if (!credentials.hasMoreElements() || !clusterPassphrases.accepts(credentials.nextElement())
@@ -57,8 +70,15 @@ public abstract class AbstractMessageApi extends AbstractApi {
                 response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
                 return null;
             }
+            String consumer;
+            try {
+                consumer = resolveConsumerUri(request);
+            } catch (IllegalArgumentException invalidSelection) {
+                response.setStatus(HttpServletResponse.SC_BAD_REQUEST);
+                return null;
+            }
             var headers = readMessageHeaders(request);
-            return getSdk().requestRaw(getConsumerUri(), headers, body,
+            return getSdk().requestRaw(consumer, headers, body.call(),
                     replyHeaders -> writeMessageHeaders(response, replyHeaders));
         } finally {
             clear();
