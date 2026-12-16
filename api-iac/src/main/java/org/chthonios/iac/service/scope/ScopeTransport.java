@@ -114,7 +114,9 @@ public final class ScopeTransport {
     public Object use(Map<String,String> headers, Object route, byte[] body, Callable<Void> work) throws Exception {
         String verb = headers.get(IAC_VERB);
         String id = headers.get(ID);
-        require(id != null && id.length() <= 512 && !id.equals(headers.get(BASIS)), "Missing operation ID");
+        String basis = headers.get(BASIS);
+        require(basis != null && !basis.isBlank() && id != null && !id.isBlank() && id.length() <= 512
+                && !id.equals(basis), "Invalid conditional options");
         require(verb != null && !read(verb) && !verb.startsWith("list") && !verb.startsWith("get")
                 && !Set.of("delete-collection","delete-namespace").contains(verb), "Unsupported conditional route");
         var allowed = new HashSet<>(Set.of(BASIS,ID,IAC_VERB,IAC_DRY_RUN,"dryrun","drrun",
@@ -139,7 +141,7 @@ public final class ScopeTransport {
             target = new Address(new TypeKey(headers.get(IAC_API_VERSION),headers.get(IAC_KIND)),
                     headers.get(IAC_NAMESPACE),headers.get(IAC_NAME));
         }
-        var request = new Request(id, verb, target, Optional.ofNullable(headers.get(BASIS)), preview);
+        var request = new Request(id, verb, target, Optional.of(basis), preview);
         ThreadLocalState.headers.get().put(IAC_DRY_RUN, String.valueOf(preview));
         var receipt = commits.execute(request, JSON.writeValueAsBytes(List.of(route, new TreeMap<>(headers), body)), work);
         if (receipt.isEmpty()) return Map.of("dryRun",true);

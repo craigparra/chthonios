@@ -98,7 +98,7 @@ public class Resources extends AbstractClient {
      * wire body and options on replay. Upserts carry a CreateResourcesRequest. */
     public RemoteExchange<Object> conditional(Map<String,String> headers, Object body) throws Exception {
         var options = ScopeTransport.options(headers);
-        if (!options.containsKey(ScopeTransport.ID) || !options.containsKey(IAC_VERB)
+        if (!options.containsKey(IAC_BASIS) || !options.containsKey(IAC_OPERATION_ID) || !options.containsKey(IAC_VERB)
                 || ScopeTransport.read(options.get(IAC_VERB))) throw new BadRequestException("InvalidRequest");
         var input = new RemoteExchange<>(body);
         input.setHeaders(new HashMap<>(headers));

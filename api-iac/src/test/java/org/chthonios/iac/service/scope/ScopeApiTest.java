@@ -39,6 +39,7 @@ import static org.mockito.Mockito.doReturn;
 })
 @ActiveProfiles("in-memory")
 @DirtiesContext
+@TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 class ScopeApiTest extends AbstractIacServiceTest {
     static final String API = "iac.chthonios.org/v1";
     static final String BASIS = "x-chth-iac-basis", ID = "x-chth-iac-operation-id";
@@ -165,6 +166,66 @@ class ScopeApiTest extends AbstractIacServiceTest {
                 + "/namespaces/default/RoleBinding/owner?apiVersion=rbac.chthonios.org/v1"))
                 .header("Authorization","Bearer admin").DELETE().build();
         assertEquals(200,client.send(delete,HttpResponse.BodyHandlers.ofString()).statusCode());
+    }
+
+    private Map<String,String> labels(String api) throws Exception {
+        return registry.getResourceRepository().queryResource(api, "Twin", "lab", "same").getMetadata().getLabels();
+    }
+
+    @Test @Order(1) void keyedLabelsStayQualified() throws Exception {
+        for (String group : List.of("first","second")) {
+            apply("""
+                    {"apiVersion":"iac.chthonios.org/v1","kind":"CustomResourceDefinition",
+                     "metadata":{"name":"%1$s-test-v1-Twin"},
+                     "spec":{"apiVersion":"%1$s.test/v1","kind":"Twin","verbs":["create","update","get","list"]}}
+                    """.formatted(group));
+            apply("""
+                    {"apiVersion":"%s.test/v1","kind":"Twin","metadata":{"name":"same","namespace":"lab",
+                     "labels":{"owner":"original"}},"spec":{}}
+                    """.formatted(group));
+        }
+        String first = "first.test/v1", second = "second.test/v1";
+        apply(DECLARATION.replace("ledger","twins"));
+        for (int i = 0; i < 12; i++) recovery.recover();
+        var basis = objectMapper.readTree(post(OBSERVE,SCOPES.replace("ledger","twins")).body())
+                .required("token").asString();
+        var http = post("/namespaces/lab/Twin/same/-/labels?key=owner&apiVersion=" + first,
+                "\"http\"", BASIS,basis,ID,"label-http");
+        assertEquals(200,http.statusCode());
+        assertEquals("http",labels(first).get("owner"));
+        assertEquals("original",labels(second).get("owner"));
+        var sdkResult = sdk.label(Map.of(IAM_TOKEN,"admin",BASIS,basis,ID,"label-sdk"),second,"lab","Twin",
+                "same","owner",new CreateResourcesRequest("sdk"),false);
+        assertEquals("label-sdk",objectMapper.valueToTree(sdkResult.getBody()).required("operationId").asString());
+        assertEquals("http",labels(first).get("owner"));
+        assertEquals("sdk",labels(second).get("owner"));
+        ThreadLocalState.headers.get().put(IAM_AUTH_DETAILS,objectMapper.writeValueAsString(tokens.check("admin")));
+        registry.getResourceService().label(first,"lab","Twin","same","owner","service",false,
+                org.chthonios.iac.model.core.ResourceSelectors.emptySet());
+        assertEquals("service",labels(first).get("owner"));
+        assertEquals("sdk",labels(second).get("owner"));
+    }
+
+    @Test @Order(2) void malformedConditionsNeverWrite() throws Exception {
+        var original = DECISION.replace("decision","unprotected");
+        var changed = original.replace("\"name\":", "\"labels\":{\"owner\":\"changed\"},\"name\":");
+        apply(original);
+        var repository = registry.getResourceRepository();
+        var before = objectMapper.valueToTree(repository.queryResource(API,"Namespace","","unprotected"));
+        var input = new CreateResourcesRequest(fromJson(changed));
+        var options = Map.of(IAM_TOKEN,"admin",IAC_VERB,"insert-or-update",ID,"incomplete-sdk");
+        assertAll(
+                () -> assertEquals(400,post("/resources?" + BASIS + "=invalid",changed).statusCode()),
+                () -> assertEquals(400,post("/resources?" + ID.toUpperCase(Locale.ROOT) + "=query",changed).statusCode()),
+                () -> assertEquals(400,post("/resources",changed,ID,"incomplete-http").statusCode()),
+                () -> assertEquals(400,post("/resources",changed,BASIS,"invalid").statusCode()),
+                () -> assertThrows(org.chthonios.core.lang.BadRequestException.class, () -> sdk.conditional(options,input)),
+                () -> {
+                    var response = camel.requestBodyAndHeaders("direct:scope-test",objectMapper.writeValueAsString(input),
+                            Map.of(IAM_TOKEN,"admin",IAC_VERB,"insert-or-update",ID,"incomplete-camel"),String.class);
+                    assertEquals("InvalidRequest",objectMapper.readTree(response).required("error").asString());
+                },
+                () -> assertEquals(before,objectMapper.valueToTree(repository.queryResource(API,"Namespace","","unprotected"))));
     }
 
     @Test void entryPoints() throws Exception {

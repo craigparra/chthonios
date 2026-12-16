@@ -90,12 +90,15 @@ public class ScopeApi extends AbstractResourceApi implements WebMvcConfigurer, H
             throws Exception {
         boolean read = handler instanceof HandlerMethod method && method.getBeanType() == ScopeApi.class;
         boolean supplied = request.getHeader(BASIS) != null || request.getHeader(ID) != null;
-        if (!supplied && !read) return true;
+        // Private inputs in a URL must never fall through to an ordinary, unconditional operation.
+        boolean misplaced = request.getQueryString() != null && request.getParameterMap().keySet().stream()
+                .anyMatch(key -> option(key.split("\\[", 2)[0]));
+        if (!supplied && !read && !misplaced) return true;
         response.setHeader("Cache-Control","no-store");
-        if (read) return true;
+        if (read && !misplaced) return true;
         response.setContentType("application/json");
         try {
-            check(handler instanceof HandlerMethod);
+            check(!misplaced && handler instanceof HandlerMethod);
             var route = ((HandlerMethod) handler).getMethodAnnotation(Mutation.class);
             check(route != null);
             var result = conditional(request,response,route.value());

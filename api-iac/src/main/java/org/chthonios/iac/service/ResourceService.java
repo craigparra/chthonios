@@ -621,7 +621,7 @@ public class ResourceService {
             }
             return this.label(apiVersion, namespace,kind,name, strings, dryRun, new ResourceSelectors());
         }
-        return this.label("", namespace,kind,name,Map.of(label, value.toString()), dryRun, new ResourceSelectors());
+        return this.label(apiVersion, namespace, kind, name, Map.of(label, value.toString()), dryRun, selectors);
     }
 
     public Object label(String apiVersion, String namespace, String kind, String name, Map<String, String> source, boolean dryRun, ResourceSelectors selectors) throws Exception {
