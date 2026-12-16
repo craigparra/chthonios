@@ -1,8 +1,11 @@
 package org.chthonios.iac;
 
 
+import org.chthonios.iac.service.publication.PublicationDirectory;
+import org.chthonios.knative.conf.KnativeProperties;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.stereotype.Component;
 
@@ -12,7 +15,7 @@ import static org.chthonios.core.conf.Components.*;
  * Spring Boot entry point for the Chthonios IAC (Integration as Code) service.
  *
  * <p>Bootstraps the application with component scanning across all required
- * Chthonios core, Kubernetes, LDAP, encryption, and IAC packages.</p>
+ * Chthonios core, Knative, LDAP, encryption, and IAC packages.</p>
  *
  * @since 1.0.0
  */
@@ -29,10 +32,16 @@ import static org.chthonios.core.conf.Components.*;
         PACKAGE_DATASTORE_SDK,
         PACKAGE_ENCRYPTION_SERVICE,
         PACKAGE_IAC,
+        "org.chthonios.knative",
         PACKAGE_KUBERNETES_SDK,
         PACKAGE_LDAP_SDK
 })
 public class Application  {
+
+    @Bean
+    PublicationDirectory.Connections publicationConnections(KnativeProperties properties) {
+        return properties::isConfigured;
+    }
 
     /**
      * Launches the Spring Boot application context.

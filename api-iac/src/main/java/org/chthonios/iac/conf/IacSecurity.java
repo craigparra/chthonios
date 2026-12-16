@@ -1,5 +1,7 @@
 package org.chthonios.iac.conf;
 
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import org.chthonios.core.auth.BasicSignIn;
 import org.chthonios.core.auth.GroupLookup;
 import org.chthonios.core.auth.ServiceChains;
@@ -9,15 +11,26 @@ import org.chthonios.core.auth.TrustedRealms;
 import org.chthonios.core.sdk.BrowserIam;
 import org.chthonios.core.sdk.Iam;
 import org.chthonios.iac.api.BrowserNavigation;
-import org.springframework.web.servlet.handler.MappedInterceptor;
+import org.chthonios.knative.api.KnativeApi;
+import org.chthonios.knative.conf.KnativeProperties;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
+import org.springframework.http.server.PathContainer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.web.bind.annotation.RequestMethod;
+import org.springframework.web.servlet.handler.MappedInterceptor;
+import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
 import java.time.Clock;
+import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 
@@ -81,12 +94,56 @@ public class IacSecurity {
         return new GroupLookup(iam, tokens);
     }
 
+    // Only this exact POST bypasses service sign-in. KnativeApi verifies the sender/source
+    // pair before accepting the body. Fail startup if another MVC operation can handle it.
+    @Bean
+    @Order(0)
+    @ConditionalOnProperty(prefix = KnativeProperties.RECEIVER, name = "enabled", havingValue = "true")
+    SecurityFilterChain knativeReceiverChain(HttpSecurity http, KnativeProperties properties,
+            @Qualifier("requestMappingHandlerMapping") RequestMappingHandlerMapping mappings) {
+        var path = properties.receiver().path();
+        checkReceiverPath(mappings, path);
+        return http.securityMatcher(request -> "POST".equals(request.getMethod())
+                        && request.getRequestURI().equals(request.getContextPath() + path))
+                .csrf(AbstractHttpConfigurer::disable)
+                .requestCache(AbstractHttpConfigurer::disable)
+                .logout(AbstractHttpConfigurer::disable)
+                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .authorizeHttpRequests(requests -> requests.anyRequest().permitAll()).build();
+    }
+
+    private static void checkReceiverPath(RequestMappingHandlerMapping mappings, String path) {
+        var target = PathContainer.parsePath(path);
+        for (var entry : mappings.getHandlerMethods().entrySet()) {
+            var mapping = entry.getKey();
+            if (KnativeApi.class.isAssignableFrom(entry.getValue().getBeanType())) continue;
+            var methods = mapping.getMethodsCondition().getMethods();
+            if (!methods.isEmpty() && !methods.contains(RequestMethod.POST)) continue;
+            if (mapping.getPathPatternsCondition().getPatterns().stream().anyMatch(pattern -> pattern.matches(target))) {
+                throw new IllegalStateException("Knative receiver path conflicts with an existing operation");
+            }
+        }
+    }
+
     // IAM's realm endpoints come first when the services share a server.
     @Bean
     @Order(2)
     SecurityFilterChain iacSecurityFilterChain(HttpSecurity http, Iam iam, TrustedRealms realms, TokenChecker tokens,
                                               @Value(IAC_API_PATH) String path, @Value(AUDIENCE_IAC) String audience,
-                                              @Value(IAC_BASIC_AUTH) boolean basicAuth) throws Exception {
+                                              @Value(IAC_BASIC_AUTH) boolean basicAuth,
+                                              KnativeProperties properties) throws Exception {
+        var receiver = properties.receiver();
+        if (receiver.enabled()) {
+            // A custom broker scheme would otherwise look anonymous to the IAC token filters.
+            http.addFilterBefore((request, response, chain) -> {
+                var credentials = Collections.list(((HttpServletRequest) request).getHeaders("Authorization"));
+                if (receiver.grants().stream().anyMatch(grant -> credentials.contains(grant.authorization()))) {
+                    ((HttpServletResponse) response).setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+                    return;
+                }
+                chain.doFilter(request, response);
+            }, UsernamePasswordAuthenticationFilter.class);
+        }
         BasicSignIn basic = basicAuth ? new BasicSignIn(iam, tokens, realms.names().getFirst(), audience) : null;
         return ServiceChains.build(http, path, tokens, basic);
     }

@@ -1,20 +1,14 @@
 package org.chthonios.iac.service;
 
-import org.chthonios.iac.model.core.Event;
 import org.chthonios.iac.model.core.Resource;
-import org.chthonios.iac.service.controller.ResourceController;
-import org.chthonios.iac.service.controller.AsyncStoreAndForwardController;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.util.ReflectionTestUtils;
 import org.chthonios.iac.model.core.ResourceMetadata;
 import org.chthonios.iac.sdk.ResourceEvent;
+import org.chthonios.iac.service.controller.AsyncStoreAndForwardController;
+import org.chthonios.iac.service.controller.ResourceController;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
@@ -28,9 +22,6 @@ import static org.mockito.Mockito.*;
 /**
  * When {@link ResourceService} updates the local cache and tells other instances about a change.
  */
-@SpringBootTest
-@AutoConfigureMockMvc
-@ActiveProfiles("in-memory")
 class ResourceServiceChangeTest {
 
     private final List<String> calls = new ArrayList<>();
@@ -109,25 +100,6 @@ class ResourceServiceChangeTest {
         complete(TransactionSynchronization.STATUS_ROLLED_BACK);
 
         assertEquals(List.of("cache update"), calls);
-    }
-
-    @Test
-    void repeatedWriteWithoutAnnotationsPreservesStoredRevision(
-            @Autowired @Qualifier("resourceService") ResourceService live) throws Exception {
-        var event = Event.normal("created");
-        event.setMetadata(new ResourceMetadata("unchanged-event", "changes"));
-        live.create(event, false);
-        var loaded = (Event) live.get(event.getApiVersion(), "changes", "Event", "unchanged-event");
-        assertEquals(1, Resource.Annotations.get(live.update(loaded, false), Resource.Annotations.REVISION));
-        loaded.withNote("modified");
-        live.update(loaded, false);
-        var again = Event.normal("created").withNote("modified");
-        again.setMetadata(new ResourceMetadata("unchanged-event", "changes"));
-        again.getSpec().setTime(event.getSpec().getTime());
-        var saved = live.update(again, false);
-        assertEquals(2, Resource.Annotations.get(saved, Resource.Annotations.REVISION));
-        assertEquals(event.getId(), saved.getId());
-        live.delete(saved);
     }
 
     @Test

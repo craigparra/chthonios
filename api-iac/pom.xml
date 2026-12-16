@@ -50,11 +50,11 @@
             <artifactId>api-datastore</artifactId>
             <version>${revision}${changelist}${sha1}</version>
         </dependency>
-<!--        <dependency>-->
-<!--            <groupId>org.chthonios</groupId>-->
-<!--            <artifactId>bus-kubernetes</artifactId>-->
-<!--            <version>${revision}${changelist}${sha1}</version>-->
-<!--        </dependency>-->
+        <dependency>
+            <groupId>org.chthonios</groupId>
+            <artifactId>bus-knative</artifactId>
+            <version>${revision}${changelist}${sha1}</version>
+        </dependency>
         <dependency>
             <groupId>org.chthonios</groupId>
             <artifactId>bus-ldap</artifactId>

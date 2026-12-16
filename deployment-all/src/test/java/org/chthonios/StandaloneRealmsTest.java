@@ -3,8 +3,13 @@ package org.chthonios;
 import org.apache.camel.CamelContext;
 import org.apache.camel.spi.CamelEvent;
 import org.apache.camel.support.EventNotifierSupport;
-import org.chthonios.core.sdk.Iam;
 import org.chthonios.core.sdk.Iam.Reply;
+import org.chthonios.core.sdk.Iam;
+import org.chthonios.iac.service.operator.ResourcePublicationOperator;
+import org.chthonios.iac.service.publication.PublicationDirectory;
+import org.chthonios.knative.api.KnativeApi;
+import org.chthonios.knative.conf.KnativeProperties;
+import org.chthonios.knative.sdk.Knative;
 import org.junit.jupiter.api.MethodOrderer;
 import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
@@ -12,6 +17,7 @@ import org.junit.jupiter.api.TestMethodOrder;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.ApplicationContext;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.security.authentication.TestingAuthenticationToken;
@@ -63,6 +69,19 @@ class StandaloneRealmsTest {
         properties.add("spring.ldap.embedded.port", () -> port);
         int http = TestSocketUtils.findAvailableTcpPort();
         properties.add("server.port", () -> http);
+    }
+
+    @Test
+    void unconfiguredPublicationBeansAreUniqueAndInert(@Autowired ApplicationContext application,
+                                                        @Autowired CamelContext camel) {
+        assertEquals(1, application.getBeansOfType(Knative.class).size());
+        assertEquals(1, application.getBeansOfType(KnativeProperties.class).size());
+        assertEquals(1, application.getBeansOfType(PublicationDirectory.Connections.class).size());
+        assertEquals(1, application.getBeansOfType(ResourcePublicationOperator.class).size());
+        assertTrue(application.getBeansOfType(KnativeApi.class).isEmpty());
+        assertFalse(application.containsBean("knativeReceiverChain"));
+        assertTrue(camel.getRoutes().stream().noneMatch(route -> route.getId().startsWith("knative-")
+                || route.getId().startsWith("IAC - Resource Publication")));
     }
 
     @Test
