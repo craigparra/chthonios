@@ -1,0 +1,237 @@
+package org.chthonios.core.sdk;
+
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.config.BeanExpressionContext;
+import org.springframework.beans.factory.config.ConfigurableBeanFactory;
+import org.springframework.boot.context.properties.bind.Bindable;
+import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.core.env.Environment;
+import org.springframework.stereotype.Component;
+
+import java.net.URI;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+
+import static org.chthonios.core.conf.Properties.HTTP_PARALLEL_QUEUE_SUFFIX;
+
+/** Startup snapshot of transport conventions and client-only address overrides. */
+@Component
+public final class HttpAddresses {
+    private static final Pattern NAME = Pattern.compile("[a-z][a-z0-9-]{0,62}");
+    private static final Pattern DESTINATION = Pattern.compile("[A-Za-z0-9_.-]+");
+    private static final String JMS = "jms:queue:";
+    private static final String DIRECT = "direct:";
+    private static final String HTTP_OPTIONS = "httpMethod=POST&skipControlHeaders=true&bridgeEndpoint=true"
+            + "&httpClientConfigurer=#bean:clusterPassphrases";
+
+    public record Endpoints(String name, String service, String single, String batch) {
+        public String operationHeader() {
+            return "x-chth-" + service + "-operation";
+        }
+    }
+
+    record Client(String serviceName, String sdkUri, String batchSdkUri) {}
+
+    private final String profile;
+    private final String suffix;
+    private final String instance;
+    private final String exchange;
+    private final String httpOptions;
+    private final Map<String, Endpoints> clients;
+    private final Set<URI> targets;
+
+    public HttpAddresses(Environment environment) {
+        this(environment, null);
+    }
+
+    @Autowired
+    HttpAddresses(Environment environment, ConfigurableBeanFactory factory) {
+        String active = "amq";
+        String[] profiles = environment.getActiveProfiles();
+        for (String candidate : profiles.length == 0 ? environment.getDefaultProfiles() : profiles) {
+            if (Set.of("amq", "amq-exclusive-reply-to", "standalone", "http").contains(candidate)) {
+                active = candidate;
+            }
+        }
+        profile = active;
+        suffix = destination(environment.resolveRequiredPlaceholders(HTTP_PARALLEL_QUEUE_SUFFIX));
+        instance = profile.equals("amq-exclusive-reply-to")
+                ? replySuffix(environment, factory) : null;
+        exchange = httpMode() ? environment.getProperty("chthonios.service.http.url", "http://localhost:8080")
+                .replaceFirst("/+$", "") + "/http/exchange/http" : null;
+        httpOptions = httpMode() ? environment.getProperty("chthonios.cluster.http.options", HTTP_OPTIONS) : null;
+
+        var configured = Binder.get(environment).bind("chthonios.adapter.http.clients",
+                Bindable.mapOf(String.class, Client.class)).orElse(Map.of());
+        var resolved = new HashMap<String, Endpoints>();
+        var urls = new HashSet<URI>();
+        if (httpMode()) {
+            if (exchange.contains("?")) throw new IllegalArgumentException("Invalid cluster service URL");
+            urls.add(URI.create(base(http(exchange))));
+        }
+        configured.forEach((name, client) -> {
+            Endpoints pair = resolve(name, client.serviceName(), client.sdkUri(), client.batchSdkUri(), true);
+            resolved.put(name, pair);
+            if (httpMode()) {
+                urls.add(URI.create(base(pair.single())));
+                urls.add(URI.create(base(pair.batch())));
+            }
+        });
+        clients = Map.copyOf(resolved);
+        targets = Set.copyOf(urls);
+    }
+
+    // Existing deployment properties compose this trusted setting from Spring expressions.
+    private static String replySuffix(Environment environment, ConfigurableBeanFactory factory) {
+        String value = environment.getProperty("chthonios.service.replyto.suffix");
+        if (value != null && factory != null && factory.getBeanExpressionResolver() != null) {
+            Object resolved = factory.getBeanExpressionResolver().evaluate(value, new BeanExpressionContext(factory, null));
+            value = resolved == null ? null : resolved.toString();
+        }
+        return destination(value);
+    }
+
+    public Set<URI> clusterTargets() {
+        return targets;
+    }
+
+    public boolean httpMode() {
+        return profile.equals("http");
+    }
+
+    public Endpoints client(String name) {
+        checkName(name);
+        Endpoints configured = clients.get(name);
+        return configured != null ? configured : resolve(name, null, null, null, true);
+    }
+
+    public Endpoints server(String name, String service, String single, String batch) {
+        return resolve(name, service, single, batch, false);
+    }
+
+    private Endpoints resolve(String name, String service, String single, String batch, boolean producer) {
+        checkName(name);
+        if (service == null) service = "adapter-" + name;
+        if (!service.matches("[a-z][a-z0-9-]*")) {
+            throw new IllegalArgumentException("Invalid HTTP adapter service name");
+        }
+        if (producer && httpMode()) {
+            String endpoint = http(single == null ? exchange : single);
+            return new Endpoints(name, service, endpoint, batch == null ? endpoint : http(batch));
+        }
+
+        String prefix = profile.equals("standalone") || httpMode() ? DIRECT : JMS;
+        String root = "PRIVILEGED.QUEUE.ADAPTER." + name.toUpperCase(Locale.ROOT);
+        if (single == null) single = prefix + root + ".REQ.V1";
+        String first = queue(single, prefix);
+        Map<String, String> options = options(single);
+        if (batch == null) {
+            if (options.containsKey("replyTo")) {
+                throw new IllegalArgumentException("Explicit HTTP adapter reply requires an explicit batch URI");
+            }
+            batch = first + suffix + single.substring(first.length());
+        }
+        if (first.equals(queue(batch, prefix))) {
+            throw new IllegalArgumentException("HTTP adapter destinations must differ");
+        }
+        Map<String, String> batchOptions = options(batch);
+        String reply = producer && instance != null ? root + ".REP.V1" : null;
+        configureReply(options, reply, prefix);
+        configureReply(batchOptions, reply == null ? null : reply + suffix, prefix);
+        if (options.containsKey("replyTo") != batchOptions.containsKey("replyTo")
+                || options.get("replyTo") != null && options.get("replyTo").equals(batchOptions.get("replyTo"))) {
+            throw new IllegalArgumentException("HTTP adapter reply destinations must be paired and distinct");
+        }
+        return new Endpoints(name, service, endpoint(first, options), endpoint(base(batch), batchOptions));
+    }
+
+    private void configureReply(Map<String, String> options, String reply, String prefix) {
+        if (reply != null) {
+            options.putIfAbsent("replyToType", "Exclusive");
+            options.putIfAbsent("replyTo", reply + "." + instance);
+        }
+        String type = options.get("replyToType");
+        String address = options.get("replyTo");
+        if (type == null && address == null) return;
+        if (prefix.equals(DIRECT) || reply != null && !"Exclusive".equals(type)
+                || address == null && !"Temporary".equals(type)
+                || address != null && type != null && !Set.of("Exclusive", "Shared").contains(type)) {
+            throw new IllegalArgumentException("Conflicting HTTP adapter reply options");
+        }
+        if (address != null) destination(address);
+    }
+
+    private String http(String uri) {
+        String url = base(uri);
+        URI target = URI.create(url);
+        if (!(url.startsWith("https://") || url.startsWith("http://")) || target.getHost() == null
+                || target.getUserInfo() != null || target.getFragment() != null || target.getPort() > 65535) {
+            throw new IllegalArgumentException("Invalid HTTP adapter cluster target");
+        }
+        var merged = options("?" + HTTP_OPTIONS);
+        merge(merged, options("?" + httpOptions));
+        merge(merged, options(uri));
+        return endpoint(url, merged);
+    }
+
+    private static void merge(Map<String, String> options, Map<String, String> supplied) {
+        supplied.forEach((key, value) -> {
+            String previous = options.putIfAbsent(key, value);
+            if (previous != null && !previous.equals(value)) {
+                throw new IllegalArgumentException("Conflicting HTTP adapter cluster options");
+            }
+        });
+    }
+
+    private static String base(String uri) {
+        int query = uri.indexOf('?');
+        return query < 0 ? uri : uri.substring(0, query);
+    }
+
+    private static Map<String, String> options(String uri) {
+        var result = new LinkedHashMap<String, String>();
+        int query = uri.indexOf('?');
+        if (query >= 0) {
+            for (String option : uri.substring(query + 1).split("&", -1)) {
+                String[] pair = option.split("=", 2);
+                if (pair.length != 2 || !pair[0].matches("[a-zA-Z][a-zA-Z0-9._-]*") || pair[1].isBlank()
+                        || result.putIfAbsent(pair[0], pair[1]) != null) {
+                    throw new IllegalArgumentException("Invalid HTTP adapter URI options");
+                }
+            }
+        }
+        return result;
+    }
+
+    private static String endpoint(String base, Map<String, String> options) {
+        if (options.isEmpty()) return base;
+        return base + options.entrySet().stream().map(entry -> entry.getKey() + "=" + entry.getValue())
+                .collect(Collectors.joining("&", "?", ""));
+    }
+
+    private static String queue(String uri, String prefix) {
+        String base = base(uri);
+        if (!base.startsWith(prefix)) throw new IllegalArgumentException("Incompatible HTTP adapter transport");
+        destination(base.substring(prefix.length()));
+        return base;
+    }
+
+    private static String destination(String value) {
+        if (value == null || !DESTINATION.matcher(value).matches()) {
+            throw new IllegalArgumentException("Invalid HTTP adapter destination or suffix");
+        }
+        return value;
+    }
+
+    private static void checkName(String name) {
+        if (name == null || !NAME.matcher(name).matches()) {
+            throw new IllegalArgumentException("Invalid HTTP adapter name");
+        }
+    }
+}

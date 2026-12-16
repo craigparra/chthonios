@@ -80,6 +80,7 @@ public class Headers {
     public static final String EXCEPTION_MESSAGE = "x-chth-exception-message";
     public static final String EXCEPTION_TRACE = "x-chth-exception-trace";
 
+    public static final String HTTP_ADAPTER = "x-chth-http-adapter";
     public static final String HTTP_OPERATION_BASIC_REQUEST = "basicRequest";
     public static final String HTTP_OPERATION_PARALLEL_REQUEST = "parallelRequest";
 
