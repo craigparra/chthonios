@@ -102,7 +102,7 @@ For example, a Route consuming `review.completed` checks that the Statement is s
 
 ## Start the next session in Chthonios
 
-> Read the linked design and confirm its approval status before planning. Use Superpowers for the downstream work. Check the current checkout before editing. Trace one native change and one explicit workflow notification through a small annotation-driven example. Keep the agent server independently deployable. Treat the adjacent bus checkout as reference material.
+> Read the approved design and the [downstream plan](../plans/2026-12-16-knative-restoration.md). Follow the session prompt at the end of the plan. Check the current checkout before editing. Trace one native change and one explicit workflow notification through a small annotation-driven example. Keep the agent server independently deployable. Treat the adjacent bus checkout as reference material.
 
 The local checkouts at inspection were `chthonios` at `5a20424`, `../bus` at `ab312a6` and `../chthonios-agent-server` at `77a212d`. The bus checkout has a single initial commit. The Chthonios checkout already held unrelated staged and unstaged work, including a staged README. Preserve it.
 

@@ -1,6 +1,8 @@
 # Restoring Knative CloudEvents in Chthonios
 
-16 December 2026 · Chthonios server · Design for review
+16 December 2026 · Chthonios server · Approved, including the proposed defaults
+
+The [implementation plan](../plans/2026-12-16-knative-restoration.md) contains the downstream session prompt, test commands and checkpoints.
 
 ## Intent
 
@@ -186,4 +188,4 @@ The builder chooses concrete Java classes, property layout beyond the named sett
 
 ### Start the downstream session
 
-> Work in the Chthonios server repository. Read this design and the [source investigation](../notes/2026-12-16-knative-restoration.md). Check approval status and the working tree before starting. Preserve unrelated work. Use Superpowers to plan the transport, native forwarding, IAC hooks and acceptance flow. Compare the original bus and Launch 2 locally. Do not modify the agent server or restore the Kubernetes proxy.
+> Work in the Chthonios server repository. Read this design, the [source investigation](../notes/2026-12-16-knative-restoration.md) and the linked implementation plan. Follow the downstream session prompt at the end of the plan. Compare the original bus and Launch 2 locally. Do not modify the agent server or restore the Kubernetes proxy.
