@@ -157,6 +157,12 @@ Check a separate access fingerprint on each page, covering the caller's effectiv
 
 Evaluate every supplied precondition, even in the absence of a mandatory policy. A `ResourceScopePolicy` requires a nonempty set of qualified named scopes. Propose the existing log-policy convention for a binding to a local or global policy, with exact namespace targeting for local bindings and explicit target coverage for global bindings. Resolve policy and required scope identities under current authority. Losing a referenced policy, grant needed by a scope, or required scope must block matching operations. Preserve the enforcing binding until it is explicitly removed. Policy administration must remain auditable.
 
+#### Administrative exemption
+
+Mandatory currency policies exclude administration of `ResourceScope`, `ResourceScopeBinding`, `ResourceScopePolicy` and `ResourceScopePolicyBinding` in `iac.chthonios.org/v1`. Reject bindings that explicitly target those kinds after resolving aliases. Omit them from wildcard matches. Keep ordinary RBAC checks, audit records, scope maintenance and any voluntarily supplied preconditions in force. An authorised administrator can therefore repair or remove a binding whose required scope is unavailable.
+
+Apply the exemption per target. Other mutations in the same batch or custom operation remain subject to their own mandatory requirements under the pre-operation configuration. Root authority grants no general bypass.
+
 Build on the vocabulary of `ResourceRule` with a dedicated policy rule that also qualifies the API version and namespace. Match kind, name and verb with independent before and after predicates using the structured operator vocabulary and deterministic paths. Within a rule require all specified conditions. Multiple matching rules and policies accumulate requirements. Creation has no previous resource and deletion has no resulting resource. Propose explicit state-presence tests. A predicate on an absent whole state fails, even for `DoesNotExist` on a field. Evaluate against the effective resource, including server-side changes. Match requested verbs as well as underlying transitions, so a patch, transform, move or custom action cannot bypass an update rule.
 
 For example, a policy can require `ledger-dependencies` and `order-readiness` when a Decision goes from Pending to Approved. A valid basis containing only Orders is insufficient. Require a single consistent basis covering the union. A superset is acceptable only if all supplied entries are authorised and current. Missing, stale, unavailable or insufficient coverage produces no committed effects. Check `condition` on every supplied scope, transitive observation, requested and effective operation permissions, ordinary resource concurrency constraints and current policy independently. A successful dry run performs the same feasible validation without persisting state, advancing revisions, publishing, dispatching external work or promising future success. Reject unsupported previews without running side effects.
@@ -189,13 +195,10 @@ Run shared behavioural cases with the controlled service and live IAC. Run stora
 | Transferred, altered, omitted, wrong-issuer, partial and stale bases | Only independently authorised, complete and current inputs can commit. Verify all applicable bindings, including one added concurrently. |
 | Custom verb, patch, transform, bulk operation, implicit creation, move, direct store and internal reindex | No missed effective mutations. Pre-state checks allow self-invalidation. Inject failures after each staged effect and verify rollback. |
 | Two participants with and without a private objection | No protected activity in the unauthorised participant's observable contract. The reviewer sees the correct state. Exercise root-bound and default-open RBAC separately. |
+| Wildcard binding with an unavailable required scope | A protected business write fails. An unauthorised repair fails under protected RBAC. An authorised repair succeeds and is audited. Combining the repair with the blocked write rolls back both. Reject explicit targeting of each exempt kind, including aliases. |
 | Dry run, transaction retry, crash after intent commit and repeated dispatch | No preview or failed-attempt effects. Committed intent survives restart. No duplicate committed intent from transaction retry. |
 
 Before enabling protected use, migrate private state, register kinds and verbs, configure authority, verify writer participation on every replica and finish indexing. Keep newly introduced scopes unavailable until verified. Reject incompatible downgrade while active enforcement could be bypassed. Monitor protected counts of stale attempts, invalid generations, rebuild lag, budget overflow, lock retries and delivery backlog.
-
-### Open decision from review
-
-An unavailable required scope can block a wildcard policy binding's own repair. Ordinary RBAC root permissions do not override currency checks. Proposed resolution for approval is to reserve administration of the four scope kinds for normal RBAC and audit, outside mandatory currency policies. Exclude them from broad rule matches and reject explicit targeting. Voluntary checks would remain available. The alternative is to allow protection of those kinds and provide a separate, narrowly authorised and audited emergency repair operation. Test recovery from an invalid required scope under whichever rule is adopted.
 
 ### Proposed defaults and remaining choices
 
