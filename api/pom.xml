@@ -26,6 +26,7 @@
         <module>../api-iac</module>
         <module>../api-iam</module>
         <module>../api-jwt</module>
+        <module>../api-message</module>
     </modules>
 
     <properties>

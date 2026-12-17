@@ -39,6 +39,7 @@
         <module>core</module>
         <module>core-api</module>
         <module>core-test</module>
+        <module>message-spi</module>
     </modules>
 
     <properties>
