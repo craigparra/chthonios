@@ -19,6 +19,7 @@
     <modules>
         <module>../bus-ldap</module>
         <module>../bus-http</module>
+        <module>../bus-mail</module>
         <module>../bus-knative</module>
         <module>../db-schemas</module>
         <module>../deployment</module>

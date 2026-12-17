@@ -13,6 +13,7 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -28,8 +29,8 @@ import static org.chthonios.core.conf.Properties.HTTP_PARALLEL_QUEUE_SUFFIX;
 public final class HttpAddresses {
     private static final Pattern NAME = Pattern.compile("[a-z][a-z0-9-]{0,62}");
     private static final Pattern DESTINATION = Pattern.compile("[A-Za-z0-9_.-]+");
-    private static final String JMS = "jms:queue:";
-    private static final String DIRECT = "direct:";
+    static final String JMS = "jms:queue:";
+    static final String DIRECT = "direct:";
     // Allow 13 waves of 8 calls at 10 seconds per backend, plus transport and dispatch.
     private static final long BATCH_WAIT_MS = 180_000;
     private static final String HTTP_OPTIONS = "httpMethod=POST&skipControlHeaders=true&bridgeEndpoint=true"
@@ -51,7 +52,9 @@ public final class HttpAddresses {
     private final long httpResponseTimeout;
     private final Map<String, Endpoints> clients;
     private final Set<URI> targets;
-    private volatile JmsQueues queues;
+    private Collection<Endpoints> localHttp = List.of();
+    private Collection<MailAddresses.Endpoint> mail = List.of();
+    private volatile Queues queues;
 
     public HttpAddresses(Environment environment) {
         this(environment, null);
@@ -87,7 +90,7 @@ public final class HttpAddresses {
         });
         clients = Map.copyOf(resolved);
         targets = Set.copyOf(urls);
-        queues = new JmsQueues(clients.values().stream());
+        queues = new Queues(clients.values().stream(), mail);
     }
 
     // Existing deployment properties compose this trusted setting from Spring expressions.
@@ -151,34 +154,49 @@ public final class HttpAddresses {
     }
 
     /** Publish the complete local catalog at startup, only after all queue checks pass. */
-    public void validateLocalQueues(Collection<Endpoints> local) {
-        queues = new JmsQueues(Stream.concat(clients.values().stream(), local.stream()));
+    public synchronized void validateLocalQueues(Collection<Endpoints> local) {
+        var snapshot = List.copyOf(local);
+        queues = new Queues(Stream.concat(clients.values().stream(), snapshot.stream()), mail);
+        localHttp = snapshot;
     }
 
-    private record Queue(String adapter, String request, String reply, boolean exclusive) {
-        static Queue from(String adapter, String uri) {
+    synchronized void validateMailQueues(Collection<MailAddresses.Endpoint> endpoints) {
+        var snapshot = List.copyOf(endpoints);
+        queues = new Queues(Stream.concat(clients.values().stream(), localHttp.stream()), snapshot);
+        mail = snapshot;
+    }
+
+    void checkMail(MailAddresses.Endpoint endpoint) {
+        queues.check(Queue.from(endpoint.name(), endpoint.uri(), true));
+    }
+
+    private record Queue(String adapter, String request, String reply, boolean exclusive, boolean mail) {
+        static Queue from(String adapter, String uri, boolean mail) {
             var options = options(uri);
-            return new Queue(adapter, base(uri).substring(JMS.length()), options.get("replyTo"),
-                    "Exclusive".equals(options.get("replyToType")));
+            return new Queue(adapter, base(uri), options.get("replyTo"),
+                    "Exclusive".equals(options.get("replyToType")), mail);
         }
     }
 
-    // Built once per startup snapshot. Convention lookups only read this index.
-    private static final class JmsQueues {
-        private final Set<String> requests = new HashSet<>();
+    // One startup snapshot shared by the two catalogs, independent of their initialization order.
+    private static final class Queues {
+        private final Map<String, Queue> requests = new HashMap<>();
         private final Map<String, Queue> replies = new HashMap<>();
 
-        JmsQueues(Stream<Endpoints> pairs) {
-            pairs.flatMap(JmsQueues::destinations).forEach(queue -> {
-                check(queue);
-                requests.add(queue.request());
-                if (queue.reply() != null) replies.put(queue.reply(), queue);
-            });
+        Queues(Stream<Endpoints> pairs, Collection<MailAddresses.Endpoint> mail) {
+            pairs.flatMap(Queues::destinations).forEach(this::add);
+            mail.forEach(endpoint -> add(Queue.from(endpoint.name(), endpoint.uri(), true)));
+        }
+
+        private void add(Queue queue) {
+            check(queue);
+            requests.put(queue.request(), queue);
+            if (queue.reply() != null) replies.put(JMS + queue.reply(), queue);
         }
 
         private static Stream<Queue> destinations(Endpoints pair) {
-            if (!pair.single().startsWith(JMS)) return Stream.empty();
-            return Stream.of(Queue.from(pair.name(), pair.single()), Queue.from(pair.name(), pair.batch()));
+            if (!pair.single().startsWith(JMS) && !pair.single().startsWith(DIRECT)) return Stream.empty();
+            return Stream.of(Queue.from(pair.name(), pair.single(), false), Queue.from(pair.name(), pair.batch(), false));
         }
 
         void check(Endpoints pair) {
@@ -186,13 +204,27 @@ public final class HttpAddresses {
         }
 
         private void check(Queue queue) {
-            if (replies.containsKey(queue.request()) || requests.contains(queue.reply()))
-                throw new IllegalArgumentException("HTTP adapter reply overlaps a request destination");
-            var owner = replies.get(queue.reply());
-            // A producer and its matching local consumer describe the same queue pair.
-            if (owner != null && (owner.exclusive() || queue.exclusive()) && !owner.equals(queue))
-                throw new IllegalArgumentException("Conflicting HTTP adapter exclusive reply destination");
+            var request = requests.get(queue.request());
+            if (request != null && (request.mail() != queue.mail()
+                    || queue.mail() && !request.adapter().equals(queue.adapter())))
+                throw new IllegalArgumentException("Conflicting adapter request destination");
+            if (replies.containsKey(queue.request()) || queue.reply() != null && requests.containsKey(JMS + queue.reply()))
+                throw new IllegalArgumentException("Adapter reply overlaps a request destination");
+            if (queue.reply() == null) return;
+            var owner = replies.get(JMS + queue.reply());
+            // Preserve HTTP shared replies. Matching producers and consumers may describe the same queue pair.
+            if (owner != null && (owner.mail() || queue.mail() || owner.exclusive() || queue.exclusive())
+                    && !owner.equals(queue))
+                throw new IllegalArgumentException("Conflicting adapter reply destination");
         }
+    }
+
+    String queuePrefix() {
+        return profile.equals("standalone") || httpMode() ? DIRECT : JMS;
+    }
+
+    String replyInstance() {
+        return instance;
     }
 
     private Endpoints resolve(String name, String service, String single, String batch, boolean producer) {
@@ -206,7 +238,7 @@ public final class HttpAddresses {
             return new Endpoints(name, service, endpoint, batch == null ? endpoint : http(batch));
         }
 
-        String prefix = profile.equals("standalone") || httpMode() ? DIRECT : JMS;
+        String prefix = queuePrefix();
         String root = "PRIVILEGED.QUEUE.ADAPTER." + name.toUpperCase(Locale.ROOT);
         boolean conventional = single == null && batch == null;
         if (single == null) single = prefix + root + ".REQ.V1";
@@ -239,7 +271,7 @@ public final class HttpAddresses {
         return new Endpoints(name, service, endpoint(first, options), endpoint(base(batch), batchOptions));
     }
 
-    private void configureReply(Map<String, String> options, String reply, String prefix) {
+    void configureReply(Map<String, String> options, String reply, String prefix) {
         if (prefix.equals(JMS)) options.forEach(HttpAddresses::checkReplyOption);
         if (reply != null) {
             options.putIfAbsent("replyToType", "Exclusive");
@@ -268,7 +300,7 @@ public final class HttpAddresses {
         }
     }
 
-    private String http(String uri) {
+    String http(String uri) {
         String url = base(uri);
         URI target = URI.create(url);
         if (!(url.startsWith("https://") || url.startsWith("http://")) || target.getHost() == null
@@ -293,12 +325,12 @@ public final class HttpAddresses {
         });
     }
 
-    private static String base(String uri) {
+    static String base(String uri) {
         int query = uri.indexOf('?');
         return query < 0 ? uri : uri.substring(0, query);
     }
 
-    private static Map<String, String> options(String uri) {
+    static Map<String, String> options(String uri) {
         var result = new LinkedHashMap<String, String>();
         int query = uri.indexOf('?');
         if (query >= 0) {
@@ -313,13 +345,13 @@ public final class HttpAddresses {
         return result;
     }
 
-    private static String endpoint(String base, Map<String, String> options) {
+    static String endpoint(String base, Map<String, String> options) {
         if (options.isEmpty()) return base;
         return base + options.entrySet().stream().map(entry -> entry.getKey() + "=" + entry.getValue())
                 .collect(Collectors.joining("&", "?", ""));
     }
 
-    private static String queue(String uri, String prefix) {
+    static String queue(String uri, String prefix) {
         String base = base(uri);
         if (!base.startsWith(prefix)) throw new IllegalArgumentException("Incompatible HTTP adapter transport");
         destination(base.substring(prefix.length()));
@@ -333,7 +365,7 @@ public final class HttpAddresses {
         return value;
     }
 
-    private static void checkName(String name) {
+    static void checkName(String name) {
         if (name == null || !NAME.matcher(name).matches()) {
             throw new IllegalArgumentException("Invalid HTTP adapter name");
         }

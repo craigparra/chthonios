@@ -6,6 +6,7 @@ import org.apache.hc.core5.http.ProtocolException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.context.properties.bind.Bindable;
 import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.context.annotation.Bean;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
 
@@ -46,10 +47,16 @@ public class ClusterPassphrases implements HttpClientConfigurer {
         this(environment, HttpAddresses.httpMode(environment) ? new HttpAddresses(environment) : null);
     }
 
+    private ClusterPassphrases(Environment environment, HttpAddresses addresses) {
+        this(environment, addresses, addresses == null ? null : new MailAddresses(environment, addresses));
+    }
+
     @Autowired
-    ClusterPassphrases(Environment environment, HttpAddresses addresses) {
+    ClusterPassphrases(Environment environment, HttpAddresses addresses, MailAddresses mail) {
         this.environment = environment;
-        adapterTargets = addresses != null && addresses.httpMode() ? addresses.clusterTargets() : Set.of();
+        adapterTargets = addresses == null ? Set.of()
+                : Stream.concat(addresses.clusterTargets().stream(), mail.clusterTargets().stream())
+                .collect(Collectors.toUnmodifiableSet());
         keys = Binder.get(environment).bind("chthonios.cluster.passphrase", Bindable.listOf(String.class))
                 .orElse(List.of()).stream().map(String::strip).filter(key -> !key.isEmpty()).toList();
         for (String key : keys) {
@@ -57,6 +64,15 @@ public class ClusterPassphrases implements HttpClientConfigurer {
                 throw new IllegalArgumentException("Cluster passphrases must be printable ASCII without commas.");
             }
         }
+    }
+
+    /** A POST might already have delivered mail when the peer returns a retryable status. */
+    @Bean
+    public HttpClientConfigurer mailClusterPassphrases() {
+        return builder -> {
+            configureHttpClient(builder);
+            builder.disableAutomaticRetries();
+        };
     }
 
     /**
