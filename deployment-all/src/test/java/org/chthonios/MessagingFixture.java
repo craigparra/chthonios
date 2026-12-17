@@ -347,27 +347,32 @@ final class MessagingFixture implements AutoCloseable {
                 .timeout(Duration.ofSeconds(10)).headers("Authorization", Iam.bearer(reader), "Accept", "text/event-stream");
         if (after != null) request.header("Last-Event-ID", after);
         var response = client.send(request.build(), HttpResponse.BodyHandlers.ofInputStream());
-        try (var input = response.body(); var lines = new BufferedReader(new InputStreamReader(input, UTF_8))) {
+        try (var input = response.body()) {
             assertEquals(200, response.statusCode());
-            String id = null, type = null, data = null;
-            for (String line; (line = lines.readLine()) != null;) {
-                if (line.startsWith("id:")) id = line.substring(3).strip();
-                if (line.startsWith("event:")) type = line.substring(6).strip();
-                if (line.startsWith("data:")) data = line.substring(5);
-                if (!line.isEmpty() || type == null) continue;
-                assertEquals(expected, type);
-                assertNotNull(id);
-                if (receipt != null) {
-                    var change = JSON.readTree(data);
-                    assertEquals(receipt, change.required("messageId").asString());
-                    var message = change.required("view").required("message");
-                    assertEquals("client:inbox-sender", message.required("source").asString());
-                    assertTrue(TEXT.equals(message.required("notification").required("content").asString()));
-                }
-                return id;
-            }
-            return fail("Stream ended before event");
+            return assertTimeoutPreemptively(Duration.ofSeconds(10), () ->
+                    readEvent(new BufferedReader(new InputStreamReader(input, UTF_8)), expected, receipt));
         }
+    }
+
+    private String readEvent(BufferedReader lines, String expected, String receipt) throws IOException {
+        String id = null, type = null, data = null;
+        for (String line; (line = lines.readLine()) != null;) {
+            if (line.startsWith("id:")) id = line.substring(3).strip();
+            if (line.startsWith("event:")) type = line.substring(6).strip();
+            if (line.startsWith("data:")) data = line.substring(5);
+            if (!line.isEmpty() || type == null) continue;
+            assertEquals(expected, type);
+            assertNotNull(id);
+            if (receipt != null) {
+                var change = JSON.readTree(data);
+                assertEquals(receipt, change.required("messageId").asString());
+                var message = change.required("view").required("message");
+                assertEquals("client:inbox-sender", message.required("source").asString());
+                assertTrue(TEXT.equals(message.required("notification").required("content").asString()));
+            }
+            return id;
+        }
+        return fail("Stream ended before event");
     }
 
     static Path certificate(Path home) throws Exception {

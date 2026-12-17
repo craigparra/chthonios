@@ -236,15 +236,22 @@ class InboxStreamApiTest {
 
                 String cursor, liveId;
                 int snapshotCompletionCount = 0;
+                var replica = b.getBean(Fixtures.class);
+                replica.pause = new CountDownLatch(1);
                 try (var lines = stream(open(client, second, SNAPSHOT, READER, null))) {
-                    assertTrue(next(lines).data().contains("newer"));
+                    try {
+                        assertTrue(next(lines).data().contains("newer"));
+                        assertTrue(replica.secondPage.await(3, TimeUnit.SECONDS));
+                        deliver(service, "third");
+                    } finally {
+                        replica.pause.countDown();
+                    }
                     assertTrue(next(lines).data().contains("older"));
                     var completed = next(lines);
                     if ("snapshot.complete".equals(completed.type())) snapshotCompletionCount++;
                     cursor = completed.id();
                     assertNotNull(cursor);
                     assertFalse(cursor.contains("Alice"));
-                    deliver(service, "third");
                     var live = next(lines);
                     if ("snapshot.complete".equals(live.type())) snapshotCompletionCount++;
                     assertEquals("message.received", live.type());
@@ -432,7 +439,7 @@ class InboxStreamApiTest {
             var env = new MockEnvironment()
                     .withProperty("spring.datasource.inbox.jdbc-url", db.getJdbcUrl("postgres", "postgres"))
                     .withProperty("spring.datasource.inbox.username", "postgres")
-                    .withProperty("chthonios.service.inbox.stream.query-timeout-seconds", "1");
+                    .withProperty("chthonios.service.inbox.stream.query-timeout-seconds", "2");
             try (var server = start(port, secret, 100, env); var client = HttpClient.newHttpClient()) {
                 var pool = server.getBean("inboxDatasource", HikariDataSource.class).getHikariPoolMXBean();
                 var observer = new JdbcTemplate(db.getPostgresDatabase());
@@ -445,6 +452,7 @@ class InboxStreamApiTest {
                         lock.setAutoCommit(false);
                         statement.execute(snapshot ? "lock inbox_message in access exclusive mode"
                                 : "lock inbox_event in access exclusive mode");
+                        long started = System.nanoTime();
                         try (var lines = stream(open(client, port, snapshot ? SNAPSHOT : STREAM, READER, null))) {
                             for (int i = 0; i < 80 && observer.queryForObject(waiting, Integer.class) == 0; i++)
                                 Thread.sleep(25);
@@ -455,7 +463,12 @@ class InboxStreamApiTest {
                             for (int i = 0; i < 120 && pool.getActiveConnections() != 0; i++) Thread.sleep(25);
                             assertEquals(0, pool.getActiveConnections());
                             assertEquals(0, observer.queryForObject(waiting, Integer.class));
-                            if (!disconnect) assertNull(next(lines));
+                            if (disconnect) {
+                                assertTrue(System.nanoTime() - started < TimeUnit.MILLISECONDS.toNanos(1500),
+                                        "Disconnect should cancel before the two-second query deadline");
+                            } else {
+                                assertNull(next(lines));
+                            }
                         } finally {
                             lock.rollback();
                         }
@@ -473,7 +486,7 @@ class InboxStreamApiTest {
                 }
                 // Unrelated work through the same template can still take longer than the stream deadline.
                 var jdbc = server.getBean("inboxJdbcTemplate", JdbcTemplate.class);
-                assertEquals(42, jdbc.queryForObject("select 42 from pg_sleep(1.2)", Integer.class));
+                assertEquals(42, jdbc.queryForObject("select 42 from pg_sleep(2.2)", Integer.class));
             }
         }
     }
