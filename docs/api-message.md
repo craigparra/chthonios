@@ -194,6 +194,81 @@ reordered or malformed success yields `unknown`, as do timeouts and server
 errors. A definite HTTP refusal such as 400 or 401 yields `failed`.
 Check an uncertain outcome before resending any part of the group.
 
+### Native inbox notifications
+
+Add `message-provider-inbox` to the gateway. It brings `message-transport-inbox`
+and the core SDK. Run [the inbox service](api-inbox.md) locally or on a
+peer. Configure IAM and inbox SDK routes for that deployment.
+
+1. Register a dedicated confidential client in the sending realm. Append
+   the following entry to `chthonios.service.iam.realms.default.clients`
+   for this example. Supply an IAM-supported hash of the secret on IAM.
+
+   ```yaml
+   - id: inbox-sender
+     secret: "${INBOX_SENDER_HASH}"
+     audiences: [https://service-inbox-v1.dev.chthonios.org]
+     scopes: ["inbox:deliver"]
+   ```
+
+2. On the inbox service, explicitly grant `client:inbox-sender` permission
+   to send to the named inbox and personal subjects in that realm.
+   The [inbox example](api-inbox.md#identity-and-grants) grants both
+   destinations below. Neither client registration nor gateway configuration
+   creates any inbox grants.
+3. On the gateway, supply the client secret from protected deployment
+   settings. Use a separate provider and credential for each realm.
+   Each provider must match exactly one `inbox-clients` entry by
+   `realm` and client `id`. Missing, blank and unresolved secrets fail
+   startup. Keep sender credentials separate from PAT introspection credentials.
+
+```yaml
+chthonios.service.message:
+  default-transports: [inbox]
+  inbox-clients:
+    - realm: default
+      id: inbox-sender
+      secret: "${INBOX_SENDER_SECRET}"
+  transports:
+    inbox:
+      default-providers: [native]
+      providers:
+        native: { type: chthonios, realm: default, client: inbox-sender }
+```
+
+Send this JSON to `POST /message/send`. For a text request, use
+`x-chth-message-inbox-to: user:Alice,operations` with the same defaults.
+
+```json
+{
+  "content": "Release 42 is live",
+  "subject": "Deployment",
+  "transports": {
+    "inbox": {"to": ["user:Alice", "operations"], "data": {"release": 42}}
+  }
+}
+```
+
+* Use exact case. A bare name, even `me`, addresses a named inbox.
+  `user:Alice` addresses Alice's personal inbox. Each provider prepares
+  one delivery per distinct target in first occurrence order. `Alice` and
+  `user:Alice` are different targets.
+* Nonblank `content` is required. Optional `subject` is text and `data`
+  can hold structured JSON. The canonical notification must fit **64 KiB**
+  of UTF-8 including JSON punctuation and escaping. Oversize messages fail
+  preflight. Inbox has no attachment, author, realm or credential fields.
+  An author label inside `data` is unverified content.
+* At execution each unit requests `client_credentials` with `inbox:deliver`
+  and the single resource `chthonios.service.inbox.audience`. Its default
+  is `https://service-inbox-v1.dev.chthonios.org`. Match the audience on IAM,
+  the gateway and the inbox. Budget for both SDK calls in the unit timeout.
+  The inbox sees the authenticated client as the source. Only the gateway
+  audit links correlation to the original sender.
+* A committed insert returns the message UUID as the delivery reference.
+  Grant failures and explicit 4xx refusals give `failed`. A lost reply,
+  malformed receipt or server error leaves the unit `unknown`. The
+  gateway never retries it.
+
 ## Authorize senders
 
 Each request needs a bearer token from a trusted IAM realm with the gateway

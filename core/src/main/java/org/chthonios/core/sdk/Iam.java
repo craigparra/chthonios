@@ -12,6 +12,7 @@ import java.util.Base64;
 import java.util.HashMap;
 import java.util.Map;
 
+import static org.chthonios.core.bus.Headers.CORRELATION_ID;
 import static org.chthonios.core.bus.Headers.IAM_AUTHORIZATION;
 import static org.chthonios.core.bus.Headers.IAM_OPERATION;
 import static org.chthonios.core.bus.Headers.IAM_REALM;
@@ -89,12 +90,25 @@ public class Iam extends AbstractClient {
      */
     public Reply call(String realm, String operation, String authorization, Map<String, ?> parameters)
             throws Exception {
+        return call(realm, operation, authorization, parameters, null);
+    }
+
+    /** Calls an IAM operation with explicit correlation across workers. Null retains thread-based lookup. */
+    public Reply call(String realm, String operation, String authorization, Map<String, ?> parameters,
+                      String correlationId) throws Exception {
+        if (correlationId != null && (correlationId.isBlank() || correlationId.chars().anyMatch(Character::isISOControl))) {
+            throw new IllegalArgumentException("Invalid IAM correlation");
+        }
         Map<String, String> headers = new HashMap<>();
         putUnlessNull(headers, IAM_REALM, realm);
         putUnlessNull(headers, IAM_OPERATION, operation);
         putUnlessNull(headers, IAM_AUTHORIZATION, authorization);
         String body = write(parameters == null ? Map.of() : parameters);
-        traceCorrelationId(uri, headers);
+        if (correlationId == null) {
+            traceCorrelationId(uri, headers);
+        } else {
+            headers.put(CORRELATION_ID, correlationId);
+        }
 
         Map<String, Object> replyHeaders = new HashMap<>();
         String reply;

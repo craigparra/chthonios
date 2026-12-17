@@ -114,6 +114,16 @@ class IamTest {
     }
 
     @Test
+    void explicitCorrelationOverridesWorkerStateWithoutChangingIt() throws Exception {
+        ThreadLocalState.putCorrelationId("worker");
+        iam.call("east", "token", SECRET, Map.of(), "request");
+        assertEquals("request", received.get(CORRELATION_ID));
+        assertEquals("worker", ThreadLocalState.getCorrelationId());
+        assertThrows(IllegalArgumentException.class,
+                () -> iam.call("east", "token", SECRET, Map.of(), "bad\nvalue"));
+    }
+
+    @Test
     void whatIsLeftOutIsNotSent() throws Exception {
         iam.call(null, "jwks", null, null);
         assertFalse(received.containsKey(IAM_REALM));
