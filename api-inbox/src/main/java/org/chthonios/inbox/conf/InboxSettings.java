@@ -1,5 +1,6 @@
 package org.chthonios.inbox.conf;
 
+import org.chthonios.core.model.inbox.InboxTargets;
 import org.chthonios.inbox.store.InboxKey;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
@@ -31,7 +32,7 @@ public record InboxSettings(@DefaultValue("default") List<String> realms,
     public record Named(String realm, String name, Set<String> owners, Set<String> readers,
                         Set<String> acknowledgers, Set<String> senders) {
         public Named {
-            if (name == null || !name.matches("[A-Za-z0-9_-][A-Za-z0-9_.-]*"))
+            if (!InboxTargets.isNamed(name))
                 throw new IllegalArgumentException("Invalid inbox name");
             owners = grants(owners);
             readers = grants(readers);
@@ -54,8 +55,7 @@ public record InboxSettings(@DefaultValue("default") List<String> realms,
     }
 
     public static boolean isUser(String subject) {
-        return !subject.isBlank() && subject.equals(subject.strip()) && !subject.contains(":")
-                && subject.chars().noneMatch(Character::isISOControl);
+        return InboxTargets.isUser(subject);
     }
 
     private static Set<String> clients(Set<String> values) {
