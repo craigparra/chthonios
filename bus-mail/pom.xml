@@ -17,4 +17,11 @@
     <name>Chthonios :: Bus :: Mail</name>
     <description>Chthonios Bus Mail</description>
 
+    <dependencies>
+        <dependency>
+            <groupId>org.eclipse.angus</groupId>
+            <artifactId>angus-mail</artifactId>
+            <version>2.0.5</version>
+        </dependency>
+    </dependencies>
 </project>
