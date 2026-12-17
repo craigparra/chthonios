@@ -24,6 +24,29 @@ public final class MessageInput {
 
     private MessageInput() {}
 
+    // Jackson deepCopy retains embedded Java objects and byte arrays. Freeze those as wire JSON
+    // while copying ordinary JSON directly, without a second decoding pass over inbound messages.
+    static JsonNode snapshot(JsonNode node) {
+        if (node.isObject()) {
+            var copy = JSON.createObjectNode();
+            node.properties().forEach(field -> copy.set(field.getKey(), snapshot(field.getValue())));
+            return copy;
+        }
+        if (node.isArray()) {
+            var copy = JSON.createArrayNode();
+            node.values().forEach(item -> copy.add(snapshot(item)));
+            return copy;
+        }
+        if (node.isPojo() || node.isBinary()) {
+            try {
+                return JSON.readTree(JSON.writeValueAsBytes(node));
+            } catch (JacksonException invalid) {
+                throw new IllegalArgumentException("Invalid embedded message value");
+            }
+        }
+        return node.deepCopy();
+    }
+
     /** Public HTTP accepts UTF-8 text/plain as well. Bus consumers always specify application/json. */
     public static MessageRequest decode(byte[] body, String contentType) {
         if (body == null || contentType == null) throw new IllegalArgumentException("Missing message input");

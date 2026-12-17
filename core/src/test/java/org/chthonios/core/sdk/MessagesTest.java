@@ -42,6 +42,25 @@ class MessagesTest {
     }
 
     @Test
+    void rejectsReplyConsumerOnRequestQueue() {
+        var addresses = new HttpAddresses(env);
+        String uri = "jms:queue:QA?replyToType=Exclusive&replyTo=QA";
+        assertThrows(IllegalArgumentException.class, () -> new Messages(uri, addresses, env, null));
+        assertDoesNotThrow(() -> new Messages(uri + ".reply", addresses, env, null));
+    }
+
+    @Test
+    void snapshotsMutableValuesInsideJsonNodes() {
+        var labels = new ArrayList<>(List.of("original"));
+        var data = json.createObjectNode();
+        data.putPOJO("labels", labels);
+        var request = new MessageRequest(Map.of("data", data));
+        labels.add("changed");
+        assertEquals(json.readTree("{\"data\":{\"labels\":[\"original\"]}}"), json.readTree(json.writeValueAsString(request)));
+        assertTrue(request.fields().get("data").get("labels").isArray());
+    }
+
+    @Test
     void singleEncoding() throws Exception {
         env.setActiveProfiles("standalone");
         var bodies = new ArrayList<String>();

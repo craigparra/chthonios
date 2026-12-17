@@ -18,7 +18,7 @@ public record MessageRequest(Map<String, JsonNode> fields) {
         var copy = new HashMap<String, JsonNode>();
         source.forEach((key, value) -> {
             if (key == null || value == null) throw new IllegalArgumentException("Invalid message field");
-            copy.put(key, value.deepCopy());
+            copy.put(key, MessageInput.snapshot(value));
         });
         return Map.copyOf(copy);
     }

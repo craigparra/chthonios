@@ -41,12 +41,12 @@ public final class Messages {
 
     Messages(@Value(MESSAGE_QUEUE_URI_SDK) String configured, HttpAddresses addresses,
              Environment environment, ProducerTemplate producer) {
+        // Validate queues before creating a producer. A random HTTP port may be assigned later.
+        String queue = addresses.httpMode() ? null : queueEndpoint(configured, addresses);
         transport = new AbstractClient() {
             @Override protected String getRemoteUri() {
-                // Spring evaluates exclusive JMS reply suffix expressions at injection. HTTP ports
-                // may be assigned later, so resolve the peer alongside the cluster credential check.
-                return endpoint(addresses.httpMode() ? environment.resolveRequiredPlaceholders(MESSAGE_QUEUE_URI_SDK)
-                        : configured, addresses);
+                return queue != null ? queue : httpEndpoint(
+                        environment.resolveRequiredPlaceholders(MESSAGE_QUEUE_URI_SDK), addresses);
             }
         };
         transport.setProducer(producer);
@@ -150,23 +150,28 @@ public final class Messages {
         return outbound;
     }
 
-    // Resolve only on use. Other SDKs can start before a random HTTP port is assigned.
-    private static String endpoint(String configured, HttpAddresses addresses) {
-        if (addresses.httpMode()) {
-            var target = URI.create(HttpAddresses.base(configured));
-            if (!target.getPath().endsWith("/message/exchange/message") || !target.normalize().equals(target)
-                    || target.getPort() == 0) throw new IllegalArgumentException("Invalid gateway target");
-            var options = HttpAddresses.options(addresses.http(configured));
-            options.put("httpClientConfigurer", "#bean:messageClusterPassphrases");
-            return HttpAddresses.endpoint(target.toString(), options);
-        }
+    private static String httpEndpoint(String configured, HttpAddresses addresses) {
+        var target = URI.create(HttpAddresses.base(configured));
+        if (!target.getPath().endsWith("/message/exchange/message") || !target.normalize().equals(target)
+                || target.getPort() == 0) throw new IllegalArgumentException("Invalid gateway target");
+        var options = HttpAddresses.options(addresses.http(configured));
+        options.put("httpClientConfigurer", "#bean:messageClusterPassphrases");
+        return HttpAddresses.endpoint(target.toString(), options);
+    }
+
+    private static String queueEndpoint(String configured, HttpAddresses addresses) {
         String prefix = configured.startsWith(HttpAddresses.DIRECT) ? HttpAddresses.DIRECT : addresses.queuePrefix();
         String uri = configured.isEmpty() ? prefix + MESSAGE_QUEUE : configured;
         String queue = HttpAddresses.queue(uri, prefix);
         var options = HttpAddresses.options(uri);
         String reply = addresses.replyInstance() == null ? null : "PRIVILEGED.QUEUE.SERVICE.MESSAGE.REP.V1";
         addresses.configureReply(options, reply, prefix);
-        if (HttpAddresses.JMS.equals(prefix)) options.putIfAbsent("requestTimeout", "180000");
+        if (HttpAddresses.JMS.equals(prefix)) {
+            if (options.containsKey("replyTo") && queue.equals(prefix + options.get("replyTo"))) {
+                throw new IllegalArgumentException("Message reply overlaps the request destination");
+            }
+            options.putIfAbsent("requestTimeout", "180000");
+        }
         return HttpAddresses.endpoint(queue, options);
     }
 }
