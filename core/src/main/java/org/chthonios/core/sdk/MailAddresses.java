@@ -119,7 +119,7 @@ public final class MailAddresses {
             URI target = URI.create(address);
             if (!target.getRawPath().endsWith(EXCHANGE) || !target.normalize().equals(target)
                     || target.getPort() == 0 || target.getRawAuthority().endsWith(":")
-                    || transport.clusterTargets().contains(target)) {
+                    || transport.clusterTargets().stream().anyMatch(http -> samePeer(http, target))) {
                 throw new IllegalArgumentException();
             }
             var options = options(transport.http(uri));
@@ -129,6 +129,17 @@ public final class MailAddresses {
         } catch (RuntimeException ignored) {
             throw new IllegalArgumentException("Invalid mail cluster target");
         }
+    }
+
+    // Compare effective ports only for isolation. Credential matching keeps the exact configured URI.
+    private static boolean samePeer(URI http, URI mail) {
+        return http.getScheme().equalsIgnoreCase(mail.getScheme()) && http.getHost().equalsIgnoreCase(mail.getHost())
+                && effectivePort(http) == effectivePort(mail) && http.getRawPath().equals(mail.getRawPath());
+    }
+
+    private static int effectivePort(URI target) {
+        if (target.getPort() != -1) return target.getPort();
+        return "https".equalsIgnoreCase(target.getScheme()) ? 443 : 80;
     }
 
     private static void validateWaits(Map<String, String> options) {

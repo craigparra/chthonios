@@ -1,11 +1,13 @@
 package org.chthonios.core.sdk;
 
+import org.apache.camel.ProducerTemplate;
 import org.chthonios.core.lang.ThreadLocalState;
 import org.chthonios.core.model.RemoteExchange;
 import org.chthonios.core.model.mail.MailRequest;
 import org.chthonios.core.model.mail.MailResult;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
 import java.util.HashMap;
@@ -18,18 +20,27 @@ import static org.chthonios.core.bus.Headers.*;
 
 /** Named mail requests over the canonical JSON transport. No local adapter declaration is required. */
 @Component
-public final class MailAdapters extends AbstractClient {
+public final class MailAdapters {
     private static final Set<String> MAIL_FIELDS = Set.of("to", "cc", "bcc", "from", "subject", "content", "html",
             "reply-to", "replyto", "attachments-id", "attachmentsid");
     private final MailAddresses addresses;
+    private final ObjectMapper objectMapper;
+    private final AbstractClient transport;
 
-    public MailAdapters(MailAddresses addresses) {
+    public MailAdapters(MailAddresses addresses, ProducerTemplate producer, ObjectMapper objectMapper,
+                        ClusterPassphrases passphrases) {
         this.addresses = addresses;
-    }
+        this.objectMapper = objectMapper;
+        transport = new AbstractClient() {
+            @Override protected String getRemoteUri() {
+                throw new UnsupportedOperationException("Named mail destination required");
+            }
 
-    @Override
-    protected String getRemoteUri() {
-        return "Mail adapters";
+            @Override protected String requestEndpoint(String uri) {
+                return passphrases.outboundEndpoint(uri);
+            }
+        };
+        transport.setProducer(producer);
     }
 
     public MailAdapter get(String name) {
@@ -51,7 +62,7 @@ public final class MailAdapters extends AbstractClient {
         var result = new RemoteExchange<MailResult>();
         String reply;
         try {
-            reply = requestRaw(endpoint.uri(), outbound, objectMapper.writeValueAsString(body), response ->
+            reply = transport.requestRaw(endpoint.uri(), outbound, objectMapper.writeValueAsString(body), response ->
                     response.forEach((key, value) -> {
                         if (MAIL_STATUS.equalsIgnoreCase(key)) result.setHeader(MAIL_STATUS, String.valueOf(value));
                         if (CORRELATION_ID.equalsIgnoreCase(key)) result.setHeader(CORRELATION_ID, String.valueOf(value));

@@ -1,20 +1,25 @@
 package org.chthonios.core.sdk;
 
 import com.sun.net.httpserver.HttpServer;
+import org.apache.camel.ProducerTemplate;
 import org.apache.camel.builder.RouteBuilder;
 import org.apache.camel.impl.DefaultCamelContext;
 import org.chthonios.core.model.mail.MailRequest;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.mock.env.MockEnvironment;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Collectors;
 
 import static org.chthonios.core.bus.Headers.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -24,6 +29,36 @@ class MailAdaptersTest {
     private static final String HTTP = "chthonios.adapter.http.clients.corporate.";
     private static final String QUEUE = "PRIVILEGED.QUEUE.ADAPTER.MAIL.CORPORATE.REQ.V1";
     private final MockEnvironment env = new MockEnvironment();
+
+    @Test
+    void exposesOnlyNamedMailOperations() throws Exception {
+        var api = Arrays.stream(MailAdapters.class.getMethods())
+                .filter(method -> method.getDeclaringClass() != Object.class)
+                .collect(Collectors.toSet());
+        assertEquals(Set.of(MailAdapters.class.getMethod("get", String.class),
+                MailAdapters.class.getMethod("send", String.class, String.class, Map.class),
+                MailAdapters.class.getMethod("send", String.class, MailRequest.class, Map.class)), api);
+    }
+
+    @Test
+    void defaultPortAliasesCollideWithoutExtendingCredentialTrust() {
+        env.setActiveProfiles("http");
+        for (String scheme : List.of("http", "https")) {
+            String host = scheme + "://peer.test";
+            String implicit = host + "/mail/exchange/mail";
+            String explicit = host + (scheme.equals("http") ? ":80" : ":443") + "/mail/exchange/mail";
+            for (String mail : List.of(implicit, explicit)) {
+                String alias = mail.equals(implicit) ? explicit : implicit;
+                env.setProperty(CLIENT + "sdk-uri", mail);
+                env.setProperty(HTTP + "sdk-uri", host + ":8443/mail/exchange/mail");
+                var keys = new ClusterPassphrases(env);
+                assertTrue(keys.outboundEndpoint(mail).contains("httpClientConfigurer="));
+                assertEquals(alias, keys.outboundEndpoint(alias));
+                env.setProperty(HTTP + "sdk-uri", alias);
+                assertThrows(IllegalArgumentException.class, () -> new MailAddresses(env), mail);
+            }
+        }
+    }
 
     @Test
     void remoteNameAndIsolation() {
@@ -91,9 +126,8 @@ class MailAdaptersTest {
             var keys = new ClusterPassphrases(env);
             camel.getRegistry().bind("mailClusterPassphrases", keys.mailClusterPassphrases());
             camel.start();
-            var sdk = new MailAdapters(new MailAddresses(env));
-            sdk.setObjectMapper(JsonMapper.builder().build());
-            sdk.setProducer(camel.createProducerTemplate());
+            var sdk = new MailAdapters(new MailAddresses(env), camel.createProducerTemplate(),
+                    JsonMapper.builder().build(), keys);
             assertThrows(IOException.class, () -> sdk.send("corporate", "body", Map.of(CLUSTER_PASSPHRASE, "fake")));
             assertEquals(1, calls.get());
             assertEquals("active", credential.get());
@@ -137,7 +171,7 @@ class MailAdaptersTest {
         env.setActiveProfiles("standalone");
         var http = new HttpAddresses(env);
         var mail = new MailAddresses(env, http);
-        var handle = new MailAdapters(mail).get("corporate");
+        var handle = new MailAdapters(mail, null, JsonMapper.builder().build(), new ClusterPassphrases(env)).get("corporate");
         var httpHandle = http.handle("other");
         http.validateLocalQueues(List.of(http.server("corporate", null, "direct:" + QUEUE, null)));
         assertThrows(IllegalArgumentException.class, () -> handle.send("secret", Map.of()));
@@ -148,7 +182,7 @@ class MailAdaptersTest {
 
     @Test
     void rejectsUnsupportedMetadataAndEmptyCorrelationBeforeSending() {
-        var sdk = new MailAdapters(new MailAddresses(env));
+        var sdk = new MailAdapters(new MailAddresses(env), null, JsonMapper.builder().build(), new ClusterPassphrases(env));
         for (var headers : List.of(Map.of("x-chth-message-mail-password", "secret"), Map.of(CORRELATION_ID, " "))) {
             assertThrows(IllegalArgumentException.class, () -> sdk.send("corporate", "text", headers));
         }
@@ -157,12 +191,10 @@ class MailAdaptersTest {
     @Test
     void sendsCanonicalJsonAndOnlyPermittedHeaders() throws Exception {
         env.setActiveProfiles("standalone");
-        var sdk = new MailAdapters(new MailAddresses(env));
         var json = JsonMapper.builder().build();
-        sdk.setObjectMapper(json);
         var bodies = new ArrayList<String>();
         var headers = new ArrayList<Map<String, Object>>();
-        try (var camel = new DefaultCamelContext()) {
+        try (var camel = new DefaultCamelContext(); var context = new AnnotationConfigApplicationContext()) {
             camel.addRoutes(new RouteBuilder() {
                 public void configure() {
                     from("direct:" + QUEUE).process(exchange -> {
@@ -176,7 +208,12 @@ class MailAdaptersTest {
                 }
             });
             camel.start();
-            sdk.setProducer(camel.createProducerTemplate());
+            context.setEnvironment(env);
+            context.register(HttpAddresses.class, MailAddresses.class, ClusterPassphrases.class, MailAdapters.class);
+            context.registerBean(JsonMapper.class, () -> json);
+            context.registerBean(ProducerTemplate.class, () -> camel.createProducerTemplate());
+            context.refresh();
+            var sdk = context.getBean(MailAdapters.class);
             var reply = sdk.send("corporate", "{\"x\":1}", Map.of(
                     CORRELATION_ID, "trace", "x-chth-message-to", "ops@example.org",
                     "Authorization", "secret", MAIL_ADAPTER, "other", CLUSTER_PASSPHRASE, "wrong"));
