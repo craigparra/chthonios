@@ -14,6 +14,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.sql.Timestamp;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
 import java.util.function.Function;
@@ -31,8 +32,17 @@ public class InboxStore {
     }
 
     public InboxReceipt insert(InboxKey key, Notification value, String source, Instant expires) {
+        return insert(key, value, source, now -> expires);
+    }
+
+    public InboxReceipt deliver(InboxKey key, Notification value, String source, Duration retention) {
+        return insert(key, value, source, now -> now.plus(retention));
+    }
+
+    private InboxReceipt insert(InboxKey key, Notification value, String source, Function<Instant, Instant> expiry) {
         return withLock(key, position -> {
             var now = clock.instant();
+            var expires = expiry.apply(now);
             long sequence = position.highWater() + 1;
             var id = UUID.randomUUID();
             var data = value.data();
