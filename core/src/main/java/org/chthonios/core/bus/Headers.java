@@ -160,6 +160,12 @@ public class Headers {
     public static final String LDAP_PAGE_SIZE = "x-chth-ldap-page-size";
     public static final String LDAP_SCOPE = "x-chth-ldap-scope";
 
+    public static final String MAIL_ADAPTER = "x-chth-mail-adapter";
+    public static final String MAIL_STATUS = "x-chth-mail-status";
+
+    public static final String MESSAGE_PREFIX = "x-chth-message-";
+    public static final String MESSAGE_MAIL_PREFIX = MESSAGE_PREFIX + "mail-";
+
     public static final String VERSIONS_AUDIENCE = "x-chth-versions-audience";
 
 }
