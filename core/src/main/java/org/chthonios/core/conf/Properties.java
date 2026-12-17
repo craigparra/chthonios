@@ -248,6 +248,10 @@ public class Properties {
 
     public static final String LOGGING_THROUGHPUT_PARAMS = "${chthonios.service.logging.throughput.params:?level=INFO&groupSize=100}";
 
+    public static final String MESSAGE_QUEUE = "PRIVILEGED.QUEUE.SERVICE.MESSAGE.REQ.V1";
+    public static final String MESSAGE_QUEUE_URI = "${chthonios.service.message.queue.uri:jms:queue:" + MESSAGE_QUEUE + "}";
+    public static final String MESSAGE_QUEUE_URI_SDK = "${chthonios.service.message.queue.uri.sdk:}";
+
     public static final String PROFILE_DEFAULT = "default";
     public static final String PROFILE_DOCKER = "docker";
     public static final String PROFILE_H2 = "h2";

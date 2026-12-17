@@ -164,6 +164,11 @@ public class Headers {
     public static final String MAIL_STATUS = "x-chth-mail-status";
 
     public static final String MESSAGE_PREFIX = "x-chth-message-";
+    public static final String MESSAGE_OPERATION = MESSAGE_PREFIX + "operation";
+    public static final String MESSAGE_OPERATION_SEND = "send";
+    public static final String MESSAGE_STATUS = MESSAGE_PREFIX + "status";
+    /** SDK-only JSON array of validation descriptors, synthesized from a refusal body. */
+    public static final String MESSAGE_ERRORS = MESSAGE_PREFIX + "errors";
     public static final String MESSAGE_MAIL_PREFIX = MESSAGE_PREFIX + "mail-";
 
     public static final String VERSIONS_AUDIENCE = "x-chth-versions-audience";
