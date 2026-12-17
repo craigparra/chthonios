@@ -111,6 +111,10 @@ class InboxStoreTest {
         assertEquals(3, jdbc.queryForObject("select count(*) from inbox_event", Integer.class));
 
         raceFirstDelivery(jdbc);
+        assertConsistentHistory(jdbc);
+    }
+
+    static void assertConsistentHistory(JdbcTemplate jdbc) {
         int orphanEvents = jdbc.queryForObject("""
                 select count(*) from inbox_event e left join inbox_message m using (realm, kind, name, message_id, seq)
                 where m.created_at is null

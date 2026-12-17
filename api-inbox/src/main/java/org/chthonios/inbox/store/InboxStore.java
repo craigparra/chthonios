@@ -5,6 +5,7 @@ import org.chthonios.core.model.inbox.InboxReceipt;
 import org.chthonios.core.model.inbox.Notification;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.JdbcTransactionManager;
 import org.springframework.stereotype.Component;
@@ -73,13 +74,21 @@ public class InboxStore {
 
     private void create(InboxKey key, TransactionStatus status) {
         var genesis = UUID.randomUUID();
+        String insert = "insert into inbox (realm, kind, name, high_marker, floor_marker) values (?, ?, ?, ?, ?)";
+        Object[] values = {key.realm(), key.kind().name(), key.name(), genesis, genesis};
+        String database = jdbc.execute((ConnectionCallback<String>) connection ->
+                connection.getMetaData().getDatabaseProductName());
+        if ("PostgreSQL".equals(database)) {
+            // A unique violation can log the recipient even if the transaction recovers.
+            jdbc.update(insert + " on conflict (realm, kind, name) do nothing", values);
+            return;
+        }
+
+        // Default H2 mode lacks ON CONFLICT. Preserve the winning row and its markers.
         Object savepoint = status.createSavepoint();
         try {
-            jdbc.update("""
-                    insert into inbox (realm, kind, name, high_marker, floor_marker) values (?, ?, ?, ?, ?)
-                    """, key.realm(), key.kind().name(), key.name(), genesis, genesis);
+            jdbc.update(insert, values);
         } catch (DuplicateKeyException concurrentCreation) {
-            // PostgreSQL requires rollback to the savepoint before we can lock the winner's row.
             status.rollbackToSavepoint(savepoint);
         }
         status.releaseSavepoint(savepoint);
