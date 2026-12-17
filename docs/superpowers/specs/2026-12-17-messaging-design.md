@@ -1,6 +1,6 @@
 # Messaging in Chthonios
 
-17 December 2026 · Server design for review
+17 December 2026 · Approved server design
 
 ## Intent
 
