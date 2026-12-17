@@ -9,6 +9,8 @@ import org.chthonios.message.resolve.MessageResolver;
 import org.chthonios.message.spi.*;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
 import java.util.Collections;
@@ -37,7 +39,14 @@ class MessageServiceTest {
         public String name() { return "im"; }
         public Class<String> attributes() { return String.class; }
         public List<Field> fields() { return List.of(); }
-        public String resolve(MessageContext context) { return "resolved-" + context.correlationId(); }
+        public String resolve(MessageContext context) {
+            return switch (context.correlationId()) {
+                case "transport-invalid" -> throw new IllegalArgumentException("private");
+                case "transport-fault" -> throw new IllegalStateException("private");
+                case "transport-null" -> null;
+                default -> "resolved-" + context.correlationId();
+            };
+        }
     }
 
     @FunctionalInterface
@@ -95,14 +104,43 @@ class MessageServiceTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"provider-fault", "provider-null", "null-element", "target-fault",
+            "transport-fault", "transport-null"})
+    void internalPreparationFaultNeverSendsOrExposesPluginDetails(String fault) {
+        var sends = new AtomicInteger();
+        var unit = new Unit(null, () -> { sends.incrementAndGet(); return ACCEPTED; });
+        try (var executor = new DeliveryExecutor(DEFAULTS)) {
+            var service = gateway(executor, (name, resolved, correlation) -> {
+                if ("first".equals(name)) return List.of(unit);
+                return switch (fault) {
+                    case "provider-fault" -> throw new IllegalStateException("private");
+                    case "provider-null" -> null;
+                    case "null-element" -> Collections.singletonList(null);
+                    case "target-fault" -> List.of(new Delivery() {
+                        public DeliveryTarget target() { throw new IllegalArgumentException("private"); }
+                        public DeliveryOutcome execute() { return unit.execute(); }
+                    });
+                    default -> List.of(unit);
+                };
+            });
+            var error = assertThrows(DeliveryPlanner.Failure.class, () -> service.send(REQUEST, Map.of(), fault));
+            assertFalse(error.toString().contains("private"));
+            assertNull(error.getCause());
+            assertEquals(0, sends.get());
+        }
+    }
+
     @Test
     void collectsPreparationErrorsAndRejectsAnEmptyPlan() {
         assertThrows(DeliveryPlanner.Invalid.class, () -> new DeliveryPlanner(DEFAULTS).plan(List.of()));
         try (var executor = new DeliveryExecutor(DEFAULTS)) {
             var service = gateway(executor, (name, resolved, correlation) -> List.of());
-            var failure = assertThrows(DeliveryPlanner.Invalid.class, () -> service.send(REQUEST, Map.of(), "id"));
-            assertEquals(List.of("transports.im.providers.first: invalid value",
-                    "transports.im.providers.last: invalid value"), failure.errors());
+            for (String id : List.of("id", "transport-invalid")) {
+                var failure = assertThrows(DeliveryPlanner.Invalid.class, () -> service.send(REQUEST, Map.of(), id));
+                assertEquals(List.of("transports.im.providers.first: invalid value",
+                        "transports.im.providers.last: invalid value"), failure.errors());
+            }
         }
     }
 

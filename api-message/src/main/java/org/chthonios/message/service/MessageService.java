@@ -22,6 +22,7 @@ public final class MessageService {
     /**
      * @throws MessageResolver.Invalid invalid metadata or selection (400)
      * @throws DeliveryPlanner.Invalid invalid prepared branches (400)
+     * @throws DeliveryPlanner.Failure unexpected plugin failure before dispatch (500)
      * @throws DeliveryExecutor.Refused admission refused before dispatch (503)
      * @return the complete attempt (200), including any uncertain or failed units
      */

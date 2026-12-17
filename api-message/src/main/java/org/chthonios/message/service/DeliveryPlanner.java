@@ -30,6 +30,10 @@ public final class DeliveryPlanner {
         public List<String> errors() { return errors; }
     }
 
+    public static final class Failure extends IllegalStateException {
+        private Failure() { super("Message preparation failed"); }
+    }
+
     public DeliveryPlan plan(List<ResolvedBranch<?>> branches) {
         var units = new ArrayList<DeliveryPlan.Unit>();
         var errors = new ArrayList<String>();
@@ -38,7 +42,10 @@ public final class DeliveryPlanner {
             try {
                 var deliveries = prepare(branch);
                 if (deliveries.isEmpty() || deliveries.size() > maxUnits - units.size()) {
-                    throw new IllegalArgumentException();
+                    if (errors.size() < 16) {
+                        errors.add("transports." + branch.transport() + ".providers." + branch.instance() + ": invalid value");
+                    }
+                    continue;
                 }
                 for (var delivery : deliveries) {
                     var target = delivery.target();
@@ -46,11 +53,9 @@ public final class DeliveryPlanner {
                     units.add(new DeliveryPlan.Unit(units.size() + 1, branch.transport(), branch.instance(),
                             label != null && LABEL.matcher(label).matches() ? label : null, delivery));
                 }
-            } catch (RuntimeException invalid) {
-                // A plugin exception may contain raw input. Only registered logical names cross this boundary.
-                if (errors.size() < 16) {
-                    errors.add("transports." + branch.transport() + ".providers." + branch.instance() + ": invalid value");
-                }
+            } catch (RuntimeException internal) {
+                // Plugin exceptions may contain private request data, including in the cause.
+                throw new Failure();
             }
         }
         if (!errors.isEmpty()) throw new Invalid(errors);
@@ -58,7 +63,12 @@ public final class DeliveryPlanner {
     }
 
     private static <T> List<Delivery> prepare(ResolvedBranch<T> branch) {
-        var attributes = Objects.requireNonNull(branch.binding().transport().resolve(branch.message()));
-        return branch.binding().provider().prepare(attributes, branch.provider());
+        try {
+            var attributes = Objects.requireNonNull(branch.binding().transport().resolve(branch.message()));
+            return Objects.requireNonNull(branch.binding().provider().prepare(attributes, branch.provider()));
+        } catch (IllegalArgumentException invalid) {
+            // Only resolve and prepare declare validation failures. An empty branch is also invalid.
+            return List.of();
+        }
     }
 }
