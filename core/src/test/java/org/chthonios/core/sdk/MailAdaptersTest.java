@@ -95,6 +95,26 @@ class MailAdaptersTest {
     }
 
     @Test
+    void unboundServerPortCannotBecomeAMailTarget() {
+        env.setActiveProfiles("http");
+        env.setProperty("server.port", "0");
+        env.setProperty("chthonios.service.http.url", "http://localhost:${local.server.port:0}");
+        String zero = "http://localhost:0/mail/exchange/mail";
+        var mail = new MailAddresses(env);
+        assertTrue(mail.clusterTargets().isEmpty());
+        assertEquals(zero, new ClusterPassphrases(env).outboundEndpoint(zero));
+        assertThrows(IllegalArgumentException.class, () -> mail.resolve("corporate"));
+        env.setProperty(CLIENT + "sdk-uri", zero);
+        assertThrows(IllegalArgumentException.class, () -> new MailAddresses(env));
+        env.setProperty(CLIENT + "sdk-uri", "https://peer.test/mail/exchange/mail");
+        var configured = new MailAddresses(env);
+        assertTrue(configured.resolve("corporate").uri().startsWith("https://peer.test/mail/exchange/mail?"));
+        assertThrows(IllegalArgumentException.class, () -> configured.resolve("other"));
+        env.setProperty("local.server.port", "8271");
+        assertTrue(new MailAddresses(env).resolve("other").uri().startsWith("http://localhost:8271/mail/exchange/mail?"));
+    }
+
+    @Test
     void onlyExactMailTargetsReceiveClusterAuthentication() {
         env.setActiveProfiles("http");
         env.setProperty(CLIENT + "sdk-uri", "https://other.test/mail/exchange/mail");

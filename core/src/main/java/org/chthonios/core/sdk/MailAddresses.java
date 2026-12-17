@@ -45,8 +45,15 @@ public final class MailAddresses {
         if (transport.httpMode()) {
             String url = environment.getProperty("chthonios.service.http.url", "http://localhost:8080");
             if (url.contains("?")) throw new IllegalArgumentException("Invalid mail cluster URL");
-            exchange = peer(url.replaceFirst("/+$", "") + EXCHANGE);
-            urls.add(URI.create(base(exchange)));
+            // A random-port application can construct unrelated SDKs before its web server binds.
+            // Keep that placeholder out of both the credential allowlist and producer endpoints.
+            if (URI.create(url).getPort() == 0 && "0".equals(environment.getProperty("server.port"))
+                    && !environment.containsProperty("local.server.port")) {
+                exchange = null;
+            } else {
+                exchange = peer(url.replaceFirst("/+$", "") + EXCHANGE);
+                urls.add(URI.create(base(exchange)));
+            }
         } else {
             exchange = null;
         }
@@ -95,7 +102,10 @@ public final class MailAddresses {
         checkName(name);
         if (service == null) service = "adapter-mail-" + name;
         if (!service.matches("[a-z][a-z0-9-]*")) throw new IllegalArgumentException("Invalid mail service name");
-        if (producer && transport.httpMode()) return new Endpoint(name, service, uri == null ? exchange : peer(uri));
+        if (producer && transport.httpMode()) {
+            if (uri == null && exchange == null) throw new IllegalArgumentException("Mail cluster target unavailable");
+            return new Endpoint(name, service, uri == null ? exchange : peer(uri));
+        }
 
         String prefix = transport.queuePrefix();
         String root = "PRIVILEGED.QUEUE.ADAPTER.MAIL." + name.toUpperCase(Locale.ROOT);
