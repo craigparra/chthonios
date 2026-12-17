@@ -10,6 +10,7 @@ import org.chthonios.core.sdk.MailAdapters;
 import org.chthonios.core.sdk.MailAddresses;
 import org.chthonios.mail.Application;
 import org.chthonios.mail.bus.SmtpCapture;
+import org.chthonios.mail.conf.MailCatalog;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -20,6 +21,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.boot.test.util.TestPropertyValues;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.mock.env.MockEnvironment;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -35,12 +37,14 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyStore;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.chthonios.core.bus.Headers.*;
@@ -65,14 +69,23 @@ class MailExchangeApiTest {
 
     private ConfigurableApplicationContext start(String profile, boolean tls, SmtpCapture... captures) {
         int port = TestSocketUtils.findAvailableTcpPort();
-        var app = new SpringApplicationBuilder(Application.class);
+        // Omit process and JVM property sources. Only the selected core transport profile is loaded,
+        // bypassing the deployment application.properties and its file:./secret.properties import.
+        var environment = new MockEnvironment();
         for (int i = 0; i < captures.length; i++) {
             var prefix = PREFIX + List.of("one", "two").get(i) + ".";
-            app.properties(prefix + "host=127.0.0.1", prefix + "port=" + captures[i].port(),
-                    prefix + "from=sender@example.org", prefix + "starttls=" + tls);
+            environment.setProperty(prefix + "host", "127.0.0.1");
+            environment.setProperty(prefix + "port", Integer.toString(captures[i].port()));
+            environment.setProperty(prefix + "from", "sender@example.org");
+            environment.setProperty(prefix + "starttls", Boolean.toString(tls));
         }
-        return app.run("--spring.profiles.active=" + profile, "--spring.main.banner-mode=off",
+        var server = new SpringApplicationBuilder(Application.class).environment(environment).run(
+                "--spring.config.location=optional:classpath:/application-" + profile + ".properties",
+                "--spring.profiles.active=" + profile, "--spring.main.banner-mode=off",
+                "--chthonios.service.health.category=MAIL",
+                "--chthonios.service.versions.audience=jms:queue:PRIVILEGED.QUEUE.ADAPTER.INBOUND.MAIL.REQ.V1",
                 "--server.address=127.0.0.1", "--server.port=" + port,
+                "--management.server.address=127.0.0.1", "--management.server.port=0",
                 "--springdoc.api-docs.enabled=false", "--springdoc.swagger-ui.enabled=false",
                 "--logging.level.org.apache.activemq.audit=WARN", "--camel.component.jms.receive-timeout=100",
                 "--spring.artemis.mode=embedded", "--spring.artemis.embedded.persistent=false",
@@ -82,6 +95,62 @@ class MailExchangeApiTest {
                 "--chthonios.service.replyto.suffix=node.1", "--chthonios.home=" + home,
                 "--chthonios.service.http.url=http://127.0.0.1:" + port,
                 "--chthonios.adapter.mail.clients.other.service-name=alternate");
+        try {
+            verifyFixture(server, profile, port, tls, captures);
+            return server;
+        } catch (RuntimeException | AssertionError unsafe) {
+            server.close();
+            throw unsafe;
+        }
+    }
+
+    // Fail closed before any send, without printing unexpected addresses or credentials.
+    private void verifyFixture(ConfigurableApplicationContext server, String profile, int port, boolean tls,
+                               SmtpCapture[] captures) {
+        var catalog = server.getBean(MailCatalog.class);
+        var addresses = server.getBean(MailAddresses.class);
+        String base = "http://127.0.0.1:" + port;
+        assertTrue(base.equals(server.getEnvironment().getRequiredProperty("chthonios.service.http.url")));
+        assertTrue((KEY + ",previous-marker").equals(server.getEnvironment().getProperty("chthonios.cluster.passphrase")));
+        boolean http = profile.equals("http");
+        assertTrue(addresses.clusterTargets().equals(http ? Set.of(URI.create(base + PATH)) : Set.of()));
+        assertEquals(captures.length, catalog.ordered().size());
+        for (int i = 0; i < captures.length; i++) {
+            String name = List.of("one", "two").get(i);
+            var smtp = catalog.require(name);
+            assertTrue("127.0.0.1".equals(smtp.host()) && smtp.port() == captures[i].port());
+            assertTrue(smtp.username() == null && smtp.password() == null);
+            assertTrue("sender@example.org".equals(smtp.from()) && smtp.starttls() == tls);
+            String consumer = (profile.startsWith("amq") ? "jms:queue:" : "direct:")
+                    + "PRIVILEGED.QUEUE.ADAPTER.MAIL." + (i == 0 ? "ONE" : "TWO") + ".REQ.V1";
+            assertTrue(consumer.equals(smtp.consumerUri()));
+            assertTrue((http ? base + PATH : consumer).equals(addresses.resolve(name).uri().split("[?]", 2)[0]));
+        }
+    }
+
+    @Test void deploymentOverridesCannotRedirectFixture() throws Exception {
+        try (var one = new SmtpCapture(ACCEPT); var two = new SmtpCapture(ACCEPT);
+             var unwanted = new SmtpCapture(ACCEPT)) {
+            var overrides = Files.writeString(home.resolve("secret.properties"), """
+                    chthonios.adapter.mail.adapters.two.username=synthetic-user
+                    chthonios.adapter.mail.adapters.two.password=synthetic-password
+                    chthonios.adapter.mail.clients.two.sdk-uri=http://127.0.0.1:1/mail/exchange/mail
+                    """);
+            TestPropertyValues.of("spring.config.additional-location=" + overrides.toUri(),
+                    PREFIX + "one.port=" + unwanted.port()).applyToSystemProperties(() -> {
+                try (var server = start("http", one, two)) {
+                    var sdk = server.getBean(MailAdapters.class);
+                    for (String name : List.of("one", "two")) {
+                        var reply = sdk.send(name, "isolated", Map.of(TO, "test@example.org"));
+                        assertEquals("accepted", reply.getBody().status());
+                    }
+                    return null;
+                }
+            });
+            assertEquals(1, one.dataCount());
+            assertEquals(1, two.dataCount());
+            assertEquals(0, unwanted.dataCount());
+        }
     }
 
     private boolean mapped(ConfigurableApplicationContext context) {
