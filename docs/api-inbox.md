@@ -61,7 +61,7 @@ Send `Authorization: Bearer <token>` with each request. Keep credentials out of 
 {"target":"operations","message":{"content":"Build complete","subject":"Build","data":{"build":42}}}
 ```
 
-Only nonblank `content` is required within `message`. The canonical notification JSON has a **64 KiB** UTF-8 limit including subject, data, punctuation and escaping. The separate raw request envelope cap is 8 MiB. An oversized notification is rejected with 400 before insertion. Attachments are unsupported.
+Only nonblank `content` is required within `message`. Neither `content` nor `subject` may contain U+0000. The canonical notification JSON has a **64 KiB** UTF-8 limit including subject, data, punctuation and escaping. The separate raw request envelope cap is 8 MiB. An oversized notification is rejected with 400 before insertion. Attachments are unsupported.
 
 Use either `/inbox/me` for self or `/inbox/inboxes/{name}` as the root for these paths.
 

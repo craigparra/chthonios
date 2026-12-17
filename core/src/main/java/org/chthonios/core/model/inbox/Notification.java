@@ -15,6 +15,9 @@ public record Notification(String content, String subject, JsonNode data) {
 
     public Notification(String content, String subject, JsonNode data) {
         if (content == null || content.isBlank()) throw new IllegalArgumentException("Missing notification content");
+        // PostgreSQL text columns cannot represent U+0000. Reject before dispatching any siblings.
+        if (content.indexOf('\0') >= 0 || subject != null && subject.indexOf('\0') >= 0)
+            throw new IllegalArgumentException("Invalid notification text");
         this.content = content;
         this.subject = subject;
         try {

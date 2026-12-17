@@ -5,6 +5,7 @@ import com.sun.net.httpserver.HttpServer;
 import com.sun.net.httpserver.HttpsConfigurator;
 import com.sun.net.httpserver.HttpsServer;
 import org.chthonios.core.model.message.DeliveryResult;
+import org.chthonios.core.model.message.MessageRequest;
 import org.chthonios.core.sdk.Iam;
 import org.chthonios.core.sdk.Messages;
 import org.chthonios.iam.realm.user.PasswordHashes;
@@ -290,11 +291,20 @@ final class MessagingFixture implements AutoCloseable {
             var invalid = gateway.send(TEXT, fields);
             assertEquals("400", invalid.getHeader(MESSAGE_STATUS));
             assertTrue(invalid.getHeader(MESSAGE_ERRORS).contains("inbox"));
+
+            fields.put("x-chth-message-inbox-to", "user:Alice");
+            for (String field : List.of("content", "subject")) {
+                var transports = JSON.createObjectNode();
+                transports.putObject("inbox").put(field, "hello\0world");
+                var request = new MessageRequest(Map.of("content", JSON.valueToTree(TEXT), "transports", transports));
+                var refused = gateway.send(request, fields);
+                assertEquals("400", refused.getHeader(MESSAGE_STATUS));
+                assertTrue(refused.getHeader(MESSAGE_ERRORS).contains("inbox"));
+            }
             var empty = messages(client, reader);
             assertEquals(200, empty.statusCode());
             assertEquals(0, calls.get() + smtp.dataCount() + JSON.readTree(empty.body()).required("messages").size());
 
-            fields.put("x-chth-message-inbox-to", "user:Alice");
             var result = gateway.send(TEXT, fields);
             assertEquals("200", result.getHeader(MESSAGE_STATUS));
             assertEquals("release-42", result.getHeader(CORRELATION_ID));

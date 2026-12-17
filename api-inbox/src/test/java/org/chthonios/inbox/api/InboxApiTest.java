@@ -235,6 +235,17 @@ class InboxApiTest {
         }
     }
 
+    @Test void rejectsNulInNotificationTextBeforeWriting() throws Exception {
+        try (var server = start("standalone", true)) {
+            for (var invalid : List.of(WIRE.replace("hello", "hello\\u0000world"),
+                    WIRE.replace("\"data\"", "\"subject\":\"hello\\u0000world\",\"data\""))) {
+                assertEquals(400, request(SEND, SENDER, invalid).statusCode());
+            }
+            var jdbc = server.getBean("inboxJdbcTemplate", JdbcTemplate.class);
+            assertEquals(0, jdbc.queryForObject("select count(*) from inbox_event", Integer.class));
+        }
+    }
+
     @Test void rejectsOversizedNotificationsBeforeWriting() throws Exception {
         try (var server = start("standalone", true)) {
             // {"content":""} adds 14 bytes to the UTF-8 text.
