@@ -9,6 +9,7 @@ import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.JdbcTransactionManager;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -16,6 +17,8 @@ import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
 
@@ -24,11 +27,17 @@ public class InboxStore {
     private final JdbcTemplate jdbc;
     private final Clock clock;
     private final TransactionTemplate writes;
+    private final TransactionTemplate snapshots;
 
     public InboxStore(@Qualifier("inboxJdbcTemplate") JdbcTemplate jdbc, @Qualifier("inboxClock") Clock clock) {
         this.jdbc = jdbc;
         this.clock = clock;
-        this.writes = new TransactionTemplate(new JdbcTransactionManager(jdbc.getDataSource()));
+        var manager = new JdbcTransactionManager(jdbc.getDataSource());
+        writes = new TransactionTemplate(manager);
+        snapshots = new TransactionTemplate(manager);
+        snapshots.setReadOnly(true);
+        snapshots.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        snapshots.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
     }
 
     public InboxReceipt insert(InboxKey key, Notification value, String source, Instant expires) {
@@ -74,12 +83,59 @@ public class InboxStore {
     }
 
     private Position lock(InboxKey key) {
+        return position(key, true);
+    }
+
+    private Position position(InboxKey key, boolean lock) {
         return jdbc.query("""
                 select high_water, high_marker, replay_floor, floor_marker from inbox
-                where realm=? and kind=? and name=? for update
-                """, (rs, n) -> new Position(rs.getLong(1), rs.getObject(2, UUID.class),
+                where realm=? and kind=? and name=?
+                """ + (lock ? " for update" : ""), (rs, n) -> new Position(rs.getLong(1), rs.getObject(2, UUID.class),
                 rs.getLong(3), rs.getObject(4, UUID.class)), key.realm(), key.kind().name(), key.name())
                 .stream().findFirst().orElse(null);
+    }
+
+    /** Establish the durable genesis if a subscription precedes the first delivery. */
+    public Position current(InboxKey key) {
+        var current = position(key, false);
+        return current != null ? current : withLock(key, Function.identity());
+    }
+
+    public <T> T snapshot(InboxKey key, Function<Position, T> read) {
+        current(key);
+        return snapshots.execute(status -> read.apply(position(key, false)));
+    }
+
+    public Optional<UUID> marker(InboxKey key, long sequence) {
+        return jdbc.query("""
+                select marker from inbox_event where realm=? and kind=? and name=? and seq=?
+                """, (rs, n) -> rs.getObject(1, UUID.class), key.realm(), key.kind().name(), key.name(), sequence)
+                .stream().findFirst();
+    }
+
+    public record Lookup(long highWater, long floor, Long sequence) {}
+
+    /** Resolve a verified marker and the pruning boundary in a single committed read. */
+    public Optional<Lookup> lookup(InboxKey key, UUID marker) {
+        return jdbc.query("""
+                select i.high_water, i.replay_floor, case when i.floor_marker=? then i.replay_floor else e.seq end
+                from inbox i left join inbox_event e
+                  on e.realm=i.realm and e.kind=i.kind and e.name=i.name and e.marker=?
+                where i.realm=? and i.kind=? and i.name=?
+                """, (rs, n) -> new Lookup(rs.getLong(1), rs.getLong(2), rs.getObject(3, Long.class)),
+                marker, marker, key.realm(), key.kind().name(), key.name()).stream().findFirst();
+    }
+
+    public record Entry(long sequence, UUID marker, String type, UUID messageId) {}
+
+    /** Return positions for every change, withholding even the type and message ID of private changes. */
+    public List<Entry> after(InboxKey key, String viewer, long sequence, int limit) {
+        return jdbc.query("""
+                select seq, marker, case when viewer is null or viewer=? then event_type end,
+                       case when viewer is null or viewer=? then message_id end
+                from inbox_event where realm=? and kind=? and name=? and seq>? order by seq limit ?
+                """, (rs, n) -> new Entry(rs.getLong(1), rs.getObject(2, UUID.class), rs.getString(3),
+                rs.getObject(4, UUID.class)), viewer, viewer, key.realm(), key.kind().name(), key.name(), sequence, limit);
     }
 
     private void create(InboxKey key, TransactionStatus status) {
