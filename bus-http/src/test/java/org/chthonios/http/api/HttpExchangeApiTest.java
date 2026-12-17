@@ -136,7 +136,7 @@ class HttpExchangeApiTest {
                 .withProperty("chthonios.cluster.passphrase", "active");
         env.setActiveProfiles("http");
         try (var camel = new DefaultCamelContext()) {
-            camel.getRegistry().bind("clusterPassphrases", new ClusterPassphrases(env));
+            camel.getRegistry().bind("httpAdapterClusterPassphrases", new ClusterPassphrases(env).mailClusterPassphrases());
             camel.start();
             var mapper = new JacksonConf().objectMapper();
             var sdk = new HttpAdapters(new HttpAddresses(env));

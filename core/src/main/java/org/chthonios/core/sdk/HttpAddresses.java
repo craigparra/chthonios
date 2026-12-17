@@ -311,6 +311,8 @@ public final class HttpAddresses {
         var merged = options("?" + HTTP_OPTIONS);
         merge(merged, options("?" + httpOptions));
         merge(merged, options(uri));
+        // An adapter may have delivered the POST before the peer returns 429 or 503.
+        merged.put("httpClientConfigurer", "#bean:httpAdapterClusterPassphrases");
         // SDK-only applications can have camel-http without its Spring Boot component binding.
         if (!merged.containsKey("httpClient.responseTimeout"))
             merged.putIfAbsent("responseTimeout", Long.toString(httpResponseTimeout));

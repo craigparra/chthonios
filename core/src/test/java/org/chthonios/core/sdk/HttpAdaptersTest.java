@@ -1,6 +1,8 @@
 package org.chthonios.core.sdk;
 
+import com.sun.net.httpserver.HttpServer;
 import org.apache.camel.builder.RouteBuilder;
+import org.apache.camel.http.base.HttpOperationFailedException;
 import org.apache.camel.impl.DefaultCamelContext;
 import org.chthonios.core.lang.ThreadLocalState;
 import org.chthonios.core.model.HttpRequestContext;
@@ -10,9 +12,11 @@ import org.junit.jupiter.api.Test;
 import org.springframework.mock.env.MockEnvironment;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.net.InetSocketAddress;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.chthonios.core.bus.Headers.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -55,6 +59,36 @@ class HttpAdaptersTest {
     void stop() throws Exception {
         ThreadLocalState.clear();
         camel.close();
+    }
+
+    @Test
+    void unavailableAdapterPeerDoesNotReplayDelivery() throws Exception {
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        var calls = new AtomicInteger();
+        server.createContext("/http/exchange/http", exchange -> {
+            try (exchange) {
+                exchange.getRequestBody().readAllBytes();
+                if ("POST".equals(exchange.getRequestMethod())) calls.incrementAndGet();
+                exchange.sendResponseHeaders(503, -1);
+            }
+        });
+        server.start();
+        try {
+            var env = new MockEnvironment().withProperty("chthonios.service.http.url",
+                    "http://127.0.0.1:" + server.getAddress().getPort());
+            env.setActiveProfiles("http");
+            var keys = new ClusterPassphrases(env);
+            camel.getRegistry().bind("httpAdapterClusterPassphrases", keys.mailClusterPassphrases());
+            var sdk = new HttpAdapters(new HttpAddresses(env));
+            sdk.setObjectMapper(json);
+            sdk.setProducer(camel.createProducerTemplate());
+            var failure = assertThrows(HttpOperationFailedException.class,
+                    () -> sdk.request("slack", request, "delivery-1"));
+            assertEquals(503, failure.getStatusCode());
+            assertEquals(1, calls.get());
+        } finally {
+            server.stop(0);
+        }
     }
 
     @Test

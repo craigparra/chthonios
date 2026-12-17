@@ -78,7 +78,7 @@ public class ClusterPassphrases implements HttpClientConfigurer {
         return mailClusterPassphrases();
     }
 
-    @Bean
+    @Bean({"mailClusterPassphrases", "httpAdapterClusterPassphrases"})
     public HttpClientConfigurer mailClusterPassphrases() {
         return builder -> {
             configureHttpClient(builder);
