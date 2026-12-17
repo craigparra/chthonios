@@ -61,6 +61,18 @@ class MailAdaptersTest {
     }
 
     @Test
+    void peerComparisonIgnoresHexEscapeCaseButPreservesPathCase() {
+        env.setActiveProfiles("http");
+        env.setProperty(CLIENT + "sdk-uri", "https://peer.test/a%7Eb/mail/exchange/mail");
+        env.setProperty(HTTP + "sdk-uri", "https://peer.test:443/A%7eb/mail/exchange/mail");
+        assertDoesNotThrow(() -> new MailAddresses(env));
+        for (String host : List.of("https://peer.test", "https://peer.test:443")) {
+            env.setProperty(HTTP + "sdk-uri", host + "/a%7eb/mail/exchange/mail");
+            assertThrows(IllegalArgumentException.class, () -> new MailAddresses(env), host);
+        }
+    }
+
+    @Test
     void remoteNameAndIsolation() {
         var http = new HttpAddresses(env).client("corporate");
         var mail = new MailAddresses(env).resolve("corporate");
