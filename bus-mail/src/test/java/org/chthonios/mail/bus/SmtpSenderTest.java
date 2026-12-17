@@ -134,6 +134,37 @@ class SmtpSenderTest {
     }
 
     @Test
+    void preservesLocalPartCaseAndDeduplicatesOnlyDomainsInTheEnvelope() throws Exception {
+        try (var smtp = new SmtpCapture(ACCEPT); var context = new DefaultCamelContext()) {
+            declare("one", smtp, "system@example.org");
+            var request = new MailRequest(List.of("Alice@example.org", "alice@example.org"), List.of(),
+                    List.of("Alice@EXAMPLE.ORG", "alice@Example.Org"), null, null, null, "text", false, null);
+
+            assertEquals("accepted", install(context).send("one", request, Map.of()).getBody().status());
+            assertEquals(List.of("Alice@example.org", "alice@example.org"), smtp.recipients);
+            var to = smtp.message().getRecipients(TO);
+            assertEquals(2, to.length);
+            assertEquals("Alice@example.org", to[0].toString());
+            assertEquals("alice@example.org", to[1].toString());
+        }
+    }
+
+    @Test
+    void preservesOverlappingToAndCcHeadersWithOneEnvelopeRecipient() throws Exception {
+        try (var smtp = new SmtpCapture(ACCEPT); var context = new DefaultCamelContext()) {
+            declare("one", smtp, "system@example.org");
+            var request = new MailRequest(List.of("both@example.org"), List.of("both@example.org"),
+                    List.of(), null, null, null, "text", false, null);
+
+            assertEquals("accepted", install(context).send("one", request, Map.of()).getBody().status());
+            assertEquals(List.of("both@example.org"), smtp.recipients);
+            var mime = smtp.message();
+            assertEquals("both@example.org", mime.getHeader("To", null));
+            assertEquals("both@example.org", mime.getHeader("Cc", null));
+        }
+    }
+
+    @Test
     void refusesInvalidWireInputBeforeCacheOrSmtpAndScrubsReplies() throws Exception {
         try (var smtp = new SmtpCapture(ACCEPT); var context = new DefaultCamelContext()) {
             declare("one", smtp, null);

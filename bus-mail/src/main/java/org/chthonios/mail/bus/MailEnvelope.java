@@ -17,9 +17,8 @@ import tools.jackson.databind.json.JsonMapper;
 import java.io.UnsupportedEncodingException;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
-import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.LinkedHashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -36,7 +35,7 @@ final class MailEnvelope {
     final MailRequest request;
     final InternetAddress from;
     final InternetAddress replyTo;
-    final LinkedHashSet<InternetAddress> recipients = new LinkedHashSet<>();
+    final List<InternetAddress> recipients;
     final InternetAddress[] to;
     final InternetAddress[] cc;
     boolean utf8;
@@ -46,19 +45,27 @@ final class MailEnvelope {
         if (request.from() == null) throw new IllegalArgumentException("Missing mail sender");
         from = parse(request.from());
         replyTo = request.replyTo() == null ? null : parse(request.replyTo());
-        to = include(request.to());
-        cc = include(request.cc());
-        for (String value : request.bcc()) recipients.add(parse(value));
+        to = parseList(request.to());
+        cc = parseList(request.cc());
+
+        // InternetAddress.equals also folds the local part. Only the domain is case-insensitive.
+        var envelope = new LinkedHashMap<String, InternetAddress>();
+        for (var group : List.of(to, cc, parseList(request.bcc()))) {
+            for (var address : group) {
+                String mailbox = address.getAddress();
+                int domain = mailbox.lastIndexOf('@') + 1;
+                String key = mailbox.substring(0, domain) + mailbox.substring(domain).toLowerCase(Locale.ROOT);
+                envelope.putIfAbsent(key, address);
+            }
+        }
+        recipients = List.copyOf(envelope.values());
         if (recipients.isEmpty()) throw new IllegalArgumentException("Missing mail recipients");
     }
 
-    private InternetAddress[] include(List<String> values) throws MessagingException, UnsupportedEncodingException {
-        var visible = new ArrayList<InternetAddress>();
-        for (String value : values) {
-            var address = parse(value);
-            if (recipients.add(address)) visible.add(address);
-        }
-        return visible.toArray(InternetAddress[]::new);
+    private InternetAddress[] parseList(List<String> values) throws MessagingException, UnsupportedEncodingException {
+        var addresses = new InternetAddress[values.size()];
+        for (int i = 0; i < addresses.length; i++) addresses[i] = parse(values.get(i));
+        return addresses;
     }
 
     private InternetAddress parse(String value) throws MessagingException, UnsupportedEncodingException {
