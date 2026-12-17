@@ -36,6 +36,7 @@ class AttachmentsProcessorTest {
     private final AttachmentsProcessor processor = new AttachmentsProcessor();
     private final Map<String, String> files = new LinkedHashMap<>();
     private int reads;
+    private String lookupCorrelation;
     private String ttl;
     private String idle;
     private boolean missingBody;
@@ -70,6 +71,7 @@ class AttachmentsProcessorTest {
             }
             case CACHE_OPERATION_MAP -> {
                 reads++;
+                lookupCorrelation = message.getHeader(CORRELATION_ID, String.class);
                 if (failure != null) exchange.setException(failure);
                 if (!missingBody) reply = json.writeValueAsString(files);
             }
@@ -128,6 +130,20 @@ class AttachmentsProcessorTest {
     void missingGroupFailsTheSend() {
         var error = assertThrows(IllegalArgumentException.class, this::read);
         assertFalse(error.toString().contains(secretId));
+    }
+
+    @Test
+    void cacheLookupUsesExchangeCorrelationOverThreadState() throws Exception {
+        ThreadLocalState.putCorrelationId("previous-request");
+        files.put("note.txt", "QQ==");
+        var exchange = referenced();
+        exchange.getIn().setHeader(CORRELATION_ID, "mail-request");
+
+        processor.process(exchange);
+
+        assertEquals("mail-request", lookupCorrelation);
+        assertEquals("previous-request", ThreadLocalState.getCorrelationId());
+        assertEquals(1, reads);
     }
 
     @Test

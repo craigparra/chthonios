@@ -13,6 +13,7 @@ import org.springframework.stereotype.Component;
 import java.util.Map;
 
 import static org.chthonios.core.bus.Headers.ATTACHMENTS_ID;
+import static org.chthonios.core.bus.Headers.CORRELATION_ID;
 import static org.chthonios.core.conf.Components.ATTACHMENTS_PROCESSOR;
 
 /**
@@ -62,7 +63,8 @@ public class AttachmentsProcessor implements Processor {
             throw new IllegalArgumentException("Invalid attachment reference");
         }
 
-        Map<String, byte[]> files = attachments.get(id).getBody();
+        String correlationId = exchange.getIn().getHeader(CORRELATION_ID, String.class);
+        Map<String, byte[]> files = attachments.get(id, correlationId).getBody();
         validate(files);
         AttachmentMessage message = exchange.getIn(AttachmentMessage.class);
         files.forEach((name, bytes) -> message.addAttachment(name,

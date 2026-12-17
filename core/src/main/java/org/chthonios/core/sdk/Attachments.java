@@ -107,7 +107,21 @@ public class Attachments extends AbstractClient {
      * @throws Exception If the cache operation fails
      */
     public RemoteExchange<Map<String, byte[]>> get(String id) throws Exception {
-        var result = readGroup(id);
+        return get(id, null);
+    }
+
+    /**
+     * Reads the group as in {@link #get(String)}, propagating the caller's correlation
+     * on the cache request when supplied.
+     *
+     * @param id The attachment group identifier
+     * @param correlationId The calling exchange's correlation ID, or null for the SDK default
+     * @return The decoded files with the cache reply headers, empty if absent
+     * @throws IllegalArgumentException If the group is corrupt or exceeds 32 files or 10 MiB
+     * @throws Exception If the cache operation fails
+     */
+    public RemoteExchange<Map<String, byte[]>> get(String id, String correlationId) throws Exception {
+        var result = readGroup(id, correlationId);
         var files = result.getBody();
         if (files.size() > MAX_FILES) throw new IllegalArgumentException("Too many attachments");
 
@@ -137,14 +151,15 @@ public class Attachments extends AbstractClient {
      * @throws Exception If the cache operation fails
      */
     public RemoteExchange<List<String>> list(String id) throws Exception {
-        var result = readGroup(id);
+        var result = readGroup(id, null);
         var response = new RemoteExchange<List<String>>(new ArrayList<>(result.getBody().keySet()));
         response.setHeaders(result.getHeaders());
         return response;
     }
 
-    private RemoteExchange<Map<String, String>> readGroup(String id) throws Exception {
+    private RemoteExchange<Map<String, String>> readGroup(String id, String correlationId) throws Exception {
         var query = new RemoteExchange<Map<String, String>>();
+        if (correlationId != null) query.setHeader(CORRELATION_ID, correlationId);
         query.setHeader(ATTACHMENTS_ID, id);
         query.setHeader(CACHE_NAMESPACE, id);
         query.setHeader(CACHE_OPERATION, CACHE_OPERATION_MAP);
