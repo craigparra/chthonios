@@ -158,19 +158,18 @@ public final class MessageResolver {
     private List<Scope> select(Map<Scope, Map<String, JsonNode>> body, Map<Scope, Map<String, String>> headers) {
         // Check every explicit selector, including those replaced by a header. Attributes are bound later.
         var selections = new HashMap<Scope, List<String>>();
-        body.forEach((scope, fields) -> {
-            if (scope.instance() != null) return;
-            var map = fields.get(scope.selector());
+        var scopes = new ArrayList<Scope>();
+        scopes.add(COMMON);
+        for (String transport : catalog.transports()) scopes.add(new Scope(transport, null));
+        for (Scope scope : scopes) {
+            var map = body.getOrDefault(scope, Map.of()).get(scope.selector());
             if (map != null) selections.put(scope, validate(scope, map.propertyNames().stream().sorted().toList()));
-        });
-        headers.forEach((scope, fields) -> {
-            if (scope.instance() != null) return;
-            String header = fields.get(scope.selector());
+            String header = headers.getOrDefault(scope, Map.of()).get(scope.selector());
             if (header != null) {
                 var names = Arrays.stream(header.split(",", -1)).map(String::strip).toList();
                 selections.put(scope, validate(scope, names));
             }
-        });
+        }
 
         var branches = new ArrayList<Scope>();
         for (String transport : selected(COMMON, selections)) {

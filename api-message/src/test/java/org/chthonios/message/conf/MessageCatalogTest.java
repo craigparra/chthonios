@@ -25,7 +25,8 @@ class MessageCatalogTest {
     private record Transport(String name) implements MessageTransport<String> {
         public Class<String> attributes() { return String.class; }
         public List<Field> fields() {
-            return List.of(new Field("to", null, List.class), new Field("labels", null, Map.class));
+            return List.of(new Field("to", null, List.class), new Field("labels", null, Map.class),
+                    new Field("matrix", null, String[][].class));
         }
         public String resolve(MessageContext input) { return input.fields().get("to").get(0).asString(); }
     }
@@ -175,6 +176,17 @@ class MessageCatalogTest {
             assertEquals(json.createObjectNode().put(key, "transport"), catalog.fieldDefaults("mail").get("labels"));
             assertEquals(json.createObjectNode().put(key, "provider"),
                     catalog.fieldDefaults("mail", "primary").get("labels"));
+        });
+    }
+
+    @Test
+    void reconstructsNestedIndexedDefaultsForDeclaredArrayDimensions() {
+        gateway().withPropertyValues(PRIMARY + "type=smtp", PRIMARY + "adapter=corporate",
+                ROOT + "defaults.matrix[0][1]=two", ROOT + "defaults.matrix[0][0]=one",
+                ROOT + "defaults.matrix[1][0]=three").run(context -> {
+            var catalog = context.getBean(MessageCatalog.class);
+            assertEquals(JsonMapper.shared().valueToTree(List.of(List.of("one", "two"), List.of("three"))),
+                    catalog.fieldDefaults().get("matrix"));
         });
     }
 

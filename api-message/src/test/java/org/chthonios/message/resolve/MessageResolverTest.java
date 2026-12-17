@@ -66,6 +66,14 @@ class MessageResolverTest {
     }
 
     @Test
+    void invalidTransportIsReportedBeforeNestedProviderErrors() {
+        var invalid = assertThrows(MessageResolver.Invalid.class, () -> resolve("""
+                {"transports":{"mail":{"providers":{"unknown":{}}}}}
+                """, Map.of(PREFIX + "transports", "missing")));
+        assertEquals(List.of("transports: unknown selector"), invalid.errors());
+    }
+
+    @Test
     void resolveSelectedBranches() {
         var headerOrder = resolve("""
                 {"content":"common","transports":{

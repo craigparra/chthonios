@@ -119,7 +119,7 @@ public final class MessageCatalog {
         var values = new HashMap<String, JsonNode>();
         map.forEach((key, value) -> {
             var shapes = declarations.stream().filter(field -> field.name().equals(key))
-                    .map(field -> isArray(field.type())).distinct().toList();
+                    .map(Field::type).distinct().toList();
             if (shapes.size() != 1) throw new IllegalArgumentException("Unknown or ambiguous message default");
             values.put((String) key, defaultValue(value, shapes.getFirst()));
         });
@@ -131,14 +131,14 @@ public final class MessageCatalog {
     }
 
     // Spring binds indexed lists and numeric object keys alike. Only reconstruct declared arrays.
-    private static JsonNode defaultValue(Object value, boolean indexed) {
+    private static JsonNode defaultValue(Object value, Class<?> type) {
         var json = JsonMapper.shared();
-        if (!indexed || !(value instanceof Map<?, ?> map)) return json.valueToTree(value);
+        if (type == null || !isArray(type) || !(value instanceof Map<?, ?> map)) return json.valueToTree(value);
         var array = json.createArrayNode();
         for (int index = 0; index < map.size(); index++) {
             Object item = map.get(Integer.toString(index));
             if (item == null) throw new IllegalArgumentException("Missing message default list entry");
-            array.add(json.valueToTree(item));
+            array.add(defaultValue(item, type.getComponentType()));
         }
         return array;
     }

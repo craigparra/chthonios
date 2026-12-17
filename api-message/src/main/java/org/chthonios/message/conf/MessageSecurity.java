@@ -12,6 +12,7 @@ import org.chthonios.core.lang.ServiceUnavailableException;
 import org.chthonios.core.lang.UnauthorisedAccessException;
 import org.chthonios.core.model.auth.AuthenticationDetails;
 import org.chthonios.core.sdk.Iam;
+import org.chthonios.message.bus.MessageRoutes;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.boot.context.properties.bind.Bindable;
@@ -123,6 +124,8 @@ public class MessageSecurity {
                     || Collections.list(input.getHeaders(CORRELATION_ID)).size() > 1
                     || Collections.list(input.getHeaders("Content-Type")).size() > 1) {
                 output.setStatus(400);
+                output.setContentType("application/json");
+                output.getWriter().write(MessageRoutes.Reply.invalid().json());
                 return;
             }
             chain.doFilter(input, output);

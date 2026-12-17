@@ -231,6 +231,11 @@ class MessageApiTest {
                 assertEquals("transports.mail.providers.probe: invalid value",
                         MAPPER.readTree(invalid.body()).get("errors").get(0).stringValue());
             }
+            var duplicate = post(SEND, JSON, BODY, TOKEN, CORRELATION_ID, "other");
+            assertEquals(400, duplicate.statusCode());
+            assertEquals("400", duplicate.headers().firstValue(MESSAGE_STATUS).orElseThrow());
+            assertTrue(duplicate.headers().firstValue("Content-Type").orElse("").startsWith(JSON));
+            assertEquals("message: invalid value", MAPPER.readTree(duplicate.body()).at("/errors/0").asString());
             assertEquals(401, post(PEER, JSON, BODY, TOKEN).statusCode());
             assertEquals(401, post(PEER, JSON, BODY, TOKEN, CLUSTER_PASSPHRASE, "wrong").statusCode());
             for (String path : List.of(SEND, PEER)) {
