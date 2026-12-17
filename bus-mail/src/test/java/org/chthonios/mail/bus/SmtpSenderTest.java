@@ -318,11 +318,11 @@ class SmtpSenderTest {
         }
     }
 
-    private MailResult submit(SmtpCapture smtp, boolean tls, boolean auth) {
+    private MailResult submit(SmtpCapture smtp, boolean tls, boolean auth) throws Exception {
         var adapter = new MailProperties("one", "one", "one", "direct:one", "127.0.0.1", smtp.port(),
                 tls, auth ? "user" : null, auth ? "password" : null, null);
         var request = new MailRequest(List.of("a@example.org", "b@example.org"), null, null, "sender@example.org",
                 null, null, "text", false, null);
-        return new SmtpSender().send(adapter, request, null);
+        return new SmtpSender().submit(adapter, new MailEnvelope(request), null);
     }
 }

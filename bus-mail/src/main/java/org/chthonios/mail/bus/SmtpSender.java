@@ -9,7 +9,6 @@ import jakarta.mail.internet.MimeBodyPart;
 import jakarta.mail.internet.MimeMessage;
 import jakarta.mail.internet.MimeMultipart;
 import org.apache.camel.attachment.AttachmentMessage;
-import org.chthonios.core.model.mail.MailRequest;
 import org.chthonios.core.model.mail.MailResult;
 import org.chthonios.mail.conf.MailProperties;
 import org.eclipse.angus.mail.smtp.SMTPSendFailedException;
@@ -18,7 +17,6 @@ import org.springframework.stereotype.Component;
 
 import java.io.IOException;
 import java.io.OutputStream;
-import java.io.UnsupportedEncodingException;
 import java.util.Properties;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
@@ -29,14 +27,6 @@ public final class SmtpSender {
     private static final MailResult FAILED = new MailResult("failed", null, "SMTP submission failed");
     private static final MailResult UNKNOWN = new MailResult("unknown", null, "SMTP acceptance uncertain");
     private static final MailResult ACCEPTED = new MailResult("accepted", null, null);
-
-    public MailResult send(MailProperties adapter, MailRequest request, AttachmentMessage files) {
-        try {
-            return submit(adapter, new MailEnvelope(request), files);
-        } catch (MessagingException | UnsupportedEncodingException | IllegalArgumentException invalid) {
-            return FAILED;
-        }
-    }
 
     MailResult submit(MailProperties adapter, MailEnvelope addresses, AttachmentMessage files) {
         if (addresses.request.attachmentsId() != null && (files == null || !files.hasAttachments())) return FAILED;

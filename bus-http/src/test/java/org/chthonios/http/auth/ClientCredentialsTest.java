@@ -257,6 +257,19 @@ class ClientCredentialsTest {
         assertEquals(2, tokens.requests.get());
     }
 
+    @Test void rejectsOversizedChunkedTokenWithoutCachingIt() throws Exception {
+        var auth = factory.create(settings());
+        tokens.respond(exchange -> {
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, 0);
+            exchange.getResponseBody().write((LONG + " ".repeat(65536)).getBytes(UTF_8));
+        });
+        assertThrows(IOException.class, () -> auth.acquire(deadline()));
+        tokens.respond(exchange -> reply(exchange, 200, SHORT));
+        assertEquals("Bearer second", auth.acquire(deadline()).authorization());
+        assertEquals(2, tokens.requests.get());
+    }
+
     @Test void neverCacheInvalidResponses() throws Exception {
         var auth = factory.create(settings());
         var invalid = List.of("{}", "{", LONG + " {}", LONG.replace("Bearer", "Basic"), LONG.replace("first", " "),
