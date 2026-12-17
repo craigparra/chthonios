@@ -18,12 +18,19 @@ import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+
+import static java.nio.charset.StandardCharsets.UTF_8;
 
 @Component
 public class Interactions {
     private static final JsonMapper JSON = JsonMapper.builder().build();
+    private static final int FETCH_ROWS = 16;
+    private static final int PAGE_BYTES = 4 * 1024 * 1024;
+    // Reserve the page object, array brackets and the widest possible positive continuation.
+    private static final int ENVELOPE_BYTES = JSON.writeValueAsBytes(new InboxPage(List.of(), Long.MAX_VALUE)).length;
     private static final String VIEW = """
             select m.*, i.seen_at, i.dismissed_at, a.actor, a.acknowledged_at
             from inbox_message m
@@ -45,23 +52,38 @@ public class Interactions {
         this.clock = clock;
     }
 
+    private record Row(InboxView view, int bytes) {
+        Row(InboxView view) {
+            this(view, JSON.writeValueAsString(view).getBytes(UTF_8).length);
+        }
+    }
+
     public InboxPage list(InboxKey key, String viewer, Long before, int limit) {
         long bound = before == null ? Long.MAX_VALUE : before;
-        var visible = new ArrayList<InboxView>();
-        while (visible.size() <= limit) {
-            int wanted = limit + 1 - visible.size();
+        var rows = new ArrayList<Row>();
+        while (true) {
+            int wanted = Math.min(FETCH_ROWS, limit + 1 - rows.size());
             var batch = jdbc.query(VIEW + """
                     and i.dismissed_at is null and m.seq<? order by m.seq desc limit ?
-                    """, Interactions::view, viewer, key.realm(), key.kind().name(), key.name(),
+                    """, (rs, index) -> new Row(view(rs, index)), viewer, key.realm(), key.kind().name(), key.name(),
                     Timestamp.from(clock.instant()), bound, wanted);
-            visible.addAll(batch);
-            // Waiting for JDBC can expire any row, including rows kept from an earlier batch.
+            rows.addAll(batch);
+            // A wait can expire even previously budgeted rows. Reuse measured sizes when refilling.
             var now = clock.instant();
-            visible.removeIf(view -> !view.message().expires().isAfter(now));
+            rows.removeIf(row -> !row.view().message().expires().isAfter(now));
+            int bytes = ENVELOPE_BYTES;
+            var visible = new ArrayList<InboxView>(rows.size());
+            for (var row : rows) {
+                bytes += row.bytes() + (visible.isEmpty() ? 0 : 1);
+                if (visible.size() == limit || bytes > PAGE_BYTES) {
+                    if (visible.isEmpty()) throw new IllegalStateException("Inbox view exceeds page budget");
+                    return new InboxPage(visible, visible.getLast().message().sequence());
+                }
+                visible.add(row.view());
+            }
             if (batch.size() < wanted) return new InboxPage(visible, null);
-            bound = batch.getLast().message().sequence();
+            bound = batch.getLast().view().message().sequence();
         }
-        return new InboxPage(visible.subList(0, limit), visible.get(limit - 1).message().sequence());
     }
 
     public Optional<InboxView> get(InboxKey key, String viewer, UUID id) {

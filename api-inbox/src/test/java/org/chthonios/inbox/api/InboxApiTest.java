@@ -234,4 +234,18 @@ class InboxApiTest {
             assertEquals(400, request(SEND, SENDER, WIRE, IAM_TOKEN, SENDER).statusCode());
         }
     }
+
+    @Test void rejectsOversizedNotificationsBeforeWriting() throws Exception {
+        try (var server = start("standalone", true)) {
+            // {"content":""} adds 14 bytes to the UTF-8 text.
+            String exact = "é".repeat(32761);
+            String wire = "{\"target\":\"me\",\"message\":{\"content\":\"" + exact + "\"}}";
+            assertEquals(200, request(SEND, SENDER, wire).statusCode());
+            var oversized = request(SEND, SENDER, wire.replace(exact, exact + "a"));
+            assertEquals(400, oversized.statusCode());
+            assertEquals("{}", oversized.body());
+            var jdbc = server.getBean("inboxJdbcTemplate", JdbcTemplate.class);
+            assertEquals(1, jdbc.queryForObject("select count(*) from inbox_event", Integer.class));
+        }
+    }
 }

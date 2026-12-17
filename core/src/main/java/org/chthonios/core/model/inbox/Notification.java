@@ -1,14 +1,30 @@
 package org.chthonios.core.model.inbox;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+import static java.nio.charset.StandardCharsets.UTF_8;
 
 /** Caller-supplied data has no authority over the verified source. */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record Notification(String content, String subject, JsonNode data) {
-    public Notification {
+    public static final int MAX_BYTES = 64 * 1024;
+    private static final JsonMapper JSON = JsonMapper.shared();
+
+    public Notification(String content, String subject, JsonNode data) {
         if (content == null || content.isBlank()) throw new IllegalArgumentException("Missing notification content");
-        data = data == null ? null : data.deepCopy();
+        this.content = content;
+        this.subject = subject;
+        try {
+            // A deep copy alone can retain mutable POJOs embedded in the supplied tree.
+            this.data = data == null ? null : JSON.readTree(JSON.writeValueAsBytes(data));
+            if (JSON.writeValueAsString(this).getBytes(UTF_8).length > MAX_BYTES)
+                throw new IllegalArgumentException("Notification exceeds 64 KiB");
+        } catch (JacksonException invalid) {
+            throw new IllegalArgumentException("Invalid notification");
+        }
     }
 
     @Override public JsonNode data() {

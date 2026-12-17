@@ -25,6 +25,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
@@ -417,6 +418,59 @@ class InboxServiceTest {
             retention.sweep(NOW.plus(Duration.ofDays(1)), 20);
             assertEquals(0, jdbc.queryForObject("select count(*) from inbox_event", Integer.class));
             assertEquals(boundary.highMarker(), store.withLock(KEY, p -> p).floorMarker());
+        }
+    }
+
+    @Test
+    void notificationBudgetCountsEscapingSubjectAndStructuredData() {
+        assertDoesNotThrow(() -> new Notification("é".repeat(32761), null, null));
+        assertThrows(IllegalArgumentException.class, () -> new Notification("é".repeat(32761) + "x", null, null));
+        assertThrows(IllegalArgumentException.class, () -> new Notification("x", "\"".repeat(32768), null));
+        var json = JsonMapper.shared();
+        var data = json.createObjectNode().put("large", "a".repeat(65530));
+        assertThrows(IllegalArgumentException.class, () -> new Notification("x", null, data));
+        var mutable = new ArrayList<>(List.of("original"));
+        var value = new Notification("x", null, json.createObjectNode().putPOJO("labels", mutable));
+        mutable.add("a".repeat(65536));
+        assertEquals(json.readTree("{\"labels\":[\"original\"]}"), value.data());
+    }
+
+    @Test
+    void byteLimitedPagesResumeAfterLastVisibleRow() throws Exception {
+        try (var keepAlive = h2.getConnection()) {
+            migrate(h2);
+            try (var context = replica(NOW, Map.of())) {
+                var service = context.getBean(InboxService.class);
+                var note = new Notification("é".repeat(32761), null, null);
+                var expected = new ArrayList<UUID>();
+                for (int index = 0; index < 65; index++) {
+                    expected.addFirst(service.deliver(KEY, note, "verified").id());
+                }
+                var first = service.list(KEY, "alice", null, 500);
+                // 64 exact-size notifications alone fill 4 MiB. The views and envelope also count.
+                assertEquals(expected.subList(0, 63), ids(first));
+                assertTrue(JsonMapper.shared().writeValueAsBytes(first).length <= 4 * 1024 * 1024);
+                assertEquals(3L, first.nextBefore());
+                var rest = service.list(KEY, "alice", first.nextBefore(), 500);
+                assertEquals(expected.subList(63, 65), ids(rest));
+                assertNull(rest.nextBefore());
+            }
+        }
+    }
+
+    @Test
+    void expiryDuringLaterBatchDropsEarlierRowsAndRefills() throws Exception {
+        try (var keepAlive = h2.getConnection()) {
+            migrate(h2);
+            var writer = new InboxStore(jdbc, Clock.fixed(NOW, ZoneOffset.UTC));
+            var survivors = new ArrayList<UUID>();
+            for (int index = 0; index < 70; index++) {
+                survivors.addFirst(writer.insert(KEY, VALUE, "verified", NOW.plusSeconds(10)).id());
+            }
+            writer.insert(KEY, VALUE, "verified", NOW.plusSeconds(1));
+            var first = expireDuringQuery(2, service -> service.list(KEY, "alice", null, 69));
+            assertEquals(survivors.subList(0, 69), ids(first));
+            assertEquals(2L, first.nextBefore());
         }
     }
 }
