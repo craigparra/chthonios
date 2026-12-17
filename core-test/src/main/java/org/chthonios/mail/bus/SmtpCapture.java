@@ -54,6 +54,7 @@ public final class SmtpCapture implements AutoCloseable {
     }
 
     public int port() { return server.getLocalPort(); }
+    public List<String> envelopeRecipients() { return List.copyOf(recipients); }
     public int dataCount() { return data.size(); }
 
     public MimeMessage message() throws Exception {
@@ -61,6 +62,9 @@ public final class SmtpCapture implements AutoCloseable {
     }
 
     private void serve(Socket client) throws IOException {
+        starttls = false;
+        authenticated = false;
+        smtpUtf8 = false;
         client.setSoTimeout(5000);
         var in = new BufferedReader(new InputStreamReader(client.getInputStream(), ISO_8859_1));
         var out = new PrintWriter(client.getOutputStream(), true, ISO_8859_1);

@@ -40,6 +40,8 @@
         <module>core-api</module>
         <module>core-test</module>
         <module>message-spi</module>
+        <module>message-transport-mail</module>
+        <module>message-provider-smtp</module>
     </modules>
 
     <properties>

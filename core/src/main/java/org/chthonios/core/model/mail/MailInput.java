@@ -131,6 +131,9 @@ public final class MailInput {
     private static String address(String value) {
         try {
             var address = new InternetAddress(header(value), true);
+            // Encoded display names can hide controls until Jakarta Mail decodes the personal name.
+            String personal = address.getPersonal();
+            if (personal != null) header(personal);
             if (!address.isGroup()) return value;
         } catch (AddressException ignored) {
             // Jakarta Mail includes the original address in its exception.

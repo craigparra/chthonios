@@ -151,6 +151,16 @@ class MailInputTest {
     }
 
     @Test
+    void validatesDecodedDisplayNamesBeforeSubmission() {
+        var body = mapper.readTree("\"message\"");
+        var hiddenControls = "=?UTF-8?Q?Name=0D=0AX-Test=3A_value?= <recipient@example.org>";
+        assertThrows(IllegalArgumentException.class, () -> MailInput.resolve(body,
+                Map.of("x-chth-message-to", hiddenControls), null));
+        var valid = "=?UTF-8?Q?Caf=C3=A9?= <recipient@example.org>";
+        assertEquals(List.of(valid), MailInput.resolve(body, Map.of("x-chth-message-to", valid), null).to());
+    }
+
+    @Test
     void snapshotsRecipientsAndRedactsDiagnostics() {
         var list = new ArrayList<>(List.of("private@example.org"));
         var request = new MailRequest(list, list, list, "private@example.org", "private@example.org",

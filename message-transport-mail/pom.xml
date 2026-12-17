@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>org.chthonios</groupId>
+        <artifactId>parent</artifactId>
+        <version>${revision}${changelist}${sha1}</version>
+    </parent>
+
+    <artifactId>message-transport-mail</artifactId>
+    <name>Chthonios :: Message :: Mail Transport</name>
+
+    <dependencies>
+        <dependency>
+            <groupId>org.chthonios</groupId>
+            <artifactId>message-spi</artifactId>
+            <version>${revision}${changelist}${sha1}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.chthonios</groupId>
+            <artifactId>core</artifactId>
+            <version>${revision}${changelist}${sha1}</version>
+        </dependency>
+        <!-- Jakarta Mail needs a MIME stream provider to decode encoded display names. -->
+        <dependency>
+            <groupId>org.eclipse.angus</groupId>
+            <artifactId>angus-mail</artifactId>
+            <version>2.0.5</version>
+            <scope>runtime</scope>
+        </dependency>
+    </dependencies>
+</project>

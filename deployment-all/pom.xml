@@ -26,6 +26,22 @@
     <dependencies>
         <dependency>
             <groupId>org.chthonios</groupId>
+            <artifactId>api-message</artifactId>
+            <version>${revision}${changelist}${sha1}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.chthonios</groupId>
+            <artifactId>message-provider-smtp</artifactId>
+            <version>${revision}${changelist}${sha1}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.chthonios</groupId>
+            <artifactId>core-test</artifactId>
+            <version>${revision}${changelist}${sha1}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.chthonios</groupId>
             <artifactId>api-encryption</artifactId>
             <version>${revision}${changelist}${sha1}</version>
         </dependency>
