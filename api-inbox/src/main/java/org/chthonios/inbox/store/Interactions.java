@@ -17,6 +17,7 @@ import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -45,17 +46,28 @@ public class Interactions {
     }
 
     public InboxPage list(InboxKey key, String viewer, Long before, int limit) {
-        var rows = jdbc.query(VIEW + """
-                and i.dismissed_at is null and m.seq<? order by m.seq desc limit ?
-                """, Interactions::view, viewer, key.realm(), key.kind().name(), key.name(),
-                Timestamp.from(clock.instant()), before == null ? Long.MAX_VALUE : before, limit + 1);
-        if (rows.size() <= limit) return new InboxPage(rows, null);
-        return new InboxPage(rows.subList(0, limit), rows.get(limit - 1).message().sequence());
+        long bound = before == null ? Long.MAX_VALUE : before;
+        var visible = new ArrayList<InboxView>();
+        while (visible.size() <= limit) {
+            int wanted = limit + 1 - visible.size();
+            var batch = jdbc.query(VIEW + """
+                    and i.dismissed_at is null and m.seq<? order by m.seq desc limit ?
+                    """, Interactions::view, viewer, key.realm(), key.kind().name(), key.name(),
+                    Timestamp.from(clock.instant()), bound, wanted);
+            visible.addAll(batch);
+            // Waiting for JDBC can expire any row, including rows kept from an earlier batch.
+            var now = clock.instant();
+            visible.removeIf(view -> !view.message().expires().isAfter(now));
+            if (batch.size() < wanted) return new InboxPage(visible, null);
+            bound = batch.getLast().message().sequence();
+        }
+        return new InboxPage(visible.subList(0, limit), visible.get(limit - 1).message().sequence());
     }
 
     public Optional<InboxView> get(InboxKey key, String viewer, UUID id) {
         return jdbc.query(VIEW + " and m.message_id=?", Interactions::view, viewer, key.realm(),
-                key.kind().name(), key.name(), Timestamp.from(clock.instant()), id).stream().findFirst();
+                key.kind().name(), key.name(), Timestamp.from(clock.instant()), id).stream().findFirst()
+                .filter(view -> view.message().expires().isAfter(clock.instant()));
     }
 
     private static InboxView view(ResultSet row, int index) throws SQLException {

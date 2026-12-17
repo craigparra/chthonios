@@ -14,6 +14,7 @@ import org.springframework.context.annotation.AnnotationConfigApplicationContext
 import org.springframework.core.env.MapPropertySource;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -22,15 +23,18 @@ import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
 
 import static org.chthonios.inbox.service.InboxService.Action.*;
 import static org.chthonios.inbox.store.InboxKey.Kind.NAMED;
@@ -45,6 +49,98 @@ class InboxServiceTest {
 
     private final DataSource h2 = new DriverManagerDataSource("jdbc:h2:mem:" + UUID.randomUUID());
     private JdbcTemplate jdbc;
+
+    @Test
+    void expiryWhileReadingDetailAndRetryingAcknowledgment() throws Exception {
+        try (var keepAlive = h2.getConnection()) {
+            migrate(h2);
+            var writer = new InboxStore(jdbc, Clock.fixed(NOW, ZoneOffset.UTC));
+            var id = writer.insert(KEY, VALUE, "verified", NOW.plusSeconds(1)).id();
+            try (var context = replica(NOW, Map.of())) {
+                context.getBean(InboxService.class).act(KEY, "alice", id, ACKNOWLEDGE);
+            }
+            assertAll(
+                    () -> assertTrue(expireDuringQuery(1, service -> service.get(KEY, "bob", id)).isEmpty()),
+                    () -> expireDuringQuery(1, service -> assertThrows(NoSuchElementException.class,
+                            () -> service.act(KEY, "bob", id, ACKNOWLEDGE))));
+        }
+    }
+
+    @Test
+    void expiryDuringPageReadPreservesOlderMessages() throws Exception {
+        try (var keepAlive = h2.getConnection()) {
+            migrate(h2);
+            var writer = new InboxStore(jdbc, Clock.fixed(NOW, ZoneOffset.UTC));
+            var oldest = writer.insert(KEY, VALUE, "verified", NOW.plusSeconds(10)).id();
+            var middle = writer.insert(KEY, VALUE, "verified", NOW.plusSeconds(10)).id();
+            writer.insert(KEY, VALUE, "verified", NOW.plusSeconds(1));
+            writer.insert(KEY, VALUE, "verified", NOW.plusSeconds(1));
+            var first = expireDuringQuery(1, service -> service.list(KEY, "alice", null, 1));
+            assertEquals(List.of(middle), ids(first));
+            assertEquals(2L, first.nextBefore());
+            try (var context = replica(NOW.plusSeconds(1), Map.of())) {
+                var last = context.getBean(InboxService.class).list(KEY, "alice", first.nextBefore(), 1);
+                assertEquals(List.of(oldest), ids(last));
+                assertNull(last.nextBefore());
+            }
+        }
+    }
+
+    @Test
+    void expiryDuringFinalReadRollsBackAcknowledgment() throws Exception {
+        try (var keepAlive = h2.getConnection()) {
+            migrate(h2);
+            var writer = new InboxStore(jdbc, Clock.fixed(NOW, ZoneOffset.UTC));
+            var id = writer.insert(KEY, VALUE, "verified", NOW.plusSeconds(1)).id();
+            var before = writer.withLock(KEY, p -> p);
+            expireDuringQuery(2, service -> assertThrows(NoSuchElementException.class,
+                    () -> service.act(KEY, "alice", id, ACKNOWLEDGE)));
+            assertEquals(before, writer.withLock(KEY, p -> p));
+            assertEquals(0, jdbc.queryForObject("select count(*) from inbox_acknowledgment", Integer.class));
+            assertEquals(List.of("message.received"), jdbc.queryForList("select event_type from inbox_event", String.class));
+        }
+    }
+
+    // Hold a real H2 result set open until the application clock reaches the expiry boundary.
+    private <T> T expireDuringQuery(int query, Function<InboxService, T> request) throws Exception {
+        var reading = new CountDownLatch(1);
+        var elapsed = new CountDownLatch(1);
+        var clock = new Clock() {
+            @Override public ZoneId getZone() { return ZoneOffset.UTC; }
+            @Override public Clock withZone(ZoneId zone) { throw new UnsupportedOperationException(); }
+            @Override public Instant instant() { return elapsed.getCount() == 0 ? NOW.plusSeconds(1) : NOW; }
+        };
+        var delayed = new JdbcTemplate(h2) {
+            private int reads;
+
+            @Override public <R> List<R> query(String sql, RowMapper<R> mapper, Object... args) {
+                boolean pause = ++reads == query;
+                return super.query(sql, (rs, index) -> {
+                    if (pause && index == 0) {
+                        reading.countDown();
+                        try {
+                            assertTrue(elapsed.await(5, TimeUnit.SECONDS));
+                        } catch (InterruptedException e) {
+                            throw new AssertionError(e);
+                        }
+                    }
+                    return mapper.mapRow(rs, index);
+                }, args);
+            }
+        };
+        var store = new InboxStore(jdbc, clock);
+        var service = new InboxService(store, new Interactions(delayed, store, clock),
+                new InboxRetention.Policy(Duration.ofDays(7), Duration.ofDays(1), List.of()));
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            var result = executor.submit(() -> request.apply(service));
+            try {
+                assertTrue(reading.await(5, TimeUnit.SECONDS));
+            } finally {
+                elapsed.countDown();
+            }
+            return result.get(5, TimeUnit.SECONDS);
+        }
+    }
 
     @Test
     void scheduledSweepUsesConfiguredDefaults() throws Exception {
