@@ -87,6 +87,24 @@ class HttpAdaptersTest {
     }
 
     @Test
+    void explicitCorrelationOverridesWorkerStateOnlyOnTheInternalExchange() throws Exception {
+        var named = adapters.get("gitlab");
+        adapters.request("gitlab", request, "request-1");
+        named.request(request, "request-2");
+        named.request(request);
+        assertEquals(List.of("request-1", "request-2", "fixed"), calls.stream().map(Wire::correlation).toList());
+        for (Wire call : calls) assertEquals(json.writeValueAsString(request), call.body());
+    }
+
+    @Test
+    void rejectsInvalidExplicitCorrelationBeforeDispatch() {
+        for (String invalid : new String[]{null, "", " ", "a\rb", "a\u007fb"}) {
+            assertThrows(IllegalArgumentException.class, () -> adapters.request("gitlab", request, invalid));
+        }
+        assertTrue(calls.isEmpty());
+    }
+
+    @Test
     void rejectsMalformedReplies() {
         for (String invalid : List.of("null", "{", "[]", "{}")) {
             reply = invalid;

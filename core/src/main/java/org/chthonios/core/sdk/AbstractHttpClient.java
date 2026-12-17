@@ -15,8 +15,23 @@ public abstract class AbstractHttpClient extends AbstractClient {
 
     protected RemoteExchange<HttpResponseContext> request(Endpoints endpoints, HttpRequestContext context)
             throws Exception {
-        RemoteExchange<HttpResponseContext> reply = request(endpoints.single(),
-                envelope(endpoints, HTTP_OPERATION_BASIC_REQUEST, context), new RemoteExchange<>(), new TypeReference<>() {});
+        return single(endpoints, envelope(endpoints, HTTP_OPERATION_BASIC_REQUEST, context));
+    }
+
+    protected RemoteExchange<HttpResponseContext> request(Endpoints endpoints, HttpRequestContext context,
+                                                          String correlationId) throws Exception {
+        if (correlationId == null || correlationId.isBlank() || correlationId.chars().anyMatch(Character::isISOControl)) {
+            throw new IllegalArgumentException("Invalid HTTP adapter correlation");
+        }
+        var exchange = envelope(endpoints, HTTP_OPERATION_BASIC_REQUEST, context);
+        exchange.setHeader(CORRELATION_ID, correlationId);
+        return single(endpoints, exchange);
+    }
+
+    private RemoteExchange<HttpResponseContext> single(Endpoints endpoints, RemoteExchange<HttpRequestContext> exchange)
+            throws Exception {
+        RemoteExchange<HttpResponseContext> reply = request(endpoints.single(), exchange,
+                new RemoteExchange<>(), new TypeReference<>() {});
         checkResult(reply.getBody());
         return reply;
     }

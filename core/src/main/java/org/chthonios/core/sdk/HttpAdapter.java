@@ -21,6 +21,11 @@ public final class HttpAdapter {
         return delegate.request(endpoints.get(), context);
     }
 
+    /** Set correlation on the adapter exchange, keeping it out of backend headers. */
+    public RemoteExchange<HttpResponseContext> request(HttpRequestContext context, String correlationId) throws Exception {
+        return delegate.request(endpoints.get(), context, correlationId);
+    }
+
     public RemoteExchange<List<HttpResponseContext>> parallelRequest(List<HttpRequestContext> contexts)
             throws Exception {
         return delegate.parallelRequest(endpoints.get(), contexts);

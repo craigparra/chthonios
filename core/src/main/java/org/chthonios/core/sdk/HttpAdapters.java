@@ -29,6 +29,12 @@ public class HttpAdapters extends AbstractHttpClient {
         return get(name).request(context);
     }
 
+    /** Use explicit correlation when dispatching from a worker thread. */
+    public RemoteExchange<HttpResponseContext> request(String name, HttpRequestContext context, String correlationId)
+            throws Exception {
+        return get(name).request(context, correlationId);
+    }
+
     public RemoteExchange<List<HttpResponseContext>> parallelRequest(String name, List<HttpRequestContext> contexts)
             throws Exception {
         return get(name).parallelRequest(contexts);
