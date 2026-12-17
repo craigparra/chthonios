@@ -105,6 +105,7 @@ All remaining properties in this table are relative to `chthonios.service.inbox`
 | `stream.snapshot-page-size` | 100 rows, range 1–500, subject to the same 4 MiB page budget. |
 | `stream.buffer-size` | 256 queued events per subscriber. |
 | `stream.heartbeat-ms` | 15000. Keep intermediary idle timeouts longer and disable proxy response buffering. |
+| `stream.query-timeout-seconds` | 5. Positive deadline per inbox stream statement, including initial cursor checks, snapshot and live polling. A blocked query is cancelled when its subscriber disconnects. Keep driver network timeouts finite as well. |
 | `stream.write-timeout-ms` | 30000. A stalled write or persistently full queue ends the subscription and releases the reader. Use positive values for buffer and timeouts. |
 | `queue.uri`, `queue.uri.sdk` | Consumer and SDK producer. Standalone and in-memory use direct routes. AMQ uses JMS with temporary replies. Both use `PRIVILEGED.QUEUE.SERVICE.INBOX.REQ.V1`. The exclusive reply profile uses `PRIVILEGED.QUEUE.SERVICE.INBOX.REP.V1.<suffix>` with a unique `chthonios.service.replyto.suffix` per instance. |
 | `http.url` | HTTP profile defaults to `chthonios.service.http.url` plus `/inbox`. Protect `/inbox/exchange/inbox` as a cluster-only hop with `chthonios.cluster.passphrase`. The hop still needs the caller's IAM token. |

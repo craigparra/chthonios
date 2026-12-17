@@ -1,6 +1,13 @@
 package org.chthonios.inbox.api;
 
 import com.github.benmanes.caffeine.cache.Cache;
+import com.zaxxer.hikari.HikariDataSource;
+import io.zonky.test.db.postgres.embedded.EmbeddedPostgres;
+import jakarta.servlet.Filter;
+import jakarta.servlet.ServletOutputStream;
+import jakarta.servlet.WriteListener;
+import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpServletResponseWrapper;
 import org.chthonios.core.model.inbox.InboxPage;
 import org.chthonios.core.model.inbox.Notification;
 import org.chthonios.core.model.inbox.InboxView;
@@ -16,7 +23,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.Isolated;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
@@ -64,6 +75,38 @@ class InboxStreamApiTest {
 
     static class Fixtures {
         volatile boolean revoked;
+        volatile boolean pauseBody;
+        final CountDownLatch prefixWritten = new CountDownLatch(1);
+
+        // Hold Servlet readiness after the SSE prefix on a real HTTP connection.
+        @Bean FilterRegistrationBean<Filter> stalledBody() {
+            var registration = new FilterRegistrationBean<Filter>((request, response, chain) -> {
+                if (!pauseBody) {
+                    chain.doFilter(request, response);
+                    return;
+                }
+                var socket = response.getOutputStream();
+                var gate = new ServletOutputStream() {
+                    @Override public void write(int value) throws IOException { socket.write(value); }
+                    @Override public void write(byte[] bytes, int offset, int length) throws IOException {
+                        socket.write(bytes, offset, length);
+                        if (new String(bytes, offset, length, UTF_8).contains("data:")) prefixWritten.countDown();
+                    }
+                    @Override public boolean isReady() {
+                        return (!pauseBody || prefixWritten.getCount() > 0) && socket.isReady();
+                    }
+                    @Override public void setWriteListener(WriteListener listener) { socket.setWriteListener(listener); }
+                    @Override public void flush() throws IOException { socket.flush(); }
+                };
+                chain.doFilter(request, new HttpServletResponseWrapper((HttpServletResponse) response) {
+                    @Override public ServletOutputStream getOutputStream() { return gate; }
+                });
+            });
+            registration.setOrder(-10);
+            registration.addUrlPatterns("/inbox/*");
+            return registration;
+        }
+
         final AtomicInteger readers = new AtomicInteger();
         final AtomicInteger pages = new AtomicInteger();
         volatile CountDownLatch pause;
@@ -118,8 +161,12 @@ class InboxStreamApiTest {
     }
 
     private ConfigurableApplicationContext start(int port, String key, int heartbeat) {
+        return start(port, key, heartbeat, new MockEnvironment());
+    }
+
+    private ConfigurableApplicationContext start(int port, String key, int heartbeat, MockEnvironment env) {
         String prefix = "--chthonios.service.inbox.";
-        return new SpringApplicationBuilder(Application.class, Fixtures.class).environment(new MockEnvironment()).run(
+        return new SpringApplicationBuilder(Application.class, Fixtures.class).environment(env).run(
                 "--spring.config.location=optional:classpath:/", "--spring.profiles.active=standalone",
                 "--spring.main.banner-mode=off", "--server.address=127.0.0.1", "--server.port=" + port,
                 "--management.server.address=127.0.0.1", "--management.server.port=0",
@@ -329,6 +376,105 @@ class InboxStreamApiTest {
         try (var server = start(port, ""); var client = HttpClient.newHttpClient()) {
             assertEquals(403, open(client, port, STREAM, "pat-denied", null).statusCode());
             assertEquals(503, open(client, port, STREAM, READER, null).statusCode());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void abortsPartialEventOnExpiry(boolean snapshot) throws Exception {
+        int port = TestSocketUtils.findAvailableTcpPort();
+        try (var server = start(port, secret); var client = HttpClient.newHttpClient()) {
+            var fixtures = server.getBean(Fixtures.class);
+            fixtures.pauseBody = true;
+            var store = server.getBean(InboxStore.class);
+            var note = new Notification("never-after-expiry", null, null);
+            var expires = Instant.now().plusMillis(900);
+            if (snapshot) store.insert(TEAM, note, "client:sender", expires);
+            try (var lines = stream(open(client, port, snapshot ? SNAPSHOT : STREAM, READER, null))) {
+                if (!snapshot) store.insert(TEAM, note, "client:sender", expires);
+                assertTrue(fixtures.prefixWritten.await(2, TimeUnit.SECONDS));
+                assertTrue(Instant.now().isBefore(expires));
+                Thread.sleep(Duration.between(Instant.now(), expires).plusMillis(50));
+                fixtures.pauseBody = false;
+                for (String line; (line = lines.readLine()) != null;) {
+                    assertFalse(line.contains("never-after-expiry"));
+                    assertFalse(line.contains("snapshot.complete"));
+                }
+            }
+        }
+    }
+
+    @Test void streamDeadlineDoesNotFollowPooledH2Connection() throws Exception {
+        int port = TestSocketUtils.findAvailableTcpPort();
+        var env = new MockEnvironment().withProperty("spring.datasource.inbox.maximum-pool-size", "2");
+        try (var server = start(port, secret, 100, env); var client = HttpClient.newHttpClient();
+             var reserve = server.getBean("inboxDatasource", HikariDataSource.class).getConnection()) {
+            // Leave only one connection available after Flyway initializes.
+            var pool = server.getBean("inboxDatasource", HikariDataSource.class);
+            try (var connection = pool.getConnection(); var statement = connection.createStatement()) {
+                assertEquals(0, statement.getQueryTimeout());
+            }
+            try (var lines = stream(open(client, port, SNAPSHOT, READER, null))) {
+                assertEquals("snapshot.complete", next(lines).type());
+            }
+            try (var connection = pool.getConnection(); var statement = connection.createStatement()) {
+                assertEquals(0, statement.getQueryTimeout());
+            }
+        }
+    }
+
+    @Test void releasesBlockedPostgresStatements() throws Exception {
+        int port = TestSocketUtils.findAvailableTcpPort();
+        try (var db = EmbeddedPostgres.builder().setOverrideWorkingDirectory(home.resolve("bin").toFile())
+                .setDataDirectory(home.resolve("data-pg")).setServerConfig("listen_addresses", "127.0.0.1")
+                .setServerConfig("log_min_messages", "panic").setServerConfig("log_min_error_statement", "panic")
+                .setServerConfig("unix_socket_directories", "").start()) {
+            var env = new MockEnvironment()
+                    .withProperty("spring.datasource.inbox.jdbc-url", db.getJdbcUrl("postgres", "postgres"))
+                    .withProperty("spring.datasource.inbox.username", "postgres")
+                    .withProperty("chthonios.service.inbox.stream.query-timeout-seconds", "1");
+            try (var server = start(port, secret, 100, env); var client = HttpClient.newHttpClient()) {
+                var pool = server.getBean("inboxDatasource", HikariDataSource.class).getHikariPoolMXBean();
+                var observer = new JdbcTemplate(db.getPostgresDatabase());
+                String waiting = "select count(*) from pg_stat_activity where wait_event_type='Lock' and state='active'";
+                deliver(server.getBean(InboxService.class), "one");
+                for (String scenario : new String[]{"disconnect", "snapshot", "poll"}) {
+                    boolean snapshot = !"poll".equals(scenario);
+                    boolean disconnect = "disconnect".equals(scenario);
+                    try (var lock = db.getPostgresDatabase().getConnection(); var statement = lock.createStatement()) {
+                        lock.setAutoCommit(false);
+                        statement.execute(snapshot ? "lock inbox_message in access exclusive mode"
+                                : "lock inbox_event in access exclusive mode");
+                        try (var lines = stream(open(client, port, snapshot ? SNAPSHOT : STREAM, READER, null))) {
+                            for (int i = 0; i < 80 && observer.queryForObject(waiting, Integer.class) == 0; i++)
+                                Thread.sleep(25);
+                            assertEquals(1, observer.queryForObject(waiting, Integer.class));
+                            assertEquals(1, pool.getActiveConnections());
+                            // Test both direct cancellation and the fallback deadline inside and outside a transaction.
+                            if (disconnect) lines.close();
+                            for (int i = 0; i < 120 && pool.getActiveConnections() != 0; i++) Thread.sleep(25);
+                            assertEquals(0, pool.getActiveConnections());
+                            assertEquals(0, observer.queryForObject(waiting, Integer.class));
+                            if (!disconnect) assertNull(next(lines));
+                        } finally {
+                            lock.rollback();
+                        }
+                    }
+                }
+                try (var lock = db.getPostgresDatabase().getConnection(); var statement = lock.createStatement()) {
+                    lock.setAutoCommit(false);
+                    statement.execute("lock inbox in access exclusive mode");
+                    try {
+                        assertEquals(503, open(client, port, STREAM, READER, null).statusCode());
+                        assertEquals(0, pool.getActiveConnections());
+                    } finally {
+                        lock.rollback();
+                    }
+                }
+                // Unrelated work through the same template can still take longer than the stream deadline.
+                var jdbc = server.getBean("inboxJdbcTemplate", JdbcTemplate.class);
+                assertEquals(42, jdbc.queryForObject("select 42 from pg_sleep(1.2)", Integer.class));
+            }
         }
     }
 

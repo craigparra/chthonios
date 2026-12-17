@@ -10,6 +10,7 @@ import org.chthonios.core.lang.ServiceUnavailableException;
 import org.chthonios.core.lang.ThreadLocalState;
 import org.chthonios.core.lang.UnauthorisedAccessException;
 import org.chthonios.core.model.auth.AuthenticationDetails;
+import org.chthonios.inbox.conf.InboxDatabase.StreamQueries;
 import org.chthonios.inbox.conf.InboxSecurity;
 import org.chthonios.inbox.service.InboxAccess;
 import org.chthonios.inbox.store.InboxKey;
@@ -20,6 +21,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
+import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -68,9 +70,11 @@ public final class InboxStreamApi {
         String token = header != null ? header : new DefaultBearerTokenResolver().resolve(request);
         if (token == null) throw new InvalidCredentialException();
         feed.requireAvailable();
-        String after = lastEventId;
-        if (after != null) feed.validate(key, caller.subject(), after);
-        else if (!snapshot) after = feed.current(key, caller.subject());
+        String after = new StreamQueries().call(() -> {
+            if (lastEventId != null) feed.validate(key, caller.subject(), lastEventId);
+            else if (!snapshot) return feed.current(key, caller.subject());
+            return lastEventId;
+        });
 
         var subscription = new InboxSubscription(feed, key, caller.subject(), after, limits,
                 () -> recheck(token, caller, target, key), ThreadLocalState.getCorrelationId());
@@ -96,6 +100,7 @@ public final class InboxStreamApi {
             case InvalidCredentialException e -> ResponseEntity.status(401).header(HttpHeaders.WWW_AUTHENTICATE, "Bearer").build();
             case UnauthorisedAccessException e -> ResponseEntity.status(403).build();
             case InboxFeed.ResetRequired e -> ResponseEntity.status(410).build();
+            case DataAccessException e -> ResponseEntity.status(503).build();
             case InboxFeed.Unavailable e -> ResponseEntity.status(503).build();
             case TypeMismatchException e -> ResponseEntity.badRequest().build();
             case IllegalArgumentException e -> ResponseEntity.badRequest().build();

@@ -4,6 +4,7 @@ import jakarta.servlet.ServletOutputStream;
 import jakarta.servlet.WriteListener;
 import org.chthonios.core.lang.ThreadLocalState;
 import org.chthonios.core.model.inbox.InboxView;
+import org.chthonios.inbox.conf.InboxDatabase.StreamQueries;
 import org.chthonios.inbox.store.InboxKey;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
@@ -39,6 +40,8 @@ public final class InboxSubscription {
     private final Runnable authorize;
     private final ArrayBlockingQueue<Pending> queue;
     private final SseEmitter emitter = new SseEmitter(0L);
+    private final StreamQueries reads = new StreamQueries();
+    private final StreamQueries writes = new StreamQueries();
     private final Thread reader;
     private final Thread writer;
     private volatile boolean stopped;
@@ -54,11 +57,11 @@ public final class InboxSubscription {
         queue = new ArrayBlockingQueue<>(limits.buffer());
         reader = Thread.ofVirtual().unstarted(() -> {
             ThreadLocalState.putCorrelationId(correlation);
-            read(after);
+            reads.run(() -> read(after));
         });
         writer = Thread.ofVirtual().unstarted(() -> {
             ThreadLocalState.putCorrelationId(correlation);
-            write();
+            writes.run(this::write);
         });
         emitter.onCompletion(this::stop);
         emitter.onTimeout(this::stop);
@@ -78,9 +81,12 @@ public final class InboxSubscription {
     }
 
     private void stop() {
-        stopped = true;
-        if (Thread.currentThread() != reader) reader.interrupt();
-        if (Thread.currentThread() != writer) writer.interrupt();
+        synchronized (this) {
+            if (stopped) return;
+            stopped = true;
+        }
+        if (Thread.currentThread() != reader) reads.cancel(reader);
+        if (Thread.currentThread() != writer) writes.cancel(writer);
         queue.clear();
     }
 
@@ -165,7 +171,7 @@ public final class InboxSubscription {
             switch (pending) {
                 case null -> emitter.send(event().comment("heartbeat"));
                 case Item(var view) -> {
-                    if (feed.active(view)) emitter.send(event().name("snapshot.item").data(view));
+                    if (output.visible(view)) emitter.send(event().name("snapshot.item").data(view));
                 }
                 case Completion(var id) -> {
                     feed.validate(key, viewer, id);
@@ -177,7 +183,7 @@ public final class InboxSubscription {
                     if (visible.isEmpty()) return;
                     var current = visible.get();
                     check();
-                    if (current.view() == null || feed.active(current.view()))
+                    if (output.visible(current.view()))
                         emitter.send(event().name(current.type()).id(current.id()).data(current));
                 }
                 case Reset reset -> emitter.send(event().name("reset").data("{}"));
@@ -195,6 +201,7 @@ public final class InboxSubscription {
         private final ServletOutputStream socket;
         private final Semaphore writable = new Semaphore(0);
         private long deadline;
+        private InboxView sending;
 
         Output(ServletOutputStream socket) {
             this.socket = socket;
@@ -206,7 +213,13 @@ public final class InboxSubscription {
         @Override public boolean isReady() { return socket.isReady(); }
         @Override public void setWriteListener(WriteListener listener) { throw new IllegalStateException(); }
 
+        boolean visible(InboxView view) {
+            sending = view;
+            return view == null || feed.active(view);
+        }
+
         void begin() {
+            sending = null;
             deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(limits.writeTimeoutMs());
             await();
         }
@@ -219,7 +232,9 @@ public final class InboxSubscription {
                     writable.tryAcquire(Math.min(remaining, TimeUnit.MILLISECONDS.toNanos(POLL_MS)), TimeUnit.NANOSECONDS);
                     check();
                 }
-                if (stopped || System.nanoTime() >= deadline) throw new CancellationException();
+                // The SSE prefix and JSON may be separate writes. Never finish a frame that expired mid-send.
+                if (stopped || System.nanoTime() >= deadline || sending != null && !feed.active(sending))
+                    throw new CancellationException();
             } catch (InterruptedException ended) {
                 throw new CancellationException();
             }
