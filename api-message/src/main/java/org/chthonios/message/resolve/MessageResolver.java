@@ -242,6 +242,13 @@ public final class MessageResolver {
         if (value.isNull() || value.isMissingNode() || array(type) && !value.isArray()) {
             throw new IllegalArgumentException();
         }
+        // Jackson accepts null in a reference array. Only opaque JSON elements can retain it.
+        var element = type.componentType();
+        if (element != null && element != Object.class && !JsonNode.class.isAssignableFrom(element)) {
+            for (JsonNode item : value) {
+                if (item.isNull()) throw new IllegalArgumentException();
+            }
+        }
         if (!type.isInstance(value) && JSON.treeToValue(value, type) == null) throw new IllegalArgumentException();
         return value;
     }

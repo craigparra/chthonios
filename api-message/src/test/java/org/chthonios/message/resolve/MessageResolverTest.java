@@ -7,6 +7,7 @@ import org.chthonios.message.spi.*;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.util.HashMap;
@@ -48,7 +49,8 @@ class MessageResolverTest {
                         "engineering", Map.of("type", "team"),
                         "corporate", Map.of("type", "office")), Map.of())), common, 100, 8);
         var factories = List.of(new Factory("mail", "smtp", List.of()),
-                new Factory("im", "team", List.of(TAG, new Field("blocks", null, Map.class))),
+                new Factory("im", "team", List.of(TAG, new Field("blocks", null, Map.class),
+                        new Field("opaque", null, JsonNode[].class))),
                 new Factory("im", "office", List.of(TAG)));
         return new MessageResolver(new MessageCatalog(settings, List.of(IM, MAIL), factories));
     }
@@ -147,6 +149,24 @@ class MessageResolverTest {
             "{\"blocks\":{},\"transports\":{\"im\":{\"providers\":{\"corporate\":{}}}}}"})
     void rejectsInvalidBody(String body) {
         assertThrows(IllegalArgumentException.class, () -> resolve(body, Map.of()));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void rejectsNullTypedElementsBeforeOverrides(boolean override) {
+        Map<String, String> headers = override ? Map.of(PREFIX + "to", "valid") : Map.of();
+        var error = assertThrows(MessageResolver.Invalid.class, () -> resolve("{\"to\":[null]}", headers));
+        assertEquals(List.of("to: invalid type"), error.errors());
+    }
+
+    @Test
+    void preservesNullsInOpaqueJson() {
+        var branch = resolve("""
+                {"opaque":[null],"blocks":{"labels":[null]},"transports":{"im":{}}}
+                """, Map.of()).getFirst();
+        var fields = branch.provider().fields();
+        assertTrue(fields.get("opaque").get(0).isNull());
+        assertTrue(fields.get("blocks").get("labels").get(0).isNull());
     }
 
     @Test
