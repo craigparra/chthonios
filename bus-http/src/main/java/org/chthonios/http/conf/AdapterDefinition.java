@@ -1,6 +1,8 @@
 package org.chthonios.http.conf;
 
 import org.chthonios.core.sdk.HttpAddresses.Endpoints;
+import org.chthonios.http.auth.AuthenticationFactory;
+import org.chthonios.http.auth.BackendAuthentication;
 
 import java.net.URI;
 import java.net.URISyntaxException;
@@ -26,8 +28,9 @@ public final class AdapterDefinition {
     private final Map<String, Settings> overrides;
     private final Set<String> reservedHeaders;
     private final Limits limits;
+    private final BackendAuthentication authentication;
 
-    AdapterDefinition(HttpProperties input, Endpoints endpoints) {
+    AdapterDefinition(HttpProperties input, Endpoints endpoints, Map<String, AuthenticationFactory> factories) {
         this.endpoints = endpoints;
         routeId = input.routeId() == null ? name() : input.routeId();
         check(routeId.matches("[a-zA-Z0-9_.-]+"), "route ID");
@@ -52,6 +55,30 @@ public final class AdapterDefinition {
         }
         overrides = Map.copyOf(variants);
         reservedHeaders = Collections.unmodifiableSet(reserved);
+        authentication = bindAuthentication(input.authentication(), factories);
+    }
+
+    private BackendAuthentication bindAuthentication(Map<String, String> properties,
+                                                     Map<String, AuthenticationFactory> factories) {
+        if (properties == null) return BackendAuthentication.NONE;
+        check(!reservedHeaders.contains("Authorization"), "Authorization header conflict");
+        var settings = new TreeMap<String, String>(String.CASE_INSENSITIVE_ORDER);
+        properties.forEach((key, value) ->
+                check(value != null && settings.putIfAbsent(key, value) == null, "authentication setting"));
+        String type = settings.remove("type");
+        check(type != null && !type.isBlank(), "authentication type");
+        var factory = factories.get(type);
+        check(factory != null, "authentication type");
+        if ("oauth2-client-credentials".equals(type)) {
+            check("https".equalsIgnoreCase(origin.getScheme()), "OAuth origin");
+        }
+        try {
+            var strategy = factory.create(Map.copyOf(settings));
+            if (strategy != null) return strategy;
+        } catch (RuntimeException ignored) {
+            // Factory diagnostics may contain credentials.
+        }
+        throw new IllegalArgumentException("Invalid HTTP adapter authentication settings");
     }
 
     public String name() { return endpoints.name(); }
@@ -61,6 +88,7 @@ public final class AdapterDefinition {
     public String internalUri() { return "direct:bus-http." + name() + ".execute"; }
     public Set<String> reservedHeaders() { return reservedHeaders; }
     public Limits limits() { return limits; }
+    public BackendAuthentication authentication() { return authentication; }
 
     public Settings select(String path) {
         return target(path).settings();

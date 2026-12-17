@@ -1,9 +1,13 @@
 package org.chthonios.http.conf;
 
 import org.chthonios.core.sdk.HttpAddresses;
+import org.chthonios.http.auth.AuthenticationFactory;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
 
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -16,12 +20,30 @@ public final class AdapterCatalog {
     private final List<AdapterDefinition> ordered;
 
     public AdapterCatalog(Environment environment, HttpAddresses addresses) {
+        this(environment, addresses, List.of());
+    }
+
+    @Autowired
+    public AdapterCatalog(Environment environment, HttpAddresses addresses,
+                          ObjectProvider<AuthenticationFactory> factories) {
+        this(environment, addresses, factories.orderedStream().toList());
+    }
+
+    public AdapterCatalog(Environment environment, HttpAddresses addresses,
+                          List<? extends AuthenticationFactory> factories) {
+        var types = new HashMap<String, AuthenticationFactory>();
+        for (var factory : factories) {
+            String type = factory.type();
+            if (type == null || type.isBlank() || types.putIfAbsent(type, factory) != null) {
+                throw new IllegalArgumentException("Invalid or duplicate HTTP authentication type");
+            }
+        }
         var ids = new HashSet<String>();
         var consumers = new HashSet<String>();
         var snapshot = new TreeMap<String, AdapterDefinition>();
         HttpProperties.bind(environment).forEach((name, input) -> {
             var endpoints = addresses.server(name, input.serviceName(), input.consumerUri(), input.batchConsumerUri());
-            var definition = new AdapterDefinition(input, endpoints);
+            var definition = new AdapterDefinition(input, endpoints, types);
             if (!ids.add(definition.routeId())) throw new IllegalArgumentException("Duplicate HTTP route ID");
             for (String uri : List.of(endpoints.single(), endpoints.batch(), definition.internalUri())) {
                 if (!consumers.add(uri.split("\\?", 2)[0])) {

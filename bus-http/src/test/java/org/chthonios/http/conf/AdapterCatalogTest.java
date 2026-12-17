@@ -4,11 +4,15 @@ import org.apache.camel.ProducerTemplate;
 import org.chthonios.core.model.HttpRequestContext;
 import org.chthonios.core.sdk.HttpAdapters;
 import org.chthonios.core.sdk.HttpAddresses;
+import org.chthonios.http.auth.AuthenticationFactory;
+import org.chthonios.http.auth.AuthorizationLease;
+import org.chthonios.http.auth.BackendAuthentication;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.env.PropertiesPropertySourceLoader;
 import org.springframework.boot.env.YamlPropertySourceLoader;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.core.env.MapPropertySource;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.mock.env.MockEnvironment;
@@ -19,11 +23,104 @@ import java.io.StringWriter;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class AdapterCatalogTest {
     private static final String PREFIX = "chthonios.adapter.http.adapters.";
+    private static final String OAUTH = "oauth2-client-credentials";
+    private final AtomicInteger bindings = new AtomicInteger();
+    private final AtomicInteger tokenCalls = new AtomicInteger();
+    private final AuthenticationFactory factory = new AuthenticationFactory() {
+        @Override public String type() { return OAUTH; }
+
+        @Override public BackendAuthentication create(Map<String, String> settings) {
+            bindings.incrementAndGet();
+            if (settings.containsKey("client-secret")) throw new IllegalStateException(settings.toString());
+            assertEquals(Map.of("client-id", "shared"), settings);
+            return new BackendAuthentication() {
+                @Override public AuthorizationLease acquire(long deadlineNanos) {
+                    tokenCalls.incrementAndGet();
+                    return new AuthorizationLease("Bearer demo");
+                }
+
+                @Override public void rejected(AuthorizationLease used) {}
+            };
+        }
+    };
+
+    private MockEnvironment authenticated() {
+        return new MockEnvironment().withProperty(PREFIX + "a.base-url", "https://a.example.org")
+                .withProperty(PREFIX + "a.authentication.type", OAUTH)
+                .withProperty(PREFIX + "a.authentication.client-id", "shared");
+    }
+
+    private AdapterCatalog withFactory(MockEnvironment env) {
+        return new AdapterCatalog(env, new HttpAddresses(env), List.of(factory));
+    }
+
+    @Test
+    void bindAuthenticationOnce() throws Exception {
+        var env = authenticated().withProperty(PREFIX + "b.base-url", "https://b.example.org")
+                .withProperty(PREFIX + "b.authentication.type", OAUTH)
+                .withProperty(PREFIX + "b.authentication.client-id", "shared");
+        try (var context = new AnnotationConfigApplicationContext()) {
+            context.setEnvironment(env);
+            context.registerBean(AuthenticationFactory.class, () -> factory);
+            context.register(HttpAddresses.class, AdapterCatalog.class);
+            context.refresh();
+            var catalog = context.getBean(AdapterCatalog.class);
+            var first = catalog.require("a");
+            var second = catalog.require("b");
+            assertNotSame(first.authentication(), second.authentication());
+            assertSame(first.authentication(), catalog.require("a").authentication());
+            assertEquals(2, bindings.get());
+            assertEquals(0, tokenCalls.get());
+            var lease = first.authentication().acquire(Long.MAX_VALUE);
+            assertEquals("Bearer demo", lease.authorization());
+            assertFalse(lease.toString().contains("demo"));
+        }
+    }
+
+    @Test
+    void rejectsMissingUnknownAndDuplicateAuthenticationTypes() {
+        var missing = new MockEnvironment().withProperty(PREFIX + "a.base-url", "https://a.example.org")
+                .withProperty(PREFIX + "a.authentication.client-id", "shared");
+        assertThrows(IllegalArgumentException.class, () -> withFactory(missing));
+        assertThrows(IllegalArgumentException.class, () -> catalog(authenticated()));
+        assertThrows(IllegalArgumentException.class, () -> withFactory(authenticated()
+                .withProperty(PREFIX + "a.authentication.TYPE", OAUTH)));
+        var env = new MockEnvironment();
+        assertThrows(IllegalArgumentException.class, () ->
+                new AdapterCatalog(env, new HttpAddresses(env), List.of(factory, factory)));
+    }
+
+    private void authorizationConflict() {
+        withFactory(authenticated().withProperty(PREFIX + "a.overrides[0].path", "/unused")
+                .withProperty(PREFIX + "a.overrides[0].headers.aUtHoRiZaTiOn", "Basic demo"));
+    }
+
+    @Test
+    void rejectsConflictingHeadersAndUnprotectedOrigins() {
+        assertThrows(IllegalArgumentException.class, this::authorizationConflict);
+        assertThrows(IllegalArgumentException.class, () -> withFactory(authenticated()
+                .withProperty(PREFIX + "a.headers.Authorization", "Basic demo")));
+        assertThrows(IllegalArgumentException.class, () -> withFactory(authenticated()
+                .withProperty(PREFIX + "a.base-url", "http://a.example.org")));
+    }
+
+    @Test
+    void redactsAuthenticationBindingFailures() {
+        String secret = "synthetic-secret-marker";
+        var failure = assertThrows(IllegalArgumentException.class, () -> withFactory(authenticated()
+                .withProperty(PREFIX + "a.authentication.client-secret", secret)));
+        assertEquals(1, bindings.get());
+        var report = new StringWriter();
+        failure.printStackTrace(new PrintWriter(report));
+        String bindError = report.toString();
+        assertFalse(bindError.contains(secret));
+    }
 
     private AdapterCatalog catalog(MockEnvironment env) {
         return new AdapterCatalog(env, new HttpAddresses(env));
@@ -59,9 +156,10 @@ class AdapterCatalogTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"yml", "properties"})
-    void wholeMapReplacement(String extension) throws IOException {
+    void wholeMapReplacement(String extension) throws Exception {
         var catalog = load(extension);
         var gitlab = catalog.require("gitlab");
+        assertNull(gitlab.authentication().acquire(Long.MAX_VALUE).authorization());
         assertEquals(Map.of("Authorization","Bearer demo"), gitlab.select("/graphql").headers());
         assertEquals("/api", gitlab.select("graphql").basePath());
         assertEquals("/api/v4", gitlab.select("/graphql/").basePath());

@@ -14,7 +14,7 @@ import java.util.Map;
 /** Transient binding input. Keep credentials out of diagnostics, even for failed conversions. */
 record HttpProperties(String baseUrl, String basePath, String serviceName, String routeId,
                       String consumerUri, String batchConsumerUri, Map<String, String> headers,
-                      List<PathOverride> overrides,
+                      List<PathOverride> overrides, Map<String, String> authentication,
                       @DefaultValue("100") int maxBatchSize, @DefaultValue("8") int maxConcurrency,
                       @DefaultValue("1048576") int maxBodyBytes, @DefaultValue("8388608") int maxMessageBytes,
                       @DefaultValue("5s") Duration capacityTimeout, @DefaultValue("2s") Duration connectTimeout,
