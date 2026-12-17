@@ -25,6 +25,7 @@
         <module>../api-encryption</module>
         <module>../api-iac</module>
         <module>../api-iam</module>
+        <module>../api-inbox</module>
         <module>../api-jwt</module>
         <module>../api-message</module>
     </modules>
