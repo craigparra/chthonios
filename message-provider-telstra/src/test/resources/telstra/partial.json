@@ -1,0 +1,8 @@
+{
+  "messageId": ["a4c56015-91ad-4903-83c9-862b1c191afa"],
+  "status": "queued",
+  "to": ["0491570006"],
+  "from": "Alerts",
+  "messageContent": "Ready",
+  "tags": ["release"]
+}

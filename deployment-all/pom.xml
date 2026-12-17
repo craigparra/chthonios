@@ -41,6 +41,11 @@
         </dependency>
         <dependency>
             <groupId>org.chthonios</groupId>
+            <artifactId>message-provider-telstra</artifactId>
+            <version>${revision}${changelist}${sha1}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.chthonios</groupId>
             <artifactId>core-test</artifactId>
             <version>${revision}${changelist}${sha1}</version>
             <scope>test</scope>

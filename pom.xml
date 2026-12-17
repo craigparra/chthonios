@@ -44,6 +44,8 @@
         <module>message-provider-smtp</module>
         <module>message-transport-im</module>
         <module>message-provider-slack</module>
+        <module>message-transport-sms</module>
+        <module>message-provider-telstra</module>
     </modules>
 
     <properties>
