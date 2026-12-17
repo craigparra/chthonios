@@ -1,12 +1,15 @@
 package org.chthonios.core.sdk;
 
 import com.sun.net.httpserver.HttpServer;
+import org.apache.camel.Processor;
 import org.apache.camel.ProducerTemplate;
 import org.apache.camel.builder.RouteBuilder;
 import org.apache.camel.impl.DefaultCamelContext;
 import org.chthonios.core.model.message.MessageInput;
 import org.chthonios.core.model.message.MessageRequest;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.core.io.support.ResourcePropertySource;
 import org.springframework.mock.env.MockEnvironment;
@@ -24,6 +27,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.chthonios.core.bus.Headers.*;
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
 
 class MessagesTest {
     private static final String DIRECT = "direct:PRIVILEGED.QUEUE.SERVICE.MESSAGE.REQ.V1";
@@ -39,6 +43,31 @@ class MessagesTest {
         context.registerBean(ProducerTemplate.class, () -> camel.createProducerTemplate());
         context.refresh();
         return context.getBean(Messages.class);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"amq", "amq-exclusive-reply-to", "http"})
+    void gatewayWaitCoversAllDispatchWaves(String profile) throws IOException {
+        env.setActiveProfiles(profile);
+        env.setProperty("chthonios.service.replyto.suffix", "test");
+        env.getPropertySources().addLast(new ResourcePropertySource("classpath:application-" + profile + ".properties"));
+        String option = profile.equals("http") ? "responseTimeout" : "requestTimeout";
+        assertEquals("450000", gatewayOptions().get(option));
+        env.setProperty("chthonios.service.message.reply-timeout-ms", "600000");
+        assertEquals("600000", gatewayOptions().get(option));
+    }
+
+    private Map<String, String> gatewayOptions() {
+        var producer = mock(ProducerTemplate.class);
+        var endpoint = new AtomicReference<String>();
+        when(producer.request(anyString(), any(Processor.class))).thenAnswer(call -> {
+            endpoint.set(call.getArgument(0));
+            throw new IllegalStateException("No network");
+        });
+        var sdk = new Messages(env.getRequiredProperty("chthonios.service.message.queue.uri.sdk"),
+                new HttpAddresses(env), env, producer);
+        assertThrows(IOException.class, () -> sdk.send("test", Map.of()));
+        return HttpAddresses.options(endpoint.get());
     }
 
     @Test

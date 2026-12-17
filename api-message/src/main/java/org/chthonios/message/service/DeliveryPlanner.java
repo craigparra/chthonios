@@ -1,0 +1,64 @@
+package org.chthonios.message.service;
+
+import org.chthonios.message.conf.MessageSettings;
+import org.chthonios.message.resolve.ResolvedBranch;
+import org.chthonios.message.spi.Delivery;
+import org.springframework.stereotype.Component;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import java.util.regex.Pattern;
+
+@Component
+public final class DeliveryPlanner {
+    private static final Pattern LABEL = Pattern.compile("[A-Za-z][A-Za-z0-9_-]{0,62}");
+    private final int maxUnits;
+
+    public DeliveryPlanner(MessageSettings settings) {
+        maxUnits = settings.maxUnits();
+    }
+
+    public static final class Invalid extends IllegalArgumentException {
+        private final List<String> errors;
+
+        private Invalid(List<String> errors) {
+            super(errors.getFirst());
+            this.errors = List.copyOf(errors);
+        }
+
+        public List<String> errors() { return errors; }
+    }
+
+    public DeliveryPlan plan(List<ResolvedBranch<?>> branches) {
+        var units = new ArrayList<DeliveryPlan.Unit>();
+        var errors = new ArrayList<String>();
+        if (branches.isEmpty()) errors.add("transports: required");
+        for (var branch : branches) {
+            try {
+                var deliveries = prepare(branch);
+                if (deliveries.isEmpty() || deliveries.size() > maxUnits - units.size()) {
+                    throw new IllegalArgumentException();
+                }
+                for (var delivery : deliveries) {
+                    var target = delivery.target();
+                    var label = target == null ? null : target.label();
+                    units.add(new DeliveryPlan.Unit(units.size() + 1, branch.transport(), branch.instance(),
+                            label != null && LABEL.matcher(label).matches() ? label : null, delivery));
+                }
+            } catch (RuntimeException invalid) {
+                // A plugin exception may contain raw input. Only registered logical names cross this boundary.
+                if (errors.size() < 16) {
+                    errors.add("transports." + branch.transport() + ".providers." + branch.instance() + ": invalid value");
+                }
+            }
+        }
+        if (!errors.isEmpty()) throw new Invalid(errors);
+        return new DeliveryPlan(units);
+    }
+
+    private static <T> List<Delivery> prepare(ResolvedBranch<T> branch) {
+        var attributes = Objects.requireNonNull(branch.binding().transport().resolve(branch.message()));
+        return branch.binding().provider().prepare(attributes, branch.provider());
+    }
+}

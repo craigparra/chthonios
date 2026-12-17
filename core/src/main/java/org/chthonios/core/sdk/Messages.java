@@ -42,11 +42,14 @@ public final class Messages {
     Messages(@Value(MESSAGE_QUEUE_URI_SDK) String configured, HttpAddresses addresses,
              Environment environment, ProducerTemplate producer) {
         // Validate queues before creating a producer. A random HTTP port may be assigned later.
-        String queue = addresses.httpMode() ? null : queueEndpoint(configured, addresses);
+        // 13 waves at 30s plus a minute for authentication, planning and transport.
+        int wait = environment.getProperty("chthonios.service.message.reply-timeout-ms", Integer.class, 450_000);
+        if (wait < 1) throw new IllegalArgumentException("Invalid gateway reply timeout");
+        String queue = addresses.httpMode() ? null : queueEndpoint(configured, addresses, wait);
         transport = new AbstractClient() {
             @Override protected String getRemoteUri() {
                 return queue != null ? queue : httpEndpoint(
-                        environment.resolveRequiredPlaceholders(MESSAGE_QUEUE_URI_SDK), addresses);
+                        environment.resolveRequiredPlaceholders(MESSAGE_QUEUE_URI_SDK), addresses, wait);
             }
         };
         transport.setProducer(producer);
@@ -150,16 +153,20 @@ public final class Messages {
         return outbound;
     }
 
-    private static String httpEndpoint(String configured, HttpAddresses addresses) {
+    private static String httpEndpoint(String configured, HttpAddresses addresses, int wait) {
         var target = URI.create(HttpAddresses.base(configured));
         if (!target.getPath().endsWith("/message/exchange/message") || !target.normalize().equals(target)
                 || target.getPort() == 0) throw new IllegalArgumentException("Invalid gateway target");
         var options = HttpAddresses.options(addresses.http(configured));
+        if (!options.containsKey("httpClient.responseTimeout")
+                && !HttpAddresses.options(configured).containsKey("responseTimeout")) {
+            options.put("responseTimeout", Integer.toString(wait));
+        }
         options.put("httpClientConfigurer", "#bean:messageClusterPassphrases");
         return HttpAddresses.endpoint(target.toString(), options);
     }
 
-    private static String queueEndpoint(String configured, HttpAddresses addresses) {
+    private static String queueEndpoint(String configured, HttpAddresses addresses, int wait) {
         String prefix = configured.startsWith(HttpAddresses.DIRECT) ? HttpAddresses.DIRECT : addresses.queuePrefix();
         String uri = configured.isEmpty() ? prefix + MESSAGE_QUEUE : configured;
         String queue = HttpAddresses.queue(uri, prefix);
@@ -170,7 +177,7 @@ public final class Messages {
             if (options.containsKey("replyTo") && queue.equals(prefix + options.get("replyTo"))) {
                 throw new IllegalArgumentException("Message reply overlaps the request destination");
             }
-            options.putIfAbsent("requestTimeout", "180000");
+            options.putIfAbsent("requestTimeout", Integer.toString(wait));
         }
         return HttpAddresses.endpoint(queue, options);
     }
