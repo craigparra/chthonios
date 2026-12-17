@@ -219,7 +219,8 @@ public final class HttpAddresses {
         }
     }
 
-    String queuePrefix() {
+    /** Default consumer and producer prefix for the last active messaging profile. */
+    public String queuePrefix() {
         return profile.equals("standalone") || httpMode() ? DIRECT : JMS;
     }
 
