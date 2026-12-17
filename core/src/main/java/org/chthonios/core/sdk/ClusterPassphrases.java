@@ -66,6 +66,12 @@ public class ClusterPassphrases implements HttpClientConfigurer {
         }
     }
 
+    /** Inbox delivery is a single attempt, including when the peer response is lost. */
+    @Bean
+    public HttpClientConfigurer inboxClusterPassphrases() {
+        return mailClusterPassphrases();
+    }
+
     /** Both mail and gateway requests may already have delivered when a peer returns a retryable status. */
     @Bean
     public HttpClientConfigurer messageClusterPassphrases() {
@@ -137,8 +143,8 @@ public class ClusterPassphrases implements HttpClientConfigurer {
                         CACHE_QUEUE_URI_FWD_VERSIONS_PUSH, CLI_QUEUE_URI_SDK, DATASTORE_QUEUE_URI_SDK,
                         ENCRYPTION_QUEUE_URI_SDK, HEALTH_QUEUE_URI_SDK, IAC_QUEUE_URI_SDK,
                         IAC_QUEUE_URI_PRIVILEGED_SDK, IAC_QUEUE_URI_PRIVILEGED_FWD, IAC_QUEUE_URI_PRIVILEGED_FWD_IAC,
-                        IAM_QUEUE_URI_REALMS_SDK, JWT_QUEUE_URI_SDK, LDAP_QUEUE_URI_SDK, MESSAGE_QUEUE_URI_SDK,
-                        VERSIONS_QUEUE_URI_SDK)
+                        IAM_QUEUE_URI_REALMS_SDK, INBOX_QUEUE_URI_SDK, JWT_QUEUE_URI_SDK, LDAP_QUEUE_URI_SDK,
+                        MESSAGE_QUEUE_URI_SDK, VERSIONS_QUEUE_URI_SDK)
                 .map(environment::resolveRequiredPlaceholders)
                 .filter(uri -> uri.startsWith("http://") || uri.startsWith("https://"))
                 .map(ClusterPassphrases::endpointAddress);
