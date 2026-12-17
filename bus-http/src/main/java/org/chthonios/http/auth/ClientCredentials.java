@@ -54,7 +54,15 @@ final class ClientCredentials implements BackendAuthentication {
             throws IOException, InterruptedException {
         try {
             long start = ticker.getAsLong();
-            var token = endpoint.fetch(deadlineNanos);
+            TokenEndpoint.IssuedToken token;
+            try {
+                token = endpoint.fetch(deadlineNanos);
+            } catch (InterruptedException cancelled) {
+                // The outer HTTP deadline may interrupt us before the token timer fires.
+                // Share that timeout with later callers, preserving earlier cancellation.
+                remaining(deadlineNanos);
+                throw cancelled;
+            }
             long lifetime = SECONDS.toNanos(token.seconds());
             long renewal = start + lifetime - Math.min(lifetime / 10, SECONDS.toNanos(60));
             var lease = new AuthorizationLease("Bearer " + token.value());

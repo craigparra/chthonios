@@ -27,6 +27,9 @@ import static java.util.concurrent.TimeUnit.MILLISECONDS;
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.chthonios.http.auth.TokenFixture.reply;
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 class ClientCredentialsTest {
     private static final String LONG = """
@@ -89,6 +92,43 @@ class ClientCredentialsTest {
         assertEquals(2, tokens.requests.get());
     }
 
+    @Test void shareOwnerDeadlineWithLaterWaiterWhenOuterTimeoutInterruptsFirst() throws Exception {
+        interruptOwner(true, SocketTimeoutException.class, SocketTimeoutException.class);
+    }
+
+    @Test void preserveOwnerCancellationBeforeDeadline() throws Exception {
+        interruptOwner(false, InterruptedException.class, IOException.class);
+    }
+
+    private void interruptOwner(boolean expire, Class<?> ownerFailure, Class<?> waiterFailure) throws Exception {
+        // Hold the token exchange past its own timer so only the outer call can cancel it.
+        var endpoint = mock(TokenEndpoint.class);
+        var entered = new CountDownLatch(1);
+        when(endpoint.fetch(anyLong())).thenAnswer(call -> {
+            entered.countDown();
+            new CountDownLatch(1).await(5, SECONDS);
+            throw new AssertionError("Expected cancellation");
+        });
+        var auth = new ClientCredentials(endpoint, now::get);
+        long expires = expire ? System.nanoTime() + MILLISECONDS.toNanos(300) : deadline();
+        var grant = new FutureTask<>(() -> auth.acquire(expires));
+        var owner = Thread.startVirtualThread(grant);
+        var follower = new FutureTask<>(() -> auth.acquire(deadline()));
+        try {
+            assertTrue(entered.await(2, SECONDS));
+            awaitWaiters(List.of(Thread.startVirtualThread(follower)));
+            if (expire) {
+                while (expires - System.nanoTime() > 0) Thread.sleep(1);
+            }
+        } finally {
+            owner.interrupt();
+        }
+        var shared = assertThrows(ExecutionException.class, () -> follower.get(2, SECONDS));
+        var direct = assertThrows(ExecutionException.class, () -> grant.get(2, SECONDS));
+        assertEquals(waiterFailure, shared.getCause().getClass());
+        assertEquals(ownerFailure, direct.getCause().getClass());
+    }
+
     private List<FutureTask<AuthorizationLease>> wave(BackendAuthentication auth, int status) throws Exception {
         var entered = new CountDownLatch(1);
         var release = new CountDownLatch(1);
@@ -108,16 +148,20 @@ class ClientCredentialsTest {
                 else waiters.add(thread);
             }
             // Don't release a failed response until all seven followers are waiting on this acquisition.
-            long end = System.nanoTime() + SECONDS.toNanos(5);
-            while (waiters.stream().anyMatch(t -> t.getState() != Thread.State.TIMED_WAITING)) {
-                assertTrue(end - System.nanoTime() > 0);
-                Thread.sleep(1);
-            }
+            awaitWaiters(waiters);
             assertThrows(SocketTimeoutException.class, () -> auth.acquire(System.nanoTime() + MILLISECONDS.toNanos(30)));
         } finally {
             release.countDown();
         }
         return grants;
+    }
+
+    private static void awaitWaiters(List<Thread> waiters) throws InterruptedException {
+        long end = System.nanoTime() + SECONDS.toNanos(5);
+        while (waiters.stream().anyMatch(t -> t.getState() != Thread.State.TIMED_WAITING)) {
+            assertTrue(end - System.nanoTime() > 0);
+            Thread.sleep(1);
+        }
     }
 
     private static void await(CountDownLatch latch) throws IOException {
