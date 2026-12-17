@@ -10,6 +10,7 @@ import org.chthonios.core.model.message.MessageRequest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.boot.context.config.ConfigDataEnvironmentPostProcessor;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.core.io.support.ResourcePropertySource;
 import org.springframework.mock.env.MockEnvironment;
@@ -55,6 +56,25 @@ class MessagesTest {
         assertEquals("450000", gatewayOptions().get(option));
         env.setProperty("chthonios.service.message.reply-timeout-ms", "600000");
         assertEquals("600000", gatewayOptions().get(option));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"amq,standalone", "amq-exclusive-reply-to,standalone", "http,standalone"})
+    void standaloneLastResetsRemoteSdkDestinations(String profiles) throws Exception {
+        env.setProperty("spring.config.location", "optional:classpath:/");
+        env.setProperty("spring.profiles.active", profiles);
+        env.setProperty("chthonios.service.replyto.suffix", "test");
+        ConfigDataEnvironmentPostProcessor.applyTo(env);
+        try (var camel = new DefaultCamelContext(); var context = new AnnotationConfigApplicationContext()) {
+            camel.addRoutes(new RouteBuilder() {
+                @Override public void configure() {
+                    from(DIRECT).setHeader(MESSAGE_STATUS, constant("200")).setBody(constant(SUCCESS));
+                }
+            });
+            camel.start();
+            var result = client(camel, context).send("local", Map.of());
+            assertTrue(result.getBody().successful());
+        }
     }
 
     private Map<String, String> gatewayOptions() {

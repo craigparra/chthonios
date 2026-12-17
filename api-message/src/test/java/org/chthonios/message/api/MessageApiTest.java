@@ -12,6 +12,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.Isolated;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
@@ -135,19 +137,20 @@ class MessageApiTest {
     }
 
     private ConfigurableApplicationContext start(String profiles, boolean introspect) {
-        String profile = profiles.substring(profiles.lastIndexOf(',') + 1);
-        return new SpringApplicationBuilder(Application.class, Fixtures.class).environment(new MockEnvironment()).run(
-                "--spring.config.location=optional:classpath:/application-" + profile + ".properties",
+        return start(profiles, introspect, new MockEnvironment());
+    }
+
+    private ConfigurableApplicationContext start(String profiles, boolean introspect, MockEnvironment environment) {
+        return new SpringApplicationBuilder(Application.class, Fixtures.class).environment(environment).run(
+                "--spring.config.location=optional:classpath:/",
                 "--spring.profiles.active=" + profiles, "--spring.main.banner-mode=off",
                 "--server.address=127.0.0.1", "--server.port=" + port,
                 "--management.server.address=127.0.0.1", "--management.server.port=0",
-                "--springdoc.api-docs.enabled=false", "--springdoc.swagger-ui.enabled=false",
                 "--chthonios.service.health.category=MESSAGE", "--chthonios.service.versions.audience=gateway",
-                "--spring.artemis.mode=embedded", "--spring.artemis.embedded.persistent=false",
-                "--spring.artemis.embedded.data-directory=" + home, "--logging.level.org.apache.activemq.audit=WARN",
+                "--spring.artemis.embedded.data-directory=" + home,
                 "--chthonios.home=" + home, "--chthonios.service.replyto.suffix=node.1",
                 "--chthonios.cluster.passphrase=" + KEY, "--chthonios.service.http.url=" + origin,
-                "--chthonios.service.iam.base-url=" + origin + "/iam", profile.equals("standalone")
+                "--chthonios.service.iam.base-url=" + origin + "/iam", profiles.contains("standalone")
                         ? "--chthonios.service.message.realms[0]=test" : "--chthonios.service.message.realms=test",
                 "--chthonios.service.message.audience=gateway", "--chthonios.service.message.max-plans=1",
                 "--chthonios.service.message.client.id=" + (introspect ? "reader" : ""),
@@ -293,13 +296,33 @@ class MessageApiTest {
         }
     }
 
-    @Test void lastTransportProfileWins() throws Exception {
-        try (var server = start("standalone,amq")) {
-            assertEquals("jms:queue:PRIVILEGED.QUEUE.SERVICE.MESSAGE.REQ.V1",
+    @ParameterizedTest
+    @CsvSource({
+            "'http,amq',jms:queue:",
+            "'http,amq-exclusive-reply-to',jms:queue:",
+            "'standalone,amq',jms:queue:",
+            "'amq,standalone',direct:",
+            "'http,standalone',direct:",
+            "'amq,http',direct:"
+    })
+    void lastTransportProfileWins(String profiles, String prefix) throws Exception {
+        try (var server = start(profiles)) {
+            assertEquals(prefix + "PRIVILEGED.QUEUE.SERVICE.MESSAGE.REQ.V1",
                     server.getBean(MessageRoutes.class).consumerUri());
             assertEquals("200", server.getBean(Messages.class).send("private-content",
                     Map.of(IAM_TOKEN, TOKEN, CORRELATION_ID, ID)).getHeader(MESSAGE_STATUS));
             assertEquals(2, server.getBean(Outbox.class).attempts.get());
+        }
+    }
+
+    @Test void combinedProfilesPreserveExplicitServerAndSdkDestinations() throws Exception {
+        var environment = new MockEnvironment()
+                .withProperty("chthonios.service.message.queue.uri", "direct:CUSTOM")
+                .withProperty("chthonios.service.message.queue.uri.sdk", "direct:CUSTOM?block=false");
+        try (var server = start("amq,standalone", true, environment)) {
+            assertEquals("direct:CUSTOM", server.getBean(MessageRoutes.class).consumerUri());
+            assertEquals("200", server.getBean(Messages.class).send("private-content",
+                    Map.of(IAM_TOKEN, TOKEN, CORRELATION_ID, ID)).getHeader(MESSAGE_STATUS));
         }
     }
 

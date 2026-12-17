@@ -227,6 +227,10 @@ exits. Unstarted work that expires is skipped.
 
 ## Transport and access controls
 
+When combining `standalone`, `http`, `amq` and `amq-exclusive-reply-to`, list
+the desired transport last. Its defaults apply to both ends of the exchange.
+Explicit destination settings take precedence.
+
 The request destination is `PRIVILEGED.QUEUE.SERVICE.MESSAGE.REQ.V1`.
 Set `chthonios.service.message.queue.uri` on the server and
 `chthonios.service.message.queue.uri.sdk` on clients to override addresses

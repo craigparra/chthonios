@@ -1,0 +1,4 @@
+# A different extension lets Spring load these defaults alongside deployment-all's
+# application-standalone.properties without either resource hiding the other.
+chthonios.service.message.queue.uri: direct:PRIVILEGED.QUEUE.SERVICE.MESSAGE.REQ.V1
+chthonios.service.message.queue.uri.sdk: direct:PRIVILEGED.QUEUE.SERVICE.MESSAGE.REQ.V1
