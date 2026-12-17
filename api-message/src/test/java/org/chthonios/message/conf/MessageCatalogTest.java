@@ -2,6 +2,8 @@ package org.chthonios.message.conf;
 
 import org.chthonios.message.spi.*;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -22,7 +24,9 @@ class MessageCatalogTest {
 
     private record Transport(String name) implements MessageTransport<String> {
         public Class<String> attributes() { return String.class; }
-        public List<Field> fields() { return List.of(new Field("to", null, List.class)); }
+        public List<Field> fields() {
+            return List.of(new Field("to", null, List.class), new Field("labels", null, Map.class));
+        }
         public String resolve(MessageContext input) { return input.fields().get("to").get(0).asString(); }
     }
 
@@ -154,6 +158,23 @@ class MessageCatalogTest {
             catalog.fieldDefaults("mail", "primary").get("to").asArray().add("changed");
             assertEquals(JsonMapper.shared().createArrayNode().add("first").add("second"),
                     catalog.fieldDefaults("mail", "primary").get("to"));
+        });
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"0", "42"})
+    void bindsIndexedListsWithoutConvertingNumericObjectKeys(String key) {
+        gateway().withPropertyValues(PRIMARY + "type=smtp", PRIMARY + "adapter=corporate",
+                ROOT + "defaults.to[0]=recipient", ROOT + "defaults.labels[" + key + "]=common",
+                MAIL + "defaults.labels[" + key + "]=transport", PRIMARY + "defaults.labels[" + key + "]=provider"
+        ).run(context -> {
+            MessageCatalog catalog = context.getBean(MessageCatalog.class);
+            var json = JsonMapper.shared();
+            assertEquals(json.createArrayNode().add("recipient"), catalog.fieldDefaults().get("to"));
+            assertEquals(json.createObjectNode().put(key, "common"), catalog.fieldDefaults().get("labels"));
+            assertEquals(json.createObjectNode().put(key, "transport"), catalog.fieldDefaults("mail").get("labels"));
+            assertEquals(json.createObjectNode().put(key, "provider"),
+                    catalog.fieldDefaults("mail", "primary").get("labels"));
         });
     }
 

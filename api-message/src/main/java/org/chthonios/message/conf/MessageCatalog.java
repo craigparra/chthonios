@@ -7,7 +7,9 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ArrayNode;
 
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -62,7 +64,7 @@ public final class MessageCatalog {
         }
 
         var configured = new HashMap<String, Enabled>();
-        var common = new HashSet<String>();
+        var common = new HashSet<Field>();
         new TreeMap<>(settings.transports()).forEach((key, config) -> {
             var transport = installed.get(name(key));
             if (transport == null || config.providers().isEmpty()) {
@@ -76,20 +78,22 @@ public final class MessageCatalog {
     }
 
     private static Enabled configure(String key, MessageTransport<?> transport, MessageSettings.Transport config,
-                                     Map<Type, MessageProviderFactory<?>> types, Set<String> common) {
+                                     Map<Type, MessageProviderFactory<?>> types, Set<Field> common) {
         var instances = new HashMap<String, Instance>();
-        var supported = new HashSet<String>();
+        var supported = new HashSet<Field>();
         new TreeMap<>(config.providers()).forEach((instance, properties) -> {
             var type = new Type(key, name(properties.getOrDefault("type", instance)));
             var factory = types.get(type);
             if (factory == null) throw new IllegalArgumentException("Unknown provider type");
             var binding = bind(transport, factory, configuration(name(instance), properties));
             var names = new HashSet<String>();
-            Stream.concat(transport.fields().stream(), binding.extensions().stream()).forEach(field -> {
+            var declarations = Stream.concat(transport.fields().stream(), binding.extensions().stream()).toList();
+            declarations.forEach(field -> {
                 if (!names.add(field.name())) throw new IllegalArgumentException("Duplicate message field");
             });
-            instances.put(instance, new Instance(binding, fields(properties.getOrDefault("defaults", Map.of()), names)));
-            supported.addAll(names);
+            var metadata = fields(properties.getOrDefault("defaults", Map.of()), declarations);
+            instances.put(instance, new Instance(binding, metadata));
+            supported.addAll(declarations);
         });
         common.addAll(supported);
         return new Enabled(Map.copyOf(instances), selection(config.defaultProviders(), instances),
@@ -110,31 +114,33 @@ public final class MessageCatalog {
         return List.copyOf(names);
     }
 
-    private static MessageContext fields(Object raw, Set<String> supported) {
-        if (!(raw instanceof Map<?, ?> map) || !supported.containsAll(map.keySet())) {
-            throw new IllegalArgumentException("Invalid message field defaults");
-        }
+    private static MessageContext fields(Object raw, Collection<Field> declarations) {
+        if (!(raw instanceof Map<?, ?> map)) throw new IllegalArgumentException("Invalid message field defaults");
         var values = new HashMap<String, JsonNode>();
-        map.forEach((key, value) -> values.put((String) key, defaultValue(value)));
+        map.forEach((key, value) -> {
+            var shapes = declarations.stream().filter(field -> field.name().equals(key))
+                    .map(field -> isArray(field.type())).distinct().toList();
+            if (shapes.size() != 1) throw new IllegalArgumentException("Unknown or ambiguous message default");
+            values.put((String) key, defaultValue(value, shapes.getFirst()));
+        });
         return new MessageContext(values, null);
     }
 
-    // Spring binds indexed entries in Map<String, Object> as maps keyed "0", "1", ...
-    private static JsonNode defaultValue(Object value) {
+    private static boolean isArray(Class<?> type) {
+        return type.isArray() || Collection.class.isAssignableFrom(type) || ArrayNode.class.isAssignableFrom(type);
+    }
+
+    // Spring binds indexed lists and numeric object keys alike. Only reconstruct declared arrays.
+    private static JsonNode defaultValue(Object value, boolean indexed) {
         var json = JsonMapper.shared();
-        if (!(value instanceof Map<?, ?> map)) return json.valueToTree(value);
-        if (!map.isEmpty() && map.keySet().stream().allMatch(key -> key.toString().matches("[0-9]+"))) {
-            var array = json.createArrayNode();
-            for (int index = 0; index < map.size(); index++) {
-                Object item = map.get(Integer.toString(index));
-                if (item == null) throw new IllegalArgumentException("Missing message default list entry");
-                array.add(defaultValue(item));
-            }
-            return array;
+        if (!indexed || !(value instanceof Map<?, ?> map)) return json.valueToTree(value);
+        var array = json.createArrayNode();
+        for (int index = 0; index < map.size(); index++) {
+            Object item = map.get(Integer.toString(index));
+            if (item == null) throw new IllegalArgumentException("Missing message default list entry");
+            array.add(json.valueToTree(item));
         }
-        var object = json.createObjectNode();
-        map.forEach((key, item) -> object.set(key.toString(), defaultValue(item)));
-        return object;
+        return array;
     }
 
     private static ProviderConfiguration configuration(String instance, Map<String, Object> properties) {
