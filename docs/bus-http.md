@@ -138,6 +138,45 @@ a map to remove all headers even when a property source drops empty maps.
 Names from all variants stay reserved. Duplicate paths, conflicting local
 addresses or route IDs, unresolved credentials and invalid limits fail startup.
 
+### OAuth 2.0 client credentials
+
+Use an HTTPS origin in `base-url` and put the API prefix in `base-path`.
+Set `token-url` to the complete HTTPS token endpoint, which may have a
+different origin.
+
+```yaml
+chthonios.adapter.http.adapters.telstra:
+  base-url: https://products.api.telstra.com
+  base-path: /messaging/v3
+  authentication:
+    type: oauth2-client-credentials
+    token-url: ${TELSTRA_TOKEN_URL}
+    client-id: ${TELSTRA_CLIENT_ID}
+    client-secret: ${TELSTRA_CLIENT_SECRET}
+    scope: ${TELSTRA_SCOPE}
+    client-authentication: client-secret-post
+```
+
+Omit `scope` if the issuer supplies a default. The default
+`client-secret-post` sends client credentials in the form body. Use
+`client-secret-basic` for HTTP Basic at the token endpoint. With
+`authentication` configured, any static `Authorization` header, including
+one in an override, fails startup. The strategy applies to every path
+after validation and header selection, even with `clear-headers`.
+The adapter adds the bearer header only to the outgoing backend request.
+
+Each adapter caches one token per process. Concurrent single and batch
+requests share an in-flight grant. The first valid request acquires a
+token on demand. Renewal starts on demand when 10% of its lifetime
+remains, capped at 60 seconds before expiry. Each replica acquires its
+own tokens. To rotate client credentials, provision a replacement, restart
+all replicas with the new settings, then revoke the old credentials.
+
+A backend 401 invalidates only the grant used for that request if it
+is still current. The caller receives the original HTTP result under
+the usual body limits. The adapter never replays the request. The next
+call can obtain a new token.
+
 ## Addresses and profiles
 
 For `gitlab` the service is `adapter-gitlab` and the operation header is
@@ -313,7 +352,7 @@ per adapter per instance. Replicas multiply backend concurrency.
 | `max-message-bytes` | 8,388,608 | Each complete JSON request and reply separately |
 | `capacity-timeout` | 5s | Admission, including split queue and permit wait |
 | `connect-timeout` | 2s | Backend connection establishment |
-| `response-timeout` | 10s | Whole backend call, including connect and response reads |
+| `response-timeout` | 10s | Whole backend call, including grant acquisition or wait, connect and response reads |
 
 A bounded worker queue holds up to `max-batch-size` tasks and overflow
 can run on the submitting thread under the same concurrency gate. Later
@@ -356,8 +395,9 @@ capacity. The backend concurrency gate does not bound every inbound message.
 | `REPRESENTATION` | Invalid request value or failed strict conversion |
 | `SIZE` | Entity exceeded its byte budget |
 | `CAPACITY` | Item could not enter before its admission deadline or adapter stopped |
+| `AUTHENTICATION` | Backend grant failed before dispatch |
 | `CONNECT`, `TIMEOUT`, `BACKEND_IO` | Backend connection failure, deadline or other exchange failure |
-| Failed exchange | Transport, authentication, selection, malformed envelope, oversized batch or unusable reply |
+| Failed exchange | Transport, cluster authentication, selection, malformed envelope, oversized batch or unusable reply |
 
 A failure carries `failure.code` and a safe `failure.message`. Available
 status and permitted response metadata can survive a body failure.

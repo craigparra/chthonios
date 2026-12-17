@@ -17,6 +17,7 @@ import org.chthonios.core.model.HttpEntities;
 import org.chthonios.core.model.HttpFailure;
 import org.chthonios.core.model.HttpRequestContext;
 import org.chthonios.core.model.HttpResponseContext;
+import org.chthonios.http.auth.AuthorizationLease;
 import org.chthonios.http.conf.AdapterDefinition;
 
 import java.io.IOException;
@@ -38,6 +39,7 @@ import java.util.concurrent.TimeoutException;
 /** One pool per immutable adapter. The route owns admission and this client's lifetime. */
 final class BackendHttp implements AutoCloseable {
     private static final HttpFailure INVALID = new HttpFailure("INVALID_REQUEST", "Invalid HTTP request");
+    private static final HttpFailure AUTHENTICATION = new HttpFailure("AUTHENTICATION", "Backend authentication failed");
     private static final HttpFailure CONNECT = new HttpFailure("CONNECT", "Backend connection failed");
     private static final HttpFailure TIMEOUT = new HttpFailure("TIMEOUT", "Backend request timed out");
     private static final HttpFailure SIZE = new HttpFailure("SIZE", "HTTP entity exceeds size limit");
@@ -87,14 +89,15 @@ final class BackendHttp implements AutoCloseable {
             return Metadata.NONE.failure(INVALID);
         }
 
+        long deadline = System.nanoTime() + adapter.limits().responseTimeout().toNanos();
         var client = client(adapter);
         if (client == null || Thread.currentThread().isInterrupted()) return Metadata.NONE.failure(IO);
         // Socket timeouts reset on each read. Bound the whole operation, including slow streams.
         var call = new Call(adapter, request);
-        var task = new FutureTask<>(() -> call.exchange(client, context.responseEncoding()));
+        var task = new FutureTask<>(() -> call.exchange(client, context.responseEncoding(), deadline));
         Thread.startVirtualThread(task);
         try {
-            return task.get(adapter.limits().responseTimeout().toNanos(), TimeUnit.NANOSECONDS);
+            return task.get(deadline - System.nanoTime(), TimeUnit.NANOSECONDS);
         } catch (TimeoutException timeout) {
             return call.metadata.failure(TIMEOUT);
         } catch (InterruptedException cancelled) {
@@ -124,11 +127,27 @@ final class BackendHttp implements AutoCloseable {
             this.request = request;
         }
 
-        HttpResponseContext exchange(CloseableHttpClient client, HttpEncoding encoding) throws IOException {
+        HttpResponseContext exchange(CloseableHttpClient client, HttpEncoding encoding, long deadline)
+                throws IOException, InterruptedException {
+            if (deadline - System.nanoTime() <= 0) return metadata.failure(TIMEOUT);
+            AuthorizationLease lease;
+            try {
+                lease = adapter.authentication().acquire(deadline);
+                if (lease.authorization() != null) request.setHeader("Authorization", lease.authorization());
+            } catch (SocketTimeoutException timeout) {
+                return metadata.failure(TIMEOUT);
+            } catch (IOException | RuntimeException failed) {
+                return metadata.failure(AUTHENTICATION);
+            }
+
+            // A strategy may finish after the caller has stopped waiting, even after interruption.
+            if (deadline - System.nanoTime() <= 0) return metadata.failure(TIMEOUT);
+            if (request.isCancelled() || Thread.currentThread().isInterrupted()) return metadata.failure(IO);
             int limit = adapter.limits().maxBodyBytes();
             var response = client.executeOpen(null, request, null);
             try {
                 metadata = Metadata.from(adapter, response);
+                if (metadata.status() == 401) adapter.authentication().rejected(lease);
                 var entity = response.getEntity();
                 byte[] bytes = null;
                 if (entity != null && !"HEAD".equalsIgnoreCase(request.getMethod())
