@@ -54,6 +54,7 @@ public final class HttpAddresses {
     private final Set<URI> targets;
     private Collection<Endpoints> localHttp = List.of();
     private Collection<MailAddresses.Endpoint> mail = List.of();
+    private List<Queue> services = List.of();
     private volatile Queues queues;
 
     public HttpAddresses(Environment environment) {
@@ -90,7 +91,7 @@ public final class HttpAddresses {
         });
         clients = Map.copyOf(resolved);
         targets = Set.copyOf(urls);
-        queues = new Queues(clients.values().stream(), mail);
+        queues = new Queues(clients.values().stream(), mail, services);
     }
 
     // Existing deployment properties compose this trusted setting from Spring expressions.
@@ -156,36 +157,50 @@ public final class HttpAddresses {
     /** Publish the complete local catalog at startup, only after all queue checks pass. */
     public synchronized void validateLocalQueues(Collection<Endpoints> local) {
         var snapshot = List.copyOf(local);
-        queues = new Queues(Stream.concat(clients.values().stream(), snapshot.stream()), mail);
+        queues = new Queues(Stream.concat(clients.values().stream(), snapshot.stream()), mail, services);
         localHttp = snapshot;
     }
 
     synchronized void validateMailQueues(Collection<MailAddresses.Endpoint> endpoints) {
         var snapshot = List.copyOf(endpoints);
-        queues = new Queues(Stream.concat(clients.values().stream(), localHttp.stream()), snapshot);
+        queues = new Queues(Stream.concat(clients.values().stream(), localHttp.stream()), snapshot, services);
         mail = snapshot;
     }
 
-    void checkMail(MailAddresses.Endpoint endpoint) {
-        queues.check(Queue.from(endpoint.name(), endpoint.uri(), true));
+    /** Register each known JMS producer or consumer independently, including explicit reply queues. */
+    public synchronized String registerServiceQueue(String service, String uri) {
+        if (!uri.startsWith(JMS)) return uri;
+        configureReply(options(uri), null, JMS);
+        var queue = Queue.from(service, uri, Kind.SERVICE);
+        var snapshot = Stream.concat(services.stream(), Stream.of(queue)).toList();
+        queues = new Queues(Stream.concat(clients.values().stream(), localHttp.stream()), mail, snapshot);
+        services = snapshot;
+        return uri;
     }
 
-    private record Queue(String adapter, String request, String reply, boolean exclusive, boolean mail) {
-        static Queue from(String adapter, String uri, boolean mail) {
+    void checkMail(MailAddresses.Endpoint endpoint) {
+        queues.check(Queue.from(endpoint.name(), endpoint.uri(), Kind.MAIL));
+    }
+
+    private enum Kind { HTTP, MAIL, SERVICE }
+
+    private record Queue(String name, String request, String reply, boolean exclusive, Kind kind) {
+        static Queue from(String name, String uri, Kind kind) {
             var options = options(uri);
-            return new Queue(adapter, base(uri), options.get("replyTo"),
-                    "Exclusive".equals(options.get("replyToType")), mail);
+            return new Queue(name, base(uri), options.get("replyTo"),
+                    "Exclusive".equals(options.get("replyToType")), kind);
         }
     }
 
-    // One startup snapshot shared by the two catalogs, independent of their initialization order.
+    // One startup snapshot shared by adapters and services, independent of their initialization order.
     private static final class Queues {
         private final Map<String, Queue> requests = new HashMap<>();
         private final Map<String, Queue> replies = new HashMap<>();
 
-        Queues(Stream<Endpoints> pairs, Collection<MailAddresses.Endpoint> mail) {
+        Queues(Stream<Endpoints> pairs, Collection<MailAddresses.Endpoint> mail, List<Queue> services) {
+            services.forEach(this::add);
             pairs.flatMap(Queues::destinations).forEach(this::add);
-            mail.forEach(endpoint -> add(Queue.from(endpoint.name(), endpoint.uri(), true)));
+            mail.forEach(endpoint -> add(Queue.from(endpoint.name(), endpoint.uri(), Kind.MAIL)));
         }
 
         private void add(Queue queue) {
@@ -196,7 +211,8 @@ public final class HttpAddresses {
 
         private static Stream<Queue> destinations(Endpoints pair) {
             if (!pair.single().startsWith(JMS) && !pair.single().startsWith(DIRECT)) return Stream.empty();
-            return Stream.of(Queue.from(pair.name(), pair.single(), false), Queue.from(pair.name(), pair.batch(), false));
+            return Stream.of(Queue.from(pair.name(), pair.single(), Kind.HTTP),
+                    Queue.from(pair.name(), pair.batch(), Kind.HTTP));
         }
 
         void check(Endpoints pair) {
@@ -205,17 +221,19 @@ public final class HttpAddresses {
 
         private void check(Queue queue) {
             var request = requests.get(queue.request());
-            if (request != null && (request.mail() != queue.mail()
-                    || queue.mail() && !request.adapter().equals(queue.adapter())))
-                throw new IllegalArgumentException("Conflicting adapter request destination");
-            if (replies.containsKey(queue.request()) || queue.reply() != null && requests.containsKey(JMS + queue.reply()))
-                throw new IllegalArgumentException("Adapter reply overlaps a request destination");
+            if (request != null && (request.kind() != queue.kind()
+                    || queue.kind() != Kind.HTTP && !request.name().equals(queue.name())))
+                throw new IllegalArgumentException("Conflicting request destination");
+            if (replies.containsKey(queue.request()) || queue.reply() != null
+                    && (queue.request().equals(JMS + queue.reply()) || requests.containsKey(JMS + queue.reply())))
+                throw new IllegalArgumentException("Reply overlaps a request destination");
             if (queue.reply() == null) return;
             var owner = replies.get(JMS + queue.reply());
             // Preserve HTTP shared replies. Matching producers and consumers may describe the same queue pair.
-            if (owner != null && (owner.mail() || queue.mail() || owner.exclusive() || queue.exclusive())
+            if (owner != null && (owner.kind() != Kind.HTTP || queue.kind() != Kind.HTTP
+                    || owner.exclusive() || queue.exclusive())
                     && !owner.equals(queue))
-                throw new IllegalArgumentException("Conflicting adapter reply destination");
+                throw new IllegalArgumentException("Conflicting reply destination");
         }
     }
 

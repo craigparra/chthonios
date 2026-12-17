@@ -90,6 +90,65 @@ class MessagesTest {
         return HttpAddresses.options(endpoint.get());
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"amq", "amq-exclusive-reply-to"})
+    void serviceQueuesCannotOverlapInEitherOrder(String profile) {
+        env.setActiveProfiles(profile);
+        env.setProperty("chthonios.service.replyto.suffix", "test");
+        String message = "jms:queue:M?replyTo=R";
+        for (var inbox : List.of("jms:queue:M", "jms:queue:R", "jms:queue:I?replyTo=M", "jms:queue:I?replyTo=R")) {
+            var first = new HttpAddresses(env);
+            new Messages(message, first, env, null);
+            assertThrows(IllegalArgumentException.class, () -> new Inbox(inbox, first, env, null), inbox);
+            var second = new HttpAddresses(env);
+            new Inbox(inbox, second, env, null);
+            assertThrows(IllegalArgumentException.class, () -> new Messages(message, second, env, null), inbox);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"amq", "amq-exclusive-reply-to"})
+    void adapterAndServiceQueuesCannotOverlapInEitherOrder(String profile) {
+        env.setActiveProfiles(profile);
+        env.setProperty("chthonios.service.replyto.suffix", "test");
+        for (String uri : List.of("jms:queue:Q", "jms:queue:R", "jms:queue:M?replyTo=Q", "jms:queue:M?replyTo=R")) {
+            var adaptersFirst = new HttpAddresses(env);
+            var mail = new MailAddresses(env, adaptersFirst);
+            var smtp = mail.server("main", null, "jms:queue:Q?replyTo=R");
+            mail.validateLocalQueues(List.of(smtp));
+            assertThrows(IllegalArgumentException.class, () -> new Messages(uri, adaptersFirst, env, null), uri);
+
+            var serviceFirst = new HttpAddresses(env);
+            new Messages(uri, serviceFirst, env, null);
+            var lateMail = new MailAddresses(env, serviceFirst);
+            assertThrows(IllegalArgumentException.class, () -> lateMail.validateLocalQueues(List.of(smtp)), uri);
+
+            var httpFirst = new HttpAddresses(env);
+            var peer = httpFirst.server("main", null, "jms:queue:S?replyTo=T", "jms:queue:Q?replyTo=R");
+            httpFirst.validateLocalQueues(List.of(peer));
+            assertThrows(IllegalArgumentException.class, () -> new Inbox(uri, httpFirst, env, null), uri);
+            var inboxFirst = new HttpAddresses(env);
+            new Inbox(uri, inboxFirst, env, null);
+            assertThrows(IllegalArgumentException.class, () -> inboxFirst.validateLocalQueues(List.of(peer)), uri);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"amq", "amq-exclusive-reply-to"})
+    void matchingConsumersAndIndependentOverridesRemainValid(String profile) {
+        env.setActiveProfiles(profile);
+        env.setProperty("chthonios.service.replyto.suffix", "test");
+        var addresses = new HttpAddresses(env);
+        var service = org.chthonios.core.conf.Properties.MESSAGE_QUEUE;
+        addresses.registerServiceQueue(service, "jms:queue:M");
+        new Messages("jms:queue:M?replyTo=R", addresses, env, null);
+        addresses.registerServiceQueue(service, "jms:queue:Other");
+        assertThrows(IllegalArgumentException.class, () -> new Inbox("jms:queue:Other", addresses, env, null));
+        assertThrows(IllegalArgumentException.class, () -> new Inbox("jms:queue:R", addresses, env, null));
+        new Inbox("jms:queue:I", addresses, env, null);
+        addresses.registerServiceQueue(org.chthonios.core.conf.Properties.INBOX_QUEUE, "jms:queue:I");
+    }
+
     @Test
     void rejectsReplyConsumerOnRequestQueue() {
         var addresses = new HttpAddresses(env);

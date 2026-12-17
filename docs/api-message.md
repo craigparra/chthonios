@@ -459,6 +459,9 @@ Set `chthonios.service.message.queue.uri` on the server and
 `chthonios.service.message.queue.uri.sdk` on clients to override addresses
 independently. Match the transport and destination. Keep these queues
 distinct from all other requests and replies, including mail and HTTP adapters.
+Startup checks cover JMS destinations declared in the same application for
+the gateway, inbox and these adapters. Coordinate queue names across deployments
+for destinations the application cannot see.
 
 | Profile | Request and reply |
 | --- | --- |

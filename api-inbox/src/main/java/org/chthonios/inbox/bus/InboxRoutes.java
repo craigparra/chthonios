@@ -48,10 +48,11 @@ public final class InboxRoutes extends RouteBuilder {
         this.security = security;
         this.access = access;
         this.service = service;
-        consumer = environment.getProperty("chthonios.service.inbox.queue.uri", addresses.queuePrefix() + INBOX_QUEUE);
-        if (!consumer.matches("(direct:|jms:queue:)[A-Za-z0-9_.-]+([?].+)?")
-                || addresses.httpMode() && !consumer.startsWith("direct:"))
+        String uri = environment.getProperty("chthonios.service.inbox.queue.uri", addresses.queuePrefix() + INBOX_QUEUE);
+        if (!uri.matches("(direct:|jms:queue:)[A-Za-z0-9_.-]+([?].+)?")
+                || addresses.httpMode() && !uri.startsWith("direct:"))
             throw new IllegalArgumentException("Invalid inbox consumer");
+        consumer = addresses.registerServiceQueue(INBOX_QUEUE, uri);
     }
 
     @Override public void configure() {

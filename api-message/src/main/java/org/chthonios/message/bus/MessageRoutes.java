@@ -43,12 +43,13 @@ public final class MessageRoutes extends RouteBuilder {
                          MessageService service) {
         this.security = security;
         this.service = service;
-        consumer = environment.getProperty("chthonios.service.message.queue.uri",
+        String uri = environment.getProperty("chthonios.service.message.queue.uri",
                 addresses.queuePrefix() + MESSAGE_QUEUE);
-        if (!consumer.matches("(direct:|jms:queue:)[A-Za-z0-9_.-]+([?].+)?")
-                || addresses.httpMode() && !consumer.startsWith("direct:")) {
+        if (!uri.matches("(direct:|jms:queue:)[A-Za-z0-9_.-]+([?].+)?")
+                || addresses.httpMode() && !uri.startsWith("direct:")) {
             throw new IllegalArgumentException("Invalid message consumer");
         }
+        consumer = addresses.registerServiceQueue(MESSAGE_QUEUE, uri);
     }
 
     @Override public void configure() {

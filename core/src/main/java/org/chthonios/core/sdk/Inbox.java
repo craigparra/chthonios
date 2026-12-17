@@ -151,11 +151,8 @@ public final class Inbox {
         String reply = addresses.replyInstance() == null ? null : "PRIVILEGED.QUEUE.SERVICE.INBOX.REP.V1";
         addresses.configureReply(options, reply, prefix);
         if (HttpAddresses.JMS.equals(prefix)) {
-            if (options.containsKey("replyTo") && queue.equals(prefix + options.get("replyTo"))) {
-                throw new IllegalArgumentException("Inbox reply overlaps the request destination");
-            }
             options.putIfAbsent("requestTimeout", Integer.toString(wait));
         }
-        return HttpAddresses.endpoint(queue, options);
+        return addresses.registerServiceQueue(INBOX_QUEUE, HttpAddresses.endpoint(queue, options));
     }
 }

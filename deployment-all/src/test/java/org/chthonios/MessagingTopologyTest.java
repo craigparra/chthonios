@@ -1,9 +1,15 @@
 package org.chthonios;
 
+import org.chthonios.core.sdk.HttpAddresses;
+import org.chthonios.inbox.bus.InboxRoutes;
+import org.chthonios.message.bus.MessageRoutes;
 import org.chthonios.message.conf.MessageCatalog;
 import org.chthonios.message.spi.MessageProviderFactory;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.mock.env.MockEnvironment;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -13,6 +19,21 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class MessagingTopologyTest {
     @TempDir Path home;
+
+    @ParameterizedTest
+    @ValueSource(strings = {"amq", "amq-exclusive-reply-to"})
+    void sharedServiceConsumersFailBeforeStartingCamel(String profile) {
+        var env = new MockEnvironment().withProperty("chthonios.service.replyto.suffix", "test")
+                .withProperty("chthonios.service.message.queue.uri", "jms:queue:Q?concurrentConsumers=2")
+                .withProperty("chthonios.service.inbox.queue.uri", "jms:queue:Q");
+        env.setActiveProfiles(profile);
+        var messageFirst = new HttpAddresses(env);
+        new MessageRoutes(env, messageFirst, null, null);
+        assertThrows(IllegalArgumentException.class, () -> new InboxRoutes(env, messageFirst, null, null, null));
+        var inboxFirst = new HttpAddresses(env);
+        new InboxRoutes(env, inboxFirst, null, null, null);
+        assertThrows(IllegalArgumentException.class, () -> new MessageRoutes(env, inboxFirst, null, null));
+    }
 
     @Test void emptyBundleHasInboxButNoEnabledDestinations() {
         try (var app = MessagingFixture.bundle(home, null)) {

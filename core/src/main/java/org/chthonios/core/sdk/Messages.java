@@ -174,11 +174,8 @@ public final class Messages {
         String reply = addresses.replyInstance() == null ? null : "PRIVILEGED.QUEUE.SERVICE.MESSAGE.REP.V1";
         addresses.configureReply(options, reply, prefix);
         if (HttpAddresses.JMS.equals(prefix)) {
-            if (options.containsKey("replyTo") && queue.equals(prefix + options.get("replyTo"))) {
-                throw new IllegalArgumentException("Message reply overlaps the request destination");
-            }
             options.putIfAbsent("requestTimeout", Integer.toString(wait));
         }
-        return HttpAddresses.endpoint(queue, options);
+        return addresses.registerServiceQueue(MESSAGE_QUEUE, HttpAddresses.endpoint(queue, options));
     }
 }
