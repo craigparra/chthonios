@@ -1,22 +1,18 @@
 package org.chthonios.core.bus;
 
 import com.sun.istack.ByteArrayDataSource;
-import org.chthonios.core.lang.MimeUtils;
-import org.chthonios.core.sdk.Attachments;
 import jakarta.activation.DataHandler;
 import org.apache.camel.Exchange;
 import org.apache.camel.Processor;
 import org.apache.camel.attachment.AttachmentMessage;
-
-import org.apache.commons.lang3.StringUtils;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import org.chthonios.core.lang.MimeUtils;
+import org.chthonios.core.sdk.Attachments;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.util.Map;
 
-import static org.chthonios.core.bus.Headers.*;
+import static org.chthonios.core.bus.Headers.ATTACHMENTS_ID;
 import static org.chthonios.core.conf.Components.ATTACHMENTS_PROCESSOR;
 
 /**
@@ -29,9 +25,7 @@ import static org.chthonios.core.conf.Components.ATTACHMENTS_PROCESSOR;
  */
 @Component(value = ATTACHMENTS_PROCESSOR)
 public class AttachmentsProcessor implements Processor {
-    Logger logger = LoggerFactory.getLogger(AttachmentsProcessor.class);
-
-    Attachments attachments = new Attachments();
+    private Attachments attachments = new Attachments();
 
     /**
      * Returns the {@link Attachments} SDK client used to interact with the distributed cache.
@@ -53,27 +47,44 @@ public class AttachmentsProcessor implements Processor {
     }
 
     /**
-     * Processes an exchange by retrieving attachments from the distributed cache using the
-     * attachment identifier header and adding them to the Camel {@link AttachmentMessage}.
-     * Clears the cache entry after successful retrieval.
+     * Resolves a supplied group once and attaches every remaining file without
+     * removing any from the cache. An absent reference leaves the exchange unchanged.
      *
-     * @param exchange The Camel {@link Exchange} containing the attachment identifier header
-     * @throws Exception If attachment retrieval or processing fails
+     * @param exchange The Camel exchange with an optional attachment identifier header
+     * @throws IllegalArgumentException If a reference is invalid, empty, expired or unsafe
+     * @throws Exception If the cache lookup fails
      */
+    @Override
     public void process(Exchange exchange) throws Exception {
-        String id = (String)exchange.getIn().getHeader(ATTACHMENTS_ID);
-        if (StringUtils.isNotEmpty(id)){
-            Map<String,byte[]> attachments = this.attachments.get(id).getBody();
-            if (attachments != null && !attachments.isEmpty()) {
-                AttachmentMessage attMsg = exchange.getIn(AttachmentMessage.class);
-                for (Object key : attachments.keySet().toArray()){
-                    attMsg.addAttachment((String)key,new DataHandler(new ByteArrayDataSource(attachments.get((String)key), MimeUtils.getMimeType((String)key))));
-                }
-                this.attachments.clear(id);
-                logger.info("Attachments added for {} {} with {} {} at route {}",ATTACHMENTS_ID, id, CORRELATION_ID,exchange.getMessage().getHeader(CORRELATION_ID), exchange.getFromRouteId());
-            } else {
-                logger.info("No attachments found for {} {} with {} {} at route {}",ATTACHMENTS_ID, id, CORRELATION_ID,exchange.getMessage().getHeader(CORRELATION_ID), exchange.getFromRouteId());
+        Object reference = exchange.getIn().getHeader(ATTACHMENTS_ID);
+        if (reference == null) return;
+        if (!(reference instanceof String id) || id.isBlank()) {
+            throw new IllegalArgumentException("Invalid attachment reference");
+        }
+
+        Map<String, byte[]> files = attachments.get(id).getBody();
+        validate(files);
+        AttachmentMessage message = exchange.getIn(AttachmentMessage.class);
+        files.forEach((name, bytes) -> message.addAttachment(name,
+                new DataHandler(new ByteArrayDataSource(bytes, MimeUtils.getMimeType(name)))));
+    }
+
+    private static void validate(Map<String, byte[]> files) {
+        if (files == null || files.isEmpty() || files.size() > Attachments.MAX_FILES) {
+            throw new IllegalArgumentException("Invalid attachment group");
+        }
+        long total = 0;
+        for (var file : files.entrySet()) {
+            String name = file.getKey();
+            if (name == null || name.isBlank() || name.equals(".") || name.equals("..")
+                    || name.contains("/") || name.contains("\\") || name.contains(":")
+                    || name.chars().anyMatch(Character::isISOControl)) {
+                throw new IllegalArgumentException("Unsafe attachment filename");
             }
+            byte[] content = file.getValue();
+            if (content == null) throw new IllegalArgumentException("Invalid attachment content");
+            total += content.length;
+            if (total > Attachments.MAX_TOTAL_BYTES) throw new IllegalArgumentException("Attachment group too large");
         }
     }
 }

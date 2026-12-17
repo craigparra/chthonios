@@ -2,8 +2,6 @@ package org.chthonios.core.sdk;
 
 import tools.jackson.core.type.TypeReference;
 import org.chthonios.core.model.RemoteExchange;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -13,17 +11,18 @@ import static org.chthonios.core.bus.Headers.*;
 import static org.chthonios.core.conf.Properties.CACHE_QUEUE_URI_SDK;
 
 /**
- * <p>Client side SDK class for api /attachments operationa.</p>
- *
- * <p>This decouples the  module from the modules needing to
- * end message attachments.</p>
+ * Stores reusable attachment groups in the distributed cache. Each file remains
+ * available until TTL or idle expiry, explicit removal or a group clear.
  *
  * @since 1.0.0
  */
 @Component
 public class Attachments extends AbstractClient {
 
-    private static final Logger logger = LoggerFactory.getLogger(Attachments.class);
+    /** Maximum files in a single attachment read. */
+    public static final int MAX_FILES = 32;
+    /** Maximum decoded bytes across all files in one read. */
+    public static final int MAX_TOTAL_BYTES = 10 * 1024 * 1024;
 
     @Value(CACHE_QUEUE_URI_SDK) private String uri;
 
@@ -75,8 +74,6 @@ public class Attachments extends AbstractClient {
         result.setHeader(ATTACHMENTS_ID, remoteExchange.getHeader(CACHE_NAMESPACE));
         result.setBody(filename);
 
-        logger.info("Attachment added for {} {} with {} {}", ATTACHMENTS_ID, id, CORRELATION_ID ,result.getHeader(CORRELATION_ID));
-
         return result;
     }
 
@@ -101,56 +98,59 @@ public class Attachments extends AbstractClient {
     }
 
     /**
-     * Retrieves all attachments for the given identifier from the distributed cache,
-     * decoding them from Base64 to byte arrays.
+     * Reads the current group without consuming it. Checks the size of the entire
+     * Base64 payload before allocating decoded file contents.
      *
      * @param id The attachment group identifier
-     * @return A {@link RemoteExchange} containing a map of filenames to byte array content
+     * @return The decoded files with the cache reply headers, empty if absent
+     * @throws IllegalArgumentException If the group is corrupt or exceeds 32 files or 10 MiB
      * @throws Exception If the cache operation fails
      */
-    public RemoteExchange<Map<String,byte[]>> get (String id)  throws Exception {
-        RemoteExchange<Map<String,String>> remoteExchange = new RemoteExchange<>();
-        remoteExchange.setHeader(ATTACHMENTS_ID, id);
-        remoteExchange.setHeader(CACHE_NAMESPACE, id);
-        remoteExchange.setHeader(CACHE_OPERATION, CACHE_OPERATION_MAP);
-        RemoteExchange<Map<String,String>> result = request(remoteExchange, new RemoteExchange<Map<String,String>>(), new TypeReference<Map<String,String>>() {
-        });
+    public RemoteExchange<Map<String, byte[]>> get(String id) throws Exception {
+        var result = readGroup(id);
+        var files = result.getBody();
+        if (files.size() > MAX_FILES) throw new IllegalArgumentException("Too many attachments");
 
-        // transform the cached attachments from base64 to byte[]
-        RemoteExchange<Map<String,byte[]>> transformed = new RemoteExchange<>();
-        Map<String,byte[]> bytesMap = new HashMap<>();
-        for (Object key : result.getBody().keySet().toArray()){
-            bytesMap.put((String)key,Base64.getDecoder().decode(result.getBody().get(key).getBytes()));
+        long total = 0;
+        for (String encoded : files.values()) {
+            // add() writes padded Base64. A final quartet represents one, two or three bytes.
+            if (encoded == null || encoded.length() % 4 != 0) {
+                throw new IllegalArgumentException("Invalid attachment content");
+            }
+            int padding = encoded.endsWith("==") ? 2 : encoded.endsWith("=") ? 1 : 0;
+            total += encoded.length() / 4L * 3 - padding;
+            if (total > MAX_TOTAL_BYTES) throw new IllegalArgumentException("Attachment group too large");
         }
-        transformed.setBody(bytesMap);
-        transformed.setHeaders(result.getHeaders());
-        return transformed;
+
+        Map<String, byte[]> decoded = new LinkedHashMap<>();
+        files.forEach((name, value) -> decoded.put(name, Base64.getDecoder().decode(value)));
+        var response = new RemoteExchange<>(decoded);
+        response.setHeaders(result.getHeaders());
+        return response;
     }
 
     /**
      * Lists the filenames of all attachments stored under the given identifier.
      *
      * @param id The attachment group identifier
-     * @return A {@link RemoteExchange} containing a list of filenames
+     * @return A list of filenames with the cache reply headers, empty if absent
      * @throws Exception If the cache operation fails
      */
-    public RemoteExchange<List<String>> list (String id)  throws Exception {
-        RemoteExchange<Map<String,String>> remoteExchange = new RemoteExchange<>();
-        remoteExchange.setHeader(ATTACHMENTS_ID, id);
-        remoteExchange.setHeader(CACHE_NAMESPACE, id);
-        remoteExchange.setHeader(CACHE_OPERATION, CACHE_OPERATION_MAP);
-        RemoteExchange<Map<String,String>> result = request(remoteExchange, new RemoteExchange<Map<String,String>>(), new TypeReference<Map<String,String>>() {
-        });
+    public RemoteExchange<List<String>> list(String id) throws Exception {
+        var result = readGroup(id);
+        var response = new RemoteExchange<List<String>>(new ArrayList<>(result.getBody().keySet()));
+        response.setHeaders(result.getHeaders());
+        return response;
+    }
 
-        // transform the cached attachments from base64 to byte[]
-        RemoteExchange<List<String>> transformed = new RemoteExchange<>();
-        List<String> filesList = new ArrayList<>();
-        for (Object key : result.getBody().keySet().toArray()){
-            filesList.add((String)key);
-        }
-        transformed.setBody(filesList);
-        transformed.setHeaders(result.getHeaders());
-        return transformed;
+    private RemoteExchange<Map<String, String>> readGroup(String id) throws Exception {
+        var query = new RemoteExchange<Map<String, String>>();
+        query.setHeader(ATTACHMENTS_ID, id);
+        query.setHeader(CACHE_NAMESPACE, id);
+        query.setHeader(CACHE_OPERATION, CACHE_OPERATION_MAP);
+        RemoteExchange<Map<String, String>> reply = request(query, new RemoteExchange<>(), new TypeReference<>() {});
+        if (reply.getBody() == null) reply.setBody(Map.of());
+        return reply;
     }
 
     /**
