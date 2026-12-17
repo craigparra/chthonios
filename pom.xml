@@ -42,6 +42,8 @@
         <module>message-spi</module>
         <module>message-transport-mail</module>
         <module>message-provider-smtp</module>
+        <module>message-transport-im</module>
+        <module>message-provider-slack</module>
     </modules>
 
     <properties>
