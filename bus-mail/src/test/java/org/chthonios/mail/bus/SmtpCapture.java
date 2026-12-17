@@ -3,6 +3,8 @@ package org.chthonios.mail.bus;
 import jakarta.mail.Session;
 import jakarta.mail.internet.MimeMessage;
 
+import javax.net.ssl.SSLSocket;
+import javax.net.ssl.SSLSocketFactory;
 import java.io.BufferedReader;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -21,8 +23,8 @@ import static java.nio.charset.StandardCharsets.ISO_8859_1;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 /** Loopback SMTP endpoint. Capture envelope commands independently of the transmitted MIME headers. */
-final class SmtpCapture implements AutoCloseable {
-    enum Mode { ACCEPT, REFUSE_SECOND, REFUSE_DATA, LOSE_REPLY, ADVERTISE_TLS, REQUIRE_AUTH, SUPPORT_UTF8 }
+public final class SmtpCapture implements AutoCloseable {
+    public enum Mode { ACCEPT, REFUSE_SECOND, REFUSE_DATA, LOSE_REPLY, ADVERTISE_TLS, REQUIRE_TLS, REQUIRE_AUTH, SUPPORT_UTF8 }
 
     private final Mode mode;
     private final ServerSocket server = new ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"));
@@ -36,7 +38,7 @@ final class SmtpCapture implements AutoCloseable {
     volatile boolean starttls;
     volatile boolean authenticated;
 
-    SmtpCapture(Mode mode) throws IOException {
+    public SmtpCapture(Mode mode) throws IOException {
         this.mode = mode;
         listener = Thread.startVirtualThread(() -> {
             while (!server.isClosed()) {
@@ -51,10 +53,10 @@ final class SmtpCapture implements AutoCloseable {
         });
     }
 
-    int port() { return server.getLocalPort(); }
-    int dataCount() { return data.size(); }
+    public int port() { return server.getLocalPort(); }
+    public int dataCount() { return data.size(); }
 
-    MimeMessage message() throws Exception {
+    public MimeMessage message() throws Exception {
         return new MimeMessage(Session.getInstance(new Properties()), new ByteArrayInputStream(data.getFirst()));
     }
 
@@ -69,7 +71,7 @@ final class SmtpCapture implements AutoCloseable {
             String response = "250 OK";
             if (line.startsWith("EHLO")) {
                 response = switch (mode) {
-                    case ADVERTISE_TLS -> "250-localhost\r\n250 STARTTLS";
+                    case ADVERTISE_TLS, REQUIRE_TLS -> starttls ? "250 localhost" : "250-localhost\r\n250 STARTTLS";
                     case SUPPORT_UTF8 -> "250-localhost\r\n250 SMTPUTF8";
                     case REQUIRE_AUTH -> "250-localhost\r\n250 AUTH PLAIN";
                     default -> "250 localhost";
@@ -80,8 +82,20 @@ final class SmtpCapture implements AutoCloseable {
                 response = authenticated ? "235 authenticated" : "535 denied";
             } else if (line.equals("STARTTLS")) {
                 starttls = true;
+                if (mode == Mode.REQUIRE_TLS) {
+                    out.print("220 upgrade\r\n");
+                    out.flush();
+                    var sockets = (SSLSocketFactory) SSLSocketFactory.getDefault();
+                    var tls = (SSLSocket) sockets.createSocket(client, "localhost", client.getPort(), true);
+                    tls.setUseClientMode(false);
+                    tls.startHandshake();
+                    in = new BufferedReader(new InputStreamReader(tls.getInputStream(), ISO_8859_1));
+                    out = new PrintWriter(tls.getOutputStream(), true, ISO_8859_1);
+                    continue;
+                }
                 response = "454 TLS unavailable";
             } else if (line.startsWith("MAIL FROM:")) {
+                if (mode == Mode.REQUIRE_TLS && !starttls) response = "530 TLS required";
                 smtpUtf8 = line.contains(" SMTPUTF8");
                 senders.add(path(line));
                 if (mode == Mode.REQUIRE_AUTH && !authenticated) response = "530 authenticate first";

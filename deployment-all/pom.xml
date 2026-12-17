@@ -75,6 +75,11 @@
             <version>${revision}${changelist}${sha1}</version>
         </dependency>
         <dependency>
+            <groupId>org.chthonios</groupId>
+            <artifactId>bus-mail</artifactId>
+            <version>${revision}${changelist}${sha1}</version>
+        </dependency>
+        <dependency>
             <groupId>org.apache.camel.springboot</groupId>
             <artifactId>camel-disruptor-starter</artifactId>
             <version>${camel.version}</version>
