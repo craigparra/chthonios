@@ -31,6 +31,16 @@
         </dependency>
         <dependency>
             <groupId>org.chthonios</groupId>
+            <artifactId>api-inbox</artifactId>
+            <version>${revision}${changelist}${sha1}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.chthonios</groupId>
+            <artifactId>message-provider-inbox</artifactId>
+            <version>${revision}${changelist}${sha1}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.chthonios</groupId>
             <artifactId>message-provider-smtp</artifactId>
             <version>${revision}${changelist}${sha1}</version>
         </dependency>

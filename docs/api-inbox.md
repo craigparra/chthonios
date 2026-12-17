@@ -112,3 +112,57 @@ All remaining properties in this table are relative to `chthonios.service.inbox`
 | `reply-timeout-ms` | 30000 for HTTP and JMS. A lost reply leaves delivery uncertain. Do not automatically retry. |
 
 The core `Inbox.deliver` and `Inbox.call` SDK methods accept a raw `x-chth-iam-token` or Bearer authorization and an optional `x-chth-correlation-id`. Use `me` or `named:<name>` for read and action targets. Check `x-chth-inbox-status` on the reply. A refusal has a null SDK body. Streaming uses the public HTTP routes.
+
+## Deployment examples
+
+The standalone `deployment-all` bundle runs the inbox in the same JVM
+as IAM and the gateway. It opens a separate H2 file under
+`${chthonios.home}/data/inbox`. The bundle's `in-memory` profile uses
+a disposable database. No inbox permissions or outbound targets are
+enabled by default.
+
+For `compose` and `ide-to-compose`, provision the **inbox** database
+before starting the bundle. The existing database bootstrap for IAM,
+IAC and datastore leaves this step to the operator. For example, in
+`psql` as a PostgreSQL administrator on a new development instance,
+create a dedicated login and set its password at the prompt.
+
+```sql
+CREATE ROLE inbox_blue LOGIN;
+\password inbox_blue
+CREATE DATABASE inbox OWNER inbox_blue;
+```
+
+Supply `SPRING_DATASOURCE_INBOX_PASSWORD` through protected configuration
+to the bundle. Compose uses `jdbc:postgresql://postgres:5432/inbox`.
+The desktop profile uses `jdbc:postgresql://127.0.0.1:5432/inbox`.
+Both use `inbox_blue`. Override all three datasource properties when using
+another database. The login needs permission to run inbox migrations.
+
+For a separate process build `mvn -pl api-inbox -am package` and launch
+the resulting `api-inbox-…-exec.jar` with an external settings file.
+Combine the identity and grant settings above with, for example, these
+settings for exclusive JMS replies.
+
+```properties
+spring.profiles.active=amq-exclusive-reply-to
+spring.artemis.broker-url=${BROKER_URL}
+spring.artemis.user=${BROKER_USER}
+spring.artemis.password=${BROKER_PASSWORD}
+spring.datasource.inbox.jdbc-url=${INBOX_JDBC_URL}
+spring.datasource.inbox.username=${INBOX_USER}
+spring.datasource.inbox.password=${INBOX_PASSWORD}
+chthonios.service.replyto.suffix=inbox.1
+chthonios.service.iam.base-url=https://identity.example.org/iam
+```
+
+Choose a unique suffix per instance. See [separate processes](api-message.md#separate-processes)
+for the matching gateway configuration. To give the example account a reader
+token, append this grant to `chthonios.service.iam.realms.default.grants`,
+preserving existing grants. The account must already exist on IAM to sign in.
+
+```yaml
+- user: Alice
+  audience: https://service-inbox-v1.dev.chthonios.org
+  scopes: ["inbox:read"]
+```
