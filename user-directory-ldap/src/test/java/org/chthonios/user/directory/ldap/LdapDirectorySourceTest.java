@@ -44,6 +44,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class LdapDirectorySourceTest {
 
     private static final String ROOT = "dc=example,dc=test";
+    // IAM's default group base, which the shipped development directories use.
+    private static final String DEV = "dc=dev,dc=chthonios,dc=org";
     private static final String SEARCHER = "cn=searcher";
     private static final String PASSWORD = "searcherpass";
     // The 500 entries of a page and this many more: named enabled accounts are 6, and there is one disabled.
@@ -54,7 +56,7 @@ class LdapDirectorySourceTest {
 
     @BeforeEach
     void startDirectory() throws Exception {
-        InMemoryDirectoryServerConfig config = new InMemoryDirectoryServerConfig(ROOT);
+        InMemoryDirectoryServerConfig config = new InMemoryDirectoryServerConfig(ROOT, DEV);
         config.setSchema(null);
         config.addAdditionalBindCredentials(SEARCHER, PASSWORD);
         // A search that does not ask for pages fails, as it does against Active Directory.
@@ -72,6 +74,10 @@ class LdapDirectorySourceTest {
             entry.addAttribute("userAccountControl", "512");
             server.add(entry);
         }
+        server.add("dn: " + DEV, "objectClass: domain", "dc: dev");
+        server.add("dn: ou=groups," + DEV, "objectClass: organizationalUnit", "ou: groups");
+        server.add("dn: cn=DG-Super,ou=groups," + DEV, "objectClass: groupOfUniqueNames", "cn: DG-Super",
+                "uniqueMember: cn=Alice A,ou=people," + ROOT);
         server.startListening();
     }
 
@@ -148,7 +154,10 @@ class LdapDirectorySourceTest {
                     DirectorySource source = factory.create(new SourceConfiguration("corp",
                             Map.of("user-field", "uid", "active-directory", "true")));
                     assertEquals("corp", source.name());
-                    assertEquals(501, source.scan("corporate").principals().size());
+                    DirectoryScan scan = source.scan("corporate");
+                    assertEquals(501, scan.principals().size());
+                    // With no group base configured, groups are read where IAM looks for them by default.
+                    assertEquals(Set.of("alice"), group(scan, "DG-Super").members());
                 });
     }
 
@@ -193,6 +202,25 @@ class LdapDirectorySourceTest {
     }
 
     @Test
+    void readsUniqueMembers() throws Exception {
+        server.add("dn: cn=unique,ou=groups," + ROOT, "objectClass: groupOfUniqueNames", "cn: unique",
+                // The optional unique identifier after the name does not hide the member.
+                "uniqueMember: cn=Alice A,ou=people," + ROOT + "#'0101'B",
+                "uniqueMember: cn=Bob B,ou=people," + ROOT,
+                "uniqueMember: cn=eng,ou=groups," + ROOT);
+        assertEquals(Set.of("alice", "bob"), group(source().scan("corporate"), "unique").members());
+    }
+
+    @Test
+    void followsRangesOfUniqueMembers() throws Exception {
+        bigGroup("uniqueMember");
+        SourceGroup big = group(source().scan("corporate"), "big");
+        assertEquals(498, big.members().size());
+        assertTrue(big.members().contains("bulk496"));
+        assertEquals(1, searches.ranges.get());
+    }
+
+    @Test
     void aRangeThatDoesNotComeIsUnavailable() throws Exception {
         bigGroup();
         searches.dropRanges = true;
@@ -212,6 +240,10 @@ class LdapDirectorySourceTest {
     }
 
     private void bigGroup() throws Exception {
+        bigGroup("member");
+    }
+
+    private void bigGroup(String attribute) throws Exception {
         List<String> members = new java.util.ArrayList<>();
         for (int i = 0; i < 1100; i++) {
             members.add("cn=Nobody " + i + ",ou=people," + ROOT);
@@ -221,9 +253,9 @@ class LdapDirectorySourceTest {
             members.add("cn=Bulk " + i + ",ou=people," + ROOT);
         }
         Entry group = new Entry("cn=big,ou=groups," + ROOT);
-        group.addAttribute("objectClass", "group");
+        group.addAttribute("objectClass", attribute.equals("member") ? "group" : "groupOfUniqueNames");
         group.addAttribute("cn", "big");
-        group.addAttribute("member", members);
+        group.addAttribute(attribute, members);
         server.add(group);
     }
 
@@ -321,14 +353,15 @@ class LdapDirectorySourceTest {
             }
             List<String> asked = original.getAttributeList();
             String key = request.getConnectionID() + ":" + request.getMessageID();
-            asked.stream().filter(a -> a.startsWith("member;range=")).findFirst().ifPresent(a -> {
-                ranges.incrementAndGet();
-                SearchRequest plain = original.duplicate();
-                plain.setAttributes("member");
-                starts.put(key, Integer.parseInt(a.substring(13, a.indexOf('-'))));
-                request.setRequest(plain);
-            });
-            if (asked.contains("member")) {
+            asked.stream().filter(a -> a.toLowerCase(java.util.Locale.ROOT).matches("(unique)?member;range=.*"))
+                    .findFirst().ifPresent(a -> {
+                        ranges.incrementAndGet();
+                        SearchRequest plain = original.duplicate();
+                        plain.setAttributes(a.substring(0, a.indexOf(';')));
+                        starts.put(key, Integer.parseInt(a.substring(a.indexOf('=') + 1, a.indexOf('-'))));
+                        request.setRequest(plain);
+                    });
+            if (asked.stream().anyMatch(a -> a.equalsIgnoreCase("member") || a.equalsIgnoreCase("uniqueMember"))) {
                 starts.put(key, 0);
             }
             Filter filter = request.getRequest().getFilter();
@@ -347,18 +380,19 @@ class LdapDirectorySourceTest {
         public void processSearchEntry(com.unboundid.ldap.listener.interceptor.InMemoryInterceptedSearchEntry result) {
             Integer start = starts.get(result.getConnectionID() + ":" + result.getMessageID());
             Entry entry = result.getSearchEntry().duplicate();
-            String[] all = entry.getAttributeValues("member");
-            if (start == null || all == null || all.length <= 1500) {
-                return;
+            for (String attribute : List.of("member", "uniqueMember")) {
+                String[] all = entry.getAttributeValues(attribute);
+                if (start == null || all == null || all.length <= 1500) {
+                    continue;
+                }
+                entry.removeAttribute(attribute);
+                if (dropRanges && start > 0) {
+                    continue;
+                }
+                int end = Math.min(start + 1500, all.length);
+                String id = attribute + ";range=" + start + "-" + (end == all.length ? "*" : String.valueOf(end - 1));
+                entry.addAttribute(id, java.util.Arrays.copyOfRange(all, start, end));
             }
-            entry.removeAttribute("member");
-            if (dropRanges && start > 0) {
-                result.setSearchEntry(entry);
-                return;
-            }
-            int end = Math.min(start + 1500, all.length);
-            String id = "member;range=" + start + "-" + (end == all.length ? "*" : String.valueOf(end - 1));
-            entry.addAttribute(id, java.util.Arrays.copyOfRange(all, start, end));
             result.setSearchEntry(entry);
         }
     }

@@ -111,7 +111,7 @@ directory as Active Directory unless `active-directory` says otherwise.
 | --- | --- |
 | `user-bases` | Required. One or more search bases for people, separated by `;` because names contain commas, for example `OU=Staff,DC=corp,DC=example;OU=Contractors,DC=corp,DC=example`. Defaults to `chthonios.adapter.ldap.user.searchbase`. |
 | `service-base`, `privileged-base` | Optional bases whose accounts are service or privileged accounts. |
-| `group-base` | Optional base for groups. Defaults to `chthonios.adapter.ldap.group.searchbase`. |
+| `group-base` | Base for groups. Defaults to `chthonios.adapter.ldap.group.searchbase`, and without it to IAM's own default, `ou=groups,dc=dev,dc=chthonios,dc=org`. Members are read from `member` and `uniqueMember`. |
 | `user-field` | The subject attribute. `sAMAccountName` by default. |
 | `anchor-field` | The stable identifier. `objectGUID` by default. |
 | `active-directory` | `true` or `false`. |

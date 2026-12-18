@@ -26,6 +26,8 @@ public class LdapDirectoryConfiguration {
 
     static final String PROPERTIES = "userDirectoryLdapProperties";
     static final String CONTEXT_SOURCE = "userDirectoryLdapContextSource";
+    // IAM's own default (Properties.IAM_AD_GROUP_BASE), so that both read groups from the same place.
+    static final String DEFAULT_GROUP_BASE = "ou=groups,dc=dev,dc=chthonios,dc=org";
 
     @Bean(name = PROPERTIES, defaultCandidate = false)
     @ConfigurationProperties(prefix = "chthonios.adapter.ldap")
@@ -53,7 +55,8 @@ public class LdapDirectoryConfiguration {
                                                 Environment environment) {
         Map<String, String> defaults = new HashMap<>();
         put(defaults, "user-bases", environment.getProperty("chthonios.adapter.ldap.user.searchbase"));
-        put(defaults, "group-base", environment.getProperty("chthonios.adapter.ldap.group.searchbase"));
+        put(defaults, "group-base", environment.getProperty("chthonios.adapter.ldap.group.searchbase",
+                DEFAULT_GROUP_BASE));
         put(defaults, "user-field", environment.getProperty("chthonios.adapter.ldap.user.searchfield"));
         boolean activeDirectory = environment.getProperty("chthonios.adapter.ldap.active-directory", Boolean.class,
                 environment.acceptsProfiles(Profiles.of("!standalone & !in-memory")));

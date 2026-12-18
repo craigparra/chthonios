@@ -35,6 +35,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
 
 /**
  * Reads the people, service accounts, privileged accounts and groups of one LDAP or Active Directory server. The
@@ -55,6 +56,10 @@ public final class LdapDirectorySource implements DirectorySource {
     private static final HardcodedFilter ENABLED = new HardcodedFilter("(!(userAccountControl:1.2.840.113556.1.4.803:=2))");
     private static final EqualsFilter CATEGORY = new EqualsFilter("objectCategory", "person");
     private static final EqualsFilter CLASS = new EqualsFilter("objectClass", "user");
+    // Active Directory and groupOfNames list members in member, groupOfUniqueNames in uniqueMember.
+    private static final String MEMBER = "member";
+    private static final String UNIQUE_MEMBER = "uniqueMember";
+    private static final Pattern OPTIONAL_UID = Pattern.compile("#'[01]*'B$");
     private static final HardcodedFilter GROUPS = new HardcodedFilter(
             "(|(objectClass=group)(objectClass=groupOfNames)(objectClass=groupOfUniqueNames))");
 
@@ -158,8 +163,8 @@ public final class LdapDirectorySource implements DirectorySource {
         Map<LdapName, String> names = new LinkedHashMap<>();
         Map<LdapName, String> mails = new HashMap<>();
         Map<LdapName, List<LdapName>> members = new HashMap<>();
-        Map<LdapName, Integer> unfinished = new LinkedHashMap<>();
-        pages(template, settings.groupBase(), GROUPS.encode(), controls("cn", "mail", "member"), result -> {
+        Map<LdapName, Map<String, Integer>> unfinished = new LinkedHashMap<>();
+        pages(template, settings.groupBase(), GROUPS.encode(), controls("cn", "mail", MEMBER, UNIQUE_MEMBER), result -> {
             Attributes attributes = result.getAttributes();
             String cn = first(attributes, "cn");
             if (cn == null) {
@@ -169,45 +174,59 @@ public final class LdapDirectorySource implements DirectorySource {
             names.put(dn, cn);
             mails.put(dn, first(attributes, "mail"));
             List<LdapName> direct = new ArrayList<>();
-            int next = addMembers(attributes, direct);
+            addMembers(attributes, direct).forEach((attribute, next) -> {
+                if (next != COMPLETE) {
+                    unfinished.computeIfAbsent(dn, ignored -> new LinkedHashMap<>()).put(attribute, next);
+                }
+            });
             members.put(dn, direct);
-            if (next >= 0) {
-                unfinished.put(dn, next);
-            }
         });
         // Active Directory answers a group of more than about 1500 members in ranges. Reading only the first would
         // pass a short membership as the whole of it.
-        unfinished.forEach((dn, next) -> followRanges(template, dn, next, members.get(dn)));
+        unfinished.forEach((dn, ranges) -> ranges.forEach((attribute, next) ->
+                followRanges(template, dn, attribute, next, members.get(dn))));
         List<SourceGroup> groups = new ArrayList<>();
         names.forEach((dn, cn) -> groups.add(new SourceGroup(cn, mails.get(dn), transitive(dn, members, subjects))));
         return groups;
     }
 
-    /** Adds the members that the attributes hold, and returns where the next range starts. That is
-     * {@code COMPLETE} when the last range came and {@code NO_RANGE} when none came. */
-    private static int addMembers(Attributes attributes, List<LdapName> into) throws javax.naming.NamingException {
-        int next = NO_RANGE;
+    /** Adds the members that the attributes hold, and returns where the next range of each member attribute that
+     * came in ranges starts, by attribute: {@code COMPLETE} when its last range came. An attribute that came whole
+     * has no entry. */
+    private static Map<String, Integer> addMembers(Attributes attributes, List<LdapName> into)
+            throws javax.naming.NamingException {
+        Map<String, Integer> next = new HashMap<>();
         var all = attributes.getAll();
         while (all.hasMore()) {
             Attribute attribute = all.next();
-            String id = attribute.getID().toLowerCase(Locale.ROOT);
-            if (!id.equals("member") && !id.startsWith("member;range=")) {
+            String id = attribute.getID();
+            int options = id.indexOf(';');
+            String type = memberAttribute(options < 0 ? id : id.substring(0, options));
+            String range = options < 0 ? null : id.substring(options + 1).toLowerCase(Locale.ROOT);
+            if (type == null || range != null && !range.startsWith("range=")) {
                 continue;
             }
             for (int i = 0; i < attribute.size(); i++) {
-                if (attribute.get(i) instanceof String value && dn(value) != null) {
-                    into.add(dn(value));
+                if (attribute.get(i) instanceof String value && member(value) != null) {
+                    into.add(member(value));
                 }
             }
-            if (id.startsWith("member;range=")) {
-                String end = id.substring(id.indexOf('-') + 1);
-                next = end.equals("*") ? COMPLETE : Integer.parseInt(end) + 1;
+            if (range != null) {
+                String end = range.substring(range.indexOf('-') + 1);
+                next.put(type, end.equals("*") ? COMPLETE : Integer.parseInt(end) + 1);
             }
         }
         return next;
     }
 
-    private void followRanges(LdapTemplate template, LdapName group, int start, List<LdapName> into) {
+    /** The member attribute that the description names, in its usual spelling, or null for another attribute. */
+    private static String memberAttribute(String description) {
+        return MEMBER.equalsIgnoreCase(description) ? MEMBER
+                : UNIQUE_MEMBER.equalsIgnoreCase(description) ? UNIQUE_MEMBER : null;
+    }
+
+    private void followRanges(LdapTemplate template, LdapName group, String attribute, int start,
+                              List<LdapName> into) {
         int next = start;
         while (next != COMPLETE) {
             int from = next;
@@ -216,11 +235,11 @@ public final class LdapDirectorySource implements DirectorySource {
             LdapName relative = group.startsWith(base) ? LdapUtils.removeFirst(group, base) : group;
             NameClassPairCallbackHandler handler = entry -> {
                 Attributes attributes = ((SearchResult) entry).getAttributes();
-                following[0] = addMembers(attributes, into);
+                following[0] = addMembers(attributes, into).getOrDefault(attribute, NO_RANGE);
             };
             SearchControls controls = new SearchControls();
             controls.setSearchScope(SearchControls.OBJECT_SCOPE);
-            controls.setReturningAttributes(new String[] {"member;range=" + from + "-*"});
+            controls.setReturningAttributes(new String[] {attribute + ";range=" + from + "-*"});
             template.search(relative, "(objectClass=*)", controls, handler);
             // A range that did not come back, or did not advance, cannot be completed.
             if (following[0] == NO_RANGE || following[0] != COMPLETE && following[0] <= from) {
@@ -287,6 +306,11 @@ public final class LdapDirectorySource implements DirectorySource {
         controls.setSearchScope(SearchControls.SUBTREE_SCOPE);
         controls.setReturningAttributes(attributes);
         return controls;
+    }
+
+    // A uniqueMember value may end in an optional unique identifier, such as #'0101'B, after the name.
+    private static LdapName member(String value) {
+        return dn(OPTIONAL_UID.matcher(value).replaceFirst(""));
     }
 
     // A malformed name refers to nobody, and must not fail the scan.
