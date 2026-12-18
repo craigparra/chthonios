@@ -8,6 +8,7 @@ import org.apache.camel.impl.DefaultCamelContext;
 import org.chthonios.core.lang.ThreadLocalState;
 import org.chthonios.core.model.user.DirectoryFacets;
 import org.chthonios.core.model.user.DirectoryPage;
+import org.chthonios.core.model.user.LinkView;
 import org.chthonios.core.model.user.OrgNode;
 import org.chthonios.core.model.user.SectionResult;
 import org.chthonios.core.model.user.UserCard;
@@ -37,6 +38,7 @@ class UsersTest {
     private static final Instant AT = Instant.parse("2026-12-18T01:02:03Z");
     private static final UserCard ALICE = new UserCard("alice", "Alice", "alice@example.org", null, "Research",
             null, null, null, null, null, "bob");
+    private static final LinkView GITLAB = new LinkView("gitlab", "admin", "verified", AT, null);
     private final JsonMapper json = JsonMapper.shared();
     private final MockEnvironment env = new MockEnvironment();
 
@@ -47,6 +49,8 @@ class UsersTest {
             case "facets" -> new DirectoryFacets(List.of("Research"), List.of(), List.of(), List.of(), AT, true);
             case "tree" -> new OrgNode(ALICE, List.of());
             case "card" -> ALICE;
+            case "links" -> new LinkView[]{GITLAB};
+            case "assertLink", "suspendLink", "revokeLink" -> GITLAB;
             default -> new UserProfile("alice", "person", ALICE, List.of("staff"),
                     List.of(new SectionResult("directory", "ok", null)), List.of(), List.of(), null, AT, false);
         };
@@ -102,6 +106,21 @@ class UsersTest {
             assertEquals(json.readTree("{\"subject\":\"alice\"}"), json.readTree(bodies.getLast()));
             assertEquals(reply("profile"), sdk.profile("alice", raw).getBody());
             assertEquals(json.readTree("{\"subject\":\"alice\"}"), json.readTree(bodies.getLast()));
+            assertArrayEquals((Object[]) reply("links"), sdk.links(raw).getBody());
+            assertEquals("links", headers.getLast().get(USER_OPERATION));
+            assertEquals(json.readTree("{}"), json.readTree(bodies.getLast()));
+            assertEquals(GITLAB, sdk.assertLink("alice", "gitlab", "101", raw).getBody());
+            assertEquals("assertLink", headers.getLast().get(USER_OPERATION));
+            assertEquals(json.readTree("{\"subject\":\"alice\",\"instance\":\"gitlab\",\"externalId\":\"101\"}"),
+                    json.readTree(bodies.getLast()));
+            assertEquals(GITLAB, sdk.suspendLink("alice", "gitlab", raw).getBody());
+            assertEquals("suspendLink", headers.getLast().get(USER_OPERATION));
+            assertEquals(json.readTree("{\"subject\":\"alice\",\"instance\":\"gitlab\"}"),
+                    json.readTree(bodies.getLast()));
+            assertEquals(GITLAB, sdk.revokeLink("alice", "gitlab", raw).getBody());
+            assertEquals("revokeLink", headers.getLast().get(USER_OPERATION));
+            assertEquals(json.readTree("{\"subject\":\"alice\",\"instance\":\"gitlab\"}"),
+                    json.readTree(bodies.getLast()));
             var me = sdk.me(null);
             assertEquals(reply("me"), me.getBody());
             assertEquals("me", headers.getLast().get(USER_OPERATION));
@@ -136,6 +155,10 @@ class UsersTest {
             }
             assertThrows(IllegalArgumentException.class, () -> sdk.card(" ", raw));
             assertThrows(IllegalArgumentException.class, () -> sdk.profile(null, raw));
+            assertThrows(IllegalArgumentException.class, () -> sdk.assertLink("alice", "gitlab", " ", raw));
+            assertThrows(IllegalArgumentException.class, () -> sdk.assertLink("alice", null, "101", raw));
+            assertThrows(IllegalArgumentException.class, () -> sdk.suspendLink(" ", "gitlab", raw));
+            assertThrows(IllegalArgumentException.class, () -> sdk.revokeLink("alice", "", raw));
             assertEquals(sent, bodies.size());
         }
 

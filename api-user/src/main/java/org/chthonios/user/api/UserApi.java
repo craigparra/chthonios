@@ -11,6 +11,9 @@ import org.chthonios.user.bus.UserRoutes.Reply;
 import org.springframework.http.HttpHeaders;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.StreamReadFeature;
+import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -23,6 +26,10 @@ import static org.chthonios.core.bus.Headers.*;
 @RestController
 public final class UserApi {
     private static final JsonMapper JSON = JsonMapper.shared();
+    private static final JsonMapper STRICT = JsonMapper.builder()
+            .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
+            .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+            .build();
     private static final String[] FACETS = {"department", "division", "company", "location"};
     private final UserRoutes routes;
     private final ProducerTemplate producer;
@@ -107,6 +114,52 @@ public final class UserApi {
     @GetMapping("/user/me")
     public void me(HttpServletResponse response, Authentication principal) throws IOException {
         read(response, principal, "me", JSON.createObjectNode());
+    }
+
+    @GetMapping("/user/me/links")
+    public void links(HttpServletResponse response, Authentication principal) throws IOException {
+        read(response, principal, "links", JSON.createObjectNode());
+    }
+
+    /** The body is {@code {"externalId": "..."}} and nothing else. */
+    @PutMapping("/user/links/{subject}/{instance}")
+    public void assertLink(HttpServletRequest request, HttpServletResponse response, Authentication principal,
+                           @PathVariable("subject") String subject, @PathVariable("instance") String instance)
+            throws IOException {
+        var caller = caller(principal);
+        if (caller == null) {
+            write(response, Reply.refused(401), false);
+            return;
+        }
+        var command = JSON.createObjectNode().put("subject", subject).put("instance", instance);
+        try {
+            var bytes = request.getInputStream().readNBytes(UserRoutes.MAX_BYTES + 1);
+            if (bytes.length > UserRoutes.MAX_BYTES) throw new IllegalArgumentException();
+            var body = STRICT.readTree(bytes);
+            if (body == null || !body.isObject() || body.size() != 1 || !body.path("externalId").isString())
+                throw new IllegalArgumentException();
+            command.put("externalId", body.get("externalId").stringValue());
+        } catch (IllegalArgumentException | JacksonException invalid) {
+            write(response, Reply.refused(400), false);
+            return;
+        }
+        write(response, routes.execute(caller, "assertLink", JSON.writeValueAsBytes(command)), false);
+    }
+
+    @PostMapping("/user/links/{subject}/{instance}/suspend")
+    public void suspendLink(HttpServletResponse response, Authentication principal,
+                            @PathVariable("subject") String subject, @PathVariable("instance") String instance)
+            throws IOException {
+        read(response, principal, "suspendLink", JSON.createObjectNode().put("subject", subject)
+                .put("instance", instance));
+    }
+
+    @DeleteMapping("/user/links/{subject}/{instance}")
+    public void revokeLink(HttpServletResponse response, Authentication principal,
+                           @PathVariable("subject") String subject, @PathVariable("instance") String instance)
+            throws IOException {
+        read(response, principal, "revokeLink", JSON.createObjectNode().put("subject", subject)
+                .put("instance", instance));
     }
 
     private void read(HttpServletResponse response, Authentication principal, String operation, ObjectNode command)

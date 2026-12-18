@@ -7,15 +7,16 @@ import org.chthonios.user.conf.UserSettings;
 import org.springframework.stereotype.Service;
 
 /**
- * Decides whether a checked caller may run a directory operation. The realm always comes from the caller: a request
- * never names one, so every query stays inside the caller's realm.
+ * Decides whether a checked caller may run a directory or link operation. The realm always comes from the caller: a
+ * request never names one, so every query and change stays inside the caller's realm.
  */
 @Service
 public final class UserAccess {
     private final UserSettings settings;
 
     public enum Operation {
-        SELF("user:self"), DIRECTORY("user:directory"), PROFILE("user:profile");
+        SELF("user:self"), DIRECTORY("user:directory"), PROFILE("user:profile"),
+        LINKS_ADMIN("user:links:admin");
 
         private final String scope;
 
@@ -31,7 +32,7 @@ public final class UserAccess {
     /**
      * @param caller  the checked token's identity
      * @param op      the operation
-     * @param subject the subject a profile names; ignored otherwise
+     * @param subject the subject a profile or link change names; ignored otherwise
      * @return the caller's realm, the only realm the operation may read
      */
     public String require(AuthenticationDetails caller, Operation op, String subject)
@@ -47,7 +48,8 @@ public final class UserAccess {
         if (op == null) throw new IllegalArgumentException();
         if (!caller.has(op.scope())) throw new UnauthorisedAccessException();
         if (op == Operation.SELF && !isUser(caller.subject())) throw new UnauthorisedAccessException();
-        if (op == Operation.PROFILE && (subject == null || subject.isBlank())) throw new IllegalArgumentException();
+        if ((op == Operation.PROFILE || op == Operation.LINKS_ADMIN) && (subject == null || subject.isBlank()))
+            throw new IllegalArgumentException();
         return realm;
     }
 

@@ -1,6 +1,7 @@
 package org.chthonios.user.conf;
 
 import org.chthonios.user.link.OwnerProvider;
+import org.chthonios.user.profile.DirectorySection;
 import org.chthonios.user.spi.SourceConfiguration;
 import org.chthonios.user.spi.link.LinkProvider;
 import org.chthonios.user.spi.link.LinkProviderFactory;
@@ -15,6 +16,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
 
 /**
@@ -25,6 +27,9 @@ import java.util.TreeMap;
 @Component
 @EnableConfigurationProperties(UserSettings.class)
 public final class LinkCatalog {
+    /** Each link instance is a profile section of the same name, so it cannot take a shipped section's name. */
+    private static final Set<String> SECTIONS = Set.of(DirectorySection.NAME);
+
     private final Map<String, List<LinkProvider>> realms;
 
     @Autowired
@@ -47,6 +52,9 @@ public final class LinkCatalog {
         new TreeMap<>(settings.links()).forEach((instance, properties) -> {
             if (OwnerProvider.NAME.equals(instance)) {
                 throw new IllegalArgumentException("Link instance 'owner' is built in");
+            }
+            if (SECTIONS.contains(instance)) {
+                throw new IllegalArgumentException(named("Link instance", instance) + " is a profile section");
             }
             instances.put(name(instance), create(instance, properties, types));
         });

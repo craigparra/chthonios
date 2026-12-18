@@ -8,12 +8,16 @@ import org.chthonios.core.lang.ServiceUnavailableException;
 import org.chthonios.core.lang.ThreadLocalState;
 import org.chthonios.core.lang.UnauthorisedAccessException;
 import org.chthonios.core.model.auth.AuthenticationDetails;
+import org.chthonios.core.model.user.LinkView;
 import org.chthonios.core.sdk.HttpAddresses;
 import org.chthonios.user.conf.UserSecurity;
 import org.chthonios.user.directory.DirectoryService;
+import org.chthonios.user.link.LinkService;
 import org.chthonios.user.profile.ProfileSection.Viewer;
 import org.chthonios.user.profile.ProfileService;
 import org.chthonios.user.service.UserAccess;
+import org.chthonios.user.store.LinkConflictException;
+import org.chthonios.user.store.LinkRecord;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
@@ -34,8 +38,10 @@ import static org.chthonios.core.conf.Properties.USER_QUEUE;
 import static org.chthonios.user.service.UserAccess.Operation.*;
 
 /**
- * Directory reads over the bus and HTTP. A subject the caller's realm does not know is 404, whether or not another
- * realm knows it. A realm that has never loaded a snapshot is 503; one serving an old snapshot answers and says so.
+ * Directory reads and link administration over the bus and HTTP. A subject the caller's realm does not know is 404,
+ * whether or not another realm knows it. A realm that has never loaded a snapshot is 503; one serving an old snapshot
+ * answers and says so. A link reply never carries an external ID, and an external ID held by another subject's link is
+ * 409.
  */
 @Component
 public final class UserRoutes extends RouteBuilder {
@@ -52,13 +58,15 @@ public final class UserRoutes extends RouteBuilder {
     private final UserAccess access;
     private final DirectoryService directory;
     private final ProfileService profiles;
+    private final LinkService links;
 
     public UserRoutes(Environment environment, HttpAddresses addresses, UserSecurity security, UserAccess access,
-                      DirectoryService directory, ProfileService profiles) {
+                      DirectoryService directory, ProfileService profiles, LinkService links) {
         this.security = security;
         this.access = access;
         this.directory = directory;
         this.profiles = profiles;
+        this.links = links;
         String uri = environment.getProperty("chthonios.service.user.queue.uri", addresses.queuePrefix() + USER_QUEUE);
         if (!uri.matches("(direct:|jms:queue:)[A-Za-z0-9_.-]+([?].+)?")
                 || addresses.httpMode() && !uri.startsWith("direct:"))
@@ -132,6 +140,8 @@ public final class UserRoutes extends RouteBuilder {
             return Reply.refused(403);
         } catch (NoSuchElementException missing) {
             return Reply.refused(404);
+        } catch (LinkConflictException conflict) {
+            return Reply.refused(409);
         } catch (ServiceUnavailableException unavailable) {
             return Reply.refused(503);
         } catch (IllegalArgumentException | JacksonException invalid) {
@@ -176,20 +186,62 @@ public final class UserRoutes extends RouteBuilder {
                 return directory.card(realm, subject).orElseThrow();
             }
             case "profile" -> {
-                String subject = request.path("subject").isString() ? request.get("subject").stringValue() : null;
+                String subject = subject(request);
                 String realm = access.require(caller, PROFILE, subject);
                 fields(request, "subject");
                 loaded(realm);
-                return profiles.profile(realm, subject, new Viewer(caller.subject(), false)).orElseThrow();
+                return profiles.profile(realm, subject, viewer(caller)).orElseThrow();
             }
             case "me" -> {
                 String realm = access.require(caller, SELF, null);
                 fields(request);
                 loaded(realm);
-                return profiles.profile(realm, caller.subject(), false).orElseThrow();
+                return profiles.profile(realm, caller.subject(), viewer(caller)).orElseThrow();
+            }
+            case "links" -> {
+                String realm = access.require(caller, SELF, null);
+                fields(request);
+                // Links stored under another anchor belonged to an earlier holder of the username: never shown.
+                String anchor = links.anchor(realm, caller.subject());
+                return links.links(realm, caller.subject()).stream()
+                        .filter(link -> anchor.equals(link.anchor()) && !"revoked".equals(link.status()))
+                        .map(UserRoutes::view).toList();
+            }
+            case "assertLink" -> {
+                String realm = access.require(caller, LINKS_ADMIN, subject(request));
+                fields(request, "subject", "instance", "externalId");
+                return view(links.assertLink(realm, text(request, "subject"), text(request, "instance"),
+                        text(request, "externalId"), caller.subject()));
+            }
+            case "suspendLink" -> {
+                String realm = access.require(caller, LINKS_ADMIN, subject(request));
+                fields(request, "subject", "instance");
+                return view(links.suspend(realm, text(request, "subject"), text(request, "instance"),
+                        caller.subject()));
+            }
+            case "revokeLink" -> {
+                String realm = access.require(caller, LINKS_ADMIN, subject(request));
+                fields(request, "subject", "instance");
+                return view(links.revoke(realm, text(request, "subject"), text(request, "instance"),
+                        caller.subject()));
             }
             default -> throw new IllegalArgumentException();
         }
+    }
+
+    /** Unverified matches go only to a caller holding {@code user:profile}, even on their own profile. */
+    private static Viewer viewer(AuthenticationDetails caller) {
+        return new Viewer(caller.subject(), caller.has(PROFILE.scope()));
+    }
+
+    /** The subject a request names, or null. The access check refuses a missing one after checking the scope. */
+    private static String subject(JsonNode request) {
+        return request.path("subject").isString() ? request.get("subject").stringValue() : null;
+    }
+
+    /** A link as a reply shows it: no external ID, anchors or provider summary. */
+    private static LinkView view(LinkRecord link) {
+        return new LinkView(link.instance(), link.method(), link.status(), link.verifiedAt(), null);
     }
 
     /** Only a realm that has never loaded is unavailable. A stale snapshot still answers, marked stale. */

@@ -79,6 +79,8 @@ class LinkCatalogTest {
                 () -> catalog(settings(Map.of("default", List.of("owner")), links))).getMessage());
         assertEquals("Unknown type 'nope' for link 'x'", assertThrows(IllegalArgumentException.class,
                 () -> catalog(settings(Map.of(), Map.of("x", Map.of("type", "nope"))))).getMessage());
+        assertEquals("Link instance 'directory' is a profile section", assertThrows(IllegalArgumentException.class,
+                () -> catalog(settings(Map.of(), Map.of("directory", Map.of("type", "fake"))))).getMessage());
         var bad = assertThrows(IllegalArgumentException.class,
                 () -> catalog(settings(Map.of(), Map.of("x", Map.of("type", "fake", "mode", "bad")))));
         assertEquals("Invalid configuration for link 'x' of type 'fake'", bad.getMessage());

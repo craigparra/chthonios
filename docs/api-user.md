@@ -1,6 +1,7 @@
 # User directory
 
-`api-user` answers who people are within a realm: search, organisation charts, directory cards and profiles. It reads
+`api-user` answers who people are within a realm: search, organisation charts, directory cards, profiles and linked
+accounts. It reads
 one or more directory sources per realm, merges them into a snapshot and serves every query from that snapshot. It
 never writes to a directory. Every query stays inside the caller's realm.
 
@@ -13,18 +14,23 @@ refused with 403. See [IAM grants and scopes](iam-realms.md#grants-and-scopes).
 
 | Scope | Allows |
 | --- | --- |
-| `user:self` | `GET /user/me`, the caller's own profile. Only a person has one: a client credential gets 403. |
+| `user:self` | `GET /user/me` and `GET /user/me/links`, the caller's own profile and links. Only a person has them: a client credential gets 403. |
 | `user:directory` | Search, facets, cards and the organisation tree. |
-| `user:profile` | Anyone's profile with `GET /user/profiles/{subject}`, including service and privileged accounts. |
+| `user:profile` | Anyone's profile with `GET /user/profiles/{subject}`, including service and privileged accounts, their links and unverified matches. |
+| `user:links:admin` | Asserting, suspending and revoking anyone's links, including owner links. A client credential may hold it. |
 
 Each scope allows only its own routes. `user:self` does not open `/user/profiles/{subject}`, even for the caller's
-own subject. The default realm grants `user:self` on the user audience to `system:authenticated` unless its settings
-hold grants of their own. Grant `user:directory` and `user:profile` explicitly, for example:
+own subject, and does not let a person change their own links. Unverified matches appear in a profile, including the
+caller's own `GET /user/me`, only when the caller holds `user:profile`. The default realm grants `user:self` on the user audience to `system:authenticated` unless its settings
+hold grants of their own. Grant `user:directory`, `user:profile` and `user:links:admin` explicitly, for example:
 
 ```yaml
 - group: staff
   audience: https://service-user-v1.dev.chthonios.org
   scopes: ["user:directory", "user:profile"]
+- group: link-admins
+  audience: https://service-user-v1.dev.chthonios.org
+  scopes: ["user:links:admin"]
 ```
 
 Because of the shipped `user:self` grant, a token from a `default` realm with no grants of its own that is requested
@@ -49,6 +55,10 @@ Send `Authorization: Bearer <token>` with each request. Do not send identity or 
 | `GET /user/directory/cards/{subject}` | `user:directory` | One person's card. |
 | `GET /user/profiles/{subject}` | `user:profile` | A profile: kind, card (people only), groups and section outcomes. |
 | `GET /user/me` | `user:self` | The caller's profile. |
+| `GET /user/me/links` | `user:self` | The caller's links. |
+| `PUT /user/links/{subject}/{instance}` | `user:links:admin` | Links the subject to an external account. The body is `{"externalId": "..."}`. |
+| `POST /user/links/{subject}/{instance}/suspend` | `user:links:admin` | Suspends the subject's link. |
+| `DELETE /user/links/{subject}/{instance}` | `user:links:admin` | Revokes the subject's link. |
 
 * `q` matches a literal, case-insensitive substring of display name, email, title or subject. Patterns such as `*`
   have no special meaning. Each facet matches its value exactly. Blank parameters count as absent.
@@ -60,17 +70,50 @@ Send `Authorization: Bearer <token>` with each request. Do not send identity or 
 
 | Status | Meaning |
 | --- | --- |
+| 400 | An invalid request, or a link change the rules refuse. |
 | 401 | Missing, unknown or expired credential, or a token from a realm the service does not trust. |
 | 403 | Wrong audience or a missing scope. |
-| 404 | The caller's realm has no such subject. A subject that exists only in another realm is also 404, so a reply never discloses that it exists. |
+| 404 | The caller's realm has no such subject, link instance or stored link. A subject that exists only in another realm is also 404, so a reply never discloses that it exists. |
+| 409 | Another subject's verified or suspended link already holds the external account. |
 | 503 | The caller's realm has never loaded a snapshot. Replies never say why. |
 
 Each profile section reports `ok`, `failed` or `unknown`, with a short fixed reason for the last two. A failed section
 never fails the profile. The shipped `directory` section is `ok` for a fresh snapshot and `unknown` for a stale one.
 
-The core `Users` SDK has `search`, `facets`, `tree`, `card`, `profile` and `me`. Each takes optional headers: a raw
+The core `Users` SDK has `search`, `facets`, `tree`, `card`, `profile`, `me`, `links`, `assertLink`, `suspendLink`
+and `revokeLink`. Each takes optional headers: a raw
 `x-chth-iam-token` or Bearer authorization, and `x-chth-correlation-id`. Check `x-chth-user-status` on the reply. A
 refusal has a null body.
+
+## Linked accounts
+
+A link ties a realm subject, under its current directory anchor, to one account at a link instance. Each realm has
+the built-in `owner` instance and the instances its settings list. A subject has at most one link per instance.
+
+* **Assert.** `PUT /user/links/{subject}/{instance}` records an administrator link with status `verified`, or
+  re-verifies the subject's existing link under the subject's current anchor. The subject must be in the caller's
+  realm directory and the instance must accept administrator links; otherwise the reply is 404 or 400. The body holds
+  exactly one non-blank string, `externalId`, within 64 KiB. Anything else gives 400.
+* **Conflicts.** An external account belongs to one subject per instance and realm. If another subject's link to it is
+  `verified` or `suspended`, the assertion gives 409 and changes nothing. If that link is `revoked`, the new link
+  replaces it.
+* **Suspend.** `POST /user/links/{subject}/{instance}/suspend` suspends a verified or suspended link. A revoked link
+  gives 400.
+* **Revoke.** `DELETE /user/links/{subject}/{instance}` revokes the link and frees its external account. Suspend and
+  revoke also work for a subject who has left the directory, so that leavers' links can be revoked.
+* **Owner links.** A service or privileged account links to the person who owns it through the `owner` instance, with
+  that person's subject as `externalId`. A person cannot have an owner, and an owner must be a person in the same
+  realm; either gives 400. A person may own many accounts.
+* **Reuse.** Each read compares a link's stored anchor with the subject's current anchor. A mismatch suspends the link.
+  `GET /user/me/links` and profiles show only the caller's links under their current anchor, so a person who receives
+  a reused username never sees the earlier holder's links. An administrator can re-verify by asserting again, or
+  revoke.
+
+Each link change replies with the link's `instance`, `method` (`admin`, `oauth` or `attribute`), `status` and
+`verifiedAt`. `GET /user/me/links` returns a list of the same, leaving out revoked links. No link reply carries an
+external ID, an anchor or a provider summary; profiles show provider summaries. Every change is recorded in an audit
+trail that holds a SHA-256 digest of the external ID, never the ID itself, and the actor's subject. External IDs are
+never logged.
 
 ## Snapshots and staleness
 
@@ -96,7 +139,7 @@ All properties in this table are relative to `chthonios.service.user`.
 | `cache.secret`, `cache.salt`, `cache.iterations` | Required, no defaults. Encrypt snapshots in `api-cache`. Supply them through protected settings, identical on every replica. |
 | `cache.ttl` | `PT15M`. Snapshot lifetime before it reports stale. |
 | `directory-retry` | `PT30S`. How often due refreshes are checked, and the shortest gap between attempts for a realm with no snapshot. |
-| `profile.concurrency` | 8. Sections loaded at the same time for one profile. |
+| `profile.concurrency` | 8. Sections loaded at the same time across all profile requests. A section that cannot start within its timeout reports `unknown`. |
 | `profile.timeout` | `PT5S`. Deadline for each section. A section past it reports `unknown`. |
 | `client.id`, `client.secret` | Unset. The PAT introspection client described above. |
 | `queue.uri`, `queue.uri.sdk` | Consumer and SDK producer on `PRIVILEGED.QUEUE.SERVICE.USER.REQ.V1`. Standalone and in-memory use direct routes. AMQ uses JMS. The exclusive reply profile uses `PRIVILEGED.QUEUE.SERVICE.USER.REP.V1.<suffix>` with a unique `chthonios.service.replyto.suffix` per instance. |

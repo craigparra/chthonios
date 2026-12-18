@@ -36,7 +36,8 @@ class UserAccessTest {
         assertEquals("partner", access.require(partner, SELF, null));
 
         // Each operation needs its own scope and no other scope stands in for it.
-        var scopes = Map.of(SELF, "user:self", DIRECTORY, "user:directory", PROFILE, "user:profile");
+        var scopes = Map.of(SELF, "user:self", DIRECTORY, "user:directory", PROFILE, "user:profile",
+                LINKS_ADMIN, "user:links:admin");
         for (var operation : UserAccess.Operation.values()) {
             var granted = caller("default", "alice", scopes.get(operation));
             assertEquals("default", access.require(granted, operation, "bob"), operation.name());
@@ -49,7 +50,7 @@ class UserAccessTest {
         }
 
         // A mixed or missing audience, or an unconfigured realm, is refused before any scope counts.
-        var all = new String[]{"user:self", "user:directory", "user:profile"};
+        var all = new String[]{"user:self", "user:directory", "user:profile", "user:links:admin"};
         var future = System.currentTimeMillis() + 60_000;
         assertThrows(UnauthorisedAccessException.class, () -> access.require(
                 caller("default", "alice", List.of(AUDIENCE, "https://other"), future, all), DIRECTORY, null));
@@ -72,9 +73,13 @@ class UserAccessTest {
                 caller("default", "client:reporter", all), SELF, null));
         assertEquals("default", access.require(caller("default", "client:reporter", all), DIRECTORY, null));
 
-        // A profile names its subject.
+        // A profile and a link change name their subject. A client may administer links.
         assertThrows(IllegalArgumentException.class, () -> access.require(partner, PROFILE, null));
         assertThrows(IllegalArgumentException.class, () -> access.require(partner, PROFILE, " "));
+        var admin = caller("partner", "client:linker", "user:links:admin");
+        assertEquals("partner", access.require(admin, LINKS_ADMIN, "carol"));
+        assertThrows(IllegalArgumentException.class, () -> access.require(admin, LINKS_ADMIN, null));
+        assertThrows(IllegalArgumentException.class, () -> access.require(admin, LINKS_ADMIN, " "));
         assertThrows(IllegalArgumentException.class, () -> access.require(partner, null, null));
     }
 }

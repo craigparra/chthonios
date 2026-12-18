@@ -5,6 +5,7 @@ import org.chthonios.core.lang.ThreadLocalState;
 import org.chthonios.core.model.RemoteExchange;
 import org.chthonios.core.model.user.DirectoryFacets;
 import org.chthonios.core.model.user.DirectoryPage;
+import org.chthonios.core.model.user.LinkView;
 import org.chthonios.core.model.user.OrgNode;
 import org.chthonios.core.model.user.UserCard;
 import org.chthonios.core.model.user.UserProfile;
@@ -91,6 +92,42 @@ public final class Users {
     /** The caller's own profile. */
     public RemoteExchange<UserProfile> me(Map<String, String> headers) throws Exception {
         return call("me", JSON.createObjectNode(), headers, UserProfile.class);
+    }
+
+    /** The caller's own links. A reply never carries external IDs. */
+    public RemoteExchange<LinkView[]> links(Map<String, String> headers) throws Exception {
+        return call("links", JSON.createObjectNode(), headers, LinkView[].class);
+    }
+
+    /**
+     * Links the subject to the external account at the instance, or re-verifies the subject's link there. Needs
+     * {@code user:links:admin}. Another subject's verified or suspended link to the same account gives 409.
+     */
+    public RemoteExchange<LinkView> assertLink(String subject, String instance, String externalId,
+                                               Map<String, String> headers) throws Exception {
+        return call("assertLink", link(subject, instance).put("externalId", required(externalId, "external ID")),
+                headers, LinkView.class);
+    }
+
+    /** Suspends the subject's link at the instance. Needs {@code user:links:admin}. */
+    public RemoteExchange<LinkView> suspendLink(String subject, String instance, Map<String, String> headers)
+            throws Exception {
+        return call("suspendLink", link(subject, instance), headers, LinkView.class);
+    }
+
+    /** Revokes the subject's link at the instance, which frees its account. Needs {@code user:links:admin}. */
+    public RemoteExchange<LinkView> revokeLink(String subject, String instance, Map<String, String> headers)
+            throws Exception {
+        return call("revokeLink", link(subject, instance), headers, LinkView.class);
+    }
+
+    private static ObjectNode link(String subject, String instance) {
+        return subject(subject).put("instance", required(instance, "link instance"));
+    }
+
+    private static String required(String value, String name) {
+        if (value == null || value.isBlank()) throw new IllegalArgumentException("Invalid " + name);
+        return value;
     }
 
     private static ObjectNode subject(String subject) {
