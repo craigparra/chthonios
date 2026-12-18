@@ -1,5 +1,7 @@
 package org.chthonios.user.directory;
 
+import jakarta.annotation.PostConstruct;
+import jakarta.annotation.PreDestroy;
 import org.chthonios.user.conf.DirectoryCatalog;
 import org.chthonios.user.spi.DirectoryScan;
 import org.chthonios.user.spi.SourceUnavailableException;
@@ -7,8 +9,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.scheduling.annotation.EnableScheduling;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.time.Clock;
@@ -18,6 +18,9 @@ import java.util.ArrayList;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 
 /**
@@ -28,14 +31,17 @@ import java.util.concurrent.locks.ReentrantLock;
  * published returns without scanning. A shared snapshot from another replica is adopted instead of scanning while
  * it is not yet due. A snapshot is due a tenth of the TTL before it turns stale, so stale means refreshes have been
  * failing and the last good snapshot is being served.</p>
+ *
+ * <p>Due refreshes run on a thread of their own, not Spring's shared scheduler, so a slow scan delays no other
+ * scheduled work.</p>
  */
 @Component
-@EnableScheduling
 public class SnapshotStore {
     private static final Logger LOG = LoggerFactory.getLogger(SnapshotStore.class);
     static final String TTL = "${chthonios.service.user.cache.ttl:PT15M}";
     static final String RETRY = "${chthonios.service.user.directory-retry:PT30S}";
     static final Duration DEFAULT_RETRY = Duration.ofSeconds(30);
+    static final String REFRESH_THREAD = "user-directory-refresh";
 
     private final DirectoryCatalog catalog;
     private final DirectoryMerger merger;
@@ -44,6 +50,7 @@ public class SnapshotStore {
     private final Duration ttl;
     private final Duration retry;
     private final Map<String, Realm> realms = new ConcurrentHashMap<>();
+    private ScheduledExecutorService scheduler;
 
     private static final class Realm {
         final ReentrantLock lock = new ReentrantLock();
@@ -98,11 +105,43 @@ public class SnapshotStore {
         return refresh(realm, false);
     }
 
+    /** Starts checking for due refreshes every retry interval, on the store's own thread. */
+    @PostConstruct
+    public synchronized void start() {
+        if (scheduler != null) return;
+        scheduler = Executors.newSingleThreadScheduledExecutor(task -> {
+            var thread = new Thread(task, REFRESH_THREAD);
+            thread.setDaemon(true);
+            return thread;
+        });
+        long delay = retry.toNanos();
+        scheduler.scheduleWithFixedDelay(() -> {
+            try {
+                refreshDue();
+            } catch (RuntimeException failure) {
+                // A failed round must not end the schedule.
+                LOG.warn("Directory refresh round failed");
+            }
+        }, delay, delay, TimeUnit.NANOSECONDS);
+    }
+
+    /** Stops the scheduled refreshes, interrupting a scan in progress. */
+    @PreDestroy
+    public synchronized void stop() {
+        if (scheduler == null) return;
+        scheduler.shutdownNow();
+        try {
+            scheduler.awaitTermination(5, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        scheduler = null;
+    }
+
     /**
      * Runs every retry interval. Refreshes a realm whose snapshot is due, a tenth of the TTL before it would turn
      * stale, so a healthy replica never reports stale while it scans; and retries a realm with no snapshot yet.
      */
-    @Scheduled(initialDelayString = RETRY, fixedDelayString = RETRY)
     void refreshDue() {
         for (var realm : catalog.realms()) {
             var state = realm(realm);

@@ -55,11 +55,13 @@ class SnapshotStoreTest {
         final AtomicBoolean fail = new AtomicBoolean();
         volatile CountDownLatch entered;
         volatile CountDownLatch release;
+        volatile String thread;
 
         ScriptedSource(String name) { this.name = name; }
         public String name() { return name; }
 
         public DirectoryScan scan(String realm) throws SourceUnavailableException {
+            thread = Thread.currentThread().getName();
             scans.incrementAndGet();
             if (entered != null) {
                 entered.countDown();
@@ -200,6 +202,29 @@ class SnapshotStoreTest {
         clock.advance(Duration.ofMinutes(14));
         store(catalog, cache, clock).current("default");
         assertEquals(3, corp.scans.get());
+    }
+
+    @Test
+    void scheduledRefreshRunsOnItsOwnThread() throws Exception {
+        var corp = new ScriptedSource("corp");
+        var clock = new MutableClock();
+        var store = new SnapshotStore(catalog(corp), new DirectoryMerger(new SimpleMeterRegistry(), clock),
+                new FakeCache(), clock, TTL, Duration.ofMillis(20));
+        store.start();
+        try {
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (corp.scans.get() == 0 && System.nanoTime() < deadline) Thread.sleep(10);
+            assertEquals(1, corp.scans.get());
+            // Not Spring's shared scheduler, so a slow scan delays no other scheduled work.
+            assertEquals(SnapshotStore.REFRESH_THREAD, corp.thread);
+        } finally {
+            store.stop();
+        }
+        // Once stopped, a due realm is no longer refreshed.
+        corp.fail.set(true);
+        clock.advance(TTL);
+        Thread.sleep(100);
+        assertEquals(1, corp.scans.get());
     }
 
     @Test
