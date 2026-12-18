@@ -264,7 +264,7 @@ class UserLinksCompositionTest {
                 ResolvableType.forClassWithGenerics(Map.class, String.class, String.class));
         Map<String, Map<String, String>> instances = Binder.get(links)
                 .bind("chthonios.service.user.links", Bindable.<Map<String, Map<String, String>>>of(type))
-                .orElseThrow();
+                .get();
         int gitlabs = 0, checked = 0;
         for (var instance : instances.entrySet()) {
             if (!"gitlab".equals(instance.getValue().get("type"))) continue;
