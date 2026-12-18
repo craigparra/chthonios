@@ -32,7 +32,7 @@ public class ReuseGuard {
     }
 
     /** The source-qualified anchor of the subject in the snapshot, or empty when the snapshot does not know it. */
-    static Optional<String> anchor(DirectorySnapshot snapshot, String subject) {
+    public static Optional<String> anchor(DirectorySnapshot snapshot, String subject) {
         var source = snapshot.sourceOf(subject);
         return snapshot.principal(subject).filter(p -> source != null).map(p -> source + ":" + p.anchor());
     }
