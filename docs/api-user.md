@@ -174,7 +174,8 @@ room. The group must be in the caller's realm directory (else 404), the instance
 404) and must give an address for the target (else 400), and the target must not be blank, padded, longer than 255
 characters or hold control characters. The built-in `owner` instance never does. A group link is not tied to an
 anchor: a group deleted and recreated under the same name inherits its channels, and a channel whose group has left
-the directory is never used. `DELETE` of a channel that is not stored is 404. The reply is the link's `instance`,
+the directory is never used. A channel whose provider fails when asked for its address is left out of resolve
+replies, with a warning that names only the instance. `DELETE` of a channel that is not stored is 404. The reply is the link's `instance`,
 `method` `admin`, `status` and `verifiedAt` and never carries the target, which is also never logged.
 
 Each link change replies with the link's `instance`, `method` (`admin`, `oauth` or `attribute`), `status` and

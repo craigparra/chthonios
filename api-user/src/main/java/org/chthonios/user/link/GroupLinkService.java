@@ -7,9 +7,12 @@ import org.chthonios.user.directory.DirectoryMerger;
 import org.chthonios.user.directory.DirectoryService;
 import org.chthonios.user.directory.DirectorySnapshot;
 import org.chthonios.user.spi.SourceGroup;
+import org.chthonios.user.spi.link.DeliveryAddress;
 import org.chthonios.user.spi.link.LinkProvider;
 import org.chthonios.user.store.GroupLinkRecord;
 import org.chthonios.user.store.GroupLinkStore;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 
@@ -17,6 +20,7 @@ import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.NoSuchElementException;
+import java.util.Optional;
 
 /**
  * Gives groups delivery channels beyond their mail. A channel is a link instance and the provider's own identifier
@@ -31,6 +35,8 @@ import java.util.NoSuchElementException;
  */
 @Service
 public class GroupLinkService {
+    private static final Logger LOG = LoggerFactory.getLogger(GroupLinkService.class);
+
     private final GroupLinkStore store;
     private final LinkCatalog catalog;
     private final DirectoryService directory;
@@ -69,7 +75,8 @@ public class GroupLinkService {
 
     /**
      * The group's channels: its mail first, then each stored channel whose instance is still in the catalog and still
-     * gives an address. A group the snapshot lacks has none.
+     * gives an address. A provider that throws gives no channel for that link, and a fixed-text warning names only
+     * the instance. A group the snapshot lacks has none.
      */
     public List<GroupChannel> channels(String realm, String group) throws ServiceUnavailableException {
         require(group);
@@ -81,11 +88,22 @@ public class GroupLinkService {
         String mail = found.get().mail();
         if (mail != null && !mail.isBlank()) channels.add(new GroupChannel(name, "mail", null, mail));
         for (var link : store.find(realm, name)) {
-            catalog.instance(realm, link.instance()).flatMap(provider -> provider.channel(link.target()))
+            catalog.instance(realm, link.instance()).flatMap(provider -> channel(provider, link.target()))
                     .ifPresent(address -> channels.add(
                             new GroupChannel(name, address.transport(), address.providerInstance(), address.target())));
         }
         return channels;
+    }
+
+    /** The provider's address for the target; empty, never thrown, when the provider fails. */
+    private static Optional<DeliveryAddress> channel(LinkProvider provider, String target) {
+        try {
+            return provider.channel(target);
+        } catch (RuntimeException failed) {
+            // The exception's message could quote the target: log the instance alone.
+            LOG.warn("Group channel lookup failed at link instance {}", provider.name());
+            return Optional.empty();
+        }
     }
 
     private static SourceGroup group(DirectorySnapshot snapshot, String name) {

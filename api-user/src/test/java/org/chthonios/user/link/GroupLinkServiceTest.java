@@ -20,6 +20,9 @@ import org.chthonios.user.spi.link.LinkProviderFactory;
 import org.chthonios.user.store.GroupLinkStore;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import tools.jackson.databind.JsonNode;
@@ -38,6 +41,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+@ExtendWith(OutputCaptureExtension.class)
 class GroupLinkServiceTest {
     private static final Instant NOW = Instant.parse("2026-12-18T02:34:56Z");
 
@@ -47,6 +51,7 @@ class GroupLinkServiceTest {
         public JsonNode summary(String externalId) { return JsonNodeFactory.instance.objectNode(); }
 
         @Override public Optional<DeliveryAddress> channel(String target) {
+            if (name.equals("broken")) throw new IllegalStateException("cannot read " + target);
             return name.equals("chat") && target.startsWith("#")
                     ? Optional.of(new DeliveryAddress("im", name, target)) : Optional.empty();
         }
@@ -61,9 +66,10 @@ class GroupLinkServiceTest {
     @BeforeEach
     void setUp() throws Exception {
         var settings = new UserSettings(
-                Map.of("default", new UserSettings.Realm(List.of("corp"), List.of("chat", "plain"))),
+                Map.of("default", new UserSettings.Realm(List.of("corp"), List.of("chat", "plain", "broken"))),
                 Map.of("corp", Map.of("type", "fake")),
-                Map.of("chat", Map.of("type", "fake"), "plain", Map.of("type", "fake")));
+                Map.of("chat", Map.of("type", "fake"), "plain", Map.of("type", "fake"),
+                        "broken", Map.of("type", "fake")));
         DirectorySourceFactory sources = new DirectorySourceFactory() {
             public String type() { return "fake"; }
             public DirectorySource create(SourceConfiguration config) {
@@ -153,5 +159,17 @@ class GroupLinkServiceTest {
         assertEquals(List.of("mail", "im"), service.channels("default", "all-staff").stream()
                 .map(GroupChannel::transport).toList());
         assertEquals(3, store.find("default", "all-staff").size());
+    }
+
+    @Test void aFailingProviderSkipsOnlyItsChannel(CapturedOutput output) throws Exception {
+        service.assertChannel("default", "all-staff", "chat", "#staff", "x");
+        store.put(new org.chthonios.user.store.GroupLinkRecord("default", "all-staff", "broken", "#secret-room", "x",
+                NOW));
+        assertEquals(List.of(new GroupChannel("all-staff", "mail", null, "all@corp.test"),
+                new GroupChannel("all-staff", "im", "chat", "#staff")), service.channels("default", "all-staff"));
+        // A fixed-text warning names the instance, never the target or the provider's message.
+        assertTrue(output.getAll().contains("broken"), output.getAll());
+        assertFalse(output.getAll().contains("#secret-room"));
+        assertFalse(output.getAll().contains("cannot read"));
     }
 }
