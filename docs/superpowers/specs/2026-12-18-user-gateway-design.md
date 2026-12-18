@@ -37,7 +37,7 @@ Goals
 * Profiles for every known principal: people, service accounts and privileged
   accounts, keyed by `(realm, subject)`.
 * Linked accounts in other systems through a plugin SPI with named instances,
-  in the shape of `message-spi`.
+  in the shape of `spi-message`.
 * Preferences, one record per principal.
 * Notifications to users and groups, routed by preferences under type policy,
   delivered through api-message.
@@ -79,7 +79,7 @@ Anti-goals: what makes this a failure even if it works
 
 ## Approaches
 
-Every option shares Java orchestration, a `user-spi` module with plugin
+Every option shares Java orchestration, a `spi-user` module with plugin
 contracts for directory sources and link providers, provider modules with
 named instances bound to adapters, and service-owned storage.
 
@@ -110,14 +110,14 @@ choice above the floor). Craig also asked for the Teams message provider.
 | Component | Responsibility |
 | --- | --- |
 | `core` | Wire models and SDKs for the user gateway and notify, with no gateway or plugin dependency |
-| `user-spi` | Contracts for directory sources and link providers, verification, outcomes |
+| `spi-user` | Contracts for directory sources and link providers, verification, outcomes |
 | `api-user` | Directory, profiles, links, preferences, recipient resolution, authorisation |
-| `user-directory-ldap` | Directory source over `bus-ldap` |
-| `user-directory-graph` | Directory source over Microsoft Graph through `bus-http` |
-| `user-directory-iam` | Directory source for the realm's `file` and `db` users |
-| `user-link-{gitlab,slack,jira,teams}` | Link providers, one module each |
+| `spi-user-directory-ldap` | Directory source over `bus-ldap` |
+| `spi-user-directory-graph` | Directory source over Microsoft Graph through `bus-http` |
+| `spi-user-directory-iam` | Directory source for the realm's `file` and `db` users |
+| `spi-user-link-{gitlab,slack,jira,teams}` | Link providers, one module each |
 | `api-notify` | Notification types, policy, recipient fan-out, dispatch through api-message, reports |
-| `message-provider-teams` | api-message provider for Teams under transport `im` |
+| `spi-message-provider-teams` | api-message provider for Teams under transport `im` |
 
 Proposed order: the directory and profile path with the LDAP source; links
 with admin assertion and one OAuth connect provider (GitLab); preferences and
@@ -243,7 +243,7 @@ reply leaves the caller uncertain, as with api-message.
 
 ## Teams message provider
 
-`message-provider-teams` under transport `im`, type `teams`, sending through
+`spi-message-provider-teams` under transport `im`, type `teams`, sending through
 the Bot Framework with an Azure Bot registration (single tenant) and a
 `bus-http` adapter using OAuth 2.0 client credentials. Targets: a channel in a
 team where the app is installed, or a user's personal chat. A personal chat
@@ -300,4 +300,4 @@ Exact endpoint paths, wire names, limits (cache TTL, member limit, concurrency,
 timeouts), error conventions, table layout, the OAuth connect callback
 mechanics and the Graph attribute mapping are engineering proposals for
 review. Keep transport resolution and provider preparation free of external
-effects, as `message-spi` requires.
+effects, as `spi-message` requires.

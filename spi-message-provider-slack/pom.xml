@@ -9,19 +9,24 @@
         <version>${revision}${changelist}${sha1}</version>
     </parent>
 
-    <artifactId>message-transport-sms</artifactId>
-    <name>Chthonios :: Message :: SMS Transport</name>
+    <artifactId>spi-message-provider-slack</artifactId>
+    <name>Chthonios :: SPI :: Message :: Slack Provider</name>
 
     <dependencies>
         <dependency>
             <groupId>org.chthonios</groupId>
-            <artifactId>message-spi</artifactId>
+            <artifactId>spi-message-transport-im</artifactId>
+            <version>${revision}${changelist}${sha1}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.chthonios</groupId>
+            <artifactId>core</artifactId>
             <version>${revision}${changelist}${sha1}</version>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-autoconfigure</artifactId>
-            <version>${spring.boot.version}</version>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
         </dependency>
     </dependencies>
 </project>

@@ -146,7 +146,7 @@ ends that branch because `boundedObject` is false.
 - User directory (`api-user`): search, facets, cards, an organisation tree and profiles for the people of the
   caller's realm, over HTTP under `/user` and the bus with the `org.chthonios.core.sdk.Users` client. It merges
   ordered directory sources per realm into a snapshot shared through `api-cache`, and never writes to a directory.
-  The `ldap` source (`user-directory-ldap`) reads the shared directory. The `iam` source (`user-directory-iam`) lists
+  The `ldap` source (`spi-user-directory-ldap`) reads the shared directory. The `iam` source (`spi-user-directory-iam`) lists
   a realm's own file and database users through IAM's new `GET /realms/{realm}/directory`, which needs IAM's audience
   and the new scope `iam:directory`. Scopes `user:self`, `user:directory` and `user:profile` control access.
   `deployment-all` includes it, with realm `default` reading `[iam, ldap]`, the order IAM signs users in. See [User directory](docs/api-user.md).
@@ -160,7 +160,7 @@ ends that branch because `boundedObject` is false.
   `DELETE /user/links/{subject}/{instance}` and the bus; the built-in `owner` instance names the person who owns a
   service or privileged account. People read their own links with `GET /user/me/links`, and profiles show each
   instance's summary. People connect their own GitLab account in a browser at `/user/connect/<realm>/gitlab`
-  after an IAM sign-in as browser application `user`. The `gitlab` link type (`user-link-gitlab`) reaches GitLab through two `bus-http` adapters,
+  after an IAM sign-in as browser application `user`. The `gitlab` link type (`spi-user-link-gitlab`) reaches GitLab through two `bus-http` adapters,
   which must use HTTPS. `deployment-all` includes it, with no instance configured. See
   [Linked accounts](docs/api-user.md#linked-accounts) and [GitLab links](docs/bus-http.md#gitlab-links).
 - IAM browser applications other than IAC: an application registration can declare `scopes`, the most its browser
@@ -174,6 +174,11 @@ ends that branch because `boundedObject` is false.
 
 ### Changed
 
+- Plugin modules sit under `spi-*`, beside `api-*` and `bus-*`. Each directory and artifact ID gains the prefix:
+  `message-spi` is `spi-message`, `user-spi` is `spi-user`, and the providers, transports, directory sources and link
+  providers become `spi-message-provider-*`, `spi-message-transport-*`, `spi-user-directory-*` and
+  `spi-user-link-*`. Java packages, settings and queue names do not change. Update the artifact IDs in your
+  dependencies.
 - **Name `resource` when you request a token for IAC.** A `default` realm with no grants of its own now also grants
   every user `user:self` on the user directory's audience. A token requested without `resource` therefore also
   carries that audience, and IAC refuses tokens with audiences other than its own and IAM's. The `chth` CLI already

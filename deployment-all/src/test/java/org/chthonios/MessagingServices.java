@@ -82,7 +82,7 @@ final class MessagingServices implements AutoCloseable {
             }
             String name = ROOT.relativize(path).getName(0).toString();
             if (name.equals(module) || name.equals("core") || name.equals("core-api")
-                    || (module.equals("api-message") && name.startsWith("message-"))) {
+                    || (module.equals("api-message") && name.startsWith("spi-message"))) {
                 entries.add(PACKAGED ? artifact(name, false) : item);
             }
         }
@@ -95,7 +95,7 @@ final class MessagingServices implements AutoCloseable {
                 for (var entry : gateway.stream().filter(e -> e.getName().startsWith("BOOT-INF/lib/")
                         && e.getName().endsWith(".jar")).toList()) {
                     String name = Path.of(entry.getName()).getFileName().toString();
-                    if (name.startsWith("core-") || name.startsWith("message-spi-")) continue;
+                    if (name.startsWith("core-") || name.matches("spi-message-[0-9].*")) continue;
                     try (var source = gateway.getInputStream(entry)) {
                         Files.copy(source, lib.resolve(name));
                     }

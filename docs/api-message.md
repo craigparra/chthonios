@@ -9,7 +9,7 @@ message was sent.** Investigate before resubmitting.
 
 Build with Java 25 and Maven. Include `api-message` and the desired provider
 libraries in the Spring Boot application. For mail, include
-`message-provider-smtp`, which brings `message-transport-mail`, and configure
+`spi-message-provider-smtp`, which brings `spi-message-transport-mail`, and configure
 the [named mail adapters](bus-mail.md) locally or in another process. An
 installed plugin stays inactive until the deployment names a provider
 instance. An empty catalog can start and rejects sends.
@@ -30,7 +30,7 @@ chthonios.service.message:
 ```
 
 Keep backend endpoints and credentials on the adapter. To add a plugin,
-depend on `message-spi` and publish Spring beans for `MessageTransport<T>`
+depend on `spi-message` and publish Spring beans for `MessageTransport<T>`
 and `MessageProviderFactory<T>` through an auto-configuration listed in
 `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports`.
 Factories declare their transport, provider type, typed extensions and
@@ -48,8 +48,8 @@ meet the identifier syntax.
 
 ### Slack in two workspaces
 
-Add `message-provider-slack` alongside `api-message`. It brings
-`message-transport-im` and the HTTP SDK. Run [bus-http](bus-http.md) locally
+Add `spi-message-provider-slack` alongside `api-message`. It brings
+`spi-message-transport-im` and the HTTP SDK. Run [bus-http](bus-http.md) locally
 or on a peer. The `deployment-all` bundle includes all three modules.
 Give each workspace its own named adapter and keep the bearer tokens in
 protected settings on the adapter host.
@@ -111,8 +111,8 @@ underlying HTTP result.
 
 ### SMS through Telstra Messaging v3
 
-Add `message-provider-telstra` alongside `api-message`. It brings
-`message-transport-sms` and the HTTP SDK. Run [bus-http](bus-http.md)
+Add `spi-message-provider-telstra` alongside `api-message`. It brings
+`spi-message-transport-sms` and the HTTP SDK. Run [bus-http](bus-http.md)
 locally or on a trusted peer. The `deployment-all` bundle includes these
 modules. This example selects the `australia` instance by default.
 
@@ -196,7 +196,7 @@ Check an uncertain outcome before resending any part of the group.
 
 ### Native inbox notifications
 
-Add `message-provider-inbox` to the gateway. It brings `message-transport-inbox`
+Add `spi-message-provider-inbox` to the gateway. It brings `spi-message-transport-inbox`
 and the core SDK. Run [the inbox service](api-inbox.md) locally or on a
 peer. Configure IAM and inbox SDK routes for that deployment.
 
@@ -569,10 +569,10 @@ chthonios.adapter.mail.clients.internal.sdk-uri=https://mail.example.org/mail/ex
 ```
 
 To add a provider for an existing transport, follow
-[SlackConfiguration](../message-provider-slack/src/main/java/org/chthonios/message/provider/slack/SlackConfiguration.java).
+[SlackConfiguration](../spi-message-provider-slack/src/main/java/org/chthonios/message/provider/slack/SlackConfiguration.java).
 For example, return a `MessageProviderFactory<InstantMessage>` of type
 `team-chat` from an auto-configuration bean in a new library depending on
-`message-transport-im`. List that configuration class in the library's
+`spi-message-transport-im`. List that configuration class in the library's
 Spring imports file, add the library to the gateway classpath and configure
 `transports.im.providers.support.type=team-chat` under
 `chthonios.service.message`, along with the factory's adapter settings.

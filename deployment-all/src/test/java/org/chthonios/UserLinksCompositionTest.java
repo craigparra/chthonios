@@ -71,8 +71,8 @@ class UserLinksCompositionTest {
     private static final String PEOPLE = "ou=people,dc=dev,dc=chthonios,dc=org";
     private static final String LDAP_ADMIN = "cn=admin,dc=dev,dc=chthonios,dc=org";
     private static final Path ROOT = Path.of("..").toAbsolutePath().normalize();
-    private static final Set<String> USER_MODULES = Set.of("api-user", "user-spi", "user-directory-ldap",
-            "user-directory-iam", "user-link-gitlab", "api-cache", "api-encryption", "core", "core-api");
+    private static final Set<String> USER_MODULES = Set.of("api-user", "spi-user", "spi-user-directory-ldap",
+            "spi-user-directory-iam", "spi-user-link-gitlab", "api-cache", "api-encryption", "core", "core-api");
     // GitLab's own address as people's browsers and the ID token name it; the adapters reach the stand-in instead.
     private static final String GITLAB = "https://gitlab.example.org";
     private static final String CLIENT = "chthonios-links";

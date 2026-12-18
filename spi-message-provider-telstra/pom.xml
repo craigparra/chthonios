@@ -9,13 +9,13 @@
         <version>${revision}${changelist}${sha1}</version>
     </parent>
 
-    <artifactId>message-provider-slack</artifactId>
-    <name>Chthonios :: Message :: Slack Provider</name>
+    <artifactId>spi-message-provider-telstra</artifactId>
+    <name>Chthonios :: SPI :: Message :: Telstra Provider</name>
 
     <dependencies>
         <dependency>
             <groupId>org.chthonios</groupId>
-            <artifactId>message-transport-im</artifactId>
+            <artifactId>spi-message-transport-sms</artifactId>
             <version>${revision}${changelist}${sha1}</version>
         </dependency>
         <dependency>

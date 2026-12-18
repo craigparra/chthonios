@@ -9,13 +9,18 @@
         <version>${revision}${changelist}${sha1}</version>
     </parent>
 
-    <artifactId>message-provider-smtp</artifactId>
-    <name>Chthonios :: Message :: SMTP Provider</name>
+    <artifactId>spi-message-provider-inbox</artifactId>
+    <name>Chthonios :: SPI :: Message :: Native Inbox Provider</name>
 
     <dependencies>
         <dependency>
             <groupId>org.chthonios</groupId>
-            <artifactId>message-transport-mail</artifactId>
+            <artifactId>spi-message-transport-inbox</artifactId>
+            <version>${revision}${changelist}${sha1}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.chthonios</groupId>
+            <artifactId>core</artifactId>
             <version>${revision}${changelist}${sha1}</version>
         </dependency>
         <dependency>

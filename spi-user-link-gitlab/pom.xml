@@ -9,20 +9,32 @@
         <version>${revision}${changelist}${sha1}</version>
     </parent>
 
-    <artifactId>user-directory-iam</artifactId>
-    <name>Chthonios :: User Directory :: IAM</name>
-    <description>Reads the user directory from the file and database users of an IAM realm</description>
+    <artifactId>spi-user-link-gitlab</artifactId>
+    <name>Chthonios :: User Link :: GitLab</name>
+    <description>Links users to GitLab accounts by administrator assertion or OAuth sign-in</description>
 
     <dependencies>
         <dependency>
             <groupId>org.chthonios</groupId>
-            <artifactId>user-spi</artifactId>
+            <artifactId>spi-user</artifactId>
             <version>${revision}${changelist}${sha1}</version>
         </dependency>
         <dependency>
             <groupId>org.chthonios</groupId>
             <artifactId>core</artifactId>
             <version>${revision}${changelist}${sha1}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.chthonios</groupId>
+            <artifactId>bus-http</artifactId>
+            <version>${revision}${changelist}${sha1}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.wiremock</groupId>
+            <artifactId>wiremock-standalone</artifactId>
+            <version>${wiremock.version}</version>
+            <scope>test</scope>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>

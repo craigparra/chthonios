@@ -230,7 +230,7 @@ chthonios.service.user:
 
 ### GitLab links
 
-Type `gitlab` (module `user-link-gitlab`) links people to GitLab accounts by user ID, through an administrator or
+Type `gitlab` (module `spi-user-link-gitlab`) links people to GitLab accounts by user ID, through an administrator or
 through the person's own connect. Profiles show the account's `username`, `name`, `webUrl` and `state`. GitLab is
 reached only through two [`bus-http` adapters](bus-http.md#gitlab-links).
 

@@ -9,24 +9,19 @@
         <version>${revision}${changelist}${sha1}</version>
     </parent>
 
-    <artifactId>message-provider-telstra</artifactId>
-    <name>Chthonios :: Message :: Telstra Provider</name>
+    <artifactId>spi-message-transport-sms</artifactId>
+    <name>Chthonios :: SPI :: Message :: SMS Transport</name>
 
     <dependencies>
         <dependency>
             <groupId>org.chthonios</groupId>
-            <artifactId>message-transport-sms</artifactId>
-            <version>${revision}${changelist}${sha1}</version>
-        </dependency>
-        <dependency>
-            <groupId>org.chthonios</groupId>
-            <artifactId>core</artifactId>
+            <artifactId>spi-message</artifactId>
             <version>${revision}${changelist}${sha1}</version>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-test</artifactId>
-            <scope>test</scope>
+            <artifactId>spring-boot-autoconfigure</artifactId>
+            <version>${spring.boot.version}</version>
         </dependency>
     </dependencies>
 </project>

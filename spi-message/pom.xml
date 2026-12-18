@@ -9,8 +9,8 @@
         <version>${revision}${changelist}${sha1}</version>
     </parent>
 
-    <artifactId>message-spi</artifactId>
-    <name>Chthonios :: Message SPI</name>
+    <artifactId>spi-message</artifactId>
+    <name>Chthonios :: SPI :: Message</name>
     <description>Contracts for message transports and providers</description>
 
     <dependencies>

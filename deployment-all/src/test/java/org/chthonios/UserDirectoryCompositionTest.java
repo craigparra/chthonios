@@ -56,8 +56,8 @@ class UserDirectoryCompositionTest {
     private static final String LDAP_ADMIN = "cn=admin,dc=dev,dc=chthonios,dc=org";
     private static final Path ROOT = Path.of("..").toAbsolutePath().normalize();
     // The api-user process gets only its own modules and their reactor dependencies.
-    private static final Set<String> USER_MODULES = Set.of("api-user", "user-spi", "user-directory-ldap",
-            "user-directory-iam", "api-cache", "api-encryption", "core", "core-api");
+    private static final Set<String> USER_MODULES = Set.of("api-user", "spi-user", "spi-user-directory-ldap",
+            "spi-user-directory-iam", "api-cache", "api-encryption", "core", "core-api");
     // The shipped development directory, with DG-Super as a groupOfUniqueNames, and people of the test's own.
     private static final String LDIF = shipped() + "\n\n" + """
             dn: uid=alice,%1$s

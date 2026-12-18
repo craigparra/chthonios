@@ -41,37 +41,37 @@
         </dependency>
         <dependency>
             <groupId>org.chthonios</groupId>
-            <artifactId>user-directory-ldap</artifactId>
+            <artifactId>spi-user-directory-ldap</artifactId>
             <version>${revision}${changelist}${sha1}</version>
         </dependency>
         <dependency>
             <groupId>org.chthonios</groupId>
-            <artifactId>user-directory-iam</artifactId>
+            <artifactId>spi-user-directory-iam</artifactId>
             <version>${revision}${changelist}${sha1}</version>
         </dependency>
         <dependency>
             <groupId>org.chthonios</groupId>
-            <artifactId>user-link-gitlab</artifactId>
+            <artifactId>spi-user-link-gitlab</artifactId>
             <version>${revision}${changelist}${sha1}</version>
         </dependency>
         <dependency>
             <groupId>org.chthonios</groupId>
-            <artifactId>message-provider-inbox</artifactId>
+            <artifactId>spi-message-provider-inbox</artifactId>
             <version>${revision}${changelist}${sha1}</version>
         </dependency>
         <dependency>
             <groupId>org.chthonios</groupId>
-            <artifactId>message-provider-smtp</artifactId>
+            <artifactId>spi-message-provider-smtp</artifactId>
             <version>${revision}${changelist}${sha1}</version>
         </dependency>
         <dependency>
             <groupId>org.chthonios</groupId>
-            <artifactId>message-provider-slack</artifactId>
+            <artifactId>spi-message-provider-slack</artifactId>
             <version>${revision}${changelist}${sha1}</version>
         </dependency>
         <dependency>
             <groupId>org.chthonios</groupId>
-            <artifactId>message-provider-telstra</artifactId>
+            <artifactId>spi-message-provider-telstra</artifactId>
             <version>${revision}${changelist}${sha1}</version>
         </dependency>
         <dependency>

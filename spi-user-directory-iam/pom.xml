@@ -9,26 +9,20 @@
         <version>${revision}${changelist}${sha1}</version>
     </parent>
 
-    <artifactId>user-directory-ldap</artifactId>
-    <name>Chthonios :: User Directory :: LDAP</name>
-    <description>Reads the user directory from LDAP or Active Directory</description>
+    <artifactId>spi-user-directory-iam</artifactId>
+    <name>Chthonios :: User Directory :: IAM</name>
+    <description>Reads the user directory from the file and database users of an IAM realm</description>
 
     <dependencies>
         <dependency>
             <groupId>org.chthonios</groupId>
-            <artifactId>user-spi</artifactId>
+            <artifactId>spi-user</artifactId>
             <version>${revision}${changelist}${sha1}</version>
         </dependency>
         <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-ldap</artifactId>
-            <version>${spring.boot.version}</version>
-        </dependency>
-        <dependency>
-            <groupId>com.unboundid</groupId>
-            <artifactId>unboundid-ldapsdk</artifactId>
-            <version>${unboundid.ldap.version}</version>
-            <scope>test</scope>
+            <groupId>org.chthonios</groupId>
+            <artifactId>core</artifactId>
+            <version>${revision}${changelist}${sha1}</version>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>

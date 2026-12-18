@@ -22,7 +22,7 @@
         </dependency>
         <dependency>
             <groupId>org.chthonios</groupId>
-            <artifactId>message-spi</artifactId>
+            <artifactId>spi-message</artifactId>
             <version>${revision}${changelist}${sha1}</version>
         </dependency>
     </dependencies>

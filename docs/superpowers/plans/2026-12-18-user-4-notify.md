@@ -8,7 +8,7 @@
 
 **Tech Stack:** Java 25, Maven, Spring Boot 4.2.0, Camel 4.24.0, Jackson 3.1.3, JDBC, Flyway, H2, PostgreSQL, JUnit Jupiter, Spring MVC, Spring Security, Artemis.
 
-**Spec:** [User gateway design](../specs/2026-12-18-user-gateway-design.md), section "Notifications" in full, plus "Access", "Constraints" and "Calls made in writing this up". Builds on [plan 3](2026-12-18-user-3-preferences.md)'s resolve contract and on [api-message](../../api-message.md). Copy service structure from `api-inbox` and client grants from `message-provider-inbox`'s `InboxGrant`.
+**Spec:** [User gateway design](../specs/2026-12-18-user-gateway-design.md), section "Notifications" in full, plus "Access", "Constraints" and "Calls made in writing this up". Builds on [plan 3](2026-12-18-user-3-preferences.md)'s resolve contract and on [api-message](../../api-message.md). Copy service structure from `api-inbox` and client grants from `spi-message-provider-inbox`'s `InboxGrant`.
 
 ## Global Constraints
 

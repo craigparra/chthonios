@@ -4,7 +4,7 @@
 
 **Goal:** Fill cloud-only and guest accounts from Microsoft Graph behind AD, and add Slack and Jira link providers, completing the spec's component list.
 
-**Architecture:** `user-directory-graph` is a directory source over a `bus-http` Graph adapter, listed after `ldap` so AD stays authoritative. `user-link-slack` and `user-link-jira` are link providers with admin assertion, summaries and, for Slack, an IM delivery address. Neither ever matches by email to create a link; Slack offers email-based `match` only as `unverified` candidates.
+**Architecture:** `spi-user-directory-graph` is a directory source over a `bus-http` Graph adapter, listed after `ldap` so AD stays authoritative. `spi-user-link-slack` and `spi-user-link-jira` are link providers with admin assertion, summaries and, for Slack, an IM delivery address. Neither ever matches by email to create a link; Slack offers email-based `match` only as `unverified` candidates.
 
 **Tech Stack:** Java 25, Maven, Spring Boot 4.2.0, Jackson 3.1.3, JUnit Jupiter, WireMock, Microsoft Graph v1.0, Slack Web API, Jira Cloud REST API v3.
 
@@ -30,7 +30,7 @@
 
 ## File map and execution
 
-`A`, `U` and `D` as in plan 1. `GR = user-directory-graph/src/main/java/org/chthonios/user/directory/graph`, `SL = user-link-slack/src/main/java/org/chthonios/user/link/slack`, `JI = user-link-jira/src/main/java/org/chthonios/user/link/jira`, with test roots `GRT`, `SLT` and `JIT`.
+`A`, `U` and `D` as in plan 1. `GR = spi-user-directory-graph/src/main/java/org/chthonios/user/directory/graph`, `SL = spi-user-link-slack/src/main/java/org/chthonios/user/link/slack`, `JI = spi-user-link-jira/src/main/java/org/chthonios/user/link/jira`, with test roots `GRT`, `SLT` and `JIT`.
 
 1. **Graph directory source** Register the module. Create `GR/{GraphDirectoryFactory,GraphDirectorySource,GraphDirectoryConfiguration}.java`. Modify `A/realm/user/IdentitiesApi.java` if a bulk form is needed (see Task 1).
 2. **Slack link provider** Register the module. Create `SL/{SlackLinkFactory,SlackLinkProvider,SlackLinkConfiguration}.java`.
@@ -39,7 +39,7 @@
 
 Proposed defaults beyond the design:
 
-- Graph settings: `adapter` (a `bus-http` adapter for `https://graph.microsoft.com/v1.0` with client credentials and `User.Read.All`, `GroupMember.Read.All`), `tenant-id`, `iam-provider`, `iam` client settings as in `user-directory-iam`. Users come from `GET /users?$select=id,displayName,mail,jobTitle,department,companyName,officeLocation,businessPhones,mobilePhone,userType,onPremisesSyncEnabled&$expand=manager($select=id)` with `$top=999` and `@odata.nextLink` paging. Groups come from `GET /groups` with transitive members.
+- Graph settings: `adapter` (a `bus-http` adapter for `https://graph.microsoft.com/v1.0` with client credentials and `User.Read.All`, `GroupMember.Read.All`), `tenant-id`, `iam-provider`, `iam` client settings as in `spi-user-directory-iam`. Users come from `GET /users?$select=id,displayName,mail,jobTitle,department,companyName,officeLocation,businessPhones,mobilePhone,userType,onPremisesSyncEnabled&$expand=manager($select=id)` with `$top=999` and `@odata.nextLink` paging. Groups come from `GET /groups` with transitive members.
 - Subjects for Graph accounts come from IAM's linked external identities, through a bulk form of plan 5's endpoint: `GET /realms/{realm}/identities?provider=` returning `[{subject, oid}]`. Accounts without a subject are left out.
 - Accounts with `onPremisesSyncEnabled = true` are left to LDAP. Guests (`userType = Guest`) are `PERSON` cards.
 - Slack settings: `adapter` (the bot token adapter from `docs/bus-http.md`), `message-provider` (the api-message `im` instance that sends to this workspace). Methods: `admin`. `summary` uses `users.info`, `address` is `DeliveryAddress("im", <message-provider>, <user id>)`, and `match` uses `users.lookupByEmail` as `unverified`.

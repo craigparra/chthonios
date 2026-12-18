@@ -39,19 +39,19 @@
         <module>core</module>
         <module>core-api</module>
         <module>core-test</module>
-        <module>message-spi</module>
-        <module>user-spi</module>
-        <module>user-directory-ldap</module>
-        <module>user-link-gitlab</module>
-        <module>user-directory-iam</module>
-        <module>message-transport-mail</module>
-        <module>message-provider-smtp</module>
-        <module>message-transport-im</module>
-        <module>message-provider-slack</module>
-        <module>message-transport-sms</module>
-        <module>message-provider-telstra</module>
-        <module>message-transport-inbox</module>
-        <module>message-provider-inbox</module>
+        <module>spi-message</module>
+        <module>spi-user</module>
+        <module>spi-user-directory-ldap</module>
+        <module>spi-user-link-gitlab</module>
+        <module>spi-user-directory-iam</module>
+        <module>spi-message-transport-mail</module>
+        <module>spi-message-provider-smtp</module>
+        <module>spi-message-transport-im</module>
+        <module>spi-message-provider-slack</module>
+        <module>spi-message-transport-sms</module>
+        <module>spi-message-provider-telstra</module>
+        <module>spi-message-transport-inbox</module>
+        <module>spi-message-provider-inbox</module>
     </modules>
 
     <properties>

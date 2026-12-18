@@ -9,14 +9,19 @@
         <version>${revision}${changelist}${sha1}</version>
     </parent>
 
-    <artifactId>user-spi</artifactId>
-    <name>Chthonios :: User SPI</name>
-    <description>Contracts for user directory sources</description>
+    <artifactId>spi-message-transport-im</artifactId>
+    <name>Chthonios :: SPI :: Message :: IM Transport</name>
 
     <dependencies>
         <dependency>
-            <groupId>tools.jackson.core</groupId>
-            <artifactId>jackson-databind</artifactId>
+            <groupId>org.chthonios</groupId>
+            <artifactId>spi-message</artifactId>
+            <version>${revision}${changelist}${sha1}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-autoconfigure</artifactId>
+            <version>${spring.boot.version}</version>
         </dependency>
     </dependencies>
 </project>
