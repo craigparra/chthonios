@@ -153,9 +153,32 @@ class LdapDirectorySourceTest {
     }
 
     @Test
-    void splitsBasesAtTheEndOfTheirDomain() {
-        assertEquals(List.of("ou=a,ou=b,dc=x,dc=y", "ou=c,dc=x,dc=y"),
-                LdapDirectoryFactory.bases("ou=a,ou=b,dc=x,dc=y, ou=c,dc=x,dc=y"));
+    void readsSeveralUserBasesSeparatedBySemicolons() throws Exception {
+        
+        Map<String, String> settings = settings();
+        settings.put("user-bases", "ou=people," + ROOT + " ; ou=admins," + ROOT);
+        settings.remove("privileged-base");
+        DirectoryScan scan = factory(context(PASSWORD)).create(new SourceConfiguration("corporate", settings))
+                .scan("corporate");
+        assertEquals(PrincipalKind.PERSON, kind(scan, "adm-alice"));
+        assertEquals(PrincipalKind.PERSON, kind(scan, "bob"));
+        assertEquals(List.of("ou=a,ou=b", "ou=c,dc=x"), LdapDirectoryFactory.bases(" ou=a,ou=b;ou=c,dc=x; "));
+    }
+
+    @Test
+    void everyEntryOfAnAmbiguousSubjectIsDropped() throws Exception {
+        for (String dn : List.of("cn=Dupe 1,ou=people," + ROOT, "cn=Dupe 2,ou=admins," + ROOT)) {
+            Entry entry = new Entry(dn);
+            entry.addAttribute("objectClass", "user");
+            entry.addAttribute("objectCategory", "person");
+            entry.addAttribute("uid", dn.contains("Dupe 1") ? "dupe" : "DUPE");
+            entry.addAttribute("objectGUID", guid(900 + dn.length()));
+            entry.addAttribute("userAccountControl", "512");
+            server.add(entry);
+        }
+        DirectoryScan scan = source().scan("corporate");
+        assertTrue(subjects(scan).stream().noneMatch(s -> s.equalsIgnoreCase("dupe")));
+        assertEquals(503, scan.principals().size());
     }
 
     private void scanWithServerStopped() throws Exception {

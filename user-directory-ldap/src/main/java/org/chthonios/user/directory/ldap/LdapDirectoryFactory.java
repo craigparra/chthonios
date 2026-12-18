@@ -8,14 +8,14 @@ import org.springframework.ldap.support.LdapUtils;
 
 import javax.naming.Context;
 import javax.naming.ldap.LdapName;
-import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
 /**
  * Creates {@code ldap} directory sources over the one directory that {@code chthonios.adapter.ldap} describes.
- * Settings are {@code user-bases} (comma separated), {@code service-base}, {@code privileged-base}, {@code group-base},
+ * Settings are {@code user-bases} (separated by semicolons), {@code service-base}, {@code privileged-base}, {@code group-base},
  * {@code user-field} (default {@code sAMAccountName}), {@code anchor-field} (default {@code objectGUID}) and
  * {@code active-directory}.
  *
@@ -74,27 +74,9 @@ public final class LdapDirectoryFactory implements DirectorySourceFactory {
                         : activeDirectory));
     }
 
-    /**
-     * Splits a comma separated list of bases. Names have commas too, so a name ends where its domain components
-     * {@code dc=} end and the next name starts with anything else.
-     */
+    /** Splits a list of bases at semicolons, because names have commas. */
     static List<String> bases(String list) {
-        List<String> bases = new ArrayList<>();
-        StringBuilder current = new StringBuilder();
-        boolean domain = false;
-        for (String part : list.split(",")) {
-            boolean isDomain = part.trim().regionMatches(true, 0, "dc=", 0, 3);
-            if (domain && !isDomain) {
-                bases.add(current.toString().trim());
-                current.setLength(0);
-            }
-            current.append(current.isEmpty() ? "" : ",").append(part);
-            domain = isDomain;
-        }
-        if (!current.toString().isBlank()) {
-            bases.add(current.toString().trim());
-        }
-        return bases;
+        return Arrays.stream(list.split(";")).map(String::trim).filter(base -> !base.isEmpty()).toList();
     }
 
     private static LdapName name(String base) {
