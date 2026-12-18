@@ -14,7 +14,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 
-/** Validates all installed factories and configured sources at startup. Makes no remote calls. */
+/**
+ * Validates all installed factories and configured sources at startup. Makes no remote calls. Errors name the realm,
+ * instance, type or setting only when it is a plain name, and never carry a factory's exception.
+ */
 @Component
 @EnableConfigurationProperties(UserSettings.class)
 public final class DirectoryCatalog {
@@ -28,8 +31,9 @@ public final class DirectoryCatalog {
     public DirectoryCatalog(UserSettings settings, List<? extends DirectorySourceFactory> factories) {
         var types = new HashMap<String, DirectorySourceFactory>();
         for (var factory : factories) {
-            if (types.putIfAbsent(name(factory.type()), factory) != null) {
-                throw new IllegalArgumentException("Duplicate directory source type");
+            var type = name(factory.type());
+            if (types.putIfAbsent(type, factory) != null) {
+                throw new IllegalArgumentException("Duplicate directory source type '" + type + "'");
             }
         }
         var instances = new HashMap<String, DirectorySource>();
@@ -41,7 +45,14 @@ public final class DirectoryCatalog {
             var seen = new HashSet<String>();
             var sources = selection.directory().stream().map(name -> {
                 var source = instances.get(name);
-                if (source == null || !seen.add(name)) throw new IllegalArgumentException("Invalid realm directory");
+                if (source == null) {
+                    throw new IllegalArgumentException(named("Realm", realm) + " lists "
+                            + named("unknown directory", name));
+                }
+                if (!seen.add(name)) {
+                    throw new IllegalArgumentException(named("Realm", realm) + " lists " + named("directory", name)
+                            + " twice");
+                }
                 return source;
             }).toList();
             configured.put(realm, sources);
@@ -51,13 +62,16 @@ public final class DirectoryCatalog {
 
     private static DirectorySource create(String instance, Map<String, Object> properties,
                                           Map<String, DirectorySourceFactory> types) {
-        var factory = types.get(name(properties.getOrDefault("type", instance)));
-        if (factory == null) throw new IllegalArgumentException("Unknown directory source type");
+        var type = name(properties.getOrDefault("type", instance));
+        var factory = types.get(type);
+        if (factory == null) {
+            throw new IllegalArgumentException("Unknown type '" + type + "' for directory '" + instance + "'");
+        }
         var settings = new HashMap<String, String>();
         properties.forEach((key, value) -> {
             if (key.equals("type")) return;
             if (!(value instanceof String || value instanceof Number || value instanceof Boolean)) {
-                throw new IllegalArgumentException("Invalid directory source setting");
+                throw new IllegalArgumentException(named("Invalid setting", key) + " for directory '" + instance + "'");
             }
             settings.put(key, value.toString());
         });
@@ -66,8 +80,15 @@ public final class DirectoryCatalog {
             if (source == null || !instance.equals(source.name())) throw new IllegalArgumentException();
             return source;
         } catch (RuntimeException ignored) {
-            throw new IllegalArgumentException("Invalid directory source configuration");
+            throw new IllegalArgumentException("Invalid configuration for directory '" + instance + "' of type '"
+                    + type + "'");
         }
+    }
+
+    /** The noun followed by the quoted value when the value is a plain name, or the noun alone. */
+    private static String named(String noun, Object value) {
+        return value instanceof String text && text.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,62}")
+                ? noun + " '" + text + "'" : noun;
     }
 
     private static String name(Object value) {

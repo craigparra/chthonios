@@ -62,8 +62,10 @@ class DirectoryCatalogTest {
         var created = List.copyOf(CREATED);
         assertEquals(List.of("corp", "guests"), names(catalog.sources("default")));
         assertEquals(List.of("guests"), names(catalog.sources("partner")));
-        assertThrows(IllegalArgumentException.class, this::unknownInstance);
-        assertThrows(IllegalArgumentException.class, this::duplicateType);
+        assertEquals("Realm 'default' lists unknown directory 'ghost'",
+                assertThrows(IllegalArgumentException.class, this::unknownInstance).getMessage());
+        assertEquals("Duplicate directory source type 'fake'",
+                assertThrows(IllegalArgumentException.class, this::duplicateType).getMessage());
         assertTrue(catalog.sources("empty").isEmpty());
         assertThrows(IllegalArgumentException.class, () -> catalog.sources("nowhere"));
         assertEquals(List.of("default", "empty", "partner"), catalog.realms());
@@ -75,23 +77,31 @@ class DirectoryCatalogTest {
     @Test
     void rejectInvalidConfiguration() {
         // An instance with no type and no factory of that name.
-        assertThrows(IllegalArgumentException.class, () -> new DirectoryCatalog(
-                settings(Map.of(), Map.of("guests", Map.of("url", "x"))), List.of(FAKE)));
+        assertEquals("Unknown type 'guests' for directory 'guests'", assertThrows(IllegalArgumentException.class,
+                () -> new DirectoryCatalog(settings(Map.of(), Map.of("guests", Map.of("url", "x"))), List.of(FAKE)))
+                .getMessage());
         // An unknown type.
-        assertThrows(IllegalArgumentException.class, () -> new DirectoryCatalog(
-                settings(Map.of(), Map.of("corp", Map.of("type", "other"))), List.of(FAKE)));
+        assertEquals("Unknown type 'other' for directory 'corp'", assertThrows(IllegalArgumentException.class,
+                () -> new DirectoryCatalog(settings(Map.of(), Map.of("corp", Map.of("type", "other"))), List.of(FAKE)))
+                .getMessage());
         // A listed source twice in one realm.
-        assertThrows(IllegalArgumentException.class, () -> new DirectoryCatalog(
-                settings(Map.of("default", List.of("corp", "corp")), Map.of("corp", Map.of("type", "fake"))),
-                List.of(FAKE)));
+        assertEquals("Realm 'default' lists directory 'corp' twice", assertThrows(IllegalArgumentException.class,
+                () -> new DirectoryCatalog(settings(Map.of("default", List.of("corp", "corp")),
+                        Map.of("corp", Map.of("type", "fake"))), List.of(FAKE))).getMessage());
+        // A name that is not a logical name is not repeated.
+        assertEquals("Realm lists unknown directory", assertThrows(IllegalArgumentException.class,
+                () -> new DirectoryCatalog(settings(Map.of("Bad Realm", List.of("Bad\nName")),
+                        Map.of()), List.of(FAKE))).getMessage());
         // A non-scalar setting.
-        assertThrows(IllegalArgumentException.class, () -> new DirectoryCatalog(
-                settings(Map.of(), Map.of("corp", Map.of("type", "fake", "nested", Map.of()))), List.of(FAKE)));
+        assertEquals("Invalid setting 'nested' for directory 'corp'", assertThrows(IllegalArgumentException.class,
+                () -> new DirectoryCatalog(settings(Map.of(), Map.of("corp", Map.of("type", "fake", "nested",
+                        Map.of()))), List.of(FAKE))).getMessage());
         // A factory failure is reported without its cause.
         var failure = assertThrows(IllegalArgumentException.class, () -> new DirectoryCatalog(
                 settings(Map.of(), Map.of("corp", Map.of("type", "fake", "mode", "bad"))), List.of(FAKE)));
         assertNull(failure.getCause());
         assertFalse(failure.getMessage().contains("secret"));
+        assertEquals("Invalid configuration for directory 'corp' of type 'fake'", failure.getMessage());
     }
 
     @Test
