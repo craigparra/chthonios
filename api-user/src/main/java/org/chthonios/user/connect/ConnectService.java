@@ -1,0 +1,173 @@
+package org.chthonios.user.connect;
+
+import org.chthonios.core.lang.ServiceUnavailableException;
+import org.chthonios.user.conf.LinkCatalog;
+import org.chthonios.user.link.LinkService;
+import org.chthonios.user.spi.link.LinkMethod;
+import org.chthonios.user.spi.link.LinkUnavailableException;
+import org.chthonios.user.spi.link.OAuthConnect;
+import org.chthonios.user.store.LinkConflictException;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.Base64;
+import java.util.Locale;
+import java.util.NoSuchElementException;
+import java.util.Optional;
+import java.util.Set;
+
+import static org.chthonios.core.conf.Properties.BASE_URL;
+
+/**
+ * Connects a signed-in person's external account through the instance's OAuth flow. The flow is bound to the person
+ * who started it and to the browser they started it in; the callback links the account to that person, whatever the
+ * callback request says.
+ *
+ * <p>The browser-facing root is {@code chthonios.service.user.base-url}, or {@code chthonios.base-url} followed by
+ * {@code /user}. It must be HTTPS, or HTTP on a loopback host, and end in {@code /user}. Without one, connecting is
+ * unavailable. Each instance's redirect URI is {@code <root>/connect/<instance>/callback}.</p>
+ */
+@Service
+public class ConnectService {
+    private static final String CODE = "[A-Za-z0-9._~+/=-]{1,2048}";
+
+    /** How a callback ended, with the page status and its one word. */
+    public enum Outcome {
+        LINKED(200, "Linked"), EXPIRED(400, "Expired"), REFUSED(400, "Failed"), CONFLICT(409, "Failed"),
+        UNAVAILABLE(503, "Failed");
+
+        private final int status;
+        private final String word;
+
+        Outcome(int status, String word) {
+            this.status = status;
+            this.word = word;
+        }
+
+        public int status() { return status; }
+
+        public String word() { return word; }
+    }
+
+    /** Where to send the browser, and the binding cookie to give it first. */
+    public record Started(URI authorization, String binding) {
+        @Override public String toString() { return "Started"; }
+    }
+
+    private final ConnectStates states;
+    private final LinkService links;
+    private final LinkCatalog catalog;
+    private final URI root;
+
+    public ConnectService(ConnectStates states, LinkService links, LinkCatalog catalog,
+                          @Value("${chthonios.service.user.base-url:}") String root, @Value(BASE_URL) String base) {
+        this.states = states;
+        this.links = links;
+        this.catalog = catalog;
+        String chosen = !root.isBlank() ? root.strip()
+                : base.isBlank() ? "" : base.strip().replaceAll("/+$", "") + "/user";
+        this.root = chosen.isEmpty() ? null : root(chosen);
+    }
+
+    private static URI root(String value) {
+        var uri = URI.create(value.replaceAll("/+$", ""));
+        String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(Locale.ROOT);
+        boolean secure = "https".equalsIgnoreCase(uri.getScheme())
+                || "http".equalsIgnoreCase(uri.getScheme()) && Set.of("localhost", "127.0.0.1", "[::1]").contains(host);
+        if (!secure || uri.getRawUserInfo() != null || uri.getRawQuery() != null || uri.getRawFragment() != null
+                || uri.getRawPath() == null || !uri.getRawPath().endsWith("/user")) {
+            throw new IllegalArgumentException(
+                    "The user gateway's base URL must be HTTPS or loopback HTTP, end in /user and have no query");
+        }
+        return uri;
+    }
+
+    /** Whether the browser-facing root is configured. */
+    public boolean enabled() {
+        return root != null;
+    }
+
+    /** Whether the realm offers an OAuth connect through the instance. */
+    public boolean offers(String realm, String instance) {
+        try {
+            return oauth(realm, instance).isPresent();
+        } catch (IllegalArgumentException unknownRealm) {
+            return false;
+        }
+    }
+
+    /**
+     * Records a flow for the subject, as the directory knows them now, bound to a fresh browser cookie.
+     *
+     * @throws NoSuchElementException the subject or instance is unknown in the realm
+     * @throws ServiceUnavailableException the realm's directory is not loaded
+     */
+    public Started start(String realm, String subject, String instance) throws ServiceUnavailableException {
+        var oauth = oauth(realm, instance).orElseThrow(() -> new NoSuchElementException("No OAuth connect"));
+        String anchor = links.anchor(realm, subject);
+        String binding = ConnectStates.random();
+        var issued = states.issue(realm, subject, anchor, instance, binding);
+        return new Started(oauth.authorize(issued.state(), issued.nonce(), challenge(issued.verifier()),
+                redirect(instance)), binding);
+    }
+
+    /**
+     * Finishes a flow: spends the state, redeems the code, and links the proved account to the person who started
+     * the flow, provided their anchor has not changed.
+     */
+    public Outcome finish(String instance, String state, String code, String binding) {
+        var pending = states.take(state, instance, binding);
+        if (pending.isEmpty()) return Outcome.EXPIRED;
+        var flow = pending.get();
+        if (code == null || !code.matches(CODE)) return Outcome.REFUSED;
+        var oauth = oauth(flow.realm(), instance);
+        if (oauth.isEmpty()) return Outcome.REFUSED;
+        String externalId;
+        try {
+            externalId = oauth.get().exchange(code, flow.verifier(), flow.nonce(), redirect(instance));
+        } catch (LinkUnavailableException unavailable) {
+            return Outcome.UNAVAILABLE;
+        } catch (IllegalArgumentException refused) {
+            return Outcome.REFUSED;
+        }
+        try {
+            if (!links.anchor(flow.realm(), flow.subject()).equals(flow.anchor())) return Outcome.CONFLICT;
+            links.linkOAuth(flow.realm(), flow.subject(), flow.anchor(), instance, externalId);
+            return Outcome.LINKED;
+        } catch (ServiceUnavailableException unavailable) {
+            return Outcome.UNAVAILABLE;
+        } catch (LinkConflictException | NoSuchElementException | IllegalArgumentException changed) {
+            // Another person holds the account, or the person changed or left after the code was redeemed.
+            return Outcome.CONFLICT;
+        }
+    }
+
+    /** Spends the state of a flow the provider ended with an error. */
+    public Outcome abandon(String instance, String state, String binding) {
+        states.take(state, instance, binding);
+        return Outcome.REFUSED;
+    }
+
+    private Optional<OAuthConnect> oauth(String realm, String instance) {
+        return catalog.instance(realm, instance).filter(provider -> provider.methods().contains(LinkMethod.OAUTH))
+                .flatMap(provider -> provider.oauth());
+    }
+
+    private URI redirect(String instance) {
+        if (root == null) throw new IllegalStateException("Connecting is not configured");
+        return URI.create(root + "/connect/" + instance + "/callback");
+    }
+
+    private static String challenge(String verifier) {
+        try {
+            return Base64.getUrlEncoder().withoutPadding().encodeToString(MessageDigest.getInstance("SHA-256")
+                    .digest(verifier.getBytes(StandardCharsets.US_ASCII)));
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException(impossible);
+        }
+    }
+}
