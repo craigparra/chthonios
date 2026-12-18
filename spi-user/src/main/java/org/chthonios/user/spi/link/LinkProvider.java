@@ -45,6 +45,13 @@ public interface LinkProvider {
     /** Where messages for the account go, when the provider can deliver to it. */
     default Optional<DeliveryAddress> address(String externalId) { return Optional.empty(); }
 
+    /**
+     * The delivery address for a group channel the provider can post to, identified by the provider's own channel
+     * identifier. Must not make remote calls. Returns empty when the provider cannot deliver to groups or the target
+     * is not one of its channel identifiers.
+     */
+    default Optional<DeliveryAddress> channel(String target) { return Optional.empty(); }
+
     /** The OAuth flow, when {@link LinkMethod#OAUTH} is supported. */
     default Optional<OAuthConnect> oauth() { return Optional.empty(); }
 }

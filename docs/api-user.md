@@ -62,6 +62,8 @@ Send `Authorization: Bearer <token>` with each request. Do not send identity or 
 | `PUT /user/links/{subject}/{instance}` | `user:links:admin` | Links the subject to an external account. The body is `{"externalId": "..."}`. |
 | `POST /user/links/{subject}/{instance}/suspend` | `user:links:admin` | Suspends the subject's link. |
 | `DELETE /user/links/{subject}/{instance}` | `user:links:admin` | Revokes the subject's link. |
+| `PUT /user/groups/{name}/links/{instance}` | `user:links:admin` | Gives a group a channel at the link instance. The body is `{"target": "..."}`, the provider's own channel identifier. |
+| `DELETE /user/groups/{name}/links/{instance}` | `user:links:admin` | Removes the group's channel at the instance. |
 
 * `q` matches a literal, case-insensitive substring of display name, email, title or subject. Patterns such as `*`
   have no special meaning. Each facet matches its value exactly. Blank parameters count as absent.
@@ -86,7 +88,7 @@ Each profile section reports `ok`, `failed` or `unknown`, with a short fixed rea
 never fails the profile. The shipped `directory` section is `ok` for a fresh snapshot and `unknown` for a stale one.
 
 The core `Users` SDK has `search`, `facets`, `tree`, `card`, `profile`, `me`, `links`, `preferences`,
-`savePreferences`, `resetPreferences`, `assertLink`, `suspendLink` and `revokeLink`. Each takes optional headers: a raw
+`savePreferences`, `resetPreferences`, `assertLink`, `suspendLink`, `revokeLink`, `assertGroupLink` and `removeGroupLink`. Each takes optional headers: a raw
 `x-chth-iam-token` or Bearer authorization, and `x-chth-correlation-id`. Check `x-chth-user-status` on the reply. A
 refusal has a null body.
 
@@ -150,6 +152,17 @@ the built-in `owner` instance and the instances its settings list. A subject has
   `GET /user/me/links` and profiles show only the caller's links under their current anchor, so a person who receives
   a reused username never sees the earlier holder's links. An administrator can re-verify by asserting again, or
   revoke.
+
+### Group channels
+
+A group's `mail` from the directory is its implicit `mail` channel. An administrator can give it more: `PUT
+/user/groups/{name}/links/{instance}` stores the provider's own identifier for a place it can post to, such as a chat
+room. The group must be in the caller's realm directory (else 404), the instance must be in the realm's catalog (else
+404) and must give an address for the target (else 400), and the target must not be blank, padded, longer than 255
+characters or hold control characters. The built-in `owner` instance never does. A group link is not tied to an
+anchor: a group deleted and recreated under the same name inherits its channels, and a channel whose group has left
+the directory is never used. `DELETE` of a channel that is not stored is 404. The reply is the link's `instance`,
+`method` `admin`, `status` and `verifiedAt` and never carries the target, which is also never logged.
 
 Each link change replies with the link's `instance`, `method` (`admin`, `oauth` or `attribute`), `status` and
 `verifiedAt`. `GET /user/me/links` returns a list of the same, leaving out revoked links. No link reply carries an

@@ -14,11 +14,13 @@ import org.chthonios.core.model.user.UserPreferences;
 import org.chthonios.core.sdk.HttpAddresses;
 import org.chthonios.user.conf.UserSecurity;
 import org.chthonios.user.directory.DirectoryService;
+import org.chthonios.user.link.GroupLinkService;
 import org.chthonios.user.link.LinkService;
 import org.chthonios.user.preference.PreferenceService;
 import org.chthonios.user.profile.ProfileSection.Viewer;
 import org.chthonios.user.profile.ProfileService;
 import org.chthonios.user.service.UserAccess;
+import org.chthonios.user.store.GroupLinkRecord;
 import org.chthonios.user.store.LinkConflictException;
 import org.chthonios.user.store.LinkRecord;
 import org.chthonios.user.store.VersionConflictException;
@@ -66,11 +68,13 @@ public final class UserRoutes extends RouteBuilder {
     private final ProfileService profiles;
     private final LinkService links;
     private final PreferenceService preferences;
+    private final GroupLinkService groupLinks;
 
     public UserRoutes(Environment environment, HttpAddresses addresses, UserSecurity security, UserAccess access,
                       DirectoryService directory, ProfileService profiles, LinkService links,
-                      PreferenceService preferences) {
+                      PreferenceService preferences, GroupLinkService groupLinks) {
         this.preferences = preferences;
+        this.groupLinks = groupLinks;
         this.security = security;
         this.access = access;
         this.directory = directory;
@@ -281,8 +285,29 @@ public final class UserRoutes extends RouteBuilder {
                 return view(links.revoke(realm, text(request, "subject"), text(request, "instance"),
                         caller.subject()));
             }
+            case "assertGroupLink" -> {
+                String realm = access.require(caller, LINKS_ADMIN, group(request));
+                fields(request, "group", "instance", "target");
+                return view(groupLinks.assertChannel(realm, text(request, "group"), text(request, "instance"),
+                        text(request, "target"), caller.subject()));
+            }
+            case "removeGroupLink" -> {
+                String realm = access.require(caller, LINKS_ADMIN, group(request));
+                fields(request, "group", "instance");
+                groupLinks.remove(realm, text(request, "group"), text(request, "instance"), caller.subject());
+                return new LinkView(text(request, "instance"), "admin", "revoked", null, null);
+            }
             default -> throw new IllegalArgumentException();
         }
+    }
+
+    private static String group(JsonNode request) {
+        return request.path("group").isString() ? request.get("group").stringValue() : null;
+    }
+
+    /** A group channel as a reply shows it: the instance alone, never the target. */
+    private static LinkView view(GroupLinkRecord link) {
+        return new LinkView(link.instance(), "admin", "verified", link.assertedAt(), null);
     }
 
     /** Unverified matches go only to a caller holding {@code user:profile}, even on their own profile. */

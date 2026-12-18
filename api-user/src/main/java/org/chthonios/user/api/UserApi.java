@@ -194,6 +194,39 @@ public final class UserApi {
                 .put("instance", instance));
     }
 
+    /** The body is {@code {"target": "..."}} and nothing else. The target is never echoed. */
+    @PutMapping("/user/groups/{name}/links/{instance}")
+    public void assertGroupLink(HttpServletRequest request, HttpServletResponse response, Authentication principal,
+                                @PathVariable("name") String name, @PathVariable("instance") String instance)
+            throws IOException {
+        var caller = caller(principal);
+        if (caller == null) {
+            write(response, Reply.refused(401), false);
+            return;
+        }
+        var command = JSON.createObjectNode().put("group", name).put("instance", instance);
+        try {
+            var bytes = request.getInputStream().readNBytes(UserRoutes.MAX_BYTES + 1);
+            if (bytes.length > UserRoutes.MAX_BYTES) throw new IllegalArgumentException();
+            var body = STRICT.readTree(bytes);
+            if (body == null || !body.isObject() || body.size() != 1 || !body.path("target").isString())
+                throw new IllegalArgumentException();
+            command.put("target", body.get("target").stringValue());
+        } catch (IllegalArgumentException | JacksonException invalid) {
+            write(response, Reply.refused(400), false);
+            return;
+        }
+        write(response, routes.execute(caller, "assertGroupLink", JSON.writeValueAsBytes(command)), false);
+    }
+
+    @DeleteMapping("/user/groups/{name}/links/{instance}")
+    public void removeGroupLink(HttpServletResponse response, Authentication principal,
+                                @PathVariable("name") String name, @PathVariable("instance") String instance)
+            throws IOException {
+        read(response, principal, "removeGroupLink", JSON.createObjectNode().put("group", name)
+                .put("instance", instance));
+    }
+
     private void read(HttpServletResponse response, Authentication principal, String operation, ObjectNode command)
             throws IOException {
         write(response, routes.execute(caller(principal), operation, JSON.writeValueAsBytes(command)), false);

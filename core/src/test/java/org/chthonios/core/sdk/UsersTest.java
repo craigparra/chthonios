@@ -55,7 +55,7 @@ class UsersTest {
             case "tree" -> new OrgNode(ALICE, List.of());
             case "card" -> ALICE;
             case "links" -> new LinkView[]{GITLAB};
-            case "assertLink", "suspendLink", "revokeLink" -> GITLAB;
+            case "assertLink", "suspendLink", "revokeLink", "assertGroupLink", "removeGroupLink" -> GITLAB;
             case "preferences", "savePreferences", "resetPreferences" -> PREFERENCES;
             default -> new UserProfile("alice", "person", ALICE, List.of("staff"),
                     List.of(new SectionResult("directory", "ok", null)), List.of(), List.of(), null, AT, false);
@@ -119,6 +119,14 @@ class UsersTest {
             assertEquals("assertLink", headers.getLast().get(USER_OPERATION));
             assertEquals(json.readTree("{\"subject\":\"alice\",\"instance\":\"gitlab\",\"externalId\":\"101\"}"),
                     json.readTree(bodies.getLast()));
+            assertEquals(GITLAB, sdk.assertGroupLink("all-staff", "gitlab", "#staff", raw).getBody());
+            assertEquals("assertGroupLink", headers.getLast().get(USER_OPERATION));
+            assertEquals(json.readTree("{\"group\":\"all-staff\",\"instance\":\"gitlab\",\"target\":\"#staff\"}"),
+                    json.readTree(bodies.getLast()));
+            assertEquals(GITLAB, sdk.removeGroupLink("all-staff", "gitlab", raw).getBody());
+            assertEquals("removeGroupLink", headers.getLast().get(USER_OPERATION));
+            assertEquals(json.readTree("{\"group\":\"all-staff\",\"instance\":\"gitlab\"}"),
+                    json.readTree(bodies.getLast()));
             assertEquals(GITLAB, sdk.suspendLink("alice", "gitlab", raw).getBody());
             assertEquals("suspendLink", headers.getLast().get(USER_OPERATION));
             assertEquals(json.readTree("{\"subject\":\"alice\",\"instance\":\"gitlab\"}"),
@@ -177,6 +185,9 @@ class UsersTest {
             assertThrows(IllegalArgumentException.class, () -> sdk.profile(null, raw));
             assertThrows(IllegalArgumentException.class, () -> sdk.assertLink("alice", "gitlab", " ", raw));
             assertThrows(IllegalArgumentException.class, () -> sdk.assertLink("alice", null, "101", raw));
+            assertThrows(IllegalArgumentException.class, () -> sdk.assertGroupLink("all-staff", "gitlab", " ", raw));
+            assertThrows(IllegalArgumentException.class, () -> sdk.assertGroupLink(null, "gitlab", "#x", raw));
+            assertThrows(IllegalArgumentException.class, () -> sdk.removeGroupLink("all-staff", "", raw));
             assertThrows(IllegalArgumentException.class, () -> sdk.suspendLink(" ", "gitlab", raw));
             assertThrows(IllegalArgumentException.class, () -> sdk.revokeLink("alice", "", raw));
             assertEquals(sent, bodies.size());

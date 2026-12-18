@@ -144,6 +144,28 @@ public final class Users {
         return call("revokeLink", link(subject, instance), headers, LinkView.class);
     }
 
+    /**
+     * Gives the group a channel at the link instance: {@code target} is the provider's own identifier for it. Needs
+     * {@code user:links:admin}. The group must be in the realm's directory, and the instance must offer an address
+     * for the target (else 400). The reply never carries the target.
+     */
+    public RemoteExchange<LinkView> assertGroupLink(String group, String instance, String target,
+                                                    Map<String, String> headers) throws Exception {
+        return call("assertGroupLink", groupLink(group, instance).put("target", required(target, "channel target")),
+                headers, LinkView.class);
+    }
+
+    /** Removes the group's channel at the instance. Needs {@code user:links:admin}; a missing one gives 404. */
+    public RemoteExchange<LinkView> removeGroupLink(String group, String instance, Map<String, String> headers)
+            throws Exception {
+        return call("removeGroupLink", groupLink(group, instance), headers, LinkView.class);
+    }
+
+    private static ObjectNode groupLink(String group, String instance) {
+        return JSON.createObjectNode().put("group", required(group, "group")).put("instance",
+                required(instance, "link instance"));
+    }
+
     private static ObjectNode link(String subject, String instance) {
         return subject(subject).put("instance", required(instance, "link instance"));
     }
