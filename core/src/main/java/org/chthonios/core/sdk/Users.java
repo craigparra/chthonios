@@ -1,0 +1,182 @@
+package org.chthonios.core.sdk;
+
+import org.apache.camel.ProducerTemplate;
+import org.chthonios.core.lang.ThreadLocalState;
+import org.chthonios.core.model.RemoteExchange;
+import org.chthonios.core.model.user.DirectoryFacets;
+import org.chthonios.core.model.user.DirectoryPage;
+import org.chthonios.core.model.user.OrgNode;
+import org.chthonios.core.model.user.UserCard;
+import org.chthonios.core.model.user.UserProfile;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.env.Environment;
+import org.springframework.stereotype.Component;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.StreamReadFeature;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
+
+import java.io.IOException;
+import java.net.URI;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
+
+import static org.chthonios.core.bus.Headers.*;
+import static org.chthonios.core.conf.Properties.USER_QUEUE;
+import static org.chthonios.core.conf.Properties.USER_QUEUE_URI_SDK;
+
+/**
+ * Reads the caller's realm directory from api-user. Every call takes optional caller headers: a raw IAM token or
+ * Bearer authorization, and a correlation ID. Refusals have a status and no body. One request per invocation.
+ */
+@Component
+public final class Users {
+    private static final JsonMapper JSON = JsonMapper.builder()
+            .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
+            .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS, DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+            .build();
+    private final AbstractClient transport;
+
+    Users(@Value(USER_QUEUE_URI_SDK) String configured, HttpAddresses addresses,
+          Environment environment, ProducerTemplate producer) {
+        int wait = environment.getProperty("chthonios.service.user.reply-timeout-ms", Integer.class, 30_000);
+        if (wait < 1) throw new IllegalArgumentException("Invalid user reply timeout");
+        String queue = addresses.httpMode() ? null : queueEndpoint(configured, addresses, wait);
+        transport = new AbstractClient() {
+            @Override protected String getRemoteUri() {
+                return queue != null ? queue : httpEndpoint(
+                        environment.resolveRequiredPlaceholders(USER_QUEUE_URI_SDK), addresses, wait);
+            }
+        };
+        transport.setProducer(producer);
+    }
+
+    /** Searches people by text and exact facet values. Null page and size take the service defaults. */
+    public RemoteExchange<DirectoryPage> search(String text, Map<String, String> facets, Integer page, Integer size,
+                                                Map<String, String> headers) throws Exception {
+        var request = JSON.createObjectNode();
+        if (text != null) request.put("q", text);
+        if (facets != null && !facets.isEmpty()) {
+            var values = request.putObject("facets");
+            facets.forEach(values::put);
+        }
+        if (page != null) request.put("page", page);
+        if (size != null) request.put("size", size);
+        return call("search", request, headers, DirectoryPage.class);
+    }
+
+    public RemoteExchange<DirectoryFacets> facets(Map<String, String> headers) throws Exception {
+        return call("facets", JSON.createObjectNode(), headers, DirectoryFacets.class);
+    }
+
+    /** The organisation tree under root, or every tree when root is null. */
+    public RemoteExchange<OrgNode> tree(String root, Map<String, String> headers) throws Exception {
+        var request = JSON.createObjectNode();
+        if (root != null) request.put("root", root);
+        return call("tree", request, headers, OrgNode.class);
+    }
+
+    public RemoteExchange<UserCard> card(String subject, Map<String, String> headers) throws Exception {
+        return call("card", subject(subject), headers, UserCard.class);
+    }
+
+    public RemoteExchange<UserProfile> profile(String subject, Map<String, String> headers) throws Exception {
+        return call("profile", subject(subject), headers, UserProfile.class);
+    }
+
+    /** The caller's own profile. */
+    public RemoteExchange<UserProfile> me(Map<String, String> headers) throws Exception {
+        return call("me", JSON.createObjectNode(), headers, UserProfile.class);
+    }
+
+    private static ObjectNode subject(String subject) {
+        if (subject == null || subject.isBlank()) throw new IllegalArgumentException("Invalid user subject");
+        return JSON.createObjectNode().put("subject", subject);
+    }
+
+    private <T> RemoteExchange<T> call(String operation, ObjectNode request, Map<String, String> headers,
+                                       Class<T> type) throws Exception {
+        var outbound = outboundHeaders(operation, headers);
+        var result = new RemoteExchange<T>();
+        String reply;
+        try {
+            reply = transport.requestRaw(transport.getRemoteUri(), outbound, JSON.writeValueAsString(request), response ->
+                    response.forEach((key, value) -> {
+                        if (USER_STATUS.equalsIgnoreCase(key)) result.setHeader(USER_STATUS, String.valueOf(value));
+                        if (CORRELATION_ID.equalsIgnoreCase(key)) result.setHeader(CORRELATION_ID, String.valueOf(value));
+                    }));
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new InterruptedException("User request interrupted");
+        } catch (Exception ignored) {
+            throw new IOException("User exchange failed");
+        }
+        String status = result.getHeader(USER_STATUS);
+        if (status == null || !status.matches("200|[45][0-9]{2}")
+                || !outbound.get(CORRELATION_ID).equals(result.getHeader(CORRELATION_ID))) {
+            throw new IllegalStateException("Invalid user reply headers");
+        }
+        if ("200".equals(status)) {
+            try {
+                var body = reply == null ? null : JSON.readValue(reply, type);
+                if (body == null) throw new IllegalStateException("Invalid user reply");
+                result.setBody(body);
+            } catch (JacksonException | NullPointerException invalid) {
+                throw new IllegalStateException("Invalid user reply");
+            }
+        }
+        return result;
+    }
+
+    private static Map<String, String> outboundHeaders(String operation, Map<String, String> headers) {
+        var outbound = new HashMap<String, String>();
+        outbound.put(USER_OPERATION, operation);
+        if (headers != null) headers.forEach((key, value) -> {
+            String name;
+            if ("Authorization".equalsIgnoreCase(key)) {
+                if (value == null || !value.regionMatches(true, 0, "Bearer ", 0, 7))
+                    throw new IllegalArgumentException("Expected bearer credential");
+                name = IAM_TOKEN;
+                value = value.substring(7);
+            } else if (IAM_TOKEN.equalsIgnoreCase(key)) name = IAM_TOKEN;
+            else if (CORRELATION_ID.equalsIgnoreCase(key)) name = CORRELATION_ID;
+            else return;
+            if (value == null || value.isBlank() || value.chars().anyMatch(Character::isISOControl)
+                    || outbound.putIfAbsent(name, value) != null) throw new IllegalArgumentException("Invalid user header");
+        });
+        outbound.computeIfAbsent(CORRELATION_ID, ignored -> ThreadLocalState.hasCorrelationId()
+                ? ThreadLocalState.getCorrelationId() : UUID.randomUUID().toString());
+        String correlation = outbound.get(CORRELATION_ID);
+        if (correlation.isBlank() || correlation.chars().anyMatch(Character::isISOControl))
+            throw new IllegalArgumentException("Invalid user correlation");
+        return outbound;
+    }
+
+    private static String httpEndpoint(String configured, HttpAddresses addresses, int wait) {
+        var target = URI.create(HttpAddresses.base(configured));
+        if (!target.getPath().endsWith("/user/exchange/user") || !target.normalize().equals(target)
+                || target.getPort() == 0) throw new IllegalArgumentException("Invalid user target");
+        var options = HttpAddresses.options(addresses.http(configured));
+        if (!options.containsKey("httpClient.responseTimeout")
+                && !HttpAddresses.options(configured).containsKey("responseTimeout")) {
+            options.put("responseTimeout", Integer.toString(wait));
+        }
+        options.put("httpClientConfigurer", "#bean:userClusterPassphrases");
+        return HttpAddresses.endpoint(target.toString(), options);
+    }
+
+    private static String queueEndpoint(String configured, HttpAddresses addresses, int wait) {
+        String prefix = configured.startsWith(HttpAddresses.DIRECT) ? HttpAddresses.DIRECT : addresses.queuePrefix();
+        String uri = configured.isEmpty() ? prefix + USER_QUEUE : configured;
+        String queue = HttpAddresses.queue(uri, prefix);
+        var options = HttpAddresses.options(uri);
+        String reply = addresses.replyInstance() == null ? null : "PRIVILEGED.QUEUE.SERVICE.USER.REP.V1";
+        addresses.configureReply(options, reply, prefix);
+        if (HttpAddresses.JMS.equals(prefix)) {
+            options.putIfAbsent("requestTimeout", Integer.toString(wait));
+        }
+        return addresses.registerServiceQueue(USER_QUEUE, HttpAddresses.endpoint(queue, options));
+    }
+}

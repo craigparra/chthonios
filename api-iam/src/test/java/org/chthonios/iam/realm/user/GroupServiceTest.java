@@ -64,7 +64,7 @@ class GroupServiceTest {
                 new MembershipEvidence("entra", "version-b", deadline.plusSeconds(60)), () -> Set.of("Engineering"));
         var linked = new GroupService(Duration.ofMinutes(5), 1000, ticker, clock,
                 id -> "version-b".equals(id) ? another : resolved);
-        var access = new AccessService(linked, new TargetPolicy(new ShippedGrants("iam", "iac"), Set.of()));
+        var access = new AccessService(linked, new TargetPolicy(new ShippedGrants("iam", "iac", "user"), Set.of()));
         assertEquals(Set.of("Ops"), linked.groups(realm, "alice"));
         assertEquals(Set.of("Billing"), linked.groups(realm, "ALICE", "version-a"));
         assertEquals(Set.of("Engineering"), linked.groups(realm, "alice", "version-b"));

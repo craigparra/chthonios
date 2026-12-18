@@ -167,17 +167,20 @@ class RealmPropertiesTest {
 
     @Test
     void aDefaultRealmExistsWithoutAnyConfigurationAndGetsTheShippedGrants() {
-        runner.withPropertyValues(P + "audience=https://iam.test", "chthonios.service.iac.audience=https://iac.test")
+        runner.withPropertyValues(P + "audience=https://iam.test", "chthonios.service.iac.audience=https://iac.test",
+                        "chthonios.service.user.audience=https://user.test")
                 .run(context -> {
                     Realm realm = context.getBean(Realms.class).find("default").orElseThrow();
                     assertEquals("http://localhost:8080/iam/realms/default", realm.issuer());
                     assertEquals("RS256", realm.algorithm());
                     assertEquals(PasswordForToken.SERVICE_ACCOUNTS, realm.passwordForToken());
                     List<Grant> grants = realm.stores().getFirst().grants("anyone", Set.of("system:authenticated"));
-                    assertEquals(2, grants.size());
+                    assertEquals(3, grants.size());
                     assertTrue(grants.contains(new Grant(null, "system:authenticated", "https://iam.test", Set.of("iam:tokens"))));
                     assertTrue(grants.contains(new Grant(null, "system:authenticated", "https://iac.test",
                             Set.of("iac:read", "iac:write"))));
+                    assertTrue(grants.contains(new Grant(null, "system:authenticated", "https://user.test",
+                            Set.of("user:self"))));
                     assertTrue(realm.stores().getFirst().grants("anyone", Set.of()).isEmpty());
                 });
     }

@@ -1,0 +1,169 @@
+package org.chthonios.user.api;
+
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import org.apache.camel.ProducerTemplate;
+import org.chthonios.core.model.auth.AuthenticationDetails;
+import org.chthonios.core.sdk.ClusterPassphrases;
+import org.chthonios.core.sdk.HttpAddresses;
+import org.chthonios.user.bus.UserRoutes;
+import org.chthonios.user.bus.UserRoutes.Reply;
+import org.springframework.http.HttpHeaders;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.*;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
+
+import java.io.IOException;
+import java.util.UUID;
+
+import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.chthonios.core.bus.Headers.*;
+
+@RestController
+public final class UserApi {
+    private static final JsonMapper JSON = JsonMapper.shared();
+    private static final String[] FACETS = {"department", "division", "company", "location"};
+    private final UserRoutes routes;
+    private final ProducerTemplate producer;
+    private final ClusterPassphrases keys;
+    private final boolean http;
+
+    public UserApi(UserRoutes routes, ProducerTemplate producer, ClusterPassphrases keys, HttpAddresses addresses) {
+        this.routes = routes;
+        this.producer = producer;
+        this.keys = keys;
+        http = addresses.httpMode();
+    }
+
+    static AuthenticationDetails caller(Authentication principal) {
+        return principal != null && principal.isAuthenticated()
+                && principal.getPrincipal() instanceof AuthenticationDetails caller ? caller : null;
+    }
+
+    @GetMapping("/user/directory")
+    public void search(HttpServletRequest request, HttpServletResponse response, Authentication principal)
+            throws IOException {
+        var caller = caller(principal);
+        if (caller == null) {
+            write(response, Reply.refused(401), false);
+            return;
+        }
+        var command = JSON.createObjectNode();
+        try {
+            String text = parameter(request, "q");
+            if (text != null) command.put("q", text);
+            for (String facet : FACETS) {
+                String value = parameter(request, facet);
+                if (value != null) command.withObjectProperty("facets").put(facet, value);
+            }
+            for (String number : new String[]{"page", "size"}) {
+                String value = parameter(request, number);
+                if (value != null) command.put(number, Integer.parseInt(value));
+            }
+        } catch (IllegalArgumentException invalid) {
+            write(response, Reply.refused(400), false);
+            return;
+        }
+        write(response, routes.execute(caller, "search", JSON.writeValueAsBytes(command)), false);
+    }
+
+    @GetMapping("/user/directory/facets")
+    public void facets(HttpServletResponse response, Authentication principal) throws IOException {
+        read(response, principal, "facets", JSON.createObjectNode());
+    }
+
+    @GetMapping("/user/directory/tree")
+    public void tree(HttpServletRequest request, HttpServletResponse response, Authentication principal)
+            throws IOException {
+        var caller = caller(principal);
+        if (caller == null) {
+            write(response, Reply.refused(401), false);
+            return;
+        }
+        var command = JSON.createObjectNode();
+        try {
+            String root = parameter(request, "root");
+            if (root != null) command.put("root", root);
+        } catch (IllegalArgumentException invalid) {
+            write(response, Reply.refused(400), false);
+            return;
+        }
+        write(response, routes.execute(caller, "tree", JSON.writeValueAsBytes(command)), false);
+    }
+
+    @GetMapping("/user/directory/cards/{subject}")
+    public void card(HttpServletResponse response, Authentication principal, @PathVariable("subject") String subject)
+            throws IOException {
+        read(response, principal, "card", JSON.createObjectNode().put("subject", subject));
+    }
+
+    @GetMapping("/user/profiles/{subject}")
+    public void profile(HttpServletResponse response, Authentication principal,
+                        @PathVariable("subject") String subject) throws IOException {
+        read(response, principal, "profile", JSON.createObjectNode().put("subject", subject));
+    }
+
+    @GetMapping("/user/me")
+    public void me(HttpServletResponse response, Authentication principal) throws IOException {
+        read(response, principal, "me", JSON.createObjectNode());
+    }
+
+    private void read(HttpServletResponse response, Authentication principal, String operation, ObjectNode command)
+            throws IOException {
+        write(response, routes.execute(caller(principal), operation, JSON.writeValueAsBytes(command)), false);
+    }
+
+    /** One value at most. A blank value counts as absent, as an empty form field would. */
+    private static String parameter(HttpServletRequest request, String name) {
+        var values = request.getParameterValues(name);
+        if (values == null) return null;
+        if (values.length != 1) throw new IllegalArgumentException();
+        return values[0].isBlank() ? null : values[0];
+    }
+
+    @PostMapping("/user/exchange/user")
+    public void exchange(HttpServletRequest request, HttpServletResponse response, @RequestHeader HttpHeaders headers)
+            throws IOException {
+        if (!http) {
+            response.setStatus(404);
+            return;
+        }
+        if (headers.getOrEmpty(CLUSTER_PASSPHRASE).size() != 1 || !keys.accepts(headers.getFirst(CLUSTER_PASSPHRASE))) {
+            response.setStatus(401);
+            return;
+        }
+        String correlation = headers.getFirst(CORRELATION_ID);
+        if (correlation == null || correlation.isBlank()) correlation = UUID.randomUUID().toString();
+        response.setHeader(CORRELATION_ID, correlation);
+        try {
+            write(response, relay(headers, correlation, request), true);
+        } catch (RuntimeException failed) {
+            response.setStatus(502);
+        }
+    }
+
+    private Reply relay(HttpHeaders headers, String correlation, HttpServletRequest request) throws IOException {
+        var bytes = request.getInputStream().readNBytes(UserRoutes.MAX_BYTES + 1);
+        var exchange = producer.request(routes.consumerUri(), input -> {
+            var message = input.getMessage();
+            message.setHeader(CORRELATION_ID, correlation);
+            message.setHeader(IAM_TOKEN, headers.getFirst(IAM_TOKEN));
+            message.setHeader(USER_OPERATION, headers.getFirst(USER_OPERATION));
+            message.setBody(bytes);
+        });
+        var message = exchange.getMessage();
+        if (exchange.isFailed() || !correlation.equals(message.getHeader(CORRELATION_ID))
+                || !(message.getHeader(USER_STATUS) instanceof String status) || !status.matches("200|[45][0-9]{2}")
+                || !(message.getBody() instanceof String body)) throw new IllegalStateException();
+        return new Reply(Integer.parseInt(status), body);
+    }
+
+    private static void write(HttpServletResponse response, Reply reply, boolean peer) throws IOException {
+        if (!peer && reply.status() == 401) response.setHeader(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
+        response.setHeader(USER_STATUS, Integer.toString(reply.status()));
+        response.setStatus(peer ? 200 : reply.status());
+        response.setContentType("application/json");
+        response.getOutputStream().write(reply.json().getBytes(UTF_8));
+    }
+}

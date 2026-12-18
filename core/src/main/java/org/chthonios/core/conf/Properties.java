@@ -36,6 +36,7 @@ public class Properties {
     public static final String AUDIENCE_IAC = "${chthonios.service.iac.audience:https://service-iac-v1.dev.chthonios.org}";
     public static final String AUDIENCE_IAM = "${chthonios.service.iam.audience:https://service-iam-v1.dev.chthonios.org}";
     public static final String AUDIENCE_JWT = "${chthonios.service.jwt.audience:https://service-jwt-v1.dev.chthonios.org}";
+    public static final String AUDIENCE_USER = "${chthonios.service.user.audience:https://service-user-v1.dev.chthonios.org}";
 
     /** Optional common public base from which individual service roots are derived. */
     public static final String BASE_URL = "${chthonios.base-url:}";
@@ -251,6 +252,10 @@ public class Properties {
     public static final String INBOX_QUEUE = "PRIVILEGED.QUEUE.SERVICE.INBOX.REQ.V1";
     public static final String INBOX_QUEUE_URI = "${chthonios.service.inbox.queue.uri:jms:queue:" + INBOX_QUEUE + "}";
     public static final String INBOX_QUEUE_URI_SDK = "${chthonios.service.inbox.queue.uri.sdk:}";
+
+    public static final String USER_QUEUE = "PRIVILEGED.QUEUE.SERVICE.USER.REQ.V1";
+    public static final String USER_QUEUE_URI = "${chthonios.service.user.queue.uri:jms:queue:" + USER_QUEUE + "}";
+    public static final String USER_QUEUE_URI_SDK = "${chthonios.service.user.queue.uri.sdk:}";
 
     public static final String MESSAGE_QUEUE = "PRIVILEGED.QUEUE.SERVICE.MESSAGE.REQ.V1";
     public static final String MESSAGE_QUEUE_URI = "${chthonios.service.message.queue.uri:jms:queue:" + MESSAGE_QUEUE + "}";

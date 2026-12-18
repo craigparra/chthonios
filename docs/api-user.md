@@ -1,0 +1,153 @@
+# User directory
+
+`api-user` answers who people are within a realm: search, organisation charts, directory cards and profiles. It reads
+one or more directory sources per realm, merges them into a snapshot and serves every query from that snapshot. It
+never writes to a directory. Every query stays inside the caller's realm.
+
+## Identity and scopes
+
+Set `chthonios.service.iam.base-url` to the trusted issuer base, including `/iam`. Use TLS outside loopback. The
+checked bearer supplies the realm and subject. A request never names a realm. Request a **single** service audience
+with `resource`, by default `https://service-user-v1.dev.chthonios.org`. A token that also names another audience is
+refused with 403. See [IAM grants and scopes](iam-realms.md#grants-and-scopes).
+
+| Scope | Allows |
+| --- | --- |
+| `user:self` | `GET /user/me`, the caller's own profile. Only a person has one: a client credential gets 403. |
+| `user:directory` | Search, facets, cards and the organisation tree. |
+| `user:profile` | Anyone's profile with `GET /user/profiles/{subject}`, including service and privileged accounts. |
+
+Each scope allows only its own routes. `user:self` does not open `/user/profiles/{subject}`, even for the caller's
+own subject. The default realm grants `user:self` on the user audience to `system:authenticated` unless its settings
+hold grants of their own. Grant `user:directory` and `user:profile` explicitly, for example:
+
+```yaml
+- group: staff
+  audience: https://service-user-v1.dev.chthonios.org
+  scopes: ["user:directory", "user:profile"]
+```
+
+The service trusts only the realms listed under `chthonios.service.user.realms`, or only `default` when none is
+listed. A token from any other realm gets 401. For personal access token (PAT) introspection, set both
+`chthonios.service.user.client.id` and `client.secret` to a confidential client registered in the trusted realms.
+Without that pair PATs are refused. A PAT check can use a cached success for up to one minute.
+
+## HTTP operations
+
+Send `Authorization: Bearer <token>` with each request. Do not send identity or realm headers. Every reply carries
+`x-chth-user-status` with its status.
+
+| Method and path | Scope | Result |
+| --- | --- | --- |
+| `GET /user/directory?q=&department=&division=&company=&location=&page=&size=` | `user:directory` | A page of person cards, `total`, `snapshotAt` and `stale`. |
+| `GET /user/directory/facets` | `user:directory` | The distinct departments, divisions, companies and locations. |
+| `GET /user/directory/tree?root=` | `user:directory` | The people under `root`, or every tree when `root` is absent. |
+| `GET /user/directory/cards/{subject}` | `user:directory` | One person's card. |
+| `GET /user/profiles/{subject}` | `user:profile` | A profile: kind, card (people only), groups and section outcomes. |
+| `GET /user/me` | `user:self` | The caller's profile. |
+
+* `q` matches a literal, case-insensitive substring of display name, email, title or subject. Patterns such as `*`
+  have no special meaning. Each facet matches its value exactly. Blank parameters count as absent.
+* `page` is zero-based and defaults to 0. `size` defaults to 25 and must be 1–100. A repeated parameter, or a value
+  out of range, gives 400.
+* Only people appear in search, cards and the tree. Service and privileged accounts have a profile but no card. A
+  source without managers gives a flat tree. A manager cycle keeps everyone in the tree, once each.
+* Subjects match case-insensitively. Replies use the directory's spelling.
+
+| Status | Meaning |
+| --- | --- |
+| 401 | Missing, unknown or expired credential, or a token from a realm the service does not trust. |
+| 403 | Wrong audience or a missing scope. |
+| 404 | The caller's realm has no such subject. A subject that exists only in another realm is also 404, so a reply never discloses that it exists. |
+| 503 | The caller's realm has never loaded a snapshot. Replies never say why. |
+
+Each profile section reports `ok`, `failed` or `unknown`, with a short fixed reason for the last two. A failed section
+never fails the profile. The shipped `directory` section is `ok` for a fresh snapshot and `unknown` for a stale one.
+
+The core `Users` SDK has `search`, `facets`, `tree`, `card`, `profile` and `me`. Each takes optional headers: a raw
+`x-chth-iam-token` or Bearer authorization, and `x-chth-correlation-id`. Check `x-chth-user-status` on the reply. A
+refusal has a null body.
+
+## Snapshots and staleness
+
+Each realm's sources are scanned and merged into one snapshot, shared between replicas through `api-cache` in the
+encrypted `user-directory` namespace. A snapshot is refreshed a tenth of its TTL before it would turn stale. A failed
+refresh keeps serving the last good snapshot. Replies carry `snapshotAt` and `stale: true` once the snapshot is older
+than its TTL, which means refreshes have been failing. A realm with no snapshot yet retries at most once per
+`directory-retry`.
+
+Sources merge in the order the realm lists them. The first source that knows a subject supplies the card. A later
+source only adds subjects that no earlier source knows; it never overrides an earlier source's attributes. Groups merge
+the same way, by name.
+
+## Settings
+
+All properties in this table are relative to `chthonios.service.user`.
+
+| Property | Default and operation |
+| --- | --- |
+| `audience` | `https://service-user-v1.dev.chthonios.org`. IAM reads the same property for its shipped `user:self` grant. |
+| `realms.<realm>.directory` | Ordered list of source instance names. Only listed realms are trusted. |
+| `directory.<instance>.type` | The source type, `ldap` or `iam`. An instance named after its type may leave it out. Other keys are the source's settings. |
+| `cache.secret`, `cache.salt`, `cache.iterations` | Required, no defaults. Encrypt snapshots in `api-cache`. Supply them through protected settings, identical on every replica. |
+| `cache.ttl` | `PT15M`. Snapshot lifetime before it reports stale. |
+| `directory-retry` | `PT30S`. How often due refreshes are checked, and the shortest gap between attempts for a realm with no snapshot. |
+| `profile.concurrency` | 8. Sections loaded at the same time for one profile. |
+| `profile.timeout` | `PT5S`. Deadline for each section. A section past it reports `unknown`. |
+| `client.id`, `client.secret` | Unset. The PAT introspection client described above. |
+| `queue.uri`, `queue.uri.sdk` | Consumer and SDK producer on `PRIVILEGED.QUEUE.SERVICE.USER.REQ.V1`. Standalone and in-memory use direct routes. AMQ uses JMS. The exclusive reply profile uses `PRIVILEGED.QUEUE.SERVICE.USER.REP.V1.<suffix>` with a unique `chthonios.service.replyto.suffix` per instance. |
+| `reply-timeout-ms` | 30000. How long the SDK waits for a reply. |
+
+### LDAP source
+
+Type `ldap` reads the shared directory configured under `chthonios.adapter.ldap`, as IAM does. It treats the
+directory as Active Directory unless `active-directory` says otherwise.
+
+| Setting | Meaning |
+| --- | --- |
+| `user-bases` | Required. One or more search bases for people, separated by `;` because names contain commas, for example `OU=Staff,DC=corp,DC=example;OU=Contractors,DC=corp,DC=example`. Defaults to `chthonios.adapter.ldap.user.searchbase`. |
+| `service-base`, `privileged-base` | Optional bases whose accounts are service or privileged accounts. |
+| `group-base` | Optional base for groups. Defaults to `chthonios.adapter.ldap.group.searchbase`. |
+| `user-field` | The subject attribute. `sAMAccountName` by default. |
+| `anchor-field` | The stable identifier. `objectGUID` by default. |
+| `active-directory` | `true` or `false`. |
+
+### IAM source
+
+Type `iam` lists the realm's own `file` and `db` users. Users from an LDAP source in IAM are left out; list an `ldap`
+source for them.
+
+| Setting | Meaning |
+| --- | --- |
+| `client-id`, `client-secret` | Required. A confidential client registered in each realm the source serves, granted IAM's audience and the scope `iam:directory`. Supply the secret through protected settings. |
+
+```yaml
+chthonios.service.user:
+  realms:
+    default:
+      directory: [ldap, iam]
+    partner:
+      directory: [partner-users]
+  directory:
+    ldap:
+      user-bases: OU=Staff,DC=corp,DC=example;OU=Contractors,DC=corp,DC=example
+      group-base: OU=Groups,DC=corp,DC=example
+    iam:
+      client-id: user-directory
+      client-secret: ${USER_DIRECTORY_IAM_SECRET}
+    partner-users:
+      type: iam
+      client-id: user-directory
+      client-secret: ${USER_DIRECTORY_IAM_SECRET}
+  cache:
+    secret: ${USER_CACHE_SECRET}
+    salt: ${USER_CACHE_SALT}
+    iterations: ${USER_CACHE_ITERATIONS}
+```
+
+## Anchors
+
+Each subject has a stable anchor: the AD `objectGUID`, or the IAM user ID for a `db` user. A `file` user has the anchor
+`file:<username>`. That anchor **cannot detect reuse**: a new account with a retired username gets the same anchor. It
+also changes if the username's capitalisation changes in the realm settings. Do not reuse `file` usernames, and prefer
+`db` or LDAP accounts for people. Anchors never appear in a reply.

@@ -23,6 +23,7 @@ import java.util.stream.Collectors;
 
 import static org.chthonios.core.conf.Properties.AUDIENCE_IAC;
 import static org.chthonios.core.conf.Properties.AUDIENCE_IAM;
+import static org.chthonios.core.conf.Properties.AUDIENCE_USER;
 import static org.chthonios.core.conf.Properties.BASE_URL;
 import static org.chthonios.core.conf.Properties.IAC_API_PATH;
 import static org.chthonios.core.conf.Properties.IAC_BASE_URL;
@@ -47,12 +48,14 @@ public class RealmsConfiguration {
     /**
      * @param iamAudience the audience of IAM
      * @param iacAudience the audience of IAC
+     * @param userAudience the audience of the user directory
      * @return what the default realm's users are granted unless its settings say otherwise
      */
     @Bean
     public ShippedGrants shippedGrants(@Value(AUDIENCE_IAM) String iamAudience,
-                                       @Value(AUDIENCE_IAC) String iacAudience) {
-        return new ShippedGrants(iamAudience, iacAudience);
+                                       @Value(AUDIENCE_IAC) String iacAudience,
+                                       @Value(AUDIENCE_USER) String userAudience) {
+        return new ShippedGrants(iamAudience, iacAudience, userAudience);
     }
 
     /**

@@ -32,7 +32,7 @@ class AccessServiceTest {
             new Grant("bob", null, IAC, Set.of("iac:read", "iac:write")),
             new Grant("bob", null, "reports", Set.of())));
     private final AccessService service = new AccessService(new GroupService(Duration.ofMinutes(5), 1000,
-            Ticker.systemTicker()), new TargetPolicy(new ShippedGrants(IAM, IAC), Set.of("compute")));
+            Ticker.systemTicker()), new TargetPolicy(new ShippedGrants(IAM, IAC, "user"), Set.of("compute")));
 
     @Test
     void aStoredScopeCannotIntroduceASecondScopeWhenSerialized() {
