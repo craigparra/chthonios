@@ -148,7 +148,9 @@ class UsersTest {
                         String correlation = message.getHeader(CORRELATION_ID, String.class);
                         message.setHeader(CORRELATION_ID, "other".equals(correlation) ? "elsewhere" : correlation);
                         message.setHeader(USER_STATUS, "bad".equals(correlation) ? "302" : "200");
-                        message.setBody("{\"cards\":[],\"total\":0,\"stale\":false}");
+                        // A newer service may add fields; an older SDK reads the ones it knows.
+                        message.setBody("array".equals(correlation) ? "[]"
+                                : "{\"cards\":[],\"total\":0,\"stale\":false,\"links\":{\"next\":2}}");
                     });
                 }
             });
@@ -159,7 +161,8 @@ class UsersTest {
                 assertThrows(IllegalStateException.class,
                         () -> sdk.search(null, null, null, null, Map.of(CORRELATION_ID, invalid)));
             }
-            assertThrows(IllegalStateException.class, () -> sdk.card("alice", Map.of(CORRELATION_ID, "ok")));
+            assertFalse(sdk.search(null, null, null, null, Map.of(CORRELATION_ID, "ok")).getBody().stale());
+            assertThrows(IllegalStateException.class, () -> sdk.card("alice", Map.of(CORRELATION_ID, "array")));
         }
 
         // JMS: the request queue with a bounded wait, and an exclusive reply queue when configured.

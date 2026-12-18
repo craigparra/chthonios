@@ -35,7 +35,9 @@ import static org.chthonios.core.conf.Properties.USER_QUEUE_URI_SDK;
 public final class Users {
     private static final JsonMapper JSON = JsonMapper.builder()
             .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
-            .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS, DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+            .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+            // A newer api-user may add fields during a rolling upgrade; this SDK reads the ones it knows.
+            .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
             .build();
     private final AbstractClient transport;
 
