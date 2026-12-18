@@ -34,6 +34,10 @@ hold grants of their own. Grant `user:directory`, `user:profile` and `user:links
   scopes: ["user:links:admin"]
 ```
 
+Do not grant `user:resolve` to people or groups: a person who holds it gets 403. Register the notification service
+as a client with the user audience and `scopes: [user:resolve]`, as the development client `user-notify` is. See
+[Clients](iam-realms.md#clients).
+
 Because of the shipped `user:self` grant, a token from a `default` realm with no grants of its own that is requested
 without `resource` also carries the user audience. IAC refuses a token with that extra audience, so callers of IAC must
 name `resource`. The `chth` CLI already does.
@@ -396,6 +400,12 @@ The bundle runs the user directory with realm `default` reading `[iam, ldap]`, a
   default `http://localhost:8080/user`), and the machine client `user-gateway` with the published secret
   `user-gateway-dev-secret`. IAM keeps its implicit `iac` application beside it. Every other profile registers nothing,
   so connecting answers 503 until you register the application and supply `client.id` and `client.secret`.
+* The development profiles also register the client `user-notify` with the published secret `user-notify-dev-secret`,
+  the user audience and `user:resolve`, for a notification service to [resolve recipients](#resolving-recipients).
+  Because it reads people's addresses, keep these profiles private. Every other profile registers no such client.
+* Preferences and group channels share the `user` datasource with linked accounts. The bundle includes no link type
+  that offers addresses yet, so recipients get IM addresses and groups get chat channels only from a link type added
+  to the bundle.
 
 ## Anchors
 

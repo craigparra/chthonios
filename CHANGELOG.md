@@ -171,6 +171,14 @@ ends that branch because `boundedObject` is false.
 - Linked accounts keep their own database, the `user` datasource. `db-schemas` creates the PostgreSQL databases
   `inbox` and `user` with roles `inbox_blue`/`inbox_green` and `user_blue`/`user_green`; the Compose profiles use the
   published development passwords `inbox` and `user`.
+- Notification preferences, group channels and recipient resolution in the user directory. People read, replace and
+  reset their own preferences, per notification type, at `/user/me/preferences` with `ETag` and `If-Match`. Holders
+  of `user:links:admin` give a group a channel at a link instance with `PUT /user/groups/{name}/links/{instance}`.
+  `POST /user/resolve` turns users and groups into people with addresses and preferences, group channels and
+  refusals; it needs the new scope `user:resolve`, which only a client may use. The development profiles register
+  the client `user-notify` with the published secret `user-notify-dev-secret` and `user:resolve`. Migration
+  `V1.0.0.003` adds the tables to the `user` datasource. See [Preferences](docs/api-user.md#preferences),
+  [Group channels](docs/api-user.md#group-channels) and [Resolving recipients](docs/api-user.md#resolving-recipients).
 
 ### Changed
 

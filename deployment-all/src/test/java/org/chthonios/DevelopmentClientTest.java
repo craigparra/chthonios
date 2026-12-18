@@ -29,7 +29,7 @@ class DevelopmentClientTest {
     void theDevelopmentProfilesHaveIt(String profile) {
         withProfiles(profile, environment -> {
             List<Map<String, String>> clients = clients(environment);
-            assertEquals(3, clients.size());
+            assertEquals(4, clients.size());
             assertEquals("iac", clients.getFirst().get("id"));
             assertEquals("iam:groups", clients.getFirst().get("scopes"));
             assertFalse(Boolean.parseBoolean(clients.getFirst().get("acts-for-users")));
@@ -64,6 +64,14 @@ class DevelopmentClientTest {
             assertEquals("https://service-user-v1.dev.chthonios.org", environment.getProperty(application + "audience"));
             assertEquals(environment.getProperty("chthonios.service.user.base-url"),
                     environment.getProperty(application + "public-root"));
+
+            // A notification service's client, which resolves recipients and so reads people's addresses.
+            var notify = clients.get(3);
+            assertEquals("user-notify", notify.get("id"));
+            assertEquals("https://service-user-v1.dev.chthonios.org", notify.get("audiences"));
+            assertEquals("user:resolve", notify.get("scopes"));
+            assertFalse(Boolean.parseBoolean(notify.get("acts-for-users")));
+            assertTrue(PasswordHashes.matches("user-notify-dev-secret", notify.get("secret")));
         });
     }
 
