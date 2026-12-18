@@ -1,0 +1,101 @@
+package org.chthonios.user.store;
+
+import org.chthonios.user.conf.UserDatabase;
+import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+
+import javax.sql.DataSource;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.Future;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class LinkStoreTest {
+    private static final Instant NOW = Instant.parse("2026-12-18T02:34:56Z");
+
+    @Test
+    void uniqueAndAudited() throws Exception {
+        verifyStore(new DriverManagerDataSource("jdbc:h2:mem:" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1"));
+    }
+
+    private static LinkRecord link(String subject, String externalId) {
+        return new LinkRecord("default", subject, subject + "-anchor", "gitlab", externalId, "oauth", "verified",
+                NOW, subject);
+    }
+
+    static void verifyStore(DataSource ds) throws Exception {
+        new UserDatabase().userFlyway(ds);
+        var jdbc = new JdbcTemplate(ds);
+        var store = new LinkStore(jdbc, Clock.fixed(NOW, ZoneOffset.UTC));
+
+        var alice101 = link("alice", "101");
+        assertEquals(alice101, store.put(alice101, "admin"));
+        assertThrows(LinkConflictException.class, () -> store.put(link("bob", "101"), "admin"));
+        assertEquals("alice", store.holder("default", "gitlab", "101").orElseThrow().subject());
+        assertEquals(List.of(alice101), store.find("default", "alice"));
+        assertEquals(alice101, store.find("default", "alice", "gitlab").orElseThrow());
+
+        assertTrue(store.status("default", "alice", "gitlab", "revoked", "admin"));
+        assertFalse(store.status("default", "nobody", "gitlab", "revoked", "admin"));
+        // The status name is the event action; the stored status is the same word.
+        var bob101 = link("bob", "101");
+        assertEquals(bob101, store.put(bob101, "admin"));
+        assertEquals("bob", store.holder("default", "gitlab", "101").orElseThrow().subject());
+        assertTrue(store.find("default", "alice").isEmpty());
+
+        var pool = Executors.newFixedThreadPool(2);
+        try {
+            var gate = new CountDownLatch(1);
+            List<Future<Object>> race = new ArrayList<>();
+            for (var who : List.of("carol", "dave")) {
+                race.add(pool.submit(() -> {
+                    gate.await();
+                    try {
+                        return store.put(link(who, "202"), who);
+                    } catch (LinkConflictException lost) {
+                        return lost;
+                    }
+                }));
+            }
+            gate.countDown();
+            int winners = 0, losers = 0;
+            for (var f : race) {
+                var outcome = f.get(20, TimeUnit.SECONDS);
+                if (outcome instanceof LinkRecord) winners++;
+                else if (outcome instanceof LinkConflictException) losers++;
+            }
+            assertEquals(1, winners);
+            assertEquals(1, losers);
+        } finally {
+            pool.shutdownNow();
+        }
+
+        assertEquals(List.of("put", "revoke", "replace", "put"), store.events("default").stream()
+                .map(LinkEvent::action).toList());
+        var digest = store.events("default").getFirst().externalDigest();
+        assertEquals(64, digest.length());
+        assertFalse(eventsText(jdbc).contains("101"));
+        assertFalse(eventsText(jdbc).contains("202"));
+
+        assertTrue(store.remove("default", "bob", "gitlab", "admin"));
+        assertFalse(store.remove("default", "bob", "gitlab", "admin"));
+        assertEquals("remove", store.events("default").getLast().action());
+    }
+
+    static String eventsText(JdbcTemplate jdbc) {
+        return String.join("|", jdbc.query("select realm, subject, instance, action, actor, external_digest from user_link_events", (rs, row) -> {
+            var all = new StringBuilder();
+            for (int i = 1; i <= rs.getMetaData().getColumnCount(); i++) all.append(rs.getString(i)).append(',');
+            return all.toString();
+        }));
+    }
+}
