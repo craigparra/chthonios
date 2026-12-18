@@ -10,6 +10,8 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class UserWireTest {
@@ -34,9 +36,9 @@ class UserWireTest {
         OrgNode tree = new OrgNode(card("boss"), List.of(new OrgNode(card, List.of())));
         UserProfile profile = new UserProfile("ada", "person", card, List.of("staff", "dev"),
                 List.of(new SectionResult("directory", "ok", null), new SectionResult("mail", "failed", "timeout")),
-                at, true);
+                List.of(), List.of(), null, at, true);
         UserProfile serviceProfile = new UserProfile("svc", "service", null, List.of(),
-                List.of(new SectionResult("directory", "unknown", null)), at, false);
+                List.of(new SectionResult("directory", "unknown", null)), List.of(), List.of(), null, at, false);
         DirectoryPage page = new DirectoryPage(List.of(card), 1, at, false);
         DirectoryFacets facets = new DirectoryFacets(List.of("Research"), List.of("Science"), List.of("Example"),
                 List.of("London"), at, true);
@@ -65,5 +67,35 @@ class UserWireTest {
         assertThrows(UnsupportedOperationException.class, () -> page.cards().add(card("x")));
         assertThrows(UnsupportedOperationException.class,
                 () -> new OrgNode(card("a"), new ArrayList<>()).reports().add(null));
+    }
+
+    @Test void linksRoundTripAndAbsentListsAreEmpty() {
+        var summary = mapper.createObjectNode().put("username", "ada");
+        var body = mapper.createObjectNode();
+        body.set("summary", summary);
+        var owner = new LinkView("owner", "admin", "verified", at, mapper.createObjectNode().put("subject", "bob"));
+        UserProfile profile = new UserProfile("svc", "service", null, List.of(),
+                List.of(new SectionResult("gitlab", "ok", null, body), new SectionResult("owner", "ok", null)),
+                List.of(new LinkView("gitlab", "admin", "verified", at, summary),
+                        new LinkView("jira", "oauth", "suspended", at, null)),
+                List.of(new LinkMatch("gitlab", "101", summary)), owner, at, false);
+
+        UserProfile read = read(write(profile), UserProfile.class);
+        assertEquals(profile, read);
+        assertEquals("unverified", read.unverified().getFirst().label());
+        assertEquals("ada", read.sections().getFirst().body().get("summary").get("username").stringValue());
+        assertNull(read.links().get(1).summary());
+        assertFalse(write(new LinkView("jira", "oauth", "suspended", at, null)).contains("summary"));
+        assertFalse(write(new SectionResult("directory", "ok", null)).contains("body"));
+        assertFalse(profile.toString().contains("101"));
+        assertFalse(profile.toString().contains("ada"));
+
+        UserProfile older = read("{\"subject\":\"ada\",\"kind\":\"person\",\"groups\":[],"
+                + "\"sections\":[{\"name\":\"directory\",\"status\":\"ok\"}],\"stale\":false}", UserProfile.class);
+        assertTrue(older.links().isEmpty());
+        assertTrue(older.unverified().isEmpty());
+        assertNull(older.owner());
+        assertNull(older.sections().getFirst().body());
+        assertEquals("unverified", new LinkMatch("gitlab", "101", summary, null).label());
     }
 }

@@ -14,8 +14,14 @@ public interface ProfileSection {
     /** True when the section has anything to say about this principal. */
     boolean applies(SourcePrincipal principal);
 
-    /** Loads the section for a principal of the realm. */
-    JsonNode load(String realm, SourcePrincipal principal);
+    /** Loads the section for a principal of the realm, withholding what the viewer may not see. */
+    JsonNode load(String realm, SourcePrincipal principal, Viewer viewer);
+
+    /**
+     * Who is reading the profile. {@code full} means the viewer holds {@code user:profile} and may see other
+     * principals' links and unverified matches.
+     */
+    record Viewer(String subject, boolean full) {}
 
     /** Reports the section as {@code unknown}. The code is a fixed string, never exception text or data. */
     final class Unknown extends RuntimeException {

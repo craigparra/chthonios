@@ -11,6 +11,7 @@ import org.chthonios.core.model.auth.AuthenticationDetails;
 import org.chthonios.core.sdk.HttpAddresses;
 import org.chthonios.user.conf.UserSecurity;
 import org.chthonios.user.directory.DirectoryService;
+import org.chthonios.user.profile.ProfileSection.Viewer;
 import org.chthonios.user.profile.ProfileService;
 import org.chthonios.user.service.UserAccess;
 import org.springframework.core.env.Environment;
@@ -179,13 +180,13 @@ public final class UserRoutes extends RouteBuilder {
                 String realm = access.require(caller, PROFILE, subject);
                 fields(request, "subject");
                 loaded(realm);
-                return profiles.profile(realm, subject).orElseThrow();
+                return profiles.profile(realm, subject, new Viewer(caller.subject(), false)).orElseThrow();
             }
             case "me" -> {
                 String realm = access.require(caller, SELF, null);
                 fields(request);
                 loaded(realm);
-                return profiles.profile(realm, caller.subject()).orElseThrow();
+                return profiles.profile(realm, caller.subject(), false).orElseThrow();
             }
             default -> throw new IllegalArgumentException();
         }

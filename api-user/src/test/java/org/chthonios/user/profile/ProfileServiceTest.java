@@ -3,14 +3,22 @@ package org.chthonios.user.profile;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.chthonios.core.model.user.UserProfile;
 import org.chthonios.user.conf.DirectoryCatalog;
+import org.chthonios.user.conf.LinkCatalog;
+import org.chthonios.user.conf.UserDatabase;
 import org.chthonios.user.conf.UserSettings;
 import org.chthonios.user.directory.DirectoryMerger;
 import org.chthonios.user.directory.DirectoryService;
 import org.chthonios.user.directory.DirectorySnapshot;
 import org.chthonios.user.directory.SnapshotCache;
 import org.chthonios.user.directory.SnapshotStore;
+import org.chthonios.user.link.LinkService;
+import org.chthonios.user.link.OwnerProvider;
+import org.chthonios.user.link.ReuseGuard;
+import org.chthonios.user.store.LinkStore;
 import org.chthonios.user.spi.*;
 import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.JsonNodeFactory;
 
@@ -24,8 +32,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -74,6 +84,23 @@ class ProfileServiceTest {
         return new DirectoryService(store);
     }
 
+    /** A profile service over the directory, with only the built-in owner link instance. */
+    private static ProfileService service(DirectoryService directory, List<ProfileSection> sections) {
+        var settings = new UserSettings(Map.of("default", new UserSettings.Realm(List.of("corp"))),
+                Map.of("corp", Map.of("type", "fake")));
+        var owner = new OwnerProvider(directory);
+        var ds = new DriverManagerDataSource("jdbc:h2:mem:" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1");
+        try {
+            new UserDatabase().userFlyway(ds);
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+        var store = new LinkStore(new JdbcTemplate(ds), Clock.systemUTC());
+        var catalog = new LinkCatalog(settings, List.of(), owner);
+        var links = new LinkService(store, catalog, directory, new ReuseGuard(store, directory), Clock.systemUTC());
+        return new ProfileService(directory, sections, links, catalog, 8, Duration.ofSeconds(5));
+    }
+
     private final AtomicInteger running = new AtomicInteger();
     private final AtomicInteger maxObservedConcurrency = new AtomicInteger();
 
@@ -81,7 +108,7 @@ class ProfileServiceTest {
         return new ProfileSection() {
             public String name() { return name; }
             public boolean applies(SourcePrincipal p) { return true; }
-            public JsonNode load(String realm, SourcePrincipal p) {
+            public JsonNode load(String realm, SourcePrincipal p, ProfileSection.Viewer viewer) {
                 int now = running.incrementAndGet();
                 maxObservedConcurrency.accumulateAndGet(now, Math::max);
                 try {
@@ -126,10 +153,10 @@ class ProfileServiceTest {
             throw new IllegalStateException("interrupted");
         }));
         for (var name : List.of("a", "b", "c", "d", "e", "f")) sections.add(fake(name, FakeOk.INSTANCE));
-        ProfileService service = new ProfileService(directory, sections, 8, Duration.ofSeconds(5));
+        ProfileService service = service(directory, sections);
 
         long start = System.nanoTime();
-        var profile = service.profile("default", "alice").orElseThrow();
+        var profile = service.profile("default", "alice", false).orElseThrow();
         var elapsed = Duration.ofNanos(System.nanoTime() - start);
 
         assertEquals("unknown", status(profile, "slow"));
@@ -149,13 +176,13 @@ class ProfileServiceTest {
         assertEquals("Alice", profile.card().displayName());
         assertEquals(8, maxObservedConcurrency.get());
 
-        var quick = new ProfileService(directory, List.of(new DirectorySection(directory)), 8, Duration.ofSeconds(5));
-        assertEquals("alice", quick.profile("default", "ALICE").orElseThrow().subject());
-        assertEquals(List.of("builders"), quick.profile("default", "ALICE").orElseThrow().groups());
+        var quick = service(directory, List.of(new DirectorySection(directory)));
+        assertEquals("alice", quick.profile("default", "ALICE", false).orElseThrow().subject());
+        assertEquals(List.of("builders"), quick.profile("default", "ALICE", false).orElseThrow().groups());
         service = quick;
-        assertNull(service.profile("default", "svc-build").orElseThrow().card());
-        assertEquals("service", service.profile("default", "svc-build").orElseThrow().kind());
-        assertTrue(service.profile("default", "nobody").isEmpty());
+        assertNull(service.profile("default", "svc-build", false).orElseThrow().card());
+        assertEquals("service", service.profile("default", "svc-build", false).orElseThrow().kind());
+        assertTrue(service.profile("default", "nobody", false).isEmpty());
     }
 
     private enum FakeOk implements Supplier<JsonNode> {
@@ -168,18 +195,42 @@ class ProfileServiceTest {
         var clock = new MutableClock();
         var source = new FakeSource();
         var directory = directory(source, clock);
-        var service = new ProfileService(directory, List.of(new DirectorySection(directory)), 8,
-                Duration.ofSeconds(5));
+        var service = service(directory, List.of(new DirectorySection(directory)));
 
-        var fresh = service.profile("default", "alice").orElseThrow();
+        var fresh = service.profile("default", "alice", false).orElseThrow();
         assertEquals("ok", status(fresh, "directory"));
         assertFalse(fresh.stale());
 
         source.fail.set(true);
         clock.advance(TTL.plusMinutes(1));
-        var stale = service.profile("default", "alice").orElseThrow();
+        var stale = service.profile("default", "alice", false).orElseThrow();
         assertEquals("unknown", status(stale, "directory"));
         assertTrue(stale.stale());
         assertEquals(fresh.snapshotAt(), stale.snapshotAt());
+    }
+
+    @Test
+    void sectionsSeeTheViewerAndCarryTheirBody() {
+        var directory = directory(new FakeSource(), Clock.systemUTC());
+        var seen = new AtomicReference<ProfileSection.Viewer>();
+        ProfileSection viewing = new ProfileSection() {
+            public String name() { return "viewing"; }
+            public boolean applies(SourcePrincipal p) { return true; }
+            public JsonNode load(String realm, SourcePrincipal p, Viewer viewer) {
+                seen.set(viewer);
+                return JsonNodeFactory.instance.objectNode().put("full", viewer.full());
+            }
+        };
+        var service = service(directory, List.of(viewing));
+
+        var self = service.profile("default", "ALICE", false).orElseThrow();
+        assertEquals(new ProfileSection.Viewer("ALICE", false), seen.get());
+        assertFalse(self.sections().getFirst().body().get("full").booleanValue());
+        var other = service.profile("default", "alice", new ProfileSection.Viewer("bob", true)).orElseThrow();
+        assertEquals(new ProfileSection.Viewer("bob", true), seen.get());
+        assertTrue(other.sections().getFirst().body().get("full").booleanValue());
+        assertTrue(other.links().isEmpty());
+        assertTrue(other.unverified().isEmpty());
+        assertNull(other.owner());
     }
 }

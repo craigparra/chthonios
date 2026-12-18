@@ -48,7 +48,7 @@ class UsersTest {
             case "tree" -> new OrgNode(ALICE, List.of());
             case "card" -> ALICE;
             default -> new UserProfile("alice", "person", ALICE, List.of("staff"),
-                    List.of(new SectionResult("directory", "ok", null)), AT, false);
+                    List.of(new SectionResult("directory", "ok", null)), List.of(), List.of(), null, AT, false);
         };
     }
 

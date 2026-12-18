@@ -21,7 +21,7 @@ public class DirectorySection implements ProfileSection {
 
     @Override public boolean applies(SourcePrincipal principal) { return true; }
 
-    @Override public JsonNode load(String realm, SourcePrincipal principal) {
+    @Override public JsonNode load(String realm, SourcePrincipal principal, Viewer viewer) {
         var snapshot = directory.snapshot(realm).orElseThrow(() -> new Unknown("stale"));
         if (directory.stale(realm)) throw new Unknown("stale");
         return JsonNodeFactory.instance.objectNode().put("snapshotAt", snapshot.takenAt().toString());
