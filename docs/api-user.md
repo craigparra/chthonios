@@ -115,6 +115,24 @@ external ID, an anchor or a provider summary; profiles show provider summaries. 
 trail that holds a SHA-256 digest of the external ID, never the ID itself, and the actor's subject. External IDs are
 never logged.
 
+### Connecting an account
+
+A person connects their own account at an OAuth link instance, such as GitLab, in a browser. These pages take no
+bearer token: the gateway signs the person in through IAM as browser application `user`, with scope `user:self` (see
+[applications other than IAC](iam-interactive-login.md#applications-other-than-iac)).
+
+| Browser path | Effect |
+| --- | --- |
+| `GET /user/connect/{realm}/{instance}` | Starts a connect in the realm, signing in through IAM first if needed. It takes no query. |
+| `GET /user/login/callback` | IAM's return from that sign-in, which goes back to the connect. |
+| `GET /user/connect/{realm}/{instance}/callback` | The provider's return. Register `<root>/connect/<realm>/<instance>/callback` with the provider. |
+
+A connect lasts ten minutes and its state works once. The callback links the account only for the realm and instance
+the connect started in, in the browser that started it, while that browser is still signed in as the same person.
+Otherwise the state is spent and nothing is linked. Pages show one word, and nothing is logged.
+The `<root>` is `chthonios.service.user.base-url`, or `chthonios.base-url` followed by `/user`. Without it, or without the
+gateway's IAM client (`chthonios.service.user.client.id`), connecting answers 503.
+
 ## Snapshots and staleness
 
 Each realm's sources are scanned and merged into one snapshot, shared between replicas through `api-cache` in the

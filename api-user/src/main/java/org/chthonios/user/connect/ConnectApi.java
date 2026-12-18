@@ -73,13 +73,15 @@ final class ConnectApi {
         this.iam = signIn ? new BrowserIam(iam, id, secret) : null;
     }
 
-    /** Starts a connect for the signed-in person, signing them in through IAM first if this browser has no session. */
-    @GetMapping("/user/connect/{instance}")
-    void start(HttpServletRequest request, HttpServletResponse response, @PathVariable("instance") String instance)
-            throws IOException {
+    /**
+     * Starts a connect for the signed-in person, signing them in through IAM first if this browser has no session. The
+     * realm is in the path, so that IAM can return the browser here without any query.
+     */
+    @GetMapping("/user/connect/{realm}/{instance}")
+    void start(HttpServletRequest request, HttpServletResponse response, @PathVariable("realm") String realm,
+               @PathVariable("instance") String instance) throws IOException {
         protect(response);
-        String realm = request.getParameter("realm");
-        if (!browser(request) || !only(request, "realm") || !instance.matches(INSTANCE) || !realm.matches(REALM)
+        if (!browser(request) || !only(request) || !instance.matches(INSTANCE) || !realm.matches(REALM)
                 || !settings.realms().containsKey(realm)) {
             page(response, 400, "Failed");
             return;
@@ -92,7 +94,7 @@ final class ConnectApi {
             page(response, 404, "Failed");
             return;
         }
-        String path = "/user/connect/" + instance + "?realm=" + realm;
+        String path = "/user/connect/" + realm + "/" + instance;
         try {
             var caller = caller(request, realm);
             if (caller != null) {
@@ -221,16 +223,16 @@ final class ConnectApi {
      * The provider's return. The flow is the one this browser started; the account is linked to the person who
      * started it.
      */
-    @GetMapping("/user/connect/{instance}/callback")
-    void callback(HttpServletRequest request, HttpServletResponse response, @PathVariable("instance") String instance)
-            throws IOException {
+    @GetMapping("/user/connect/{realm}/{instance}/callback")
+    void callback(HttpServletRequest request, HttpServletResponse response, @PathVariable("realm") String realm,
+                  @PathVariable("instance") String instance) throws IOException {
         protect(response);
         String state = request.getParameter("state");
         boolean error = request.getParameter("error") != null && request.getParameter("code") == null
                 && request.getParameterMap().keySet().stream()
                 .allMatch(Set.of("state", "error", "error_description", "error_uri")::contains)
                 && request.getParameterMap().values().stream().allMatch(v -> v.length == 1);
-        if (!browser(request) || !instance.matches(INSTANCE) || state == null
+        if (!browser(request) || !instance.matches(INSTANCE) || !realm.matches(REALM) || state == null
                 || !error && !only(request, "state", "code")) {
             page(response, 400, "Failed");
             return;
@@ -242,11 +244,11 @@ final class ConnectApi {
         String binding = read(request, BINDING);
         ConnectService.Outcome outcome;
         try {
-            outcome = error ? connect.abandon(instance, state, binding)
-                    : connect.finish(instance, state, request.getParameter("code"), binding, realm -> {
+            outcome = error ? connect.abandon(realm, instance, state, binding)
+                    : connect.finish(realm, instance, state, request.getParameter("code"), binding, flowRealm -> {
                         // The person signed in in this browser now, who must be the one who started the flow.
                         try {
-                            return Optional.ofNullable(caller(request, realm)).map(AuthenticationDetails::subject);
+                            return Optional.ofNullable(caller(request, flowRealm)).map(AuthenticationDetails::subject);
                         } catch (UnauthorisedAccessException | InvalidCredentialException refused) {
                             return Optional.empty();
                         }
@@ -264,7 +266,7 @@ final class ConnectApi {
     }
 
     private boolean local(String path, String realm) {
-        return path.matches("/user/connect/" + INSTANCE + "\\?realm=" + Pattern.quote(realm));
+        return path.matches("/user/connect/" + Pattern.quote(realm) + "/" + INSTANCE);
     }
 
     static boolean opaque(String value) {

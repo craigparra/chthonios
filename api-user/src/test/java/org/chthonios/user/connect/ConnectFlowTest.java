@@ -284,7 +284,7 @@ class ConnectFlowTest {
 
         /** Starts a GitLab connect, signing in to IAM as {@code subject} first if needed; returns the OAuth state. */
         String connect(String subject, String instance) throws Exception {
-            var page = get("/user/connect/" + instance + "?realm=default");
+            var page = get("/user/connect/default/" + instance);
             assertEquals(303, page.status());
             if (page.location().startsWith(issuer + "/oauth2/authorize?")) {
                 String signIn = query(page.location()).get("state");
@@ -293,7 +293,7 @@ class ConnectFlowTest {
                 var back = get("/user/login/callback?state=" + signIn + "&iss=" + URLEncoder.encode(issuer, UTF_8)
                         + "&code=" + code);
                 assertEquals(303, back.status());
-                assertEquals("/user/connect/" + instance + "?realm=default", back.location());
+                assertEquals("/user/connect/default/" + instance, back.location());
                 page = get(back.location());
                 assertEquals(303, page.status());
             }
@@ -306,7 +306,7 @@ class ConnectFlowTest {
         }
 
         Page callback(String instance, String state, String code) throws Exception {
-            return get("/user/connect/" + instance + "/callback?state=" + state + "&code=" + code);
+            return get("/user/connect/default/" + instance + "/callback?state=" + state + "&code=" + code);
         }
     }
 
@@ -358,7 +358,7 @@ class ConnectFlowTest {
 
             // Without a user-gateway session, the browser goes to IAM's sign-in first, and gets no binding cookie.
             var stranger = new Browser();
-            var anonymous = stranger.get("/user/connect/gitlab?realm=default");
+            var anonymous = stranger.get("/user/connect/default/gitlab");
             assertEquals(303, anonymous.status());
             assertTrue(anonymous.location().startsWith(issuer + "/oauth2/authorize?"));
             assertFalse(stranger.cookies.containsKey("__Host-connect-binding"));
@@ -375,10 +375,10 @@ class ConnectFlowTest {
                     + URLEncoder.encode(issuer, UTF_8) + "&code=" + strangerCode).status());
             // A sign-in whose reply names another destination opens no session.
             var tampered = new Browser();
-            var toIam = tampered.get("/user/connect/gitlab?realm=default");
+            var toIam = tampered.get("/user/connect/default/gitlab");
             String tamperedCode = opaque();
             IAM.codes.put(tamperedCode, "alice");
-            IAM.tamperedPath = "/user/connect/gitlab?realm=default&next=https://evil.test";
+            IAM.tamperedPath = "/user/connect/default/gitlab?next=https://evil.test";
             var refusedReturn = tampered.get("/user/login/callback?state=" + query(toIam.location()).get("state")
                     + "&iss=" + URLEncoder.encode(issuer, UTF_8) + "&code=" + tamperedCode);
             assertEquals(400, refusedReturn.status());
@@ -391,7 +391,7 @@ class ConnectFlowTest {
             assertTrue(state.matches("[A-Za-z0-9_-]{43,}"), "state carries at least 128 random bits");
             var authorized = OAUTH.authorized.get(state);
             assertTrue(authorized.nonce().matches("[A-Za-z0-9_-]{43,}"));
-            assertEquals(URI.create(origin + "/user/connect/gitlab/callback"), authorized.redirect());
+            assertEquals(URI.create(origin + "/user/connect/default/gitlab/callback"), authorized.redirect());
             String bindingHeader = alice.set.stream().filter(h -> h.startsWith("__Host-connect-binding="))
                     .findFirst().orElseThrow();
             for (String attribute : List.of("Path=/;", "Secure", "HttpOnly", "SameSite=Lax")) {
@@ -460,6 +460,23 @@ class ConnectFlowTest {
             assertEquals(400, bob.callback("gitlab", forGitlab, OAUTH.grant(forGitlab, "303")).status());
             assertEquals(0, links.apply("bob").size());
 
+            // A state issued in the default realm is refused on another realm's callback, and is spent by the attempt.
+            String forDefault = bob.connect("bob", "gitlab");
+            bobsBinding = bob.cookies.get(bindingName);
+            var wrongRealm = bob.get("/user/connect/partners/gitlab/callback?state=" + forDefault + "&code="
+                    + OAUTH.grant(forDefault, "303"));
+            bob.cookies.put(bindingName, bobsBinding);
+            pages.add(wrongRealm);
+            assertEquals(400, wrongRealm.status());
+            assertEquals(400, bob.callback("gitlab", forDefault, OAUTH.grant(forDefault, "303")).status());
+            assertEquals(0, links.apply("bob").size());
+
+            // The start takes no query, and the old query form is not a start.
+            int cookiesSet = bob.set.size();
+            assertEquals(400, bob.get("/user/connect/default/gitlab?realm=default").status());
+            assertNotEquals(303, bob.get("/user/connect/gitlab?realm=default").status());
+            assertEquals(cookiesSet, bob.set.size(), "a refused start sets no cookie");
+
             // An expired state.
             String late = bob.connect("bob", "gitlab");
             jdbc.update("update user_connect_states set expires_at = ?", Timestamp.from(Instant.now().minusSeconds(1)));
@@ -470,7 +487,7 @@ class ConnectFlowTest {
             // GitLab's error callback spends the state.
             String denied = bob.connect("bob", "gitlab");
             bobsBinding = bob.cookies.get(bindingName);
-            var error = bob.get("/user/connect/gitlab/callback?state=" + denied + "&error=access_denied");
+            var error = bob.get("/user/connect/default/gitlab/callback?state=" + denied + "&error=access_denied");
             bob.cookies.put(bindingName, bobsBinding);
             pages.add(error);
             assertEquals(400, error.status());
@@ -505,7 +522,7 @@ class ConnectFlowTest {
             String alicesFlow = shared.connect("alice", "jira");
             IAM.handles.remove(shared.cookies.get("__Host-user-user"));
             shared.cookies.remove("__Host-user-user");
-            var signInAgain = shared.get("/user/connect/gitlab?realm=default");
+            var signInAgain = shared.get("/user/connect/default/gitlab");
             String bobCode = opaque();
             IAM.codes.put(bobCode, "bob");
             assertEquals(303, shared.get("/user/login/callback?state=" + query(signInAgain.location()).get("state")
@@ -552,7 +569,7 @@ class ConnectFlowTest {
                     for (int i = 0; i < 2; i++) {
                         takes.add(pool.submit(() -> {
                             go.await();
-                            return states.take(issued.state(), "gitlab", cookie);
+                            return states.take(issued.state(), "default", "gitlab", cookie);
                         }));
                     }
                     go.countDown();
@@ -564,7 +581,7 @@ class ConnectFlowTest {
             var issued = states.issue("default", "bob", "corp:b-2", "gitlab", "cookie-value");
             assertNotEquals(issued.state(), issued.nonce());
             assertNotEquals(issued.nonce(), issued.verifier());
-            var pending = states.take(issued.state(), "gitlab", "cookie-value").orElseThrow();
+            var pending = states.take(issued.state(), "default", "gitlab", "cookie-value").orElseThrow();
             assertEquals(List.of("default", "bob", "corp:b-2", "gitlab", issued.nonce(), issued.verifier()),
                     List.of(pending.realm(), pending.subject(), pending.anchor(), pending.instance(), pending.nonce(),
                             pending.verifier()));

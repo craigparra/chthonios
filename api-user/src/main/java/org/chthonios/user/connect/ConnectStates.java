@@ -22,7 +22,7 @@ import java.util.Optional;
  * state itself and the cookie are stored only as digests.
  *
  * <p>A state is single use: the first {@link #take} of it deletes it, whether or not that take matches, so a state
- * presented from the wrong browser, for the wrong instance or after it expired is spent.</p>
+ * presented from the wrong browser, for the wrong realm or instance or after it expired is spent.</p>
  */
 @Component
 public class ConnectStates {
@@ -67,10 +67,11 @@ public class ConnectStates {
     }
 
     /**
-     * Spends the state and returns the flow only if it has not expired, was started for {@code instance}, and the
-     * browser presents the binding cookie it was started with. Of concurrent takes, at most one gets the flow.
+     * Spends the state and returns the flow only if it has not expired, was started for {@code realm} and
+     * {@code instance}, and the browser presents the binding cookie it was started with. Of concurrent takes, at most
+     * one gets the flow.
      */
-    public Optional<Pending> take(String state, String instance, String browserBinding) {
+    public Optional<Pending> take(String state, String realm, String instance, String browserBinding) {
         if (state == null || !state.matches(OPAQUE)) return Optional.empty();
         String key = digest(state);
         var rows = jdbc.query("""
@@ -87,7 +88,8 @@ public class ConnectStates {
         boolean bound = browserBinding != null && MessageDigest.isEqual(HexFormat.of().parseHex(row.binding()),
                 HexFormat.of().parseHex(digest(browserBinding)));
         boolean live = clock.instant().isBefore(row.expires());
-        return bound && live && row.pending().instance().equals(instance) ? Optional.of(row.pending())
+        return bound && live && row.pending().realm().equals(realm) && row.pending().instance().equals(instance)
+                ? Optional.of(row.pending())
                 : Optional.empty();
     }
 

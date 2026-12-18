@@ -30,7 +30,7 @@ import static org.chthonios.core.conf.Properties.BASE_URL;
  *
  * <p>The browser-facing root is {@code chthonios.service.user.base-url}, or {@code chthonios.base-url} followed by
  * {@code /user}. It must be HTTPS, or HTTP on a loopback host, and end in {@code /user}. Without one, connecting is
- * unavailable. Each instance's redirect URI is {@code <root>/connect/<instance>/callback}.</p>
+ * unavailable. The redirect URI of an instance in a realm is {@code <root>/connect/<realm>/<instance>/callback}.</p>
  */
 @Service
 public class ConnectService {
@@ -123,15 +123,16 @@ public class ConnectService {
         String binding = ConnectStates.random();
         var issued = states.issue(realm, subject, anchor, instance, binding);
         return new Started(oauth.authorize(issued.state(), issued.nonce(), challenge(issued.verifier()),
-                redirect(instance)), binding);
+                redirect(realm, instance)), binding);
     }
 
     /**
      * Finishes a flow: spends the state, checks that this browser is still signed in as the person who started the
      * flow, redeems the code, and links the proved account to that person, provided their anchor has not changed.
+     * The state must have been issued for the callback's realm and instance.
      */
-    public Outcome finish(String instance, String state, String code, String binding, Session session) {
-        var pending = states.take(state, instance, binding);
+    public Outcome finish(String realm, String instance, String state, String code, String binding, Session session) {
+        var pending = states.take(state, realm, instance, binding);
         if (pending.isEmpty()) return Outcome.EXPIRED;
         var flow = pending.get();
         try {
@@ -153,7 +154,7 @@ public class ConnectService {
         if (oauth.isEmpty()) return Outcome.REFUSED;
         String externalId;
         try {
-            externalId = oauth.get().exchange(code, flow.verifier(), flow.nonce(), redirect(instance));
+            externalId = oauth.get().exchange(code, flow.verifier(), flow.nonce(), redirect(flow.realm(), instance));
         } catch (LinkUnavailableException unavailable) {
             return Outcome.UNAVAILABLE;
         } catch (IllegalArgumentException refused) {
@@ -172,8 +173,8 @@ public class ConnectService {
     }
 
     /** Spends the state of a flow the provider ended with an error. */
-    public Outcome abandon(String instance, String state, String binding) {
-        states.take(state, instance, binding);
+    public Outcome abandon(String realm, String instance, String state, String binding) {
+        states.take(state, realm, instance, binding);
         return Outcome.REFUSED;
     }
 
@@ -182,9 +183,9 @@ public class ConnectService {
                 .flatMap(provider -> provider.oauth());
     }
 
-    private URI redirect(String instance) {
+    private URI redirect(String realm, String instance) {
         if (root == null) throw new IllegalStateException("Connecting is not configured");
-        return URI.create(root + "/connect/" + instance + "/callback");
+        return URI.create(root + "/connect/" + realm + "/" + instance + "/callback");
     }
 
     private static String challenge(String verifier) {
