@@ -17,9 +17,7 @@ import org.chthonios.user.store.LinkRecord;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
-import tools.jackson.databind.JsonNode;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -35,53 +33,53 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
-import java.util.concurrent.Semaphore;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 
 /**
  * Assembles a subject's profile from independent sections: the shipped sections and one {@link LinkSection} per link
  * instance of the realm. Each applicable section runs on its own virtual thread and gets its own deadline from when it
- * starts. At most {@code concurrency} sections load at once across every profile request; a section that cannot start
- * within its deadline reports {@code unknown}. A section that times out reports {@code unknown}; one that throws or
+ * starts. Sections load within the service-wide {@link SectionLimiter}; a section that cannot start within its deadline
+ * reports {@code unknown}. A section that times out reports {@code unknown}; one that throws or
  * returns null reports {@code failed}. Reasons are fixed codes: a section's exception is never logged or copied,
  * because directory exceptions carry DNs and hosts and provider exceptions may carry external IDs.
  */
 @Service
 public class ProfileService {
     private static final Logger LOG = LoggerFactory.getLogger(ProfileService.class);
-    static final String CONCURRENCY = "${chthonios.service.user.profile.concurrency:8}";
-    static final String TIMEOUT = "${chthonios.service.user.profile.timeout:PT5S}";
 
     private final DirectoryService directory;
     private final List<ProfileSection> sections;
     private final LinkService links;
     private final LinkCatalog catalog;
-    private final Semaphore permits;
-    private final Duration timeout;
+    private final SectionLimiter limiter;
+    private final boolean ownsLimiter;
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
 
     @Autowired
     public ProfileService(DirectoryService directory, List<ProfileSection> sections, LinkService links,
-                          LinkCatalog catalog, @Value(CONCURRENCY) int concurrency, @Value(TIMEOUT) String timeout) {
-        this(directory, sections, links, catalog, concurrency, Duration.parse(timeout));
+                          LinkCatalog catalog, SectionLimiter limiter) {
+        this(directory, sections, links, catalog, limiter, false);
     }
 
+    /** A profile service with a limiter of its own, shared with nothing else. */
     public ProfileService(DirectoryService directory, List<ProfileSection> sections, LinkService links,
                           LinkCatalog catalog, int concurrency, Duration timeout) {
-        if (concurrency < 1) throw new IllegalArgumentException("Invalid profile concurrency");
-        if (timeout == null || !timeout.isPositive()) throw new IllegalArgumentException("Invalid profile timeout");
+        this(directory, sections, links, catalog, new SectionLimiter(concurrency, timeout), true);
+    }
+
+    private ProfileService(DirectoryService directory, List<ProfileSection> sections, LinkService links,
+                           LinkCatalog catalog, SectionLimiter limiter, boolean ownsLimiter) {
         this.directory = directory;
         this.sections = List.copyOf(sections);
         this.links = links;
         this.catalog = catalog;
-        this.permits = new Semaphore(concurrency);
-        this.timeout = timeout;
+        this.limiter = limiter;
+        this.ownsLimiter = ownsLimiter;
     }
 
     @PreDestroy
     void close() {
         executor.shutdownNow();
+        if (ownsLimiter) limiter.close();
     }
 
     /**
@@ -194,33 +192,16 @@ public class ProfileService {
 
     private SectionOutcome run(ProfileSection section, String realm, SourcePrincipal principal, Viewer viewer) {
         var name = section.name();
-        try {
-            if (!permits.tryAcquire(timeout.toNanos(), TimeUnit.NANOSECONDS)) {
-                return new SectionOutcome(name, "unknown", null, "busy");
-            }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return failed(name, "interrupted");
-        }
-        try {
-            var load = executor.submit(() -> section.load(realm, principal, viewer));
-            try {
-                JsonNode body = load.get(timeout.toNanos(), TimeUnit.NANOSECONDS);
-                return body == null ? failed(name, "empty") : new SectionOutcome(name, "ok", body, null);
-            } catch (TimeoutException e) {
-                load.cancel(true);
-                return new SectionOutcome(name, "unknown", null, "timeout");
-            } catch (InterruptedException e) {
-                load.cancel(true);
-                Thread.currentThread().interrupt();
-                return failed(name, "interrupted");
-            } catch (ExecutionException e) {
-                return e.getCause() instanceof ProfileSection.Unknown unknown
-                        ? new SectionOutcome(name, "unknown", null, unknown.code()) : failed(name, "error");
-            }
-        } finally {
-            permits.release();
-        }
+        var result = limiter.call(() -> section.load(realm, principal, viewer));
+        return switch (result.status()) {
+            case OK -> result.value() == null ? failed(name, "empty")
+                    : new SectionOutcome(name, "ok", result.value(), null);
+            case BUSY -> new SectionOutcome(name, "unknown", null, "busy");
+            case TIMEOUT -> new SectionOutcome(name, "unknown", null, "timeout");
+            case INTERRUPTED -> failed(name, "interrupted");
+            case FAILED -> result.failure() instanceof ProfileSection.Unknown unknown
+                    ? new SectionOutcome(name, "unknown", null, unknown.code()) : failed(name, "error");
+        };
     }
 
     private static SectionOutcome failed(String name, String error) {
