@@ -7,7 +7,7 @@ create table user_links (
     method varchar not null,
     status varchar not null,
     verified_at timestamp with time zone not null,
-    asserted_by varchar not null,
+    asserted_by varchar,
     primary key (realm, subject, instance),
     constraint user_links_external unique (realm, instance, external_id)
 );

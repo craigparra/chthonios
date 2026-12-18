@@ -2,6 +2,7 @@ package org.chthonios.user.store;
 
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.support.JdbcTransactionManager;
@@ -16,6 +17,7 @@ import java.time.Clock;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 /** Verified account links and their audit trail. Every change and its event commit together. */
 @Component
@@ -31,11 +33,27 @@ public class LinkStore {
     private final JdbcTemplate jdbc;
     private final Clock clock;
     private final TransactionTemplate writes;
+    private final boolean postgres;
 
     public LinkStore(@Qualifier("userJdbcTemplate") JdbcTemplate jdbc, @Qualifier("userClock") Clock clock) {
         this.jdbc = jdbc;
         this.clock = clock;
         writes = new TransactionTemplate(new JdbcTransactionManager(jdbc.getDataSource()));
+        postgres = Boolean.TRUE.equals(jdbc.execute((ConnectionCallback<Boolean>) connection ->
+                "PostgreSQL".equals(connection.getMetaData().getDatabaseProductName())));
+    }
+
+    private static final Set<String> STATUSES = Set.of("verified", "suspended", "revoked");
+
+    private static void requireStatus(String status) {
+        if (!STATUSES.contains(status)) throw new IllegalArgumentException("Invalid link status");
+    }
+
+    /** Raised inside the transaction when the insert lost a race without a unique violation being raised. */
+    private static final class LostRace extends RuntimeException {
+        LostRace() {
+            super(null, null, false, false);
+        }
     }
 
     public List<LinkRecord> find(String realm, String subject) {
@@ -58,10 +76,11 @@ public class LinkStore {
      * suspended one refuses with {@link LinkConflictException}. A lost race retries and then sees the winner.
      */
     public LinkRecord put(LinkRecord record, String actor) {
+        requireStatus(record.status());
         for (int attempt = 1; ; attempt++) {
             try {
                 return writes.execute(status -> write(record, actor));
-            } catch (DuplicateKeyException raced) {
+            } catch (DuplicateKeyException | LostRace raced) {
                 if (attempt == ATTEMPTS) throw new LinkConflictException();
             }
         }
@@ -84,9 +103,12 @@ public class LinkStore {
                 Timestamp.from(record.verifiedAt()), record.assertedBy(),
                 record.realm(), record.subject(), record.instance());
         if (updated == 0) {
-            jdbc.update("insert into user_links (" + COLUMNS + ") values (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            // PostgreSQL logs the key of a unique violation, which would include the external ID.
+            int inserted = jdbc.update("insert into user_links (" + COLUMNS + ") values (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                            + (postgres ? " on conflict do nothing" : ""),
                     record.realm(), record.subject(), record.anchor(), record.instance(), record.externalId(),
                     record.method(), record.status(), Timestamp.from(record.verifiedAt()), record.assertedBy());
+            if (inserted == 0) throw new LostRace();
         }
         append(record, action, actor);
         return record;
@@ -100,6 +122,7 @@ public class LinkStore {
 
     /** Set the link's status; the event action is revoke or suspend for those statuses, else the status. False when there is no such link. */
     public boolean status(String realm, String subject, String instance, String status, String actor) {
+        requireStatus(status);
         return writes.execute(tx -> {
             var current = find(realm, subject, instance);
             if (current.isEmpty()) return false;

@@ -46,11 +46,23 @@ class LinkStoreTest {
 
         assertTrue(store.status("default", "alice", "gitlab", "revoked", "admin"));
         assertFalse(store.status("default", "nobody", "gitlab", "revoked", "admin"));
-        // The status name is the event action; the stored status is the same word.
         var bob101 = link("bob", "101");
         assertEquals(bob101, store.put(bob101, "admin"));
         assertEquals("bob", store.holder("default", "gitlab", "101").orElseThrow().subject());
         assertTrue(store.find("default", "alice").isEmpty());
+
+        // A suspended link still holds its external ID.
+        assertTrue(store.status("default", "bob", "gitlab", "suspended", "admin"));
+        assertThrows(LinkConflictException.class, () -> store.put(link("erin", "101"), "admin"));
+        assertEquals("bob", store.holder("default", "gitlab", "101").orElseThrow().subject());
+        assertTrue(store.status("default", "bob", "gitlab", "verified", "admin"));
+        assertThrows(IllegalArgumentException.class, () -> store.status("default", "bob", "gitlab", "revoke", "admin"));
+        assertThrows(IllegalArgumentException.class, () ->
+                store.put(new LinkRecord("default", "frank", "a", "gitlab", "303", "oauth", "pending", NOW, null), "x"));
+        var oauth = new LinkRecord("default", "gina", "gina-anchor", "github", "404", "oauth", "verified", NOW, null);
+        store.put(oauth, "gina");
+        assertEquals(oauth, store.find("default", "gina", "github").orElseThrow());
+        store.remove("default", "gina", "github", "gina");
 
         var pool = Executors.newFixedThreadPool(2);
         try {
@@ -79,7 +91,7 @@ class LinkStoreTest {
             pool.shutdownNow();
         }
 
-        assertEquals(List.of("put", "revoke", "replace", "put"), store.events("default").stream()
+        assertEquals(List.of("put", "revoke", "replace", "suspend", "verified", "put", "remove", "put"), store.events("default").stream()
                 .map(LinkEvent::action).toList());
         var digest = store.events("default").getFirst().externalDigest();
         assertEquals(64, digest.length());
