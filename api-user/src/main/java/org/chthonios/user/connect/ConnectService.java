@@ -2,6 +2,7 @@ package org.chthonios.user.connect;
 
 import org.chthonios.core.lang.ServiceUnavailableException;
 import org.chthonios.user.conf.LinkCatalog;
+import org.chthonios.user.directory.DirectoryMerger;
 import org.chthonios.user.link.LinkService;
 import org.chthonios.user.spi.link.LinkMethod;
 import org.chthonios.user.spi.link.LinkUnavailableException;
@@ -51,6 +52,16 @@ public class ConnectService {
         public int status() { return status; }
 
         public String word() { return word; }
+    }
+
+    /** The browser's current application session. */
+    @FunctionalInterface
+    public interface Session {
+        /**
+         * @return the subject the browser is signed in as in the realm, or empty when it has no session there
+         * @throws ServiceUnavailableException IAM could not answer
+         */
+        Optional<String> subject(String realm) throws ServiceUnavailableException;
     }
 
     /** Where to send the browser, and the binding cookie to give it first. */
@@ -116,15 +127,29 @@ public class ConnectService {
     }
 
     /**
-     * Finishes a flow: spends the state, redeems the code, and links the proved account to the person who started
-     * the flow, provided their anchor has not changed.
+     * Finishes a flow: spends the state, checks that this browser is still signed in as the person who started the
+     * flow, redeems the code, and links the proved account to that person, provided their anchor has not changed.
      */
-    public Outcome finish(String instance, String state, String code, String binding) {
+    public Outcome finish(String instance, String state, String code, String binding, Session session) {
         var pending = states.take(state, instance, binding);
         if (pending.isEmpty()) return Outcome.EXPIRED;
         var flow = pending.get();
+        try {
+            // A shared browser may have changed hands since the flow started.
+            var current = session.subject(flow.realm());
+            if (current.isEmpty() || !DirectoryMerger.key(current.get()).equals(DirectoryMerger.key(flow.subject()))) {
+                return Outcome.REFUSED;
+            }
+        } catch (ServiceUnavailableException unavailable) {
+            return Outcome.UNAVAILABLE;
+        }
         if (code == null || !code.matches(CODE)) return Outcome.REFUSED;
-        var oauth = oauth(flow.realm(), instance);
+        Optional<OAuthConnect> oauth;
+        try {
+            oauth = oauth(flow.realm(), instance);
+        } catch (IllegalArgumentException realmRemoved) {
+            return Outcome.REFUSED;
+        }
         if (oauth.isEmpty()) return Outcome.REFUSED;
         String externalId;
         try {

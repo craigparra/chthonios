@@ -108,6 +108,8 @@ class ConnectFlowTest {
         final Map<String, String> codes = new ConcurrentHashMap<>();
         final Map<String, String> handles = new ConcurrentHashMap<>();
         volatile String issuer;
+        /** When set, the next completed sign-in names this path instead of the one it started with. */
+        volatile String tamperedPath;
 
         @Override public Reply call(String realm, String op, String auth, Map<String, ?> parameters) throws Exception {
             if (op.equals("jwks")) return new Reply(200, JSON.readTree(new JWKSet(key.toPublicJWK()).toString()));
@@ -118,6 +120,7 @@ class ConnectFlowTest {
                 case "browser.start" -> {
                     assertEquals("user", parameters.get("app"));
                     String state = opaque();
+                    SECRETS.add((String) parameters.get("binding"));
                     started.put(state,
                             new String[]{(String) parameters.get("binding"), (String) parameters.get("path")});
                     return new Reply(200, JSON.createObjectNode().put("state", state).put("issuer", issuer)
@@ -131,8 +134,10 @@ class ConnectFlowTest {
                     }
                     String handle = opaque();
                     handles.put(handle, subject);
+                    String path = tamperedPath != null ? tamperedPath : start[1];
+                    tamperedPath = null;
                     return new Reply(200, JSON.createObjectNode().put("handle", handle).put("issuer", issuer)
-                            .put("path", start[1]).put("expires_at", 0));
+                            .put("path", path).put("expires_at", 0));
                 }
                 case "browser.resolve" -> {
                     String subject = handles.get((String) parameters.get("handle"));
@@ -170,6 +175,7 @@ class ConnectFlowTest {
 
         @Override public String exchange(String code, String verifier, String nonce, URI redirect)
                 throws LinkUnavailableException {
+            SECRETS.add(verifier);
             var grant = grants.remove(code);
             if (grant == null) throw new IllegalArgumentException("Unknown code");
             var request = authorized.get(grant.state());
@@ -355,7 +361,29 @@ class ConnectFlowTest {
             var anonymous = stranger.get("/user/connect/gitlab?realm=default");
             assertEquals(303, anonymous.status());
             assertTrue(anonymous.location().startsWith(issuer + "/oauth2/authorize?"));
-            assertTrue(stranger.cookies.keySet().stream().noneMatch(name -> name.startsWith("__Host-")));
+            assertFalse(stranger.cookies.containsKey("__Host-connect-binding"));
+            String loginCookie = stranger.set.getFirst();
+            assertTrue(loginCookie.startsWith("__Host-user-user-"), loginCookie);
+            for (String attribute : List.of("Path=/;", "Secure", "HttpOnly", "SameSite=Lax")) {
+                assertTrue((loginCookie + ";").contains(attribute), attribute + " in " + loginCookie);
+            }
+            // IAM's return without the login cookie it was started with is refused.
+            String signInState = query(anonymous.location()).get("state");
+            String strangerCode = opaque();
+            IAM.codes.put(strangerCode, "alice");
+            assertEquals(400, new Browser().get("/user/login/callback?state=" + signInState + "&iss="
+                    + URLEncoder.encode(issuer, UTF_8) + "&code=" + strangerCode).status());
+            // A sign-in whose reply names another destination opens no session.
+            var tampered = new Browser();
+            var toIam = tampered.get("/user/connect/gitlab?realm=default");
+            String tamperedCode = opaque();
+            IAM.codes.put(tamperedCode, "alice");
+            IAM.tamperedPath = "/user/connect/gitlab?realm=default&next=https://evil.test";
+            var refusedReturn = tampered.get("/user/login/callback?state=" + query(toIam.location()).get("state")
+                    + "&iss=" + URLEncoder.encode(issuer, UTF_8) + "&code=" + tamperedCode);
+            assertEquals(400, refusedReturn.status());
+            assertNull(refusedReturn.location());
+            assertFalse(tampered.cookies.containsKey("__Host-user-user"));
 
             // Happy path: alice signs in, is sent to GitLab, and comes back with a code.
             var alice = new Browser();
@@ -364,7 +392,8 @@ class ConnectFlowTest {
             var authorized = OAUTH.authorized.get(state);
             assertTrue(authorized.nonce().matches("[A-Za-z0-9_-]{43,}"));
             assertEquals(URI.create(origin + "/user/connect/gitlab/callback"), authorized.redirect());
-            String bindingHeader = alice.set.stream().filter(h -> h.startsWith("__Host-")).findFirst().orElseThrow();
+            String bindingHeader = alice.set.stream().filter(h -> h.startsWith("__Host-connect-binding="))
+                    .findFirst().orElseThrow();
             for (String attribute : List.of("Path=/;", "Secure", "HttpOnly", "SameSite=Lax")) {
                 assertTrue((bindingHeader + ";").contains(attribute), attribute + " in " + bindingHeader);
             }
@@ -470,6 +499,33 @@ class ConnectFlowTest {
             pages.add(reanchored);
             assertEquals(409, reanchored.status());
             assertEquals(0, links.apply("bob").size());
+
+            // A shared browser: alice starts, signs out, and bob signs in before the callback. Nothing is linked.
+            var shared = new Browser();
+            String alicesFlow = shared.connect("alice", "jira");
+            IAM.handles.remove(shared.cookies.get("__Host-user-user"));
+            shared.cookies.remove("__Host-user-user");
+            var signInAgain = shared.get("/user/connect/gitlab?realm=default");
+            String bobCode = opaque();
+            IAM.codes.put(bobCode, "bob");
+            assertEquals(303, shared.get("/user/login/callback?state=" + query(signInAgain.location()).get("state")
+                    + "&iss=" + URLEncoder.encode(issuer, UTF_8) + "&code=" + bobCode).status());
+            assertTrue(shared.cookies.containsKey("__Host-user-user"));
+            assertTrue(shared.cookies.containsKey("__Host-connect-binding"));
+            var handedOver = shared.callback("jira", alicesFlow, OAUTH.grant(alicesFlow, "404"));
+            pages.add(handedOver);
+            assertEquals(400, handedOver.status());
+            assertTrue(links.apply("alice").stream().noneMatch(link -> link.instance().equals("jira")));
+            assertTrue(links.apply("bob").stream().noneMatch(link -> link.instance().equals("jira")));
+
+            // A callback with the binding cookie but no session is refused, and spends the state.
+            String unsigned = bob.connect("bob", "jira");
+            String bobsSession = bob.cookies.remove("__Host-user-user");
+            var noSession = bob.callback("jira", unsigned, OAUTH.grant(unsigned, "404"));
+            pages.add(noSession);
+            assertEquals(400, noSession.status());
+            bob.cookies.put("__Host-user-user", bobsSession);
+            assertTrue(links.apply("bob").stream().noneMatch(link -> link.instance().equals("jira")));
 
             // The new bob, started afresh, can connect.
             String fresh = bob.connect("bob", "gitlab");

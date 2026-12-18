@@ -2,7 +2,10 @@ package org.chthonios.user.connect;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.chthonios.core.lang.InvalidCredentialException;
+import org.chthonios.core.lang.ServiceUnavailableException;
 import org.chthonios.core.lang.UnauthorisedAccessException;
+import org.chthonios.core.model.auth.AuthenticationDetails;
 import org.chthonios.core.sdk.BrowserIam;
 import org.chthonios.core.sdk.Iam;
 import org.chthonios.user.conf.UserSecurity;
@@ -18,7 +21,9 @@ import org.springframework.web.bind.annotation.RestController;
 import java.io.IOException;
 import java.time.Clock;
 import java.util.NoSuchElementException;
+import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 import static org.chthonios.core.bus.Headers.*;
 import static org.chthonios.core.conf.Properties.IAM_BASE_URL;
@@ -33,7 +38,8 @@ import static org.chthonios.core.conf.Properties.IAM_BASE_URL;
  */
 @RestController
 final class ConnectApi {
-    static final String BINDING = "__Host-user-connect";
+    /** Cannot collide with the application cookies, which all start {@code __Host-user-}. */
+    static final String BINDING = "__Host-connect-binding";
     private static final String LOGIN_CALLBACK = "/user/login/callback";
     private static final String INSTANCE = "[a-z][a-z0-9-]{0,62}";
     private static final String REALM = "[a-z0-9-]{1,63}";
@@ -48,15 +54,12 @@ final class ConnectApi {
     private final String session;
     private final String iamBase;
     private final boolean signIn;
-    private final boolean secure;
 
     ConnectApi(ConnectService connect, UserSecurity security, UserAccess access, UserSettings settings, Iam iam,
                @Qualifier("userClock") Clock clock, @Value(IAM_BASE_URL) String iamBase,
                @Value("${chthonios.service.user.application-id:user}") String application,
                @Value("${chthonios.service.user.client.id:}") String id,
-               @Value("${chthonios.service.user.client.secret:}") String secret,
-               @Value("${chthonios.service.user.base-url:}") String root,
-               @Value("${chthonios.base-url:}") String base) {
+               @Value("${chthonios.service.user.client.secret:}") String secret) {
         if (!application.matches("[a-z0-9-]+")) throw new IllegalArgumentException("Invalid user application ID");
         this.connect = connect;
         this.security = security;
@@ -65,11 +68,9 @@ final class ConnectApi {
         this.clock = clock;
         this.application = application;
         this.iamBase = iamBase;
-        session = "user-" + application;
+        session = "__Host-user-" + application;
         signIn = !id.isBlank();
         this.iam = signIn ? new BrowserIam(iam, id, secret) : null;
-        String origin = !root.isBlank() ? root : base;
-        secure = origin.regionMatches(true, 0, "https:", 0, 6);
     }
 
     /** Starts a connect for the signed-in person, signing them in through IAM first if this browser has no session. */
@@ -92,32 +93,15 @@ final class ConnectApi {
             return;
         }
         String path = "/user/connect/" + instance + "?realm=" + realm;
-        String value = read(request, session);
         try {
-            if (value != null && value.startsWith(realm + ".") && opaque(value.substring(realm.length() + 1))) {
-                var reply = iam.resolve(realm, value.substring(realm.length() + 1));
-                if (reply.status() == 200) {
-                    String token = reply.body().path("access_token").asString();
-                    if (token.startsWith("pat-")) {
-                        page(response, 503, "Failed");
-                        return;
-                    }
-                    var caller = security.check(token);
-                    if (!realm.equals(access.require(caller, UserAccess.Operation.SELF, null))) {
-                        page(response, 403, "Failed");
-                        return;
-                    }
-                    var started = connect.start(realm, caller.subject(), instance);
-                    cookie(response, BINDING, started.binding(), ConnectStates.LIFETIME.toSeconds());
-                    redirect(response, started.authorization().toString());
-                    return;
-                }
-                if (reply.status() != 401 || !"invalid_token".equals(reply.body().path("error").asString())) {
-                    page(response, reply.status() == 403 ? 403 : 503, "Failed");
-                    return;
-                }
+            var caller = caller(request, realm);
+            if (caller != null) {
+                var started = connect.start(realm, caller.subject(), instance);
+                cookie(response, BINDING, started.binding(), ConnectStates.LIFETIME.toSeconds());
+                redirect(response, started.authorization().toString());
+                return;
             }
-            if (value != null) cookie(response, session, "", 0);
+            if (read(request, session) != null) cookie(response, session, "", 0);
             signIn(response, realm, path);
         } catch (UnauthorisedAccessException denied) {
             page(response, 403, "Failed");
@@ -126,6 +110,44 @@ final class ConnectApi {
         } catch (Exception unavailable) {
             page(response, 503, "Failed");
         }
+    }
+
+    /**
+     * The person this browser's application session resolves to in the realm, or null when the browser has no
+     * session there or IAM says it has ended.
+     *
+     * @throws UnauthorisedAccessException IAM or this gateway denies the session's person
+     * @throws InvalidCredentialException the resolved token does not verify
+     * @throws ServiceUnavailableException IAM could not answer
+     */
+    private AuthenticationDetails caller(HttpServletRequest request, String realm)
+            throws UnauthorisedAccessException, InvalidCredentialException, ServiceUnavailableException {
+        String value = read(request, session);
+        if (value == null || !value.startsWith(realm + ".") || !opaque(value.substring(realm.length() + 1))) {
+            return null;
+        }
+        Iam.Reply reply;
+        try {
+            reply = iam.resolve(realm, value.substring(realm.length() + 1));
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new ServiceUnavailableException();
+        } catch (Exception unavailable) {
+            throw new ServiceUnavailableException();
+        }
+        var body = reply.body();
+        if (reply.status() == 401 && body != null && "invalid_token".equals(body.path("error").asString())) {
+            return null;
+        }
+        if (reply.status() == 403) throw new UnauthorisedAccessException();
+        if (reply.status() != 200 || body == null) throw new ServiceUnavailableException();
+        String token = body.path("access_token").asString();
+        if (token.startsWith("pat-")) throw new ServiceUnavailableException();
+        var caller = security.check(token);
+        if (!realm.equals(access.require(caller, UserAccess.Operation.SELF, null))) {
+            throw new UnauthorisedAccessException();
+        }
+        return caller;
     }
 
     private void signIn(HttpServletResponse response, String realm, String path) throws Exception {
@@ -221,7 +243,14 @@ final class ConnectApi {
         ConnectService.Outcome outcome;
         try {
             outcome = error ? connect.abandon(instance, state, binding)
-                    : connect.finish(instance, state, request.getParameter("code"), binding);
+                    : connect.finish(instance, state, request.getParameter("code"), binding, realm -> {
+                        // The person signed in in this browser now, who must be the one who started the flow.
+                        try {
+                            return Optional.ofNullable(caller(request, realm)).map(AuthenticationDetails::subject);
+                        } catch (UnauthorisedAccessException | InvalidCredentialException refused) {
+                            return Optional.empty();
+                        }
+                    });
         } catch (RuntimeException unavailable) {
             // The store failed, for example a serialization retry; the state may or may not be spent.
             outcome = ConnectService.Outcome.UNAVAILABLE;
@@ -235,7 +264,7 @@ final class ConnectApi {
     }
 
     private boolean local(String path, String realm) {
-        return path.matches("/user/connect/" + INSTANCE + "\\?realm=" + realm);
+        return path.matches("/user/connect/" + INSTANCE + "\\?realm=" + Pattern.quote(realm));
     }
 
     static boolean opaque(String value) {
@@ -271,12 +300,11 @@ final class ConnectApi {
     }
 
     private void cookie(HttpServletResponse response, String name, String value, long seconds) {
-        // The binding cookie is host-only on every path and always Secure, as its prefix requires; the provider's
-        // redirect back is a top-level GET, which SameSite=Lax lets it ride.
-        boolean binding = name.equals(BINDING);
-        String path = binding ? "/" : name.equals(session) ? "/user" : LOGIN_CALLBACK;
+        // Every cookie here decides whose flow a browser is in, so each is host-only on every path and always Secure,
+        // as the __Host- prefix requires: a sibling subdomain cannot plant one. Browsers accept Secure on loopback
+        // HTTP. The provider's and IAM's redirects back are top-level GETs, which SameSite=Lax lets them ride.
         response.addHeader("Set-Cookie", ResponseCookie.from(name, value).httpOnly(true).sameSite("Lax")
-                .secure(binding || secure).path(path).maxAge(seconds).build().toString());
+                .secure(true).path("/").maxAge(seconds).build().toString());
     }
 
     private static void protect(HttpServletResponse response) {
