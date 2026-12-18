@@ -126,8 +126,9 @@ chthonios.adapter.http.adapters.gitlab-oauth:
 ```
 
 **Both `base-url`s must be HTTPS.** The link provider trusts GitLab's ID token without checking its signature,
-because it fetched the token itself over TLS. It reaches GitLab only through these adapters, which may run in another
-service, so it cannot see their origins and cannot refuse plain HTTP; the adapter accepts `http` for local fixtures.
+because it fetched the token itself over TLS. When `bus-http` runs in the same process, the provider refuses to start
+unless both origins are HTTPS, or HTTP on a loopback host for local fixtures. When `bus-http` runs in another service,
+the provider cannot see their origins and cannot refuse plain HTTP, so the deployment must declare HTTPS.
 A plain HTTP origin lets anyone on the path forge a person's GitLab account.
 
 Each GitLab call must finish inside the user profile section's `PT5S` deadline. With `capacity-timeout` at most

@@ -94,9 +94,13 @@ the built-in `owner` instance and the instances its settings list. A subject has
   re-verifies the subject's existing link under the subject's current anchor. The subject must be in the caller's
   realm directory and the instance must accept administrator links; otherwise the reply is 404 or 400. The body holds
   exactly one non-blank string, `externalId`, within 64 KiB. Anything else gives 400.
+* **External IDs.** Each instance stores one spelling of an account's ID, so that two spellings cannot link one
+  account to two subjects. By default an ID may not have leading or trailing whitespace or control characters, and may
+  be at most 255 characters. A provider can be stricter: GitLab accepts only its own user IDs, with no sign or leading
+  zeros. An ID the instance refuses gives 400 and stores nothing.
 * **Conflicts.** An external account belongs to one subject per instance and realm. If another subject's link to it is
   `verified` or `suspended`, the assertion gives 409 and changes nothing. If that link is `revoked`, the new link
-  replaces it.
+  replaces it, and the audit trail records a `released` event for the previous holder.
 * **Suspend.** `POST /user/links/{subject}/{instance}/suspend` suspends a verified or suspended link. A revoked link
   gives 400.
 * **Revoke.** `DELETE /user/links/{subject}/{instance}` revokes the link and frees its external account. Suspend and
@@ -129,9 +133,13 @@ bearer token: the gateway signs the person in through IAM as browser application
 
 A connect lasts ten minutes and its state works once. The callback links the account only for the realm and instance
 the connect started in, in the browser that started it, while that browser is still signed in as the same person.
-Otherwise the state is spent and nothing is linked. Pages show one word, and nothing is logged.
-The `<root>` is `chthonios.service.user.base-url`, or `chthonios.base-url` followed by `/user`. Without it, or without the
-gateway's IAM client (`chthonios.service.user.client.id`), connecting answers 503.
+Otherwise the state is spent and nothing is linked. A callback that does not carry a live state of this browser's
+leaves the browser's pending connect alone, so a cross-site link to the callback cannot cancel it. Pages show one
+word. An outage at IAM, the provider or the store answers 503 and logs one fixed-text warning, with at most the
+failure's class name: never a state, code, cookie, token, subject or external ID.
+The `<root>` is `chthonios.service.user.base-url`, or `chthonios.base-url` followed by `/user`. Its path must be exactly
+`/user`, where the gateway serves these pages; any other path stops the service at startup. Without a root, or without
+the gateway's IAM client (`chthonios.service.user.client.id`), connecting answers 503.
 
 The page says only `Linked`, `Expired` or `Failed`, never provider text or identifiers. Another subject's `verified`
 or `suspended` link to the same account gives 409. Every cookie is `__Host-` prefixed, `Secure`, `HttpOnly` and
@@ -164,7 +172,7 @@ All properties in this table are relative to `chthonios.service.user`.
 | `profile.concurrency` | 8. Sections loaded at the same time across all profile requests. A section that cannot start within its timeout reports `unknown`. |
 | `profile.timeout` | `PT5S`. Deadline for each section. A section past it reports `unknown`. |
 | `client.id`, `client.secret` | Unset. The PAT introspection client described above. Connecting accounts uses it too, as the IAM machine client of the gateway's browser application; without it a connect answers 503. |
-| `base-url` | Unset. The browser-facing root of the gateway, ending in `/user`, for example `https://chthonios.example.org/user`. HTTPS, or HTTP on a loopback host only. Falls back to `chthonios.base-url` followed by `/user`; without either, connecting answers 503. |
+| `base-url` | Unset. The browser-facing root of the gateway: an origin followed by exactly `/user`, for example `https://chthonios.example.org/user`. HTTPS, or HTTP on a loopback host only. Falls back to `chthonios.base-url` followed by `/user`; without either, connecting answers 503. |
 | `application-id` | `user`. The gateway's browser application in IAM. Its session cookie is `__Host-user-<application-id>`. |
 | `realms.<realm>.links` | The link instances the realm offers, besides the built-in `owner`. |
 | `links.<instance>.type` | The link provider type, such as `gitlab`. Other keys are the provider's settings. |
@@ -235,9 +243,11 @@ reached only through two [`bus-http` adapters](bus-http.md#gitlab-links).
 | `issuer` | Required. GitLab's issuer, which ID tokens must carry, such as `https://gitlab.example.org`. |
 
 **Give both adapters an HTTPS `base-url`.** The provider does not check the ID token's signature: it trusts the token
-because it fetched it itself from the token endpoint over TLS. The adapters' origins live in `bus-http`, which may run
-as another service, so the provider cannot see them and cannot refuse plain HTTP. A plain HTTP token endpoint would
-let anyone on the path forge a person's GitLab identity.
+because it fetched it itself from the token endpoint over TLS. A plain HTTP token endpoint would let anyone on the path
+forge a person's GitLab identity. When `bus-http` runs in the same process, as in `deployment-all`, the provider reads
+each adapter's `chthonios.adapter.http.adapters.<name>.base-url` and refuses to start unless it is HTTPS, or HTTP on a
+loopback host; the error names the setting. When `bus-http` runs as another service, the provider cannot see the
+adapters' origins and cannot refuse plain HTTP, so the deployment must declare HTTPS itself.
 
 Each GitLab call must fit inside the profile section's `PT5S` deadline, so set the API adapter's `response-timeout` to
 at most `PT4S` and its `capacity-timeout` to at most `PT1S`. A slower answer leaves the section `unknown`, and never
@@ -289,3 +299,14 @@ Each subject has a stable anchor: the AD `objectGUID`, or the IAM user ID for a 
 `file:<username>`. That anchor **cannot detect reuse**: a new account with a retired username gets the same anchor. It
 also changes if the username's capitalisation changes in the realm settings. Do not reuse `file` usernames, and prefer
 `db` or LDAP accounts for people. Anchors never appear in a reply.
+
+A link stores the anchor qualified by the directory source that supplied the subject, as `<source>:<anchor>`. So
+some directory changes **suspend links in bulk**, because every affected subject's anchor no longer matches:
+
+* renaming a directory source in the realm settings;
+* reordering a realm's sources, or adding one, so that a different source now supplies a subject;
+* a scan that succeeds but returns nobody, or fewer people than it should, for example after a mistyped base DN or
+  search filter: every missing subject counts as having left, and the guard suspends their verified links.
+
+Suspension does not delete anything. Once the directory is right again, people who connected through OAuth can
+connect again, and an administrator must re-assert administrator and `owner` links.
