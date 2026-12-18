@@ -51,6 +51,23 @@ class DirectoryIndexTest {
     }
 
     @Test
+    void personBelowCycleHangsUnderIt() {
+        var principals = Stream.of(
+                principal("a", PrincipalKind.PERSON, "Ann", "Clerk", "Finance", "c"),
+                principal("c", PrincipalKind.PERSON, "Cy", "Lead", "Finance", "d"),
+                principal("d", PrincipalKind.PERSON, "Di", "Lead", "Finance", "c"),
+                principal("z", PrincipalKind.PERSON, "Zed", "Clerk", "Finance", null))
+                .collect(Collectors.toMap(SourcePrincipal::subject, Function.identity()));
+        var index = new DirectoryIndex(new DirectorySnapshot(principals, Map.of(),
+                Instant.parse("2026-12-18T00:00:00Z")));
+        var forest = index.tree(null);
+        assertEquals(List.of("z", "c"), reports(forest));
+        assertFalse(reports(forest).contains("a"));
+        assertEquals(List.of("a", "d"), reports(index.tree("c")));
+        assertEquals(4, countNodes(forest));
+    }
+
+    @Test
     void searchFacetsAndTree() {
         var index = index();
         assertEquals(List.of("alice"), subjects(index.search("ali", Map.of(), 0, 25)));

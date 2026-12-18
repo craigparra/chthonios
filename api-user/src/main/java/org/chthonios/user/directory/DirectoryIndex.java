@@ -19,6 +19,7 @@ import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
@@ -116,41 +117,34 @@ public final class DirectoryIndex {
     }
 
     /**
-     * Roots are people whose manager is not a person in the snapshot. People left unvisited sit on or under a manager
-     * cycle; each starts a tree in subject order, so the first of a cycle wins. Each person appears exactly once.
-     * Iterative so that a long management chain cannot exhaust the stack.
+     * Roots are people whose manager is not a person in the snapshot. Everyone else left unvisited sits on or below a
+     * manager cycle; that cycle's first member in subject order also becomes a root, with the rest of the cycle and
+     * everyone below it under them. Each person appears exactly once. Iterative so that a long management chain
+     * cannot exhaust the stack.
      */
     private List<OrgNode> buildTree() {
         var reports = new LinkedHashMap<String, List<String>>();
+        var managers = new HashMap<String, String>();
+        var position = new HashMap<String, Integer>();
         var roots = new ArrayList<String>();
         for (var card : cards) {
+            position.put(card.subject(), position.size());
             var manager = card.manager() == null ? null : byKey.get(key(card.manager()));
-            if (manager == null || manager.subject().equals(card.subject())) roots.add(card.subject());
-            else reports.computeIfAbsent(manager.subject(), m -> new ArrayList<>()).add(card.subject());
+            if (manager == null || manager.subject().equals(card.subject())) {
+                roots.add(card.subject());
+            } else {
+                managers.put(card.subject(), manager.subject());
+                reports.computeIfAbsent(manager.subject(), m -> new ArrayList<>()).add(card.subject());
+            }
         }
-        var starts = new ArrayList<>(roots);
-        cards.forEach(card -> starts.add(card.subject()));
         var visited = new HashSet<String>();
         var order = new ArrayList<String>();
         var children = new HashMap<String, List<String>>();
         var top = new ArrayList<String>();
-        for (var start : starts) {
-            if (!visited.add(start)) continue;
-            top.add(start);
-            var stack = new ArrayDeque<String>();
-            stack.push(start);
-            while (!stack.isEmpty()) {
-                var subject = stack.pop();
-                order.add(subject);
-                var kept = new ArrayList<String>();
-                for (var report : reports.getOrDefault(subject, List.of())) {
-                    if (visited.add(report)) {
-                        kept.add(report);
-                        stack.push(report);
-                    }
-                }
-                children.put(subject, kept);
-            }
+        for (var root : roots) visit(root, reports, visited, order, children, top);
+        for (var card : cards) {
+            if (visited.contains(card.subject())) continue;
+            visit(cycleStart(card.subject(), managers, position), reports, visited, order, children, top);
         }
         var bySubject = new HashMap<String, UserCard>();
         cards.forEach(card -> bySubject.put(card.subject(), card));
@@ -160,5 +154,39 @@ public final class DirectoryIndex {
             nodes.put(subject, new OrgNode(bySubject.get(subject), children.get(subject).stream().map(nodes::get).toList()));
         }
         return top.stream().map(nodes::get).toList();
+    }
+
+    /** Walks up from a person not below any root until a manager repeats; returns that cycle's first member. */
+    private static String cycleStart(String subject, Map<String, String> managers, Map<String, Integer> position) {
+        var path = new ArrayList<String>();
+        var seen = new HashSet<String>();
+        var current = subject;
+        while (current != null && seen.add(current)) {
+            path.add(current);
+            current = managers.get(current);
+        }
+        if (current == null) return subject; // Unreachable: a chain without a cycle ends at a visited root.
+        var cycle = path.subList(path.indexOf(current), path.size());
+        return cycle.stream().min(Comparator.comparing(position::get)).orElseThrow();
+    }
+
+    private static void visit(String start, Map<String, List<String>> reports, Set<String> visited,
+                              List<String> order, Map<String, List<String>> children, List<String> top) {
+        if (!visited.add(start)) return;
+        top.add(start);
+        var stack = new ArrayDeque<String>();
+        stack.push(start);
+        while (!stack.isEmpty()) {
+            var subject = stack.pop();
+            order.add(subject);
+            var kept = new ArrayList<String>();
+            for (var report : reports.getOrDefault(subject, List.of())) {
+                if (visited.add(report)) {
+                    kept.add(report);
+                    stack.push(report);
+                }
+            }
+            children.put(subject, kept);
+        }
     }
 }
