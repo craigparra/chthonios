@@ -156,10 +156,10 @@ The bundle runs the user directory with realm `default` reading `[ldap, iam]`, a
 * `standalone` and `in-memory` read the embedded directory with `anchor-field: entryUUID`. They register the
   development client `user-directory` with secret `user-directory-dev-secret`, and encrypt snapshots with synthetic
   cache settings. Everybody can read these values, so keep these profiles private.
-* `compose` and `ide-to-compose` read the Compose OpenLDAP with `anchor-field: entryUUID` and register the same
-  development client. Supply `USER_CACHE_SECRET`, `USER_CACHE_SALT` and `USER_CACHE_ITERATIONS`.
-* Every other profile needs those three and `USER_DIRECTORY_IAM_SECRET`. The bundle does not start without the cache
-  settings. Register the `user-directory` client in the realm with that secret, IAM's audience and `iam:directory`.
+* `compose` and `ide-to-compose` read the Compose OpenLDAP with `anchor-field: entryUUID`, and register the same
+  development client and synthetic cache settings. Keep them private too.
+* Every other profile needs `USER_CACHE_SECRET`, `USER_CACHE_SALT`, `USER_CACHE_ITERATIONS` and
+  `USER_DIRECTORY_IAM_SECRET`. The bundle does not start without the cache settings. Register the `user-directory` client in the realm with that secret, IAM's audience and `iam:directory`.
   See [Clients](iam-realms.md#clients).
 
 ## Anchors

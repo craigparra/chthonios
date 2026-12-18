@@ -153,7 +153,7 @@ ends that branch because `boundedObject` is false.
 - IAM database users get a stable `user_id`. Migration `V1.0.0.009` adds and backfills it.
 - The development profiles register a second client, `user-directory`, with the published secret
   `user-directory-dev-secret`, IAM's audience and `iam:directory`. It can list the file and database users of
-  `default`. `standalone` and `in-memory` also encrypt directory snapshots with synthetic cache settings.
+  `default`. The development profiles also encrypt directory snapshots with synthetic cache settings.
 
 ### Changed
 
@@ -460,9 +460,9 @@ Follow these steps in order for IAM and IAC.
 9. **Sign in again.** Old sessions end at the upgrade. Issue new PATs after resetting IAM.
    The top-level `./chth login` still uses the removed UUID endpoint. Use the
    [credential file](docs/iam-realms.md#upgrade) with a realm token or PAT until stage 4.
-10. **Configure the user directory before starting `deployment-all` outside `standalone` and `in-memory`.** Supply
+10. **Configure the user directory before starting `deployment-all` outside the development profiles.** Supply
    `USER_CACHE_SECRET`, `USER_CACHE_SALT` and `USER_CACHE_ITERATIONS` through protected settings, the same on every
-   replica; the bundle does not start without them. Outside the Compose profiles, also register a `user-directory`
+   replica; the bundle does not start without them. Also register a `user-directory`
    client in each realm with IAM's audience and `iam:directory`, and supply its secret as
    `USER_DIRECTORY_IAM_SECRET`. See [User directory](docs/api-user.md#in-deployment-all).
 
