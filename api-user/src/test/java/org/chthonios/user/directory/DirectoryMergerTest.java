@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Set;
 
@@ -37,7 +38,10 @@ class DirectoryMergerTest {
                 List.of(new SourceGroup("ENG", "other@guests.test", Set.of("guest1")),
                         new SourceGroup("guests", null, Set.of("guest1"))));
 
-        var snap = merger.merge(List.of(corp, guests));
+        var scans = new LinkedHashMap<String, DirectoryScan>();
+        scans.put("corp", corp);
+        scans.put("guests", guests);
+        var snap = merger.merge(scans);
 
         assertEquals("Engineer", snap.principals().get("alice").title());
         assertTrue(snap.principals().containsKey("guest1"));
@@ -57,5 +61,9 @@ class DirectoryMergerTest {
         assertEquals("eng@corp.test", snap.groups().get("eng").mail());
         assertEquals(List.of("guests"), snap.groupsOf("guest1"));
         assertEquals(now, snap.takenAt());
+        // Each principal records the source that supplied it, so anchors from different sources never collide.
+        assertEquals("corp", snap.sourceOf("ALICE"));
+        assertEquals("guests", snap.sourceOf("dave"));
+        assertNull(snap.sourceOf("bob"));
     }
 }

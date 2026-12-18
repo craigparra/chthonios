@@ -14,10 +14,10 @@ import java.time.Clock;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.SequencedMap;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -48,13 +48,16 @@ public class DirectoryMerger {
         return subject.toLowerCase(Locale.ROOT);
     }
 
-    public DirectorySnapshot merge(List<DirectoryScan> ordered) {
+    /** Merges scans keyed by source instance name, in precedence order. */
+    public DirectorySnapshot merge(SequencedMap<String, DirectoryScan> ordered) {
         var takenAt = clock.instant();
         // Keyed case-insensitively; the value keeps the supplying source's spelling.
         var principals = new LinkedHashMap<String, SourcePrincipal>();
+        var suppliers = new HashMap<String, String>();
         var blocked = new HashSet<String>();
         var groups = new LinkedHashMap<String, SourceGroup>();
-        for (var scan : ordered) {
+        for (var entry : ordered.entrySet()) {
+            var scan = entry.getValue();
             var counts = scan.principals().stream()
                     .collect(Collectors.groupingBy(p -> key(p.subject()), Collectors.counting()));
             for (var principal : scan.principals()) {
@@ -67,6 +70,7 @@ public class DirectoryMerger {
                     continue;
                 }
                 principals.put(key, principal);
+                suppliers.put(key, entry.getKey());
             }
             for (var group : scan.groups()) groups.putIfAbsent(key(group.name()), group);
         }
@@ -76,7 +80,7 @@ public class DirectoryMerger {
         principals.forEach((key, p) -> bySubject.put(key, withManager(p, resolve(p.manager(), spelling))));
         var byName = new HashMap<String, SourceGroup>();
         groups.values().forEach(g -> byName.put(g.name(), new SourceGroup(g.name(), g.mail(), resolve(g.members(), spelling))));
-        return new DirectorySnapshot(bySubject, byName, takenAt);
+        return new DirectorySnapshot(bySubject, byName, takenAt, suppliers);
     }
 
     private static String resolve(String subject, Map<String, String> spelling) {

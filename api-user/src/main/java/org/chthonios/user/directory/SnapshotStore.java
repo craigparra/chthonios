@@ -14,7 +14,7 @@ import org.springframework.stereotype.Component;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
@@ -180,15 +180,16 @@ public class SnapshotStore {
             if (lazy && (state.snapshot != null || !due(state))) return state.snapshot != null;
             state.attempted = clock.instant();
             if (state.generation != seen) return true;
-            var shared = cache.get(realm).orElse(null);
+            // A snapshot cached before sources were recorded counts as absent: its anchors cannot be qualified.
+            var shared = cache.get(realm).filter(cached -> cached.sources() != null).orElse(null);
             // Adopt only a snapshot that is not yet due, so that adopting never postpones a needed scan.
             if (shared != null && !due(shared)
                     && (state.snapshot == null || shared.takenAt().isAfter(state.snapshot.takenAt()))) {
                 publish(state, shared);
                 return true;
             }
-            var scans = new ArrayList<DirectoryScan>(sources.size());
-            for (var source : sources) scans.add(source.scan(realm));
+            var scans = new LinkedHashMap<String, DirectoryScan>();
+            for (var source : sources) scans.put(source.name(), source.scan(realm));
             var snapshot = merger.merge(scans);
             cache.put(realm, snapshot, ttl);
             publish(state, snapshot);

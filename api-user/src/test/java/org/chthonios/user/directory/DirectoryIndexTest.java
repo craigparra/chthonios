@@ -34,7 +34,8 @@ class DirectoryIndexTest {
                 principal("e", PrincipalKind.PERSON, "Eve Ellis", "Clerk", "Finance", "ghost"),
                 principal("svc-build", PrincipalKind.SERVICE, "Build svc", "svc", "Engineering", null))
                 .collect(Collectors.toMap(SourcePrincipal::subject, Function.identity()));
-        return new DirectoryIndex(new DirectorySnapshot(principals, Map.of(), Instant.parse("2026-12-18T00:00:00Z")));
+        return new DirectoryIndex(new DirectorySnapshot(principals, Map.of(), Instant.parse("2026-12-18T00:00:00Z"),
+                Map.of()));
     }
 
     private static List<String> subjects(DirectoryPage page) {
@@ -59,7 +60,7 @@ class DirectoryIndexTest {
                 principal("z", PrincipalKind.PERSON, "Zed", "Clerk", "Finance", null))
                 .collect(Collectors.toMap(SourcePrincipal::subject, Function.identity()));
         var index = new DirectoryIndex(new DirectorySnapshot(principals, Map.of(),
-                Instant.parse("2026-12-18T00:00:00Z")));
+                Instant.parse("2026-12-18T00:00:00Z"), Map.of()));
         var forest = index.tree(null);
         assertEquals(List.of("z", "c"), reports(forest));
         assertFalse(reports(forest).contains("a"));

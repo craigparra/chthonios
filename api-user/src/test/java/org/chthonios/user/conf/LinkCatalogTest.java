@@ -30,7 +30,7 @@ class LinkCatalogTest {
     }
 
     private static final LinkProviderFactory FAKE = new FakeFactory();
-    private static final OwnerProvider OWNER = new OwnerProvider();
+    private static final OwnerProvider OWNER = new OwnerProvider(null);
 
     private static UserSettings settings(Map<String, List<String>> realms, Map<String, Map<String, Object>> links) {
         var selections = new TreeMap<String, UserSettings.Realm>();

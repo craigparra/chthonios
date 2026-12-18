@@ -276,4 +276,29 @@ class SnapshotStoreTest {
         assertNull(page.snapshotAt());
         assertTrue(empty.card("default", "down-user").isEmpty());
     }
+
+    @Test
+    void unsourcedCachedSnapshotIsRescanned() {
+        var clock = new MutableClock();
+        var corp = new ScriptedSource("corp");
+        var cache = new FakeCache();
+        // A fresh snapshot shared in the earlier format, which did not record the source of each principal.
+        var mapper = JsonMapper.builder().build();
+        var earlier = mapper.readValue("""
+                {"principals":{"corp-user":{"subject":"corp-user","anchor":"anchor","kind":"PERSON"}},
+                 "groups":{},"takenAt":"2026-12-18T00:00:00Z"}
+                """, DirectorySnapshot.class);
+        assertNull(earlier.sources());
+        assertNull(earlier.sourceOf("corp-user"));
+        cache.entries.put("default", earlier);
+
+        var store = store(catalog(corp), cache, clock);
+        var snapshot = store.current("default").orElseThrow();
+        assertEquals(1, corp.scans.get());
+        assertNotSame(earlier, snapshot);
+        assertEquals("corp", snapshot.sourceOf("Corp-User"));
+        // The rescan replaced the shared copy, so the next replica adopts it.
+        assertSame(snapshot, store(catalog(corp), cache, clock).current("default").orElseThrow());
+        assertEquals(1, corp.scans.get());
+    }
 }

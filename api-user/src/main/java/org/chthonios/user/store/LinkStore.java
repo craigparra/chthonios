@@ -137,6 +137,22 @@ public class LinkStore {
         });
     }
 
+    /**
+     * Suspend the link only while it is still verified under {@code anchor}, so that concurrent readers who saw the
+     * same mismatch write one suspension between them. False when another writer got there first or the link changed.
+     */
+    public boolean suspendVerified(String realm, String subject, String instance, String anchor, String actor) {
+        return writes.execute(tx -> {
+            int updated = jdbc.update("""
+                    update user_links set status = 'suspended'
+                    where realm = ? and subject = ? and instance = ? and anchor = ? and status = 'verified'
+                    """, realm, subject, instance, anchor);
+            if (updated == 0) return false;
+            append(find(realm, subject, instance).orElseThrow(), "suspend", actor);
+            return true;
+        });
+    }
+
     public boolean remove(String realm, String subject, String instance, String actor) {
         return writes.execute(tx -> {
             var current = find(realm, subject, instance);
