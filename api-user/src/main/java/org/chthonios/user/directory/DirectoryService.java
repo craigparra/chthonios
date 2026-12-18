@@ -67,6 +67,11 @@ public class DirectoryService {
         return store.stale(store.current(realm).orElse(null));
     }
 
+    /** Whether the snapshot, read earlier from this service, is stale. */
+    public boolean stale(DirectorySnapshot snapshot) {
+        return store.stale(snapshot);
+    }
+
     private boolean stale(DirectoryIndex index) {
         return store.stale(index.snapshot());
     }

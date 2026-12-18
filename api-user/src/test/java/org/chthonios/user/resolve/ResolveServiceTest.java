@@ -89,6 +89,17 @@ class ResolveServiceTest {
 
         @Override public Optional<DeliveryAddress> address(String externalId) {
             addressCalls.incrementAndGet();
+            if (name.equals("chat") && chatDelay > 0) {
+                int now = chatRunning.incrementAndGet();
+                chatPeak.accumulateAndGet(now, Math::max);
+                try {
+                    Thread.sleep(chatDelay);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                } finally {
+                    chatRunning.decrementAndGet();
+                }
+            }
             if (name.equals("slow")) {
                 try {
                     Thread.sleep(5_000);
@@ -116,6 +127,10 @@ class ResolveServiceTest {
     }
 
     private final AtomicInteger addressCalls = new AtomicInteger();
+    private final AtomicInteger chatRunning = new AtomicInteger();
+    private final AtomicInteger chatPeak = new AtomicInteger();
+    private volatile long chatDelay;
+    private JdbcTemplate jdbc;
     private SnapshotStore snapshots;
     private LinkStore linkStore;
     private LinkService links;
@@ -177,7 +192,7 @@ class ResolveServiceTest {
         directory = new DirectoryService(snapshots);
         var ds = new DriverManagerDataSource("jdbc:h2:mem:" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1");
         new UserDatabase().userFlyway(ds);
-        var jdbc = new JdbcTemplate(ds);
+        jdbc = new JdbcTemplate(ds);
         linkStore = new LinkStore(jdbc, clock);
         catalog = new LinkCatalog(settings, List.of(providers), new OwnerProvider(directory));
         links = new LinkService(linkStore, catalog, directory, new ReuseGuard(linkStore, directory), clock);
@@ -352,9 +367,55 @@ class ResolveServiceTest {
         for (var request : List.of(new ResolveRequest(Arrays.asList("alice", null), null, null),
                 new ResolveRequest(List.of(" "), null, null),
                 new ResolveRequest(null, Arrays.asList((GroupSelector) null), null),
-                new ResolveRequest(null, List.of(new GroupSelector(null, true)), null))) {
+                new ResolveRequest(null, List.of(new GroupSelector(null, true)), null),
+                // The same group twice, whatever its capitals or expansion.
+                new ResolveRequest(null, List.of(new GroupSelector("team", true), new GroupSelector("TEAM", false)),
+                        null))) {
             var failure = assertThrows(IllegalArgumentException.class, () -> service.resolve("default", request));
             assertFalse(failure.getMessage().contains("alice"));
+        }
+    }
+
+    @Test void storeFailuresAreUnavailable(CapturedOutput output) throws Exception {
+        links.assertLink("default", "alice", "chat", "alice-chat", "admin");
+        var typed = new ResolveRequest(List.of("alice"), null, TYPE);
+        var untyped = new ResolveRequest(List.of("alice"), null, null);
+
+        jdbc.execute("drop table user_preferences");
+        assertThrows(ServiceUnavailableException.class, () -> service.resolve("default", typed));
+        assertEquals(1, service.resolve("default", untyped).recipients().size());
+
+        jdbc.execute("drop table user_group_links");
+        assertThrows(ServiceUnavailableException.class, () -> service.resolve("default",
+                new ResolveRequest(null, List.of(new GroupSelector("all-staff", false)), null)));
+
+        jdbc.execute("drop table user_link_events");
+        jdbc.execute("drop table user_links");
+        var failure = assertThrows(ServiceUnavailableException.class, () -> service.resolve("default", untyped));
+        assertNull(failure.getMessage());
+        assertNull(failure.getCause());
+        for (String secret : List.of("alice", "user_links", "user_preferences", "SQL")) {
+            assertFalse(output.getAll().contains(secret), secret);
+        }
+    }
+
+    @Test void lookupsLeaveHalfTheLimiterToProfiles() throws Exception {
+        for (var subject : List.of("alice", "bob", "carol", "dave", "erin", "frank")) {
+            links.assertLink("default", subject, "chat", subject + "-chat", "admin");
+        }
+        var shared = new SectionLimiter(5, Duration.ofSeconds(5));
+        var gated = new ResolveService(directory, links, groupLinks, preferences, catalog, shared,
+                new ResolveSettings(500, 2000));
+        try {
+            chatDelay = 150;
+            var reply = gated.resolve("default", new ResolveRequest(
+                    List.of("alice", "bob", "carol", "dave", "erin", "frank"), null, null));
+            assertEquals(6, reply.recipients().stream().filter(r -> !r.addresses().im().isEmpty()).count());
+            assertEquals(3, chatPeak.get());
+        } finally {
+            chatDelay = 0;
+            gated.close();
+            shared.close();
         }
     }
 }

@@ -27,6 +27,7 @@ import org.chthonios.user.spi.SourceGroup;
 import org.chthonios.user.spi.SourcePrincipal;
 import org.chthonios.user.spi.link.LinkProvider;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
@@ -56,12 +57,13 @@ import java.util.concurrent.Semaphore;
  *
  * <p>Addresses: mail and SMS from the directory, the inbox from the subject, and IM from each link verified under
  * the person's current anchor, exactly the links a profile shows, through the provider's {@code address}. Each
- * address call runs within the service-wide {@link SectionLimiter}; one that is busy, times out or fails gives no
+ * address call runs within the service-wide {@link SectionLimiter}, using at most half its permits; one that is busy, times out or fails gives no
  * address and is not an error. Owner links give none. Preferences are returned as stored, opt-outs included.</p>
  *
  * <p>Errors: a request naming more users and groups than the recipient limit, or resolving to more distinct people,
- * or naming a missing user or group, is {@link IllegalArgumentException} with a fixed message; a realm with no
- * snapshot yet is {@link ServiceUnavailableException}. Addresses, subjects, targets and external IDs are never logged
+ * or naming a missing user or group, or the same group twice, is {@link IllegalArgumentException} with a fixed
+ * message; a realm with no snapshot yet, or a user database that cannot be read, is
+ * {@link ServiceUnavailableException}. Addresses, subjects, targets and external IDs are never logged
  * or put in a message.</p>
  */
 @Service
@@ -113,16 +115,16 @@ public class ResolveService {
             else chosen.putIfAbsent(DirectoryMerger.key(name), new Chosen(principal.get(), "user"));
         }
 
-        var groups = new HashSet<String>();
+        var groups = new HashMap<String, SourceGroup>();
+        snapshot.groups().values().forEach(g -> groups.putIfAbsent(DirectoryMerger.key(g.name()), g));
         for (var selector : request.groups()) {
-            if (!groups.add(DirectoryMerger.key(selector.name()))) continue;
-            var group = group(snapshot, selector.name());
+            var group = Optional.ofNullable(groups.get(DirectoryMerger.key(selector.name())));
             if (group.isEmpty()) {
                 refused.add(new Refusal(selector.name(), Refusal.UNKNOWN));
             } else if (selector.expand()) {
                 expand(snapshot, group.get(), selector.name(), chosen, refused);
             } else {
-                var found = groupLinks.channels(realm, group.get().name());
+                var found = unavailableOnStoreFailure(() -> groupLinks.channels(realm, group.get().name()));
                 if (found.isEmpty()) refused.add(new Refusal(selector.name(), Refusal.NO_CHANNEL));
                 channels.addAll(found);
             }
@@ -130,7 +132,7 @@ public class ResolveService {
         if (chosen.size() > settings.maxRecipients()) throw new IllegalArgumentException("Too many recipients");
 
         var recipients = recipients(realm, snapshot, chosen.values(), request.type());
-        return new ResolveReply(recipients, channels, refused, snapshot.takenAt(), directory.stale(realm));
+        return new ResolveReply(recipients, channels, refused, snapshot.takenAt(), directory.stale(snapshot));
     }
 
     private void expand(DirectorySnapshot snapshot, SourceGroup group, String requested, Map<String, Chosen> chosen,
@@ -149,7 +151,8 @@ public class ResolveService {
             throws ServiceUnavailableException {
         var instances = catalog.instances(realm).stream().filter(p -> !(p instanceof OwnerProvider)).toList();
         var lookups = new ArrayList<Lookups>();
-        var gate = new Semaphore(limiter.concurrency());
+        // Half the shared limit, rounded up, so that profiles loading meanwhile keep permits.
+        var gate = new Semaphore((limiter.concurrency() + 1) / 2);
         for (var person : chosen) {
             var verified = verified(realm, snapshot, person.principal().subject());
             var addresses = new ArrayList<Future<Optional<ImTarget>>>();
@@ -188,7 +191,7 @@ public class ResolveService {
         var anchor = ReuseGuard.anchor(snapshot, subject).orElse(null);
         var verified = new HashMap<String, String>();
         if (anchor == null) return verified;
-        for (var link : links.links(realm, subject)) {
+        for (var link : unavailableOnStoreFailure(() -> links.links(realm, subject))) {
             if ("verified".equals(link.status()) && anchor.equals(link.anchor())
                     && !OwnerProvider.NAME.equals(link.instance())) {
                 verified.put(link.instance(), link.externalId());
@@ -218,12 +221,24 @@ public class ResolveService {
 
     private TypePreference preference(String realm, String subject, String type) throws ServiceUnavailableException {
         if (type == null) return null;
-        return preferences.forType(preferences.read(realm, subject), type).orElse(null);
+        var stored = unavailableOnStoreFailure(() -> preferences.read(realm, subject));
+        return preferences.forType(stored, type).orElse(null);
     }
 
-    private static Optional<SourceGroup> group(DirectorySnapshot snapshot, String name) {
-        var key = DirectoryMerger.key(name);
-        return snapshot.groups().values().stream().filter(g -> DirectoryMerger.key(g.name()).equals(key)).findFirst();
+    private interface StoreRead<T> {
+        T read() throws ServiceUnavailableException;
+    }
+
+    /**
+     * Runs a read of the user database, turning a database failure into {@link ServiceUnavailableException} with no
+     * message or cause: the cause could quote a subject, an anchor or the store's SQL.
+     */
+    private static <T> T unavailableOnStoreFailure(StoreRead<T> read) throws ServiceUnavailableException {
+        try {
+            return read.read();
+        } catch (DataAccessException unreadable) {
+            throw new ServiceUnavailableException();
+        }
     }
 
     private static List<String> present(String value) {
@@ -238,10 +253,12 @@ public class ResolveService {
         for (var user : request.users()) {
             if (user == null || user.isBlank()) throw new IllegalArgumentException("Missing user name");
         }
+        var groups = new HashSet<String>();
         for (GroupSelector group : request.groups()) {
             if (group == null || group.name() == null || group.name().isBlank()) {
                 throw new IllegalArgumentException("Missing group name");
             }
+            if (!groups.add(DirectoryMerger.key(group.name()))) throw new IllegalArgumentException("Duplicate group");
         }
     }
 }
