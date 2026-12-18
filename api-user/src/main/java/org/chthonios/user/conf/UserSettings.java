@@ -10,10 +10,11 @@ import java.util.Map;
 /**
  * Deployment-owned directory selection. {@code directory} holds the named source instances: {@code type} names the
  * factory and every other scalar key is a setting for it. Each realm lists the instances it reads, in precedence order.
- * Only tokens for {@code audience} alone, from a listed realm, reach the directory.
+ * {@code links} holds the named link instances the same way. Only tokens for {@code audience} alone, from a listed realm, reach the directory.
  */
 @ConfigurationProperties("chthonios.service.user")
 public record UserSettings(Map<String, Realm> realms, Map<String, Map<String, Object>> directory,
+                           Map<String, Map<String, Object>> links,
                            @DefaultValue(UserSettings.AUDIENCE) String audience) {
     public static final String AUDIENCE = "https://service-user-v1.dev.chthonios.org";
 
@@ -21,19 +22,34 @@ public record UserSettings(Map<String, Realm> realms, Map<String, Map<String, Ob
     public UserSettings {
         realms = realms == null ? Map.of() : Map.copyOf(realms);
         directory = directory == null ? Map.of() : Map.copyOf(directory);
+        links = links == null ? Map.of() : Map.copyOf(links);
         if (audience == null || audience.isBlank()) throw new IllegalArgumentException("Missing user audience");
     }
 
     public UserSettings(Map<String, Realm> realms, Map<String, Map<String, Object>> directory) {
-        this(realms, directory, AUDIENCE);
+        this(realms, directory, Map.of(), AUDIENCE);
+    }
+
+    public UserSettings(Map<String, Realm> realms, Map<String, Map<String, Object>> directory, String audience) {
+        this(realms, directory, Map.of(), audience);
+    }
+
+    public UserSettings(Map<String, Realm> realms, Map<String, Map<String, Object>> directory,
+                        Map<String, Map<String, Object>> links) {
+        this(realms, directory, links, AUDIENCE);
     }
 
     @Override public String toString() { return "UserSettings"; }
 
-    public record Realm(List<String> directory) {
+    /** A realm's ordered directory instances and link instances; {@code owner} is implicit in links. */
+    public record Realm(List<String> directory, List<String> links) {
+        @ConstructorBinding
         public Realm {
             directory = directory == null ? List.of() : List.copyOf(directory);
+            links = links == null ? List.of() : List.copyOf(links);
         }
+
+        public Realm(List<String> directory) { this(directory, List.of()); }
 
         @Override public String toString() { return "UserSettings.Realm"; }
     }
