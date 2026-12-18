@@ -23,7 +23,8 @@ import java.util.NoSuchElementException;
  * and a link stores the subject's source-qualified anchor ({@code <source instance>:<anchor>}) at the time it was
  * verified. Every read passes each link through the {@link ReuseGuard}.
  *
- * <p>Errors: a subject or instance the realm does not know is {@link NoSuchElementException}; a request the rules
+ * <p>Errors: a subject or instance the realm does not know, or a link that is not stored, is
+ * {@link NoSuchElementException}; a request the rules
  * refuse is {@link IllegalArgumentException}; an external ID held by another subject is {@link LinkConflictException};
  * a realm with no snapshot yet is {@link ServiceUnavailableException}.</p>
  */
@@ -62,19 +63,24 @@ public class LinkService {
         var snapshot = snapshot(realm);
         var principal = principal(snapshot, subject);
         var external = externalId;
+        String externalAnchor = null;
         if (OwnerProvider.NAME.equals(instance)) {
             if (principal.kind() == PrincipalKind.PERSON) {
                 throw new IllegalArgumentException("Only service and privileged accounts have owners");
             }
-            external = snapshot.principal(externalId).filter(p -> p.kind() == PrincipalKind.PERSON)
-                    .orElseThrow(() -> new IllegalArgumentException("An owner must be a person in the realm"))
-                    .subject();
+            var person = snapshot.principal(externalId).filter(p -> p.kind() == PrincipalKind.PERSON)
+                    .orElseThrow(() -> new IllegalArgumentException("An owner must be a person in the realm"));
+            external = person.subject();
+            externalAnchor = anchor(snapshot, person);
         }
         return store.put(new LinkRecord(realm, principal.subject(), anchor(snapshot, principal), instance, external,
-                "admin", VERIFIED, clock.instant(), actor), actor);
+                "admin", VERIFIED, clock.instant(), actor, externalAnchor), actor);
     }
 
-    /** Suspends the subject's verified or suspended link. A revoked link cannot be suspended. */
+    /**
+     * Suspends the subject's verified or suspended link, whether or not the subject is still in the directory. A
+     * revoked link cannot be suspended.
+     */
     public LinkRecord suspend(String realm, String subject, String instance, String actor)
             throws ServiceUnavailableException {
         var link = stored(realm, subject, instance, actor);
@@ -82,17 +88,23 @@ public class LinkService {
         return change(link, "suspended", actor);
     }
 
-    /** Revokes the subject's link, which frees its external ID for another subject. */
+    /**
+     * Revokes the subject's link, which frees its external ID for another subject. Works for a subject who has left
+     * the directory, so that leavers' links can be revoked.
+     */
     public LinkRecord revoke(String realm, String subject, String instance, String actor)
             throws ServiceUnavailableException {
         return change(stored(realm, subject, instance, actor), "revoked", actor);
     }
 
-    /** The subject's links, each checked against the subject's current anchor. */
+    /**
+     * The subject's stored links, each checked against the current directory. A subject who has left the directory
+     * keeps their stored links, and the guard suspends the verified ones.
+     */
     public List<LinkRecord> links(String realm, String subject) throws ServiceUnavailableException {
         var snapshot = snapshot(realm);
-        var principal = principal(snapshot, subject);
-        return store.find(realm, principal.subject()).stream().map(link -> guard.check(link, snapshot)).toList();
+        return store.find(realm, stored(snapshot, subject)).stream().map(link -> guard.check(link, snapshot))
+                .toList();
     }
 
     /**
@@ -120,16 +132,21 @@ public class LinkService {
         var current = anchor(snapshot, principal);
         if (!current.equals(anchor)) throw new IllegalArgumentException("The subject changed during the connect");
         return store.put(new LinkRecord(realm, principal.subject(), current, instance, externalId, "oauth", VERIFIED,
-                clock.instant(), null), principal.subject());
+                clock.instant(), null, null), principal.subject());
     }
 
     private LinkRecord stored(String realm, String subject, String instance, String actor)
             throws ServiceUnavailableException {
         require(actor);
         provider(realm, instance);
-        var principal = principal(snapshot(realm), subject);
-        return store.find(realm, principal.subject(), instance)
+        return store.find(realm, stored(snapshot(realm), subject), instance)
                 .orElseThrow(() -> new NoSuchElementException("No such link"));
+    }
+
+    /** The subject as links store it: the snapshot's spelling while the subject is there, else as given. */
+    private static String stored(DirectorySnapshot snapshot, String subject) {
+        if (subject == null || subject.isBlank()) throw new IllegalArgumentException("Missing subject");
+        return snapshot.principal(subject).map(SourcePrincipal::subject).orElse(subject);
     }
 
     private LinkRecord change(LinkRecord link, String status, String actor) {
@@ -137,7 +154,7 @@ public class LinkService {
             throw new NoSuchElementException("No such link");
         }
         return new LinkRecord(link.realm(), link.subject(), link.anchor(), link.instance(), link.externalId(),
-                link.method(), status, link.verifiedAt(), link.assertedBy());
+                link.method(), status, link.verifiedAt(), link.assertedBy(), link.externalAnchor());
     }
 
     private LinkProvider provider(String realm, String instance) {

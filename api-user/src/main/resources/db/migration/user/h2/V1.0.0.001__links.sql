@@ -8,8 +8,12 @@ create table user_links (
     status varchar not null,
     verified_at timestamp with time zone not null,
     asserted_by varchar,
+    -- For owner links, the owning person's source-qualified anchor; null otherwise.
+    external_anchor varchar,
+    -- '' where one subject holds an external ID exclusively; the subject for owner links, so a person can own many.
+    holder_key varchar not null,
     primary key (realm, subject, instance),
-    constraint user_links_external unique (realm, instance, external_id)
+    constraint user_links_external unique (realm, instance, external_id, holder_key)
 );
 
 -- Append-only. Holds a digest of the external ID, never the ID.

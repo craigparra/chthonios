@@ -13,9 +13,10 @@ import java.util.Objects;
 import java.util.Optional;
 
 /**
- * Compares a verified link's stored anchor with its subject's current, source-qualified directory anchor. A mismatch
- * means the username now belongs to someone else, or to no one: the link is suspended, written once however many
- * readers see the mismatch, until an administrator re-verifies or revokes it.
+ * Compares a verified link's stored anchor with its subject's current, source-qualified directory anchor, and an owner
+ * link's owner anchor with the owner's. A mismatch means a username now belongs to someone else, or to no one: the
+ * link is suspended, written once however many readers see the mismatch, until an administrator re-verifies or
+ * revokes it. A subject or owner no longer in the snapshot counts as a mismatch.
  */
 @Component
 public class ReuseGuard {
@@ -38,24 +39,33 @@ public class ReuseGuard {
 
     /**
      * Checks the record against the principal now holding its subject, qualifying that principal's anchor by the
-     * source the realm's current snapshot names for it.
+     * source the realm's current snapshot names for it. An owner link is also checked against its owner's anchor.
      */
     public LinkRecord check(String realm, LinkRecord record, Optional<SourcePrincipal> current) {
         var snapshot = directory.snapshot(realm);
         var anchor = current.flatMap(principal -> snapshot.map(s -> s.sourceOf(principal.subject()))
                 .map(source -> source + ":" + principal.anchor()));
-        return check(record, anchor);
+        return check(record, anchor, snapshot.flatMap(s -> ownerAnchor(s, record)));
     }
 
     /** Checks the record against the snapshot the caller already holds. */
     LinkRecord check(LinkRecord record, DirectorySnapshot snapshot) {
-        return check(record, anchor(snapshot, record.subject()));
+        return check(record, anchor(snapshot, record.subject()), ownerAnchor(snapshot, record));
     }
 
-    private LinkRecord check(LinkRecord record, Optional<String> anchor) {
-        if (!"verified".equals(record.status()) || anchor.filter(record.anchor()::equals).isPresent()) return record;
-        if (store.suspendVerified(record.realm(), record.subject(), record.instance(), record.anchor(), ACTOR)) {
-            LOG.warn("Suspended a {} link in realm {}: the subject's directory anchor changed", record.instance(),
+    /** The owner's current anchor, for a link that records one. */
+    private static Optional<String> ownerAnchor(DirectorySnapshot snapshot, LinkRecord record) {
+        return record.externalAnchor() == null ? Optional.empty() : anchor(snapshot, record.externalId());
+    }
+
+    private LinkRecord check(LinkRecord record, Optional<String> anchor, Optional<String> ownerAnchor) {
+        if (!"verified".equals(record.status())) return record;
+        boolean subjectMatches = anchor.filter(record.anchor()::equals).isPresent();
+        boolean ownerMatches = record.externalAnchor() == null
+                || ownerAnchor.filter(record.externalAnchor()::equals).isPresent();
+        if (subjectMatches && ownerMatches) return record;
+        if (store.suspendVerified(record, ACTOR)) {
+            LOG.warn("Suspended a {} link in realm {}: a directory anchor changed", record.instance(),
                     record.realm());
         }
         // Whoever wrote the suspension, report the link as it now stands.
@@ -65,6 +75,7 @@ public class ReuseGuard {
 
     private static LinkRecord suspended(LinkRecord record) {
         return new LinkRecord(record.realm(), record.subject(), record.anchor(), record.instance(),
-                record.externalId(), record.method(), "suspended", record.verifiedAt(), record.assertedBy());
+                record.externalId(), record.method(), "suspended", record.verifiedAt(), record.assertedBy(),
+                record.externalAnchor());
     }
 }

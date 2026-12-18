@@ -59,6 +59,7 @@ class LinkServiceTest {
     private static final class Source implements DirectorySource {
         private final String name;
         private final Map<String, PrincipalKind> kinds;
+        final Set<String> left = ConcurrentHashMap.newKeySet();
         final Map<String, String> anchors = new ConcurrentHashMap<>();
 
         Source(String name, Map<String, PrincipalKind> kinds) {
@@ -71,9 +72,11 @@ class LinkServiceTest {
 
         public DirectoryScan scan(String realm) {
             var principals = new ArrayList<SourcePrincipal>();
-            kinds.forEach((subject, kind) -> principals.add(new SourcePrincipal(subject, anchors.get(subject), kind,
-                    "Name of " + subject, subject + "@corp.test", "Engineer", "Engineering", null, null, null, null,
-                    null, null)));
+            kinds.forEach((subject, kind) -> {
+                if (left.contains(subject)) return;
+                principals.add(new SourcePrincipal(subject, anchors.get(subject), kind, "Name of " + subject,
+                        subject + "@corp.test", "Engineer", "Engineering", null, null, null, null, null, null));
+            });
             return new DirectoryScan(principals, List.of());
         }
     }
@@ -85,6 +88,7 @@ class LinkServiceTest {
     private final Source corp = new Source("corp", Map.of(
             "alice", PrincipalKind.PERSON, "bob", PrincipalKind.PERSON, "carol", PrincipalKind.PERSON,
             "dave", PrincipalKind.PERSON, "svc-build", PrincipalKind.SERVICE, "svc-other", PrincipalKind.SERVICE,
+            "svc-deploy", PrincipalKind.SERVICE, "erin", PrincipalKind.PERSON, "frank", PrincipalKind.PERSON,
             "root-admin", PrincipalKind.PRIVILEGED));
     private final Source guests = new Source("guests", Map.of("guest1", PrincipalKind.PERSON));
     private SnapshotStore snapshots;
@@ -190,6 +194,10 @@ class LinkServiceTest {
         // Owner links: from a service or privileged account to a person of the same realm.
         var owned = service.assertLink("default", "svc-build", "owner", "ALICE", "admin1");
         assertEquals("alice", owned.externalId());
+        assertEquals("corp:alice-1", owned.externalAnchor());
+        assertNull(alice.externalAnchor());
+        // One person may own many accounts.
+        assertEquals("alice", service.assertLink("default", "svc-deploy", "owner", "alice", "admin1").externalId());
         assertEquals("verified", service.assertLink("default", "root-admin", "owner", "bob", "admin1").status());
         assertThrows(IllegalArgumentException.class,
                 () -> service.assertLink("default", "svc-build", "owner", "svc-other", "admin1"));
@@ -208,7 +216,7 @@ class LinkServiceTest {
                 () -> service.assertLink("partner", "alice", "owner", "guest1", "admin1"));
         assertThrows(NoSuchElementException.class,
                 () -> service.assertLink("partner", "guest1", "gitlab", "303", "admin1"));
-        assertThrows(NoSuchElementException.class, () -> service.links("partner", "alice"));
+        assertTrue(service.links("partner", "alice").isEmpty());
         assertTrue(store.events("partner").isEmpty());
 
         // The owner's summary is their card, read from the realm's snapshot.
@@ -253,8 +261,10 @@ class LinkServiceTest {
         assertEquals(1, eventCount("suspend") - suspendedByAdmin);
         // Her suspended link still holds the external ID.
         assertThrows(LinkConflictException.class, () -> service.assertLink("default", "bob", "gitlab", "101", "admin1"));
-        // The guard compares the anchor of the link's own subject; the service account's is unchanged.
-        assertEquals("verified", only(service.links("default", "svc-build")).status());
+        // Owner links to the reused subject are suspended too: the new alice does not inherit her accounts.
+        assertEquals("suspended", only(service.links("default", "svc-build")).status());
+        assertEquals("suspended", only(service.links("default", "svc-deploy")).status());
+        assertEquals(3, eventCount("suspend") - suspendedByAdmin);
         // The guard on its own: an absent principal suspends, a matching one leaves the link alone.
         var guard = new ReuseGuard(store, new DirectoryService(snapshots));
         var root = only(service.links("default", "root-admin"));
@@ -269,6 +279,22 @@ class LinkServiceTest {
         assertEquals("corp:alice-2", reverified.anchor());
         assertEquals("admin2", reverified.assertedBy());
         assertEquals(reverified, only(service.links("default", "alice")));
+
+        // Leavers: their stored links stay readable, verified ones are suspended by the guard, and an administrator
+        // can still suspend or revoke them.
+        service.assertLink("default", "erin", "gitlab", "606", "admin1");
+        service.assertLink("default", "frank", "gitlab", "707", "admin1");
+        corp.left.addAll(Set.of("erin", "frank"));
+        assertTrue(snapshots.refresh("default"));
+        assertThrows(NoSuchElementException.class, () -> service.anchor("default", "erin"));
+        var erin = only(service.links("default", "erin"));
+        assertEquals("suspended", erin.status());
+        assertEquals("606", erin.externalId());
+        assertEquals("revoked", service.revoke("default", "erin", "gitlab", "admin1").status());
+        assertEquals("revoked", only(service.links("default", "erin")).status());
+        assertEquals("suspended", service.suspend("default", "frank", "gitlab", "admin1").status());
+        assertEquals("revoked", service.revoke("default", "frank", "gitlab", "admin1").status());
+        assertThrows(NoSuchElementException.class, () -> service.revoke("default", "frank", "readonly", "admin1"));
 
         // Revoked, the external ID can go to someone else.
         service.revoke("default", "alice", "gitlab", "admin1");

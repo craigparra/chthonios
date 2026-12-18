@@ -24,11 +24,13 @@ import java.util.Set;
 public class LinkStore {
     private static final int ATTEMPTS = 3;
     private static final String COLUMNS =
-            "realm, subject, anchor, instance, external_id, method, status, verified_at, asserted_by";
+            "realm, subject, anchor, instance, external_id, method, status, verified_at, asserted_by, external_anchor";
+    /** Owner links are the one instance where many subjects may hold the same external ID, a person's subject. */
+    private static final String SHARED_INSTANCE = "owner";
     private static final RowMapper<LinkRecord> ROWS = (rs, row) -> new LinkRecord(
             rs.getString("realm"), rs.getString("subject"), rs.getString("anchor"), rs.getString("instance"),
             rs.getString("external_id"), rs.getString("method"), rs.getString("status"),
-            rs.getTimestamp("verified_at").toInstant(), rs.getString("asserted_by"));
+            rs.getTimestamp("verified_at").toInstant(), rs.getString("asserted_by"), rs.getString("external_anchor"));
 
     private final JdbcTemplate jdbc;
     private final Clock clock;
@@ -66,8 +68,15 @@ public class LinkStore {
                 ROWS, realm, subject, instance).stream().findFirst();
     }
 
+    /** The holder key that, with realm, instance and external ID, must be unique: the subject only for owner links. */
+    private static String holderKey(String instance, String subject) {
+        return SHARED_INSTANCE.equals(instance) ? subject : "";
+    }
+
+    /** The subject holding the external ID exclusively. Owner links are not exclusive, so they have no holder. */
     public Optional<LinkRecord> holder(String realm, String instance, String externalId) {
-        return jdbc.query("select " + COLUMNS + " from user_links where realm = ? and instance = ? and external_id = ?",
+        return jdbc.query("select " + COLUMNS
+                        + " from user_links where realm = ? and instance = ? and external_id = ? and holder_key = ''",
                 ROWS, realm, instance, externalId).stream().findFirst();
     }
 
@@ -88,7 +97,7 @@ public class LinkStore {
 
     private LinkRecord write(LinkRecord record, String actor) {
         String action = "put";
-        var holder = lockedHolder(record.realm(), record.instance(), record.externalId());
+        var holder = lockedHolder(record);
         if (holder.isPresent() && !holder.get().subject().equals(record.subject())) {
             if (!"revoked".equals(holder.get().status())) throw new LinkConflictException();
             jdbc.update("delete from user_links where realm = ? and subject = ? and instance = ?",
@@ -97,27 +106,29 @@ public class LinkStore {
         }
         int updated = jdbc.update("""
                 update user_links set anchor = ?, external_id = ?, method = ?, status = ?, verified_at = ?,
-                                      asserted_by = ?
+                                      asserted_by = ?, external_anchor = ?
                 where realm = ? and subject = ? and instance = ?
                 """, record.anchor(), record.externalId(), record.method(), record.status(),
-                Timestamp.from(record.verifiedAt()), record.assertedBy(),
+                Timestamp.from(record.verifiedAt()), record.assertedBy(), record.externalAnchor(),
                 record.realm(), record.subject(), record.instance());
         if (updated == 0) {
             // PostgreSQL logs the key of a unique violation, which would include the external ID.
-            int inserted = jdbc.update("insert into user_links (" + COLUMNS + ") values (?, ?, ?, ?, ?, ?, ?, ?, ?)"
-                            + (postgres ? " on conflict do nothing" : ""),
+            int inserted = jdbc.update("insert into user_links (" + COLUMNS + ", holder_key)"
+                            + " values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)" + (postgres ? " on conflict do nothing" : ""),
                     record.realm(), record.subject(), record.anchor(), record.instance(), record.externalId(),
-                    record.method(), record.status(), Timestamp.from(record.verifiedAt()), record.assertedBy());
+                    record.method(), record.status(), Timestamp.from(record.verifiedAt()), record.assertedBy(),
+                    record.externalAnchor(), holderKey(record.instance(), record.subject()));
             if (inserted == 0) throw new LostRace();
         }
         append(record, action, actor);
         return record;
     }
 
-    private Optional<LinkRecord> lockedHolder(String realm, String instance, String externalId) {
-        return jdbc.query("select " + COLUMNS
-                        + " from user_links where realm = ? and instance = ? and external_id = ? for update",
-                ROWS, realm, instance, externalId).stream().findFirst();
+    private Optional<LinkRecord> lockedHolder(LinkRecord record) {
+        return jdbc.query("select " + COLUMNS + " from user_links"
+                        + " where realm = ? and instance = ? and external_id = ? and holder_key = ? for update",
+                ROWS, record.realm(), record.instance(), record.externalId(),
+                holderKey(record.instance(), record.subject())).stream().findFirst();
     }
 
     /** Set the link's status; the event action is revoke or suspend for those statuses, else the status. False when there is no such link. */
@@ -138,17 +149,18 @@ public class LinkStore {
     }
 
     /**
-     * Suspend the link only while it is still verified under {@code anchor}, so that concurrent readers who saw the
+     * Suspend the link only while it is still verified under the anchors seen, so that concurrent readers who saw the
      * same mismatch write one suspension between them. False when another writer got there first or the link changed.
      */
-    public boolean suspendVerified(String realm, String subject, String instance, String anchor, String actor) {
+    public boolean suspendVerified(LinkRecord seen, String actor) {
         return writes.execute(tx -> {
             int updated = jdbc.update("""
                     update user_links set status = 'suspended'
                     where realm = ? and subject = ? and instance = ? and anchor = ? and status = 'verified'
-                    """, realm, subject, instance, anchor);
+                      and external_anchor is not distinct from ?
+                    """, seen.realm(), seen.subject(), seen.instance(), seen.anchor(), seen.externalAnchor());
             if (updated == 0) return false;
-            append(find(realm, subject, instance).orElseThrow(), "suspend", actor);
+            append(find(seen.realm(), seen.subject(), seen.instance()).orElseThrow(), "suspend", actor);
             return true;
         });
     }

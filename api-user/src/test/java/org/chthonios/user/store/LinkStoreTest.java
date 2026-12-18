@@ -29,7 +29,7 @@ class LinkStoreTest {
 
     private static LinkRecord link(String subject, String externalId) {
         return new LinkRecord("default", subject, subject + "-anchor", "gitlab", externalId, "oauth", "verified",
-                NOW, subject);
+                NOW, subject, null);
     }
 
     static void verifyStore(DataSource ds) throws Exception {
@@ -58,8 +58,10 @@ class LinkStoreTest {
         assertTrue(store.status("default", "bob", "gitlab", "verified", "admin"));
         assertThrows(IllegalArgumentException.class, () -> store.status("default", "bob", "gitlab", "revoke", "admin"));
         assertThrows(IllegalArgumentException.class, () ->
-                store.put(new LinkRecord("default", "frank", "a", "gitlab", "303", "oauth", "pending", NOW, null), "x"));
-        var oauth = new LinkRecord("default", "gina", "gina-anchor", "github", "404", "oauth", "verified", NOW, null);
+                store.put(new LinkRecord("default", "frank", "a", "gitlab", "303", "oauth", "pending", NOW, null, null),
+                        "x"));
+        var oauth = new LinkRecord("default", "gina", "gina-anchor", "github", "404", "oauth", "verified", NOW, null,
+                null);
         store.put(oauth, "gina");
         assertEquals(oauth, store.find("default", "gina", "github").orElseThrow());
         store.remove("default", "gina", "github", "gina");
@@ -101,6 +103,30 @@ class LinkStoreTest {
         assertTrue(store.remove("default", "bob", "gitlab", "admin"));
         assertFalse(store.remove("default", "bob", "gitlab", "admin"));
         assertEquals("remove", store.events("default").getLast().action());
+
+        // One person may own many accounts: owner links do not hold the person's subject exclusively.
+        var build = owner("svc-build");
+        var deploy = owner("svc-deploy");
+        assertEquals(build, store.put(build, "admin"));
+        assertEquals(deploy, store.put(deploy, "admin"));
+        assertEquals(build, store.find("default", "svc-build", "owner").orElseThrow());
+        assertTrue(store.holder("default", "owner", "alice").isEmpty());
+
+        // A conditional suspension happens once, and only while the link is as the reader saw it.
+        assertFalse(store.suspendVerified(new LinkRecord("default", "svc-build", "svc-build-anchor", "owner", "alice",
+                "admin", "verified", NOW, "admin", "corp:other"), "guard"));
+        assertTrue(store.suspendVerified(build, "guard"));
+        assertFalse(store.suspendVerified(build, "guard"));
+        assertEquals("suspended", store.find("default", "svc-build", "owner").orElseThrow().status());
+        var plain = link("hank", "505");
+        store.put(plain, "admin");
+        assertTrue(store.suspendVerified(plain, "guard"));
+        assertEquals("suspended", store.find("default", "hank", "gitlab").orElseThrow().status());
+    }
+
+    private static LinkRecord owner(String subject) {
+        return new LinkRecord("default", subject, subject + "-anchor", "owner", "alice", "admin", "verified", NOW,
+                "admin", "corp:alice-anchor");
     }
 
     static String eventsText(JdbcTemplate jdbc) {
