@@ -256,16 +256,16 @@ class InteractiveProfilesTest {
                         "--spring.ldap.embedded.credential.username=cn=admin,dc=dev,dc=chthonios,dc=org",
                         "--spring.ldap.embedded.credential.password=ldap", "--spring.ldap.embedded.ldif=classpath:ldap/chthonios.ldif",
                         "--chthonios.adapter.ldap.urls=ldap://localhost:${spring.ldap.embedded.port}"));
-                for (String service : List.of("snapshot", "iam", "iac", "datastore", "inbox")) {
+                for (String service : List.of("snapshot", "iam", "iac", "datastore", "inbox", "user")) {
                     String schema = service + "_" + UUID.randomUUID().toString().replace("-", "");
                     jdbc.execute("create schema " + schema);
                     String url = base + "?currentSchema=" + schema;
                     if (service.equals("snapshot")) {
                         upgrade("postgres", url, "postgres", postgres.password);
-                    } else if (service.equals("inbox")) {
-                        args.addAll(List.of("--spring.datasource.inbox.username=postgres",
-                                "--spring.datasource.inbox.password=" + postgres.password,
-                                "--spring.datasource.inbox.jdbc-url=" + url));
+                    } else if (service.equals("inbox") || service.equals("user")) {
+                        String prefix = "--spring.datasource." + service + ".";
+                        args.addAll(List.of(prefix + "username=postgres", prefix + "password=" + postgres.password,
+                                prefix + "jdbc-url=" + url));
                     } else {
                         String prefix = "--chthonios.service." + service + ".db.";
                         args.addAll(List.of(prefix + "username=postgres", prefix + "password=" + postgres.password,

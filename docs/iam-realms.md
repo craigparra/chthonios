@@ -181,9 +181,10 @@ A grant gives a user or a group an audience and scopes for it. An audience is th
 | `iam:groups` | Looking up another user's groups | No. Meant for services |
 | `iam:directory` | Listing the realm's own file and database users with `GET /directory`. The [user directory](api-user.md) uses it | No. Meant for services |
 | `iac:read`, `iac:write` | IAC `get` and `list` accept either scope. Other verbs require `iac:write`. RoleBindings still apply | Yes |
-| `user:self` | Reading your own profile in the [user directory](api-user.md#identity-and-scopes) | Yes |
+| `user:self` | Reading your own profile and links in the [user directory](api-user.md#identity-and-scopes), and connecting your own accounts | Yes |
 | `user:directory` | Searching people and reading their cards and the organisation tree in the user directory | No |
 | `user:profile` | Reading anyone's profile in the user directory, including service and privileged accounts | No |
+| `user:links:admin` | Asserting, suspending and revoking anyone's [linked accounts](api-user.md#linked-accounts), including the owners of service and privileged accounts. A client may hold it | No |
 
 **Give `iam:admin` only to people you trust with every account in the realm.** Its holder can register a client that acts for users, and then get a token for any user without a password, as often as they like.
 

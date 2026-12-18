@@ -16,6 +16,7 @@ import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Checks that the clients whose secrets are written in this repository exist only in the development profiles. */
@@ -28,7 +29,7 @@ class DevelopmentClientTest {
     void theDevelopmentProfilesHaveIt(String profile) {
         withProfiles(profile, environment -> {
             List<Map<String, String>> clients = clients(environment);
-            assertEquals(2, clients.size());
+            assertEquals(3, clients.size());
             assertEquals("iac", clients.getFirst().get("id"));
             assertEquals("iam:groups", clients.getFirst().get("scopes"));
             assertFalse(Boolean.parseBoolean(clients.getFirst().get("acts-for-users")));
@@ -47,13 +48,33 @@ class DevelopmentClientTest {
             assertTrue("user-directory-dev-secret".equals(
                     environment.getProperty("chthonios.service.user.directory.iam.client-secret")));
             assertTrue(PasswordHashes.matches("user-directory-dev-secret", directory.get("secret")));
+
+            // The user gateway's machine client for its IAM browser sign-ins, which may carry only user:self.
+            var gateway = clients.get(2);
+            assertEquals("user-gateway", gateway.get("id"));
+            assertEquals("https://service-iam-v1.dev.chthonios.org", gateway.get("audiences"));
+            assertNull(gateway.get("scopes"));
+            assertFalse(Boolean.parseBoolean(gateway.get("acts-for-users")));
+            assertEquals("user-gateway", environment.getProperty("chthonios.service.user.client.id"));
+            assertTrue("user-gateway-dev-secret".equals(environment.getProperty("chthonios.service.user.client.secret")));
+            assertTrue(PasswordHashes.matches("user-gateway-dev-secret", gateway.get("secret")));
+            String application = "chthonios.service.iam.applications.user.";
+            assertEquals("user-gateway", environment.getProperty(application + "machine-client"));
+            assertEquals("user:self", environment.getProperty(application + "scopes"));
+            assertEquals("https://service-user-v1.dev.chthonios.org", environment.getProperty(application + "audience"));
+            assertEquals(environment.getProperty("chthonios.service.user.base-url"),
+                    environment.getProperty(application + "public-root"));
         });
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"default", "docker", "amq", "amq-exclusive-reply-to"})
     void noOtherProfileHasIt(String profile) {
-        withProfiles(profile, environment -> assertTrue(clients(environment).isEmpty()));
+        withProfiles(profile, environment -> {
+            assertTrue(clients(environment).isEmpty());
+            assertNull(environment.getProperty("chthonios.service.iam.applications.user.machine-client"));
+            assertNull(environment.getProperty("chthonios.service.user.client.secret"));
+        });
     }
 
     private static void withProfiles(String profile, Consumer<Environment> check) {

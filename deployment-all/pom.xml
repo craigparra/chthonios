@@ -51,6 +51,11 @@
         </dependency>
         <dependency>
             <groupId>org.chthonios</groupId>
+            <artifactId>user-link-gitlab</artifactId>
+            <version>${revision}${changelist}${sha1}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.chthonios</groupId>
             <artifactId>message-provider-inbox</artifactId>
             <version>${revision}${changelist}${sha1}</version>
         </dependency>
@@ -73,6 +78,12 @@
             <groupId>org.chthonios</groupId>
             <artifactId>core-test</artifactId>
             <version>${revision}${changelist}${sha1}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.wiremock</groupId>
+            <artifactId>wiremock-standalone</artifactId>
+            <version>${wiremock.version}</version>
             <scope>test</scope>
         </dependency>
         <dependency>

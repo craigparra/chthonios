@@ -133,6 +133,10 @@ Otherwise the state is spent and nothing is linked. Pages show one word, and not
 The `<root>` is `chthonios.service.user.base-url`, or `chthonios.base-url` followed by `/user`. Without it, or without the
 gateway's IAM client (`chthonios.service.user.client.id`), connecting answers 503.
 
+The page says only `Linked`, `Expired` or `Failed`, never provider text or identifiers. Another subject's `verified`
+or `suspended` link to the same account gives 409. Every cookie is `__Host-` prefixed, `Secure`, `HttpOnly` and
+`SameSite=Lax`, so serve the gateway over HTTPS; browsers accept `Secure` cookies over plain HTTP only on loopback.
+
 ## Snapshots and staleness
 
 Each realm's sources are scanned and merged into one snapshot, shared between replicas through `api-cache` in the
@@ -159,7 +163,11 @@ All properties in this table are relative to `chthonios.service.user`.
 | `directory-retry` | `PT30S`. How often due refreshes are checked, and the shortest gap between attempts for a realm with no snapshot. |
 | `profile.concurrency` | 8. Sections loaded at the same time across all profile requests. A section that cannot start within its timeout reports `unknown`. |
 | `profile.timeout` | `PT5S`. Deadline for each section. A section past it reports `unknown`. |
-| `client.id`, `client.secret` | Unset. The PAT introspection client described above. |
+| `client.id`, `client.secret` | Unset. The PAT introspection client described above. Connecting accounts uses it too, as the IAM machine client of the gateway's browser application; without it a connect answers 503. |
+| `base-url` | Unset. The browser-facing root of the gateway, ending in `/user`, for example `https://chthonios.example.org/user`. HTTPS, or HTTP on a loopback host only. Falls back to `chthonios.base-url` followed by `/user`; without either, connecting answers 503. |
+| `application-id` | `user`. The gateway's browser application in IAM. Its session cookie is `__Host-user-<application-id>`. |
+| `realms.<realm>.links` | The link instances the realm offers, besides the built-in `owner`. |
+| `links.<instance>.type` | The link provider type, such as `gitlab`. Other keys are the provider's settings. |
 | `queue.uri`, `queue.uri.sdk` | Consumer and SDK producer on `PRIVILEGED.QUEUE.SERVICE.USER.REQ.V1`. Standalone and in-memory use direct routes. AMQ uses JMS. The exclusive reply profile uses `PRIVILEGED.QUEUE.SERVICE.USER.REP.V1.<suffix>` with a unique `chthonios.service.replyto.suffix` per instance. |
 | `reply-timeout-ms` | 30000. How long the SDK waits for a reply. |
 
@@ -212,6 +220,44 @@ chthonios.service.user:
     iterations: ${USER_CACHE_ITERATIONS}
 ```
 
+### GitLab links
+
+Type `gitlab` (module `user-link-gitlab`) links people to GitLab accounts by user ID, through an administrator or
+through the person's own connect. Profiles show the account's `username`, `name`, `webUrl` and `state`. GitLab is
+reached only through two [`bus-http` adapters](bus-http.md#gitlab-links).
+
+| Setting | Meaning |
+| --- | --- |
+| `adapter` | Required. The adapter for GitLab's API, with base path `/api/v4` and an admin token that can read users. |
+| `oauth-adapter` | Required. The adapter for GitLab's `/oauth/token`, which authenticates the client with HTTP Basic (`client_secret_basic`). |
+| `client-id` | Required. The GitLab application's ID, registered with scopes `openid read_user` and the redirect URI `<base-url>/connect/<realm>/<instance>/callback` for each realm that offers the instance. |
+| `authorize-url` | Required. GitLab's `/oauth/authorize` URL, as browsers reach it. HTTPS. |
+| `issuer` | Required. GitLab's issuer, which ID tokens must carry, such as `https://gitlab.example.org`. |
+
+**Give both adapters an HTTPS `base-url`.** The provider does not check the ID token's signature: it trusts the token
+because it fetched it itself from the token endpoint over TLS. The adapters' origins live in `bus-http`, which may run
+as another service, so the provider cannot see them and cannot refuse plain HTTP. A plain HTTP token endpoint would
+let anyone on the path forge a person's GitLab identity.
+
+Each GitLab call must fit inside the profile section's `PT5S` deadline, so set the API adapter's `response-timeout` to
+at most `PT4S` and its `capacity-timeout` to at most `PT1S`. A slower answer leaves the section `unknown`, and never
+changes the link.
+
+```yaml
+chthonios.service.user:
+  realms:
+    default:
+      links: [gitlab]
+  links:
+    gitlab:
+      type: gitlab
+      adapter: gitlab-api
+      oauth-adapter: gitlab-oauth
+      client-id: ${GITLAB_LINK_CLIENT_ID}
+      authorize-url: https://gitlab.example.org/oauth/authorize
+      issuer: https://gitlab.example.org
+```
+
 ## In deployment-all
 
 The bundle runs the user directory with realm `default` reading `[iam, ldap]`, as in the example above.
@@ -224,6 +270,18 @@ The bundle runs the user directory with realm `default` reading `[iam, ldap]`, a
 * Every other profile needs `USER_CACHE_SECRET`, `USER_CACHE_SALT`, `USER_CACHE_ITERATIONS` and
   `USER_DIRECTORY_IAM_SECRET`. The bundle does not start without the cache settings. Register the `user-directory` client in the realm with that secret, IAM's audience and `iam:directory`.
   See [Clients](iam-realms.md#clients).
+* Linked accounts use the `user` datasource (`spring.datasource.user.*`). `standalone` keeps it in an H2 file under
+  `${chthonios.home}/data/user`, and `in-memory` in memory. `compose` and `ide-to-compose` use the Compose
+  PostgreSQL database `user` as `user_blue` with the published development password `user`. Every other profile reads
+  `jdbc:postgresql://127.0.0.1:5432/user` as `user_blue`; supply the password through protected settings.
+  `db-schemas` creates the database and the roles `user_blue` and `user_green`, with passwords from
+  `chthonios.service.dbschemas.db.flyway.placeholders.user.password.{blue,green}`.
+* The bundle includes the `gitlab` link type. No profile configures a GitLab instance; add one as above.
+* The development profiles (`standalone`, `in-memory`, `compose`, `ide-to-compose`) register the gateway in IAM as
+  browser application `user` with `scopes=user:self`, public root `base-url` (`chthonios.base-url` + `/user`, by
+  default `http://localhost:8080/user`), and the machine client `user-gateway` with the published secret
+  `user-gateway-dev-secret`. IAM keeps its implicit `iac` application beside it. Every other profile registers nothing,
+  so connecting answers 503 until you register the application and supply `client.id` and `client.secret`.
 
 ## Anchors
 

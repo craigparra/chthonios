@@ -154,6 +154,23 @@ ends that branch because `boundedObject` is false.
 - The development profiles register a second client, `user-directory`, with the published secret
   `user-directory-dev-secret`, IAM's audience and `iam:directory`. It can list the file and database users of
   `default`. The development profiles also encrypt directory snapshots with synthetic cache settings.
+- Linked accounts in the user directory. A link ties a realm subject, under its directory anchor, to one account at a
+  link instance; a username reused by a new person suspends the earlier holder's links instead of showing them.
+  Holders of the new scope `user:links:admin` assert, suspend and revoke links over `PUT`, `POST .../suspend` and
+  `DELETE /user/links/{subject}/{instance}` and the bus; the built-in `owner` instance names the person who owns a
+  service or privileged account. People read their own links with `GET /user/me/links`, and profiles show each
+  instance's summary. People connect their own GitLab account in a browser at `/user/connect/<realm>/gitlab`
+  after an IAM sign-in as browser application `user`. The `gitlab` link type (`user-link-gitlab`) reaches GitLab through two `bus-http` adapters,
+  which must use HTTPS. `deployment-all` includes it, with no instance configured. See
+  [Linked accounts](docs/api-user.md#linked-accounts) and [GitLab links](docs/bus-http.md#gitlab-links).
+- IAM browser applications other than IAC: an application registration can declare `scopes`, the most its browser
+  sign-ins carry (default `iac:read,iac:write`). Declaring only non-IAC applications keeps the implicit `iac` one.
+  The development profiles register the user gateway as application `user` with `user:self`, its browser client
+  `iac-browser-user` and the machine client `user-gateway` with the published secret `user-gateway-dev-secret`. See
+  [Applications other than IAC](docs/iam-interactive-login.md#applications-other-than-iac).
+- Linked accounts keep their own database, the `user` datasource. `db-schemas` creates the PostgreSQL databases
+  `inbox` and `user` with roles `inbox_blue`/`inbox_green` and `user_blue`/`user_green`; the Compose profiles use the
+  published development passwords `inbox` and `user`.
 
 ### Changed
 
@@ -465,5 +482,9 @@ Follow these steps in order for IAM and IAC.
    replica; the bundle does not start without them. Also register a `user-directory`
    client in each realm with IAM's audience and `iam:directory`, and supply its secret as
    `USER_DIRECTORY_IAM_SECRET`. See [User directory](docs/api-user.md#in-deployment-all).
+11. **Give the user directory its database outside the development profiles.** Linked accounts read
+   `spring.datasource.user.*`, by default `jdbc:postgresql://127.0.0.1:5432/user` as `user_blue`; supply the password
+   through protected settings. Run `db-schemas` (migration `V1.0.0.005`) or create the database yourself; its name
+   `user` is reserved in PostgreSQL, so quote it in SQL (`CREATE DATABASE "user"`).
 
 [Unreleased]: https://github.com/craigparra/chthonios/commits/HEAD

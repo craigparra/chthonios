@@ -104,6 +104,36 @@ chthonios.adapter.http.adapters.slack:
     Authorization: "Bearer ${SLACK_TOKEN}"
 ```
 
+### GitLab links
+
+The [`gitlab` link type](api-user.md#gitlab-links) uses two adapters: one for the API with an admin token that can
+read users, and one for GitLab's OAuth token endpoint, which carries the GitLab application's credentials as HTTP
+Basic (`client_secret_basic`). `GITLAB_LINK_BASIC` is the Base64 of `<client-id>:<client-secret>`.
+
+```yaml
+chthonios.adapter.http.adapters.gitlab-api:
+  base-url: https://gitlab.example.org
+  base-path: /api/v4
+  headers:
+    PRIVATE-TOKEN: "${GITLAB_READ_USERS_TOKEN}"
+  # A profile section has PT5S: keep admission and the call inside it.
+  capacity-timeout: PT1S
+  response-timeout: PT4S
+chthonios.adapter.http.adapters.gitlab-oauth:
+  base-url: https://gitlab.example.org
+  headers:
+    Authorization: "Basic ${GITLAB_LINK_BASIC}"
+```
+
+**Both `base-url`s must be HTTPS.** The link provider trusts GitLab's ID token without checking its signature,
+because it fetched the token itself over TLS. It reaches GitLab only through these adapters, which may run in another
+service, so it cannot see their origins and cannot refuse plain HTTP; the adapter accepts `http` for local fixtures.
+A plain HTTP origin lets anyone on the path forge a person's GitLab account.
+
+Each GitLab call must finish inside the user profile section's `PT5S` deadline. With `capacity-timeout` at most
+`PT1S` and `response-timeout` at most `PT4S`, a slow GitLab leaves the section `unknown` rather than holding the
+profile, and the adapter abandons the call. Over JMS, also keep the producer's request timeout near these values.
+
 ### Equivalent Spring properties
 
 ```properties
@@ -113,6 +143,13 @@ chthonios.adapter.http.adapters.gitlab.headers.PRIVATE-TOKEN=${GITLAB_TOKEN}
 chthonios.adapter.http.adapters.gitlab.overrides[0].path=/graphql
 chthonios.adapter.http.adapters.gitlab.overrides[0].base-path=/api
 chthonios.adapter.http.adapters.gitlab.overrides[0].headers.Authorization=Bearer ${GITLAB_TOKEN}
+chthonios.adapter.http.adapters.gitlab-api.base-url=https://gitlab.example.org
+chthonios.adapter.http.adapters.gitlab-api.base-path=/api/v4
+chthonios.adapter.http.adapters.gitlab-api.headers.PRIVATE-TOKEN=${GITLAB_READ_USERS_TOKEN}
+chthonios.adapter.http.adapters.gitlab-api.capacity-timeout=PT1S
+chthonios.adapter.http.adapters.gitlab-api.response-timeout=PT4S
+chthonios.adapter.http.adapters.gitlab-oauth.base-url=https://gitlab.example.org
+chthonios.adapter.http.adapters.gitlab-oauth.headers.Authorization=Basic ${GITLAB_LINK_BASIC}
 chthonios.adapter.http.adapters.jira.base-url=https://jira.example.org
 chthonios.adapter.http.adapters.jira.base-path=/rest/api/3
 chthonios.adapter.http.adapters.jira.headers.Authorization=Basic ${JIRA_BASIC}

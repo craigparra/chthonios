@@ -32,6 +32,8 @@ public class FlywayMigrations {
     @Value(DATABASE_IAM_PASSWORD_GREEN) private String iamPasswordGreen;
     @Value(DATABASE_INBOX_PASSWORD_BLUE) private String inboxPasswordBlue;
     @Value(DATABASE_INBOX_PASSWORD_GREEN) private String inboxPasswordGreen;
+    @Value(DATABASE_USER_PASSWORD_BLUE) private String userPasswordBlue;
+    @Value(DATABASE_USER_PASSWORD_GREEN) private String userPasswordGreen;
 
     @Autowired
     @Qualifier(DATASOURCE_DEFAULTDB)
@@ -56,7 +58,9 @@ public class FlywayMigrations {
                         entry("iac.password.blue", iacPasswordBlue),
                         entry("iac.password.green", iacPasswordGreen),
                         entry("inbox.password.blue", inboxPasswordBlue),
-                        entry("inbox.password.green", inboxPasswordGreen)
+                        entry("inbox.password.green", inboxPasswordGreen),
+                        entry("user.password.blue", userPasswordBlue),
+                        entry("user.password.green", userPasswordGreen)
                 ))
                 .load();
         flyway.migrate();
