@@ -22,7 +22,7 @@ import java.util.Set;
  * @param accessTokenTtl   how long an access token lasts
  * @param groupsCacheTtl   how long a source's answer about groups is kept
  * @param realms           the realms by name
- * @param applications     logical IAC registrations by ID
+ * @param applications     logical browser application registrations by ID
  * @since 1.0.0
  */
 @ConfigurationProperties("chthonios.service.iam")
@@ -47,20 +47,32 @@ public record RealmProperties(
     }
 
     /**
-     * Trusted configuration for one logical application.
+     * Trusted configuration for one logical browser application: an IAC deployment unless its scopes say otherwise.
      *
-     * @param publicRoot    the public IAC root URL
+     * @param publicRoot    the public application root URL
      * @param audience      the resource audience
      * @param machineClient the separate confidential client ID
      * @param realms        the realms where the application is registered
+     * @param scopes        the most its browser sign-ins may carry; {@link #IAC_SCOPES} when omitted
      * @param enabled       whether IAM serves this registration
      */
     public record ApplicationSettings(String publicRoot, String audience, String machineClient, Set<String> realms,
-                                      @DefaultValue("true") boolean enabled) {
+                                      Set<String> scopes, @DefaultValue("true") boolean enabled) {
 
-        /** Copies the realm names and gives a missing set the empty value. */
+        /** The scopes of an IAC application, which every application has unless it declares its own. */
+        public static final Set<String> IAC_SCOPES = Set.of("iac:read", "iac:write");
+
+        /** Registers an IAC application. */
+        public ApplicationSettings(String publicRoot, String audience, String machineClient, Set<String> realms,
+                                   boolean enabled) {
+            this(publicRoot, audience, machineClient, realms, null, enabled);
+        }
+
+        /** Copies the realm names and scopes, giving missing realms the empty set and missing scopes IAC's. */
+        @ConstructorBinding
         public ApplicationSettings {
             realms = realms == null ? Set.of() : Set.copyOf(realms);
+            scopes = scopes == null ? IAC_SCOPES : Set.copyOf(scopes);
         }
     }
 

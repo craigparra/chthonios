@@ -16,7 +16,12 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
- * Trusted registrations of the logical IAC deployments. Replicas of a deployment share one registration.
+ * Trusted registrations of the logical browser applications: the IAC deployments, and any other service that signs
+ * people in through IAM with scopes of its own. Replicas of a deployment share one registration.
+ *
+ * <p>An application declares the most its browser sign-ins may carry with {@code scopes}, by default
+ * {@code iac:read,iac:write}. Only applications with IAC scopes are IAC deployments. Declaring applications that are
+ * all something else keeps the implicit {@code iac} application of a single installation.</p>
  *
  * @since 1.0.0
  */
@@ -31,6 +36,7 @@ public final class ApplicationCatalog {
     private static final String BROWSER_CLIENT = "iac-browser";
     private static final String PREFIX = "chthonios.service.iam.applications.";
     private static final Pattern APPLICATION_ID = Pattern.compile("[a-z0-9-]+");
+    private static final Pattern SCOPE = Pattern.compile("[a-z][a-z0-9-]*(:[a-z][a-z0-9-]*)+");
 
     private final Map<String, Application> applications;
     private final Set<String> realms;
@@ -53,7 +59,33 @@ public final class ApplicationCatalog {
         });
         requireDistinctRegistrations(active);
         this.applications = Map.copyOf(active);
-        this.iacAudiences = active.values().stream().map(Application::audience).collect(Collectors.toUnmodifiableSet());
+        this.iacAudiences = active.values().stream().filter(Application::iac).map(Application::audience)
+                .collect(Collectors.toUnmodifiableSet());
+    }
+
+    /**
+     * @param declared the configured application registrations by ID
+     * @return whether the implicit {@code iac} application is served beside them: when none is named {@code iac} and
+     *         none, enabled or not, has IAC scopes
+     */
+    public static boolean keepsImplicit(Map<String, ApplicationSettings> declared) {
+        return !declared.containsKey(DEFAULT_APPLICATION)
+                && declared.values().stream().noneMatch(settings -> iac(settings.scopes()));
+    }
+
+    /**
+     * Refuses an application that is not an IAC deployment but shares an audience reserved for IAM or IAC, where its
+     * people's grants would mean something else.
+     *
+     * @param targets the audience policy
+     * @throws IllegalStateException naming the application's audience setting
+     */
+    public void requireOwnAudiences(TargetPolicy targets) {
+        applications.values().stream().filter(app -> !app.iac() && targets.reserved(app.audience())).findFirst()
+                .ifPresent(app -> {
+                    throw invalid(PREFIX + app.id() + ".audience", "an application without IAC scopes needs an "
+                            + "audience other than IAM's and IAC's");
+                });
     }
 
     /**
@@ -94,7 +126,7 @@ public final class ApplicationCatalog {
     }
 
     /**
-     * @return the distinct audiences of enabled IAC deployments
+     * @return the distinct audiences of enabled IAC deployments, leaving out applications without IAC scopes
      */
     public Set<String> iacAudiences() {
         return iacAudiences;
@@ -113,7 +145,24 @@ public final class ApplicationCatalog {
             throw invalid(property + ".realms", "one or more known realms are required");
         }
         return new Application(id, publicRoot(property + ".public-root", settings.publicRoot()),
-                settings.audience(), machine, settings.realms());
+                settings.audience(), machine, settings.realms(), scopes(property + ".scopes", settings.scopes()));
+    }
+
+    private static Set<String> scopes(String property, Set<String> scopes) {
+        if (scopes.isEmpty() || !scopes.stream().allMatch(scope -> SCOPE.matcher(scope).matches())) {
+            throw invalid(property, "one or more scopes such as user:self are required");
+        }
+        if (scopes.stream().anyMatch(scope -> scope.startsWith("iam:"))) {
+            throw invalid(property, "IAM scopes are not for applications");
+        }
+        if (iac(scopes) && !ApplicationSettings.IAC_SCOPES.containsAll(scopes)) {
+            throw invalid(property, "IAC scopes are iac:read and iac:write, and cannot be mixed with others");
+        }
+        return scopes;
+    }
+
+    private static boolean iac(Set<String> scopes) {
+        return scopes.stream().anyMatch(scope -> scope.startsWith("iac:"));
     }
 
     private static URI publicRoot(String property, String root) {
@@ -134,9 +183,14 @@ public final class ApplicationCatalog {
     private static void requireDistinctRegistrations(Map<String, Application> applications) {
         Set<String> callbacks = new HashSet<>();
         Map<String, Set<String>> clients = new LinkedHashMap<>();
+        Map<String, Set<String>> audiences = new LinkedHashMap<>();
         for (Application app : applications.values()) {
             if (!callbacks.add(callbackKey(app.callback()))) {
                 throw invalid(PREFIX + app.id() + ".public-root", "callback is already registered");
+            }
+            // An audience accepts one set of scopes, whichever application a token is for.
+            if (!audiences.computeIfAbsent(app.audience(), ignored -> app.scopes()).equals(app.scopes())) {
+                throw invalid(PREFIX + app.id() + ".audience", "audience is already registered with other scopes");
             }
             for (String realm : app.realms()) {
                 clients.computeIfAbsent(realm, ignored -> new HashSet<>(Set.of(CLI_CLIENT))).add(app.browserClient());
@@ -163,19 +217,29 @@ public final class ApplicationCatalog {
     }
 
     /**
-     * One logical IAC application.
+     * One logical browser application.
      *
      * @param id            the application ID
-     * @param publicRoot    the public URL at which IAC is reached
-     * @param audience      the audience of access to IAC
+     * @param publicRoot    the public URL at which the application is reached
+     * @param audience      the audience of access to the application
      * @param machineClient the separate confidential client ID
      * @param realms        the realms in which this application is enabled
+     * @param scopes        the most its browser sign-ins may carry
      */
-    public record Application(String id, URI publicRoot, String audience, String machineClient, Set<String> realms) {
+    public record Application(String id, URI publicRoot, String audience, String machineClient, Set<String> realms,
+                              Set<String> scopes) {
 
-        /** Copies the realm names so a registration cannot change. */
+        /** Copies the realm names and scopes so a registration cannot change. */
         public Application {
             realms = Set.copyOf(realms);
+            scopes = Set.copyOf(scopes);
+        }
+
+        /**
+         * @return whether this is an IAC deployment, whose audience accepts IAC scopes
+         */
+        public boolean iac() {
+            return ApplicationCatalog.iac(scopes);
         }
 
         /**

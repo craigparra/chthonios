@@ -162,7 +162,8 @@ final class ApplicationSessions {
             }
             Set<String> scopes;
             try {
-                scopes = access.forUser(realm, parent.subject(), Set.of("iac:read", "iac:write"),
+                // Never more than the application declares, and only what the person is granted of that.
+                scopes = access.forUser(realm, parent.subject(), app.scopes(),
                         Set.of(app.audience()), parent.evidenceId()).scopes();
             } catch (OAuth2AuthenticationException e) {
                 throw refused(ACCESS_DENIED);

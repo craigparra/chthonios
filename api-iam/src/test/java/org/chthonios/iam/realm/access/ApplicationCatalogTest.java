@@ -26,6 +26,7 @@ class ApplicationCatalogTest {
     private static final String IAM = "chthonios.service.iam.";
     private static final String APPS = IAM + "applications.";
     private static final String AUDIENCE = "https://services.example.org/shared";
+    private static final String SERVICE = "https://services.example.org/user";
     private static final HikariDataSource DATABASE = IamTestDatabase.migrated();
 
     private final ApplicationContextRunner runner = new ApplicationContextRunner()
@@ -181,6 +182,62 @@ class ApplicationCatalogTest {
                     assertTrue(catalog.iacAudiences().isEmpty());
                     assertEquals("chth-cli", catalog.cliClient("default"));
                 });
+    }
+
+    @Test
+    void scopesDefaultToIacAndADeclaredIacApplicationStillReplacesTheImplicitOne() {
+        runner.withPropertyValues(application("compute", "https://compute.example.org/iac", "iac-compute"))
+                .run(context -> {
+                    ApplicationCatalog catalog = context.getBean(ApplicationCatalog.class);
+                    assertEquals(Set.of("iac:read", "iac:write"), catalog.require("default", "compute").scopes());
+                    assertThrows(IllegalArgumentException.class, () -> catalog.require("default", "iac"));
+                    assertEquals(Set.of(AUDIENCE), catalog.iacAudiences());
+                });
+    }
+
+    @Test
+    void aServiceApplicationKeepsTheImplicitIacRegistration() {
+        ApplicationCatalog.Application[] alone = new ApplicationCatalog.Application[1];
+        runner.run(context -> alone[0] = context.getBean(ApplicationCatalog.class).require("default", "iac"));
+        runner.withPropertyValues(service("user", "https://platform.example.org/user", "user-gateway", "user:self"))
+                .run(context -> {
+                    ApplicationCatalog catalog = context.getBean(ApplicationCatalog.class);
+                    assertEquals(alone[0], catalog.require("default", "iac"));
+                    ApplicationCatalog.Application user = catalog.require("default", "user");
+                    assertEquals(Set.of("user:self"), user.scopes());
+                    assertEquals("iac-browser-user", user.browserClient());
+                    assertEquals(Set.of(alone[0].audience()), catalog.iacAudiences());
+                    assertFalse(context.getBean(TargetPolicy.class).validGrant(SERVICE, Set.of("iac:read")));
+                });
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"openid", "iam:tokens", "user:self,iac:read", "iac:admin", "User:Self", "user",
+            "user:self user:profile", "user:", ""})
+    void refusesBadScopes(String scopes) {
+        runner.withPropertyValues(service("user", "https://platform.example.org/user", "user-gateway", scopes))
+                .run(context -> assertRefused(context.getStartupFailure(), APPS + "user.scopes"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"https://service-iac-v1.dev.chthonios.org", "https://service-iam-v1.dev.chthonios.org"})
+    void refusesAServiceApplicationOnAReservedAudience(String audience) {
+        runner.withPropertyValues(service("user", "https://platform.example.org/user", "user-gateway", "user:self"))
+                .withPropertyValues(APPS + "user.audience=" + audience)
+                .run(context -> assertRefused(context.getStartupFailure(), APPS + "user.audience"));
+    }
+
+    @Test
+    void refusesApplicationsSharingAnAudienceWithDifferentScopes() {
+        runner.withPropertyValues(service("user", "https://platform.example.org/user", "user-gateway", "user:self"))
+                .withPropertyValues(service("people", "https://people.example.org/user", "people", "user:profile"))
+                .run(context -> assertRefused(context.getStartupFailure(), ".audience"));
+    }
+
+    private static String[] service(String id, String root, String machine, String scopes) {
+        String prefix = APPS + id + ".";
+        return new String[]{prefix + "public-root=" + root, prefix + "machine-client=" + machine,
+                prefix + "audience=" + SERVICE, prefix + "realms=default", prefix + "scopes=" + scopes};
     }
 
     private static String[] application(String id, String root, String machine) {

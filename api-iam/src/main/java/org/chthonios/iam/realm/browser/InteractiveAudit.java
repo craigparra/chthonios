@@ -4,6 +4,7 @@ import com.zaxxer.hikari.HikariDataSource;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Metrics;
 import org.chthonios.iam.realm.RealmProperties;
+import org.chthonios.iam.realm.access.ApplicationCatalog;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -31,6 +32,7 @@ public final class InteractiveAudit {
     private static final Logger LOG = LoggerFactory.getLogger(InteractiveAudit.class);
     private final MeterRegistry registry;
     private final Map<String, String> applications = new HashMap<>();
+    private boolean implicit = true;
 
     InteractiveAudit(MeterRegistry registry) {
         this.registry = registry;
@@ -40,6 +42,7 @@ public final class InteractiveAudit {
     InteractiveAudit(ObjectProvider<MeterRegistry> registries, @Qualifier(DATASOURCE_IAM) DataSource source,
                      RealmProperties properties) {
         this(registries.getIfAvailable(() -> Metrics.globalRegistry));
+        implicit = ApplicationCatalog.keepsImplicit(properties.applications());
         properties.applications().forEach((id, settings) -> {
             if (settings.enabled()) {
                 applications.put(settings.machineClient(), id);
@@ -61,7 +64,8 @@ public final class InteractiveAudit {
      */
     public String application(String client) {
         if (applications.isEmpty()) return "iac";
-        return applications.getOrDefault(client, "unknown");
+        // Beside applications that are not IAC, the single installation's own clients are not listed by name.
+        return applications.getOrDefault(client, implicit ? "iac" : "unknown");
     }
 
     /**

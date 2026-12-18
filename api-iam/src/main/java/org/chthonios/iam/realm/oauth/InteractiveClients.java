@@ -19,6 +19,7 @@ import org.springframework.stereotype.Component;
 import java.net.URI;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -65,8 +66,10 @@ public final class InteractiveClients {
             builtIns.add(cli);
             var resources = new HashSet<String>();
             var clients = new HashMap<String, RegisteredClient>();
-            Set<String> ids = properties.applications().isEmpty()
-                    ? Set.of(ApplicationCatalog.DEFAULT_APPLICATION) : properties.applications().keySet();
+            var ids = new LinkedHashSet<>(properties.applications().keySet());
+            if (ApplicationCatalog.keepsImplicit(properties.applications())) {
+                ids.add(ApplicationCatalog.DEFAULT_APPLICATION);
+            }
             for (String id : ids) {
                 var application = properties.applications().get(id);
                 if (application != null) {
@@ -81,11 +84,16 @@ public final class InteractiveClients {
                 var app = catalog.require(realm.name(), id);
                 machines.add(app.machineClient());
                 builtIns.add(app.browserClient());
-                resources.add(app.audience());
+                // The CLI is a client of IAM and IAC only.
+                if (app.iac()) {
+                    resources.add(app.audience());
+                }
                 if (config.browserEnabled()) {
+                    var scopes = new HashSet<>(app.scopes());
+                    scopes.add("openid");
                     register(realm, clients, new InteractiveClient(app.browserClient(),
                             Set.of(AUTHORIZATION_CODE.getValue()), Set.of(app.callback().toString()),
-                            Set.of(app.audience()), Set.of("openid", "iac:read", "iac:write"), false), targets);
+                            Set.of(app.audience()), scopes, false), targets);
                 }
             }
             if (config.deviceEnabled()) {

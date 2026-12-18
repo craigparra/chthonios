@@ -84,6 +84,14 @@ public final class TargetPolicy {
     }
 
     /**
+     * @param audience an audience
+     * @return whether it is IAM's or an IAC audience, whose scopes are reserved
+     */
+    public boolean reserved(String audience) {
+        return iam.equals(audience) || iac.contains(audience);
+    }
+
+    /**
      * @param audiences distinct audiences of a credential or request
      * @return whether several application targets conflict
      */

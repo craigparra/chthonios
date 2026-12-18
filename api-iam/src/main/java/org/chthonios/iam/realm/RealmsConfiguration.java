@@ -17,6 +17,7 @@ import org.springframework.core.env.Environment;
 
 import java.net.URI;
 import java.time.Clock;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -84,7 +85,8 @@ public class RealmsConfiguration {
      * @param iacPath    the configured IAC service path
      * @param audience   the IAC audience for a single installation
      * @param machine    the existing IAC confidential client ID, if set
-     * @return the logical applications served by these realms
+     * @return the logical applications served by these realms, with the implicit IAC application unless an
+     *         application with IAC scopes is declared
      */
     @Bean
     public ApplicationCatalog applicationCatalog(RealmProperties properties, Realms realms,
@@ -92,7 +94,7 @@ public class RealmsConfiguration {
                                                  @Value(IAC_API_PATH) String iacPath, @Value(AUDIENCE_IAC) String audience,
                                                  @Value(IAC_CLIENT_ID) String machine) {
         Set<String> names = realms.all().stream().map(Realm::name).collect(Collectors.toUnmodifiableSet());
-        if (!properties.applications().isEmpty()) {
+        if (!ApplicationCatalog.keepsImplicit(properties.applications())) {
             return new ApplicationCatalog(properties.applications(), names);
         }
         // Existing installations may set only the IAM root. Use its origin, without reusing IAM's service path.
@@ -100,9 +102,11 @@ public class RealmsConfiguration {
                 ? URI.create(realms.find(RealmFactory.DEFAULT_REALM).orElseThrow().issuer()).resolve("/").toString()
                 : commonBase;
         String root = iacBase.isBlank() ? RealmFactory.serviceRoot(base, iacPath) : iacBase;
-        return new ApplicationCatalog(Map.of(ApplicationCatalog.DEFAULT_APPLICATION,
-                new RealmProperties.ApplicationSettings(root, audience,
-                        machine.isBlank() ? ApplicationCatalog.DEFAULT_APPLICATION : machine, names, true)), names);
+        Map<String, RealmProperties.ApplicationSettings> settings = new LinkedHashMap<>();
+        settings.put(ApplicationCatalog.DEFAULT_APPLICATION, new RealmProperties.ApplicationSettings(root, audience,
+                machine.isBlank() ? ApplicationCatalog.DEFAULT_APPLICATION : machine, names, true));
+        settings.putAll(properties.applications());
+        return new ApplicationCatalog(settings, names);
     }
 
     /**
@@ -120,13 +124,14 @@ public class RealmsConfiguration {
 
     /**
      * @param shipped the original service audiences
-     * @param catalog the registered IAC applications
+     * @param catalog the registered browser applications
      * @param properties the realm settings to validate
      * @return the audience policy for every realm
      */
     @Bean
     public TargetPolicy targetPolicy(ShippedGrants shipped, ApplicationCatalog catalog, RealmProperties properties) {
         TargetPolicy targets = new TargetPolicy(shipped, catalog.iacAudiences());
+        catalog.requireOwnAudiences(targets);
         RealmFactory.validateTargets(properties, targets);
         return targets;
     }

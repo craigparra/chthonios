@@ -116,9 +116,10 @@ Set custom API paths without leading or trailing slashes. For example,
 callback at `/compute/login/callback`. Include the corresponding path in each explicit
 service root and application public root.
 
-For named applications, define the complete map on every IAM replica. An explicit map
-replaces the implicit registration. This example grants Compute read access to one group.
-Merge it into the existing client and grant lists before deployment. Spring replaces lists.
+For named applications, define the complete map on every IAM replica. An explicit map with
+an IAC application replaces the implicit registration. This example grants Compute read access
+to one group. Merge it into the existing client and grant lists before deployment. Spring
+replaces lists.
 
 ```properties
 chthonios.service.iam.base-url=https://login.example.org/iam
@@ -163,6 +164,41 @@ callbacks, machine identities and application handles still apply. One credentia
 one distinct IAC audience plus IAM. Specify the intended `resource` if more than one IAC
 target is available. Keep `iac:*` scopes on the corresponding IAC grant and `iam:*` on IAM.
 A machine client's flat scope ceiling applies to each eligible audience.
+
+### Applications other than IAC
+
+Another service can sign people in through IAM the same way, for example the user directory's
+account connect. Give its registration `scopes`, a comma-separated list of the most its
+browser sign-ins may carry. `scopes` defaults to `iac:read,iac:write`, which makes an
+application an IAC deployment.
+
+```properties
+chthonios.service.iam.applications.user.public-root=https://platform.example.org/user
+chthonios.service.iam.applications.user.audience=${chthonios.service.user.audience}
+chthonios.service.iam.applications.user.machine-client=user-gateway
+chthonios.service.iam.applications.user.realms=default
+chthonios.service.iam.applications.user.scopes=user:self
+```
+
+- **Its browser client asks for `openid` plus these scopes.** The client here is
+  `iac-browser-user`, and its only callback is `https://platform.example.org/user/login/callback`.
+- **Each sign-in resolves to at most these scopes.** The token carries the ones the person's
+  grants hold on the application's audience. A person granted `user:profile` on that audience
+  still gets only `user:self`. With none of them granted, the resolve is refused.
+- **The application's audience is not an IAC audience.** It never accepts `iac:*` scopes, a
+  credential can name it beside one IAC audience, and `chth-cli` cannot ask for it.
+- **Its return paths follow IAC's rules.** A path must lie under the public root and outside
+  `/login/`, and may carry only IAC's query parameters, so carry anything else in the path.
+  The user gateway's connect returns to `/user/connect/<realm>/<instance>`.
+- **The implicit `iac` application stays.** Declaring only applications without IAC scopes
+  leaves the single installation's `iac` registration, browser client and callback as they
+  were. Declaring an application with IAC scopes, or one named `iac`, replaces it as before.
+
+IAM refuses to start if `scopes` is empty, if a scope is not of the form `service:name`
+(lower case, such as `user:self`), names an `iam:` scope, or mixes `iac:` scopes with
+others. IAC scopes are only `iac:read` and `iac:write`. An application without IAC scopes
+needs an audience other than IAM's and IAC's. Applications that share an audience must
+declare the same scopes.
 
 ### Realm controls
 
