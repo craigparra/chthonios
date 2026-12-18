@@ -9,6 +9,7 @@ import org.chthonios.iam.realm.user.UserSourceFactory;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -212,11 +213,12 @@ class ApplicationCatalogTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"openid", "iam:tokens", "user:self,iac:read", "iac:admin", "User:Self", "user",
-            "user:self user:profile", "user:", ""})
-    void refusesBadScopes(String scopes) {
-        runner.withPropertyValues(service("user", "https://platform.example.org/user", "user-gateway", scopes))
-                .run(context -> assertRefused(context.getStartupFailure(), APPS + "user.scopes"));
+    @CsvSource(delimiter = '|', emptyValue = "", value = {"user|openid", "user|iam:tokens", "user|user:self,iac:read",
+            "user|iac:admin", "user|User:Self", "user|user", "user|user:self user:profile", "user|user:", "user|''",
+            "iac|user:self"})
+    void refusesBadScopes(String id, String scopes) {
+        runner.withPropertyValues(service(id, "https://platform.example.org/" + id, id + "-gateway", scopes))
+                .run(context -> assertRefused(context.getStartupFailure(), APPS + id + ".scopes"));
     }
 
     @ParameterizedTest
@@ -231,7 +233,7 @@ class ApplicationCatalogTest {
     void refusesApplicationsSharingAnAudienceWithDifferentScopes() {
         runner.withPropertyValues(service("user", "https://platform.example.org/user", "user-gateway", "user:self"))
                 .withPropertyValues(service("people", "https://people.example.org/user", "people", "user:profile"))
-                .run(context -> assertRefused(context.getStartupFailure(), ".audience"));
+                .run(context -> assertRefused(context.getStartupFailure(), APPS + "people.audience"));
     }
 
     private static String[] service(String id, String root, String machine, String scopes) {

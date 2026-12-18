@@ -53,6 +53,10 @@ public final class ApplicationCatalog {
             if (!APPLICATION_ID.matcher(id).matches()) {
                 throw invalid(PREFIX + id, "application ID must match [a-z0-9-]+");
             }
+            // The ID and browser client of the implicit IAC application stay IAC's, enabled or not.
+            if (DEFAULT_APPLICATION.equals(id) && !iac(config.scopes())) {
+                throw invalid(PREFIX + id + ".scopes", "the iac application must have IAC scopes");
+            }
             if (config.enabled()) {
                 active.put(id, build(id, config, this.realms));
             }
@@ -144,8 +148,9 @@ public final class ApplicationCatalog {
         if (settings.realms().isEmpty() || !realms.containsAll(settings.realms())) {
             throw invalid(property + ".realms", "one or more known realms are required");
         }
+        Set<String> scopes = scopes(property + ".scopes", settings.scopes());
         return new Application(id, publicRoot(property + ".public-root", settings.publicRoot()),
-                settings.audience(), machine, settings.realms(), scopes(property + ".scopes", settings.scopes()));
+                settings.audience(), machine, settings.realms(), scopes);
     }
 
     private static Set<String> scopes(String property, Set<String> scopes) {

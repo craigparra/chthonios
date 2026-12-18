@@ -474,7 +474,7 @@ class ConnectFlowTest {
             // The start takes no query, and the old query form is not a start.
             int cookiesSet = bob.set.size();
             assertEquals(400, bob.get("/user/connect/default/gitlab?realm=default").status());
-            assertNotEquals(303, bob.get("/user/connect/gitlab?realm=default").status());
+            assertEquals(404, bob.get("/user/connect/gitlab?realm=default").status());
             assertEquals(cookiesSet, bob.set.size(), "a refused start sets no cookie");
 
             // An expired state.

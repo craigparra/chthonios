@@ -192,9 +192,9 @@ chthonios.service.iam.applications.user.scopes=user:self
   The user gateway's connect returns to `/user/connect/<realm>/<instance>`.
 - **The implicit `iac` application stays.** Declaring only applications without IAC scopes
   leaves the single installation's `iac` registration, browser client and callback as they
-  were. Declaring an application with IAC scopes, or one named `iac`, replaces it as before.
+  were. Declaring an application with IAC scopes replaces it as before.
 
-IAM refuses to start if `scopes` is empty, if a scope is not of the form `service:name`
+IAM refuses to start if `scopes` is empty, if application `iac` lacks IAC scopes, if a scope is not of the form `service:name`
 (lower case, such as `user:self`), names an `iam:` scope, or mixes `iac:` scopes with
 others. IAC scopes are only `iac:read` and `iac:write`. An application without IAC scopes
 needs an audience other than IAM's and IAC's. Applications that share an audience must
