@@ -1,9 +1,7 @@
 package org.chthonios.iam.realm.user;
 
-import java.util.LinkedHashMap;
+import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
-import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -75,22 +73,44 @@ public class UserChain {
     }
 
     /**
-     * The users of the realm's {@code file} and {@code db} sources, in the order of the sources. A user whose name an
-     * earlier of these sources already lists, whatever the capitals, is left out, because sign-in never reaches them.
-     * So is a name that sign-in would refuse.
+     * The users of the realm's {@code file} and {@code db} sources that sign-in reaches, in the order of the sources.
+     * A user is left out when sign-in would refuse the name, or when an earlier source of any kind knows the name,
+     * whatever the capitals, or holds several users of that name: sign-in then stops at that source. The earlier
+     * sources are asked about each listed user, and a listing is never shortened because one of them could not answer.
      *
      * @return the users
-     * @throws SourceUnavailableException when one of these sources could not answer
+     * @throws SourceUnavailableException when a listed source, or an earlier source that had to be asked, could not
+     *                                    answer
      */
     public List<RealmUser> listed() {
-        Map<String, RealmUser> users = new LinkedHashMap<>();
-        for (UserSource source : sources) {
-            if (LISTED.contains(source.name())) {
-                source.list().stream().filter(user -> unambiguous(user.username()))
-                        .forEach(user -> users.putIfAbsent(user.username().toLowerCase(Locale.ROOT), user));
+        List<RealmUser> users = new ArrayList<>();
+        for (int i = 0; i < sources.size(); i++) {
+            UserSource source = sources.get(i);
+            if (!LISTED.contains(source.name())) {
+                continue;
+            }
+            List<UserSource> earlier = sources.subList(0, i);
+            for (RealmUser user : source.list()) {
+                if (unambiguous(user.username()) && reaches(user.username(), earlier)) {
+                    users.add(user);
+                }
             }
         }
-        return List.copyOf(users.values());
+        return List.copyOf(users);
+    }
+
+    // Asks the earlier sources as sign-in would, so a source that is down fails the listing.
+    private static boolean reaches(String username, List<UserSource> earlier) {
+        for (UserSource source : earlier) {
+            try {
+                if (source.find(username).filter(u -> unambiguous(u.username())).isPresent()) {
+                    return false;
+                }
+            } catch (DuplicateUserException e) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private Optional<Found> lookup(String username) {

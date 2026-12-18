@@ -2,6 +2,7 @@ package org.chthonios.iam.realm.user;
 
 import com.zaxxer.hikari.HikariDataSource;
 import org.chthonios.core.sdk.Iam;
+import org.chthonios.iam.conf.SwitchableSource;
 import org.chthonios.iam.realm.oauth.OAuthCalls;
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.MigrationVersion;
@@ -55,7 +56,17 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
         "chthonios.service.iam.realms.others.clients[0].id=directory",
         "chthonios.service.iam.realms.others.clients[0].secret=" + DirectoryApiTest.HASH,
         "chthonios.service.iam.realms.others.clients[0].audiences=${chthonios.service.iam.audience}",
-        "chthonios.service.iam.realms.others.clients[0].scopes=iam:directory"})
+        "chthonios.service.iam.realms.others.clients[0].scopes=iam:directory",
+        "chthonios.service.iam.realms.shadowed.sources=ldap,db",
+        "chthonios.service.iam.realms.shadowed.clients[0].id=directory",
+        "chthonios.service.iam.realms.shadowed.clients[0].secret=" + DirectoryApiTest.HASH,
+        "chthonios.service.iam.realms.shadowed.clients[0].audiences=${chthonios.service.iam.audience}",
+        "chthonios.service.iam.realms.shadowed.clients[0].scopes=iam:directory",
+        "chthonios.service.iam.realms.outage.sources=switchable,db",
+        "chthonios.service.iam.realms.outage.clients[0].id=directory",
+        "chthonios.service.iam.realms.outage.clients[0].secret=" + DirectoryApiTest.HASH,
+        "chthonios.service.iam.realms.outage.clients[0].audiences=${chthonios.service.iam.audience}",
+        "chthonios.service.iam.realms.outage.clients[0].scopes=iam:directory"})
 @AutoConfigureMockMvc
 @ActiveProfiles({PROFILE_IN_MEMORY, "realms"})
 @DirtiesContext
@@ -75,6 +86,8 @@ class DirectoryApiTest {
     private JdbcTemplate jdbc;
     @Autowired
     private Iam bus;
+    @Autowired
+    private SwitchableSource switchable;
 
     private record Reply(int status, JsonNode body) {
     }
@@ -120,6 +133,30 @@ class DirectoryApiTest {
         }
     }
 
+    /** LDAP comes first in {@code shadowed} and knows bob, so sign-in never reaches the database's bob. */
+    @Test
+    void aUserAnEarlierSourceKnowsIsLeftOutAndAnOutageIsNeverAShortList() throws Exception {
+        OAuthCalls calls = new OAuthCalls(mvc, json);
+        jdbc.update("insert into realm_users (realm, username_key, username, display_name, email) values "
+                + "('shadowed', 'bob', 'bob', 'Other Bob', 'other@example.org'), "
+                + "('shadowed', 'dbonly', 'dbonly', null, null), ('outage', 'dbonly', 'dbonly', null, null)");
+        try {
+            Reply shadowed = fetch("/realms/shadowed/directory", calls.token("shadowed", "directory", SECRET).token());
+            assertEquals(200, shadowed.status());
+            assertEquals(Set.of("dbonly"), subjects(shadowed));
+
+            String outage = calls.token("outage", "directory", SECRET).token();
+            assertEquals(Set.of("dbonly"), subjects(fetch("/realms/outage/directory", outage)));
+            switchable.available(false);
+            Reply down = fetch("/realms/outage/directory", outage);
+            assertEquals(503, down.status());
+            assertEquals("temporarily_unavailable", down.body().get("error").asString());
+        } finally {
+            switchable.available(true);
+            jdbc.update("delete from realm_users where realm in ('shadowed', 'outage')");
+        }
+    }
+
     /** A database that had users before the migration gives each one an ID, and keeps it across restarts. */
     @Test
     void theMigrationGivesExistingUsersAStableId() {
@@ -160,7 +197,11 @@ class DirectoryApiTest {
     }
 
     private Reply fetch(String token) throws Exception {
-        MvcResult result = mvc.perform(get(DIRECTORY).header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+        return fetch(DIRECTORY, token);
+    }
+
+    private Reply fetch(String path, String token) throws Exception {
+        MvcResult result = mvc.perform(get(path).header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
                 .andReturn();
         return new Reply(result.getResponse().getStatus(),
                 json.readTree(result.getResponse().getContentAsString(StandardCharsets.UTF_8)));

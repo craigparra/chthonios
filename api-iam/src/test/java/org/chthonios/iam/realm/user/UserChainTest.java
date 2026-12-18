@@ -148,17 +148,38 @@ class UserChainTest {
     }
 
     @Test
-    void onlyFileAndDbUsersAreListedAndAnEarlierSourceSpeaksForAName() {
-        StubSource ldap = new StubSource("ldap").user("Bob", "pw");
+    void onlyFileAndDbUsersThatSignInReachesAreListed() {
         StubSource file = new StubSource("file").user("Bob", "pw").user("ann", "pw").user("a:b", "pw");
-        StubSource db = new StubSource("db").user("BOB", "pw").user("cat", "pw");
-        UserChain chain = new UserChain(List.of(ldap, file, db));
-
-        List<RealmUser> listed = chain.listed();
+        StubSource db = new StubSource("db").user("Bob", "pw").user("cat", "pw");
+        List<RealmUser> listed = new UserChain(List.of(file, db)).listed();
         assertEquals(List.of("Bob", "ann", "cat"), listed.stream().map(RealmUser::username).sorted().toList());
         assertEquals("file", listed.stream().filter(u -> u.username().equals("Bob")).findFirst().orElseThrow()
                 .source());
+    }
+
+    @Test
+    void aUserAnEarlierSourceKnowsIsNotListed() {
+        StubSource ldap = new StubSource("ldap").user("bob", "pw");
+        StubSource db = new StubSource("db").user("bob", "pw").user("cat", "pw");
+        UserChain chain = new UserChain(List.of(ldap, db));
+
+        assertEquals(List.of("cat"), chain.listed().stream().map(RealmUser::username).toList());
         assertEquals(List.of(), new UserChain(List.of(ldap)).listed());
+        // A later source is never asked, so it cannot hide anyone.
+        assertEquals(List.of("bob", "cat"), new UserChain(List.of(db, ldap)).listed().stream()
+                .map(RealmUser::username).toList());
+        ldap.duplicated = true;
+        assertEquals(List.of(), chain.listed());
+    }
+
+    @Test
+    void anEarlierSourceThatIsDownFailsTheListing() {
+        StubSource ldap = new StubSource("ldap");
+        StubSource db = new StubSource("db").user("cat", "pw");
+        UserChain chain = new UserChain(List.of(ldap, db));
+        ldap.available = false;
+        assertThrows(SourceUnavailableException.class, chain::listed);
+        ldap.available = true;
         db.available = false;
         assertThrows(SourceUnavailableException.class, chain::listed);
     }
