@@ -115,6 +115,7 @@ class SnapshotStoreTest {
         // Two refreshes race on one replica: the second waits for the first and publishes nothing itself.
         corp.entered = new CountDownLatch(1);
         corp.release = new CountDownLatch(1);
+        int putsBefore = cache.puts("default");
         var results = new boolean[2];
         var racer = new Thread(() -> results[0] = store.refresh("default"));
         racer.start();
@@ -128,6 +129,7 @@ class SnapshotStoreTest {
         waiter.join(5000);
         assertTrue(results[0] && results[1]);
         assertEquals(1, corp.scans.get());
+        assertEquals(1, cache.puts("default") - putsBefore);
         var first = store.current("default").orElseThrow();
         assertEquals(Set.of("corp-user", "guests-user"), first.principals().keySet());
         assertFalse(service.facets("default").stale());
@@ -153,6 +155,28 @@ class SnapshotStoreTest {
         assertNotSame(first, store.current("default").orElseThrow());
         assertFalse(service.stale("default"));
         assertEquals(2, cache.puts("default"));
+    }
+
+    @Test
+    void retriesBeforeFirstSnapshot() {
+        var clock = new MutableClock();
+        var corp = new ScriptedSource("corp");
+        corp.fail.set(true);
+        var store = store(catalog(corp), new FakeCache(), clock);
+
+        assertTrue(store.current("default").isEmpty());
+        assertEquals(1, corp.scans.get());
+        clock.advance(Duration.ofSeconds(29));
+        corp.fail.set(false);
+        assertTrue(store.current("default").isEmpty());
+        assertEquals(1, corp.scans.get());
+        clock.advance(Duration.ofSeconds(1));
+        assertEquals(Set.of("corp-user"), store.current("default").orElseThrow().principals().keySet());
+        assertEquals(2, corp.scans.get());
+        // Once there is a snapshot, reads never call a source.
+        clock.advance(Duration.ofMinutes(1));
+        store.current("default");
+        assertEquals(2, corp.scans.get());
     }
 
     @Test

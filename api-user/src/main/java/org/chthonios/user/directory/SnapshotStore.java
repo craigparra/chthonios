@@ -13,6 +13,7 @@ import org.springframework.stereotype.Component;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Map;
 import java.util.Optional;
@@ -31,12 +32,15 @@ import java.util.concurrent.locks.ReentrantLock;
 public class SnapshotStore {
     private static final Logger LOG = LoggerFactory.getLogger(SnapshotStore.class);
     static final String TTL = "${chthonios.service.user.cache.ttl:PT15M}";
+    static final String RETRY = "${chthonios.service.user.directory-retry:PT30S}";
+    static final Duration DEFAULT_RETRY = Duration.ofSeconds(30);
 
     private final DirectoryCatalog catalog;
     private final DirectoryMerger merger;
     private final SnapshotCache cache;
     private final Clock clock;
     private final Duration ttl;
+    private final Duration retry;
     private final Map<String, Realm> realms = new ConcurrentHashMap<>();
 
     private static final class Realm {
@@ -44,33 +48,42 @@ public class SnapshotStore {
         volatile DirectorySnapshot snapshot;
         /** Counts snapshots published on this replica. */
         volatile long generation;
-        volatile boolean attempted;
+        /** When this replica last tried to refresh, or null. */
+        volatile Instant attempted;
     }
 
     @Autowired
     public SnapshotStore(DirectoryCatalog catalog, DirectoryMerger merger, SnapshotCache cache,
-                         @Value(TTL) String ttl) {
-        this(catalog, merger, cache, Clock.systemUTC(), Duration.parse(ttl));
+                         @Value(TTL) String ttl, @Value(RETRY) String retry) {
+        this(catalog, merger, cache, Clock.systemUTC(), Duration.parse(ttl), Duration.parse(retry));
     }
 
     public SnapshotStore(DirectoryCatalog catalog, DirectoryMerger merger, SnapshotCache cache, Clock clock,
                          Duration ttl) {
+        this(catalog, merger, cache, clock, ttl, DEFAULT_RETRY);
+    }
+
+    public SnapshotStore(DirectoryCatalog catalog, DirectoryMerger merger, SnapshotCache cache, Clock clock,
+                         Duration ttl, Duration retry) {
         if (ttl == null || !ttl.isPositive()) throw new IllegalArgumentException("Invalid directory snapshot TTL");
+        if (retry == null || !retry.isPositive()) throw new IllegalArgumentException("Invalid directory retry");
         this.catalog = catalog;
         this.merger = merger;
         this.cache = cache;
         this.clock = clock;
         this.ttl = ttl;
+        this.retry = retry;
     }
 
     /**
-     * The realm's last good snapshot. The first read on this replica refreshes; later reads never wait for a source.
+     * The realm's last good snapshot. While the realm has none, a read refreshes, at most once per retry interval;
+     * once it has one, reads never wait for a source.
      *
      * @throws IllegalArgumentException if the realm is not configured
      */
     public Optional<DirectorySnapshot> current(String realm) {
         var state = realm(realm);
-        if (state.snapshot == null && !state.attempted) refresh(realm, true);
+        if (state.snapshot == null && due(state)) refresh(realm, true);
         return Optional.ofNullable(state.snapshot);
     }
 
@@ -93,6 +106,11 @@ public class SnapshotStore {
         return snapshot == null || snapshot.takenAt().plus(ttl).isBefore(clock.instant());
     }
 
+    private boolean due(Realm state) {
+        var last = state.attempted;
+        return last == null || !clock.instant().isBefore(last.plus(retry));
+    }
+
     private Realm realm(String realm) {
         catalog.sources(realm);
         return realms.computeIfAbsent(realm, r -> new Realm());
@@ -104,8 +122,9 @@ public class SnapshotStore {
         long seen = state.generation;
         state.lock.lock();
         try {
-            if (lazy && state.attempted) return state.snapshot != null;
-            state.attempted = true;
+            // Another read may have refreshed, or tried to, while this one waited.
+            if (lazy && (state.snapshot != null || !due(state))) return state.snapshot != null;
+            state.attempted = clock.instant();
             if (state.generation != seen) return true;
             var shared = cache.get(realm).orElse(null);
             if (shared != null && !stale(shared)
