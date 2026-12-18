@@ -1,6 +1,7 @@
 package org.chthonios.user.store;
 
 import org.chthonios.user.directory.DirectoryMerger;
+import org.chthonios.user.spi.link.LinkProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.ConnectionCallback;
@@ -95,11 +96,16 @@ public class LinkStore {
     }
 
     /**
-     * Store the link. A revoked link held by another subject for the same external ID is replaced; a verified or
+     * Store the link. A revoked link held by another subject for the same external ID is replaced, with a
+     * {@code released} event under that subject before the {@code replace}; a verified or
      * suspended one refuses with {@link LinkConflictException}. A lost race retries and then sees the winner.
      */
     public LinkRecord put(LinkRecord record, String actor) {
         requireStatus(record.status());
+        // Callers store a provider's canonical ID; this keeps anything else out of the unique index.
+        if (record.externalId() == null || record.externalId().length() > LinkProvider.MAX_EXTERNAL_ID) {
+            throw new IllegalArgumentException("Invalid external ID");
+        }
         for (int attempt = 1; ; attempt++) {
             try {
                 return writes.execute(status -> write(record, actor));
@@ -116,6 +122,8 @@ public class LinkStore {
             if (!"revoked".equals(holder.get().status())) throw new LinkConflictException();
             jdbc.update("delete from user_links where realm = ? and subject_key = ? and instance = ?",
                     record.realm(), key(holder.get().subject()), record.instance());
+            // The previous holder's trail shows that its revoked row went.
+            append(holder.get(), "released", actor);
             action = "replace";
         }
         int updated = jdbc.update("""

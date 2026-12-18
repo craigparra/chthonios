@@ -14,6 +14,26 @@ public interface LinkProvider {
     /** The ways an account here can be linked. */
     Set<LinkMethod> methods();
 
+    /** The longest external ID the default {@link #canonical} accepts. */
+    int MAX_EXTERNAL_ID = 255;
+
+    /**
+     * The one spelling under which an external ID is stored, so that two spellings of one account cannot be linked
+     * to two subjects. Administrator and OAuth links store what this returns. The default refuses a blank ID, one
+     * with leading or trailing whitespace or any control character, and one longer than {@value #MAX_EXTERNAL_ID}
+     * characters; it returns any other ID unchanged. A provider whose IDs have a stricter form overrides it.
+     *
+     * @throws IllegalArgumentException the ID is not one this provider issues; the message never contains it
+     */
+    default String canonical(String externalId) {
+        if (externalId == null || externalId.isBlank() || externalId.length() > MAX_EXTERNAL_ID
+                || !externalId.equals(externalId.strip())
+                || externalId.codePoints().anyMatch(Character::isISOControl)) {
+            throw new IllegalArgumentException("Invalid external ID");
+        }
+        return externalId;
+    }
+
     /** A display summary of the external account. */
     JsonNode summary(String externalId) throws LinkUnavailableException;
 

@@ -50,7 +50,8 @@ public class LinkService {
     /**
      * An administrator links the subject to the external account, or re-verifies the subject's link under its
      * current anchor. For {@code owner}, the subject is a service or privileged account and the external ID a person
-     * of the same realm.
+     * of the same realm. The stored external ID is the instance's {@link LinkProvider#canonical} form; for
+     * {@code owner}, the person's subject as the directory spells it.
      */
     public LinkRecord assertLink(String realm, String subject, String instance, String externalId, String actor)
             throws ServiceUnavailableException {
@@ -60,15 +61,15 @@ public class LinkService {
         if (!provider.methods().contains(LinkMethod.ADMIN)) {
             throw new IllegalArgumentException("Link instance does not accept administrator links");
         }
+        var external = provider.canonical(externalId);
         var snapshot = snapshot(realm);
         var principal = principal(snapshot, subject);
-        var external = externalId;
         String externalAnchor = null;
         if (OwnerProvider.NAME.equals(instance)) {
             if (principal.kind() == PrincipalKind.PERSON) {
                 throw new IllegalArgumentException("Only service and privileged accounts have owners");
             }
-            var person = snapshot.principal(externalId).filter(p -> p.kind() == PrincipalKind.PERSON)
+            var person = snapshot.principal(external).filter(p -> p.kind() == PrincipalKind.PERSON)
                     .orElseThrow(() -> new IllegalArgumentException("An owner must be a person in the realm"));
             external = person.subject();
             externalAnchor = anchor(snapshot, person);
@@ -118,7 +119,8 @@ public class LinkService {
 
     /**
      * Stores a link the subject proved through the instance's OAuth flow. {@code anchor} is the subject's anchor when
-     * the flow started; if the username has since passed to someone else, nothing is stored.
+     * the flow started; if the username has since passed to someone else, nothing is stored. The stored external ID
+     * is the instance's {@link LinkProvider#canonical} form.
      */
     public LinkRecord linkOAuth(String realm, String subject, String anchor, String instance, String externalId)
             throws ServiceUnavailableException {
@@ -127,11 +129,12 @@ public class LinkService {
         if (!provider.methods().contains(LinkMethod.OAUTH)) {
             throw new IllegalArgumentException("Link instance does not accept OAuth links");
         }
+        var external = provider.canonical(externalId);
         var snapshot = snapshot(realm);
         var principal = principal(snapshot, subject);
         var current = anchor(snapshot, principal);
         if (!current.equals(anchor)) throw new IllegalArgumentException("The subject changed during the connect");
-        return store.put(new LinkRecord(realm, principal.subject(), current, instance, externalId, "oauth", VERIFIED,
+        return store.put(new LinkRecord(realm, principal.subject(), current, instance, external, "oauth", VERIFIED,
                 clock.instant(), null, null), principal.subject());
     }
 

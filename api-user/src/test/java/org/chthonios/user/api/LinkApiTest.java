@@ -237,7 +237,10 @@ class LinkApiTest {
             // Bodies hold exactly one non-blank externalId within the size limit.
             for (String invalid : List.of("", "{}", "[]", "{\"externalId\":1}", "{\"externalId\":\" \"}",
                     "{\"externalId\":\"a\",\"externalId\":\"b\"}", "{\"externalId\":\"a\",\"subject\":\"bob\"}",
-                    "{\"externalId\":\"a\"} {}", "{\"externalId\":\"" + "x".repeat(64 * 1024) + "\"}")) {
+                    "{\"externalId\":\"a\"} {}", "{\"externalId\":\"" + "x".repeat(64 * 1024) + "\"}",
+                    // IDs the instance does not accept: padded, with control characters, or too long to index.
+                    "{\"externalId\":\" 101\"}", "{\"externalId\":\"101\\n\"}",
+                    "{\"externalId\":\"" + "x".repeat(4096) + "\"}")) {
                 assertEquals(400, api(adminToken, PUT, "/user/links/bob/gitlab", invalid).status(),
                         invalid.length() > 80 ? "oversized" : invalid);
             }

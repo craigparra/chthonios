@@ -86,6 +86,12 @@ class LinkServiceTest {
 
     private record Provider(String name, Set<LinkMethod> methods) implements LinkProvider {
         public JsonNode summary(String externalId) { return JsonNodeFactory.instance.objectNode(); }
+
+        /** The {@code numbered} instance writes its IDs without leading zeros, as a provider with numeric IDs might. */
+        @Override public String canonical(String externalId) {
+            var checked = LinkProvider.super.canonical(externalId);
+            return name.equals("numbered") ? checked.replaceFirst("^0+(?=.)", "") : checked;
+        }
     }
 
     private final Source corp = new Source("corp", Map.ofEntries(
@@ -109,11 +115,12 @@ class LinkServiceTest {
     @BeforeEach
     void setUp() throws Exception {
         var settings = new UserSettings(
-                Map.of("default", new UserSettings.Realm(List.of("corp"), List.of("gitlab", "readonly")),
+                Map.of("default", new UserSettings.Realm(List.of("corp"), List.of("gitlab", "readonly", "numbered")),
                         "partner", new UserSettings.Realm(List.of("guests"), List.of())),
                 Map.of("corp", Map.of("type", "fake"), "guests", Map.of("type", "fake")),
                 Map.of("gitlab", Map.of("type", "fake", "methods", "ADMIN,OAUTH"),
-                        "readonly", Map.of("type", "fake", "methods", "ATTRIBUTE")));
+                        "readonly", Map.of("type", "fake", "methods", "ATTRIBUTE"),
+                        "numbered", Map.of("type", "fake", "methods", "ADMIN,OAUTH")));
         DirectorySourceFactory sources = new DirectorySourceFactory() {
             public String type() { return "fake"; }
             public DirectorySource create(SourceConfiguration config) {
@@ -335,6 +342,35 @@ class LinkServiceTest {
                 () -> service.assertLink("default", "dave", "gitlab", "404", "admin2")));
         assertEquals(1, successes(concurrentAsserts));
         assertEquals(1, concurrentAsserts.stream().filter(LinkConflictException.class::isInstance).count());
+    }
+
+    @Test
+    void externalIdsAreCanonical() throws Exception {
+        // The default form: no surrounding whitespace, no control characters, at most 255 characters.
+        for (String refused : List.of(" 101", "101 ", "\t101", "1\u000001", "1\n01", "x".repeat(256),
+                "x".repeat(64 * 1024))) {
+            assertThrows(IllegalArgumentException.class,
+                    () -> service.assertLink("default", "alice", "gitlab", refused, "admin1"));
+            assertThrows(IllegalArgumentException.class,
+                    () -> service.linkOAuth("default", "bob", service.anchor("default", "bob"), "gitlab", refused));
+        }
+        assertTrue(store.events("default").isEmpty());
+        assertEquals("x".repeat(255),
+                service.assertLink("default", "alice", "gitlab", "x".repeat(255), "admin1").externalId());
+
+        // The stored ID is the provider's canonical form, so spellings of one account conflict.
+        assertEquals("101", service.assertLink("default", "alice", "numbered", "0101", "admin1").externalId());
+        assertEquals("101", store.find("default", "alice", "numbered").orElseThrow().externalId());
+        assertThrows(LinkConflictException.class,
+                () -> service.assertLink("default", "bob", "numbered", "101", "admin1"));
+        assertThrows(LinkConflictException.class,
+                () -> service.linkOAuth("default", "carol", service.anchor("default", "carol"), "numbered", "00101"));
+        assertEquals("202", service.linkOAuth("default", "dave", service.anchor("default", "dave"), "numbered",
+                "0202").externalId());
+        // Owners keep their path: the person's subject as the directory spells it.
+        assertEquals("alice", service.assertLink("default", "svc-build", "owner", "ALICE", "admin1").externalId());
+        assertThrows(IllegalArgumentException.class,
+                () -> service.assertLink("default", "svc-build", "owner", " alice", "admin1"));
     }
 
     @Test

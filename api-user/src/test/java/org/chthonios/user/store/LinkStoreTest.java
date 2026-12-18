@@ -66,6 +66,12 @@ class LinkStoreTest {
         assertEquals(oauth, store.find("default", "gina", "github").orElseThrow());
         store.remove("default", "gina", "github", "gina");
 
+        // An ID no provider issues is refused before it reaches an index.
+        for (String huge : List.of("x".repeat(256), "x".repeat(64 * 1024))) {
+            assertThrows(IllegalArgumentException.class, () -> store.put(link("jack", huge), "admin"));
+        }
+        assertTrue(store.find("default", "jack").isEmpty());
+
         var pool = Executors.newFixedThreadPool(2);
         try {
             var gate = new CountDownLatch(1);
@@ -93,8 +99,15 @@ class LinkStoreTest {
             pool.shutdownNow();
         }
 
-        assertEquals(List.of("put", "revoke", "replace", "suspend", "verified", "put", "remove", "put"), store.events("default").stream()
-                .map(LinkEvent::action).toList());
+        assertEquals(List.of("put", "revoke", "released", "replace", "suspend", "verified", "put", "remove", "put"),
+                store.events("default").stream().map(LinkEvent::action).toList());
+        // The previous holder's trail records that its revoked row went, by digest only.
+        var released = store.events("default").get(2);
+        assertEquals("alice", released.subject());
+        assertEquals("gitlab", released.instance());
+        assertEquals("admin", released.actor());
+        assertEquals(store.events("default").getFirst().externalDigest(), released.externalDigest());
+        assertEquals("bob", store.events("default").get(3).subject());
         var digest = store.events("default").getFirst().externalDigest();
         assertEquals(64, digest.length());
         assertFalse(eventsText(jdbc).contains("101"));
