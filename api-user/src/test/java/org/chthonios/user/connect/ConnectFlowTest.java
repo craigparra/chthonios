@@ -110,8 +110,11 @@ class ConnectFlowTest {
         volatile String issuer;
         /** When set, the next completed sign-in names this path instead of the one it started with. */
         volatile String tamperedPath;
+        /** When set, IAM cannot be reached. */
+        volatile boolean down;
 
         @Override public Reply call(String realm, String op, String auth, Map<String, ?> parameters) throws Exception {
+            if (down) throw new java.io.IOException("IAM is down");
             if (op.equals("jwks")) return new Reply(200, JSON.readTree(new JWKSet(key.toPublicJWK()).toString()));
             if (!realm.equals("default") || !Iam.basic("reader", "secret").equals(auth)) {
                 return new Reply(401, JSON.createObjectNode().put("error", "invalid_client"));
@@ -548,6 +551,43 @@ class ConnectFlowTest {
             String fresh = bob.connect("bob", "gitlab");
             assertEquals(200, bob.callback("gitlab", fresh, OAUTH.grant(fresh, "303")).status());
             assertEquals("corp:b-2", only(links.apply("bob")).anchor());
+
+            // A cross-site GET to the callback, with a made-up state, an error, or another person's state, does not
+            // cancel this browser's pending connect: the binding cookie is cleared only when this browser's flow is.
+            String kept = alice.connect("alice", "jira");
+            String keptBinding = alice.cookies.get(bindingName);
+            String othersState = bob.connect("bob", "jira");
+            for (String forged : List.of("/user/connect/default/jira/callback?state=" + opaque() + "&code=" + opaque(),
+                    "/user/connect/default/jira/callback?state=" + opaque() + "&error=access_denied",
+                    "/user/connect/default/jira/callback?state=" + othersState + "&code="
+                            + OAUTH.grant(othersState, "505"))) {
+                var refusedForged = alice.get(forged);
+                pages.add(refusedForged);
+                assertEquals(400, refusedForged.status());
+                assertEquals(keptBinding, alice.cookies.get(bindingName), "a forged callback kept the cookie");
+            }
+            assertEquals(200, alice.callback("jira", kept, OAUTH.grant(kept, "404")).status());
+            assertFalse(alice.cookies.containsKey(bindingName));
+            assertEquals("404", store.find("default", "alice", "jira").orElseThrow().externalId());
+
+            // IAM outages answer 503 and leave the operator one fixed warning each.
+            String during = bob.connect("bob", "jira");
+            IAM.down = true;
+            try {
+                var startDown = bob.get("/user/connect/default/jira");
+                pages.add(startDown);
+                assertEquals(503, startDown.status());
+                var callbackDown = bob.callback("jira", during, OAUTH.grant(during, "505"));
+                pages.add(callbackDown);
+                assertEquals(503, callbackDown.status());
+            } finally {
+                IAM.down = false;
+            }
+            String warned = output.getAll();
+            for (String warning : List.of("Connect start unavailable (ServiceUnavailableException)",
+                    "Connect callback could not check the session", "Connect callback could not redeem the code")) {
+                assertTrue(warned.contains(warning), warning);
+            }
 
             // Pages carry fixed words only.
             for (var page : pages) {

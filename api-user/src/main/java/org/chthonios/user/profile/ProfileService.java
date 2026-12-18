@@ -14,6 +14,8 @@ import org.chthonios.user.profile.ProfileSection.Viewer;
 import org.chthonios.user.spi.PrincipalKind;
 import org.chthonios.user.spi.SourcePrincipal;
 import org.chthonios.user.store.LinkRecord;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -47,6 +49,7 @@ import java.util.concurrent.TimeoutException;
  */
 @Service
 public class ProfileService {
+    private static final Logger LOG = LoggerFactory.getLogger(ProfileService.class);
     static final String CONCURRENCY = "${chthonios.service.user.profile.concurrency:8}";
     static final String TIMEOUT = "${chthonios.service.user.profile.timeout:PT5S}";
 
@@ -157,6 +160,8 @@ public class ProfileService {
             }
             return byInstance;
         } catch (ServiceUnavailableException | RuntimeException unreadable) {
+            // Fixed text: the cause could quote a subject, an anchor or the store's SQL.
+            LOG.warn("Linked accounts could not be read for a profile ({})", unreadable.getClass().getSimpleName());
             return null;
         }
     }

@@ -11,6 +11,8 @@ import org.chthonios.core.sdk.Iam;
 import org.chthonios.user.conf.UserSecurity;
 import org.chthonios.user.conf.UserSettings;
 import org.chthonios.user.service.UserAccess;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseCookie;
@@ -34,10 +36,12 @@ import static org.chthonios.core.conf.Properties.IAM_BASE_URL;
  * short-lived token. A connect then binds its state to that person and to a fresh {@code __Host-} cookie in this
  * browser.
  *
- * <p>Pages carry one fixed word, never provider text or identifiers, and nothing here is logged.</p>
+ * <p>Pages carry one fixed word, never provider text or identifiers. An outage leaves one fixed-text warning, with
+ * at most the failure's class name: never a state, code, cookie, token, subject or provider text.</p>
  */
 @RestController
 final class ConnectApi {
+    private static final Logger LOG = LoggerFactory.getLogger(ConnectApi.class);
     /** Cannot collide with the application cookies, which all start {@code __Host-user-}. */
     static final String BINDING = "__Host-connect-binding";
     private static final String LOGIN_CALLBACK = "/user/login/callback";
@@ -110,6 +114,7 @@ final class ConnectApi {
         } catch (NoSuchElementException unknown) {
             page(response, 404, "Failed");
         } catch (Exception unavailable) {
+            LOG.warn("Connect start unavailable ({})", unavailable.getClass().getSimpleName());
             page(response, 503, "Failed");
         }
     }
@@ -156,6 +161,7 @@ final class ConnectApi {
         String binding = ConnectStates.random();
         var reply = iam.start(realm, application, path, binding);
         if (reply.status() != 200) {
+            if (reply.status() != 403) LOG.warn("Connect sign-in could not start at IAM");
             page(response, reply.status() == 403 ? 403 : 503, "Failed");
             return;
         }
@@ -163,6 +169,7 @@ final class ConnectApi {
         String url = reply.body().path("authorization_url").asString();
         if (!opaque(state) || !issuer(realm).equals(reply.body().path("issuer").asString())
                 || !url.startsWith(issuer(realm) + "/oauth2/authorize?")) {
+            LOG.warn("Connect sign-in start had an unusable IAM reply");
             page(response, 503, "Failed");
             return;
         }
@@ -178,6 +185,7 @@ final class ConnectApi {
         try {
             status = browser(request) ? complete(request, response) : 400;
         } catch (Exception unavailable) {
+            LOG.warn("Connect sign-in return unavailable ({})", unavailable.getClass().getSimpleName());
             status = 503;
         }
         if (status != 0) page(response, status, "Failed");
@@ -202,7 +210,10 @@ final class ConnectApi {
         var reply = iam.complete(realm, state, code, binding);
         if (reply.status() != 200) return switch (reply.status()) {
             case 400, 403 -> reply.status();
-            default -> 503;
+            default -> {
+                LOG.warn("Connect sign-in could not complete at IAM");
+                yield 503;
+            }
         };
         var body = reply.body();
         String handle = body.path("handle").asString();
@@ -221,7 +232,8 @@ final class ConnectApi {
 
     /**
      * The provider's return. The flow is the one this browser started; the account is linked to the person who
-     * started it.
+     * started it. The binding cookie is cleared only when this browser's flow was spent, so that a cross-site request
+     * with a made-up or another browser's state cannot cancel a pending connect.
      */
     @GetMapping("/user/connect/{realm}/{instance}/callback")
     void callback(HttpServletRequest request, HttpServletResponse response, @PathVariable("realm") String realm,
@@ -243,6 +255,7 @@ final class ConnectApi {
         }
         String binding = read(request, BINDING);
         ConnectService.Outcome outcome;
+        boolean spent;
         try {
             outcome = error ? connect.abandon(realm, instance, state, binding)
                     : connect.finish(realm, instance, state, request.getParameter("code"), binding, flowRealm -> {
@@ -253,11 +266,15 @@ final class ConnectApi {
                             return Optional.empty();
                         }
                     });
+            // EXPIRED: the state was no flow of this browser's, so a forged callback leaves its pending flow alone.
+            spent = outcome != ConnectService.Outcome.EXPIRED;
         } catch (RuntimeException unavailable) {
             // The store failed, for example a serialization retry; the state may or may not be spent.
+            LOG.warn("Connect callback unavailable ({})", unavailable.getClass().getSimpleName());
             outcome = ConnectService.Outcome.UNAVAILABLE;
+            spent = false;
         }
-        if (binding != null) cookie(response, BINDING, "", 0);
+        if (binding != null && spent) cookie(response, BINDING, "", 0);
         page(response, outcome.status(), outcome.word());
     }
 

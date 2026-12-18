@@ -8,6 +8,8 @@ import org.chthonios.user.spi.link.LinkMethod;
 import org.chthonios.user.spi.link.LinkUnavailableException;
 import org.chthonios.user.spi.link.OAuthConnect;
 import org.chthonios.user.store.LinkConflictException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -29,11 +31,13 @@ import static org.chthonios.core.conf.Properties.BASE_URL;
  * callback request says.
  *
  * <p>The browser-facing root is {@code chthonios.service.user.base-url}, or {@code chthonios.base-url} followed by
- * {@code /user}. It must be HTTPS, or HTTP on a loopback host, and end in {@code /user}. Without one, connecting is
- * unavailable. The redirect URI of an instance in a realm is {@code <root>/connect/<realm>/<instance>/callback}.</p>
+ * {@code /user}. It must be HTTPS, or HTTP on a loopback host, and its path must be exactly {@code /user}, where the
+ * gateway serves these pages. Without one, connecting is unavailable. The redirect URI of an instance in a realm is {@code <root>/connect/<realm>/<instance>/callback}.</p>
  */
 @Service
 public class ConnectService {
+    /** Fixed text only: never a state, code, ID, token or provider message. */
+    private static final Logger LOG = LoggerFactory.getLogger(ConnectService.class);
     private static final String CODE = "[A-Za-z0-9._~+/=-]{1,2048}";
 
     /** How a callback ended, with the page status and its one word. */
@@ -89,10 +93,11 @@ public class ConnectService {
         String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(Locale.ROOT);
         boolean secure = "https".equalsIgnoreCase(uri.getScheme())
                 || "http".equalsIgnoreCase(uri.getScheme()) && Set.of("localhost", "127.0.0.1", "[::1]").contains(host);
+        // The gateway serves the connect and sign-in pages at /user/..., so the root's path is exactly /user.
         if (!secure || uri.getRawUserInfo() != null || uri.getRawQuery() != null || uri.getRawFragment() != null
-                || uri.getRawPath() == null || !uri.getRawPath().endsWith("/user")) {
+                || !"/user".equals(uri.getRawPath())) {
             throw new IllegalArgumentException(
-                    "The user gateway's base URL must be HTTPS or loopback HTTP, end in /user and have no query");
+                    "The user gateway's base URL must be HTTPS or loopback HTTP, have the path /user and no query");
         }
         return uri;
     }
@@ -127,7 +132,8 @@ public class ConnectService {
     }
 
     /**
-     * Finishes a flow: spends the state, checks that this browser is still signed in as the person who started the
+     * Finishes a flow, {@link Outcome#EXPIRED} when the state is not a live flow this browser started for the realm
+     * and instance. Otherwise it spends the state, checks that this browser is still signed in as the person who started the
      * flow, redeems the code, and links the proved account to that person, provided their anchor has not changed.
      * The state must have been issued for the callback's realm and instance.
      */
@@ -142,6 +148,7 @@ public class ConnectService {
                 return Outcome.REFUSED;
             }
         } catch (ServiceUnavailableException unavailable) {
+            LOG.warn("Connect callback could not check the session");
             return Outcome.UNAVAILABLE;
         }
         if (code == null || !code.matches(CODE)) return Outcome.REFUSED;
@@ -156,6 +163,7 @@ public class ConnectService {
         try {
             externalId = oauth.get().exchange(code, flow.verifier(), flow.nonce(), redirect(flow.realm(), instance));
         } catch (LinkUnavailableException unavailable) {
+            LOG.warn("Connect callback could not redeem the code");
             return Outcome.UNAVAILABLE;
         } catch (IllegalArgumentException refused) {
             return Outcome.REFUSED;
@@ -165,6 +173,7 @@ public class ConnectService {
             links.linkOAuth(flow.realm(), flow.subject(), flow.anchor(), instance, externalId);
             return Outcome.LINKED;
         } catch (ServiceUnavailableException unavailable) {
+            LOG.warn("Connect callback could not read the directory");
             return Outcome.UNAVAILABLE;
         } catch (LinkConflictException | NoSuchElementException | IllegalArgumentException changed) {
             // Another person holds the account, or the person changed or left after the code was redeemed.
@@ -172,10 +181,12 @@ public class ConnectService {
         }
     }
 
-    /** Spends the state of a flow the provider ended with an error. */
+    /**
+     * Spends the state of a flow the provider ended with an error. {@link Outcome#EXPIRED} when the state was not a
+     * flow this browser started for the realm and instance, as {@link #finish} answers.
+     */
     public Outcome abandon(String realm, String instance, String state, String binding) {
-        states.take(state, realm, instance, binding);
-        return Outcome.REFUSED;
+        return states.take(state, realm, instance, binding).isPresent() ? Outcome.REFUSED : Outcome.EXPIRED;
     }
 
     private Optional<OAuthConnect> oauth(String realm, String instance) {

@@ -17,6 +17,9 @@ import org.chthonios.user.link.ReuseGuard;
 import org.chthonios.user.store.LinkStore;
 import org.chthonios.user.spi.*;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import tools.jackson.databind.JsonNode;
@@ -40,6 +43,7 @@ import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+@ExtendWith(OutputCaptureExtension.class)
 class ProfileServiceTest {
 
     private static final Duration TTL = Duration.ofMinutes(15);
@@ -232,5 +236,34 @@ class ProfileServiceTest {
         assertTrue(other.links().isEmpty());
         assertTrue(other.unverified().isEmpty());
         assertNull(other.owner());
+    }
+
+    /** Unreadable links leave the link sections failed, and the operator one fixed warning with no values in it. */
+    @Test
+    void unreadableLinksWarnWithoutValues(CapturedOutput output) {
+        var directory = directory(new FakeSource(), Clock.systemUTC());
+        var settings = new UserSettings(Map.of("default", new UserSettings.Realm(List.of("corp"))),
+                Map.of("corp", Map.of("type", "fake")));
+        var owner = new OwnerProvider(directory);
+        var ds = new DriverManagerDataSource("jdbc:h2:mem:" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1");
+        try {
+            new UserDatabase().userFlyway(ds);
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+        var jdbc = new JdbcTemplate(ds);
+        var store = new LinkStore(jdbc, Clock.systemUTC());
+        var catalog = new LinkCatalog(settings, List.of(), owner);
+        var links = new LinkService(store, catalog, directory, new ReuseGuard(store, directory), Clock.systemUTC());
+        var service = new ProfileService(directory, List.of(), links, catalog, 8, Duration.ofSeconds(5));
+        jdbc.execute("drop table user_links");
+
+        var profile = service.profile("default", "alice", false).orElseThrow();
+        assertNull(profile.owner());
+        String log = output.getAll();
+        assertTrue(log.contains("WARN"), log);
+        assertTrue(log.contains("Linked accounts could not be read for a profile (BadSqlGrammarException)"), log);
+        assertFalse(log.contains("user_links"), "logged the cause");
+        assertFalse(log.contains("alice"), "logged the subject");
     }
 }
