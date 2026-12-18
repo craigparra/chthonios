@@ -25,7 +25,9 @@ import java.util.concurrent.locks.ReentrantLock;
  *
  * <p>A refresh scans every source of the realm, merges the scans and only then writes, so a failure leaves the last
  * good snapshot in place. One refresh runs at a time per realm on each replica; a refresh that waited while another
- * published returns without scanning. A fresh snapshot another replica shared is adopted instead of scanning.</p>
+ * published returns without scanning. A shared snapshot from another replica is adopted instead of scanning while
+ * it is not yet due. A snapshot is due a tenth of the TTL before it turns stale, so stale means refreshes have been
+ * failing and the last good snapshot is being served.</p>
  */
 @Component
 @EnableScheduling
@@ -96,9 +98,22 @@ public class SnapshotStore {
         return refresh(realm, false);
     }
 
-    @Scheduled(initialDelayString = TTL, fixedDelayString = TTL)
-    void refreshAll() {
-        for (var realm : catalog.realms()) refresh(realm);
+    /**
+     * Runs every retry interval. Refreshes a realm whose snapshot is due, a tenth of the TTL before it would turn
+     * stale, so a healthy replica never reports stale while it scans; and retries a realm with no snapshot yet.
+     */
+    @Scheduled(initialDelayString = RETRY, fixedDelayString = RETRY)
+    void refreshDue() {
+        for (var realm : catalog.realms()) {
+            var state = realm(realm);
+            var snapshot = state.snapshot;
+            if (snapshot == null ? due(state) : due(snapshot)) refresh(realm);
+        }
+    }
+
+    /** True once the snapshot is within a tenth of the TTL of turning stale. */
+    private boolean due(DirectorySnapshot snapshot) {
+        return !clock.instant().isBefore(snapshot.takenAt().plus(ttl).minus(ttl.dividedBy(10)));
     }
 
     /** True when there is no snapshot or it is older than the TTL. */
@@ -127,7 +142,8 @@ public class SnapshotStore {
             state.attempted = clock.instant();
             if (state.generation != seen) return true;
             var shared = cache.get(realm).orElse(null);
-            if (shared != null && !stale(shared)
+            // Adopt only a snapshot that is not yet due, so that adopting never postpones a needed scan.
+            if (shared != null && !due(shared)
                     && (state.snapshot == null || shared.takenAt().isAfter(state.snapshot.takenAt()))) {
                 publish(state, shared);
                 return true;

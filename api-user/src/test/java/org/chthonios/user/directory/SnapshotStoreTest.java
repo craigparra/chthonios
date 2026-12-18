@@ -158,6 +158,51 @@ class SnapshotStoreTest {
     }
 
     @Test
+    void adoptedSnapshotIsRefreshedBeforeItTurnsStale() throws Exception {
+        var clock = new MutableClock();
+        var corp = new ScriptedSource("corp");
+        var catalog = catalog(corp);
+        var cache = new FakeCache();
+        var shared = store(catalog, cache, clock).current("default").orElseThrow();
+
+        // Another replica starts 13 minutes later and adopts the shared snapshot.
+        clock.advance(Duration.ofMinutes(13));
+        var replica = store(catalog, cache, clock);
+        var service = new DirectoryService(replica);
+        assertSame(shared, replica.current("default").orElseThrow());
+        assertEquals(1, corp.scans.get());
+
+        // Ticks before the refresh point leave it alone. The tick that rescans does so early enough that the
+        // snapshot being served does not turn stale while the scan takes a minute.
+        replica.refreshDue();
+        assertEquals(1, corp.scans.get());
+        for (int tick = 0; tick < 6 && corp.scans.get() < 2; tick++) {
+            clock.advance(Duration.ofSeconds(30));
+            corp.entered = new CountDownLatch(1);
+            corp.release = new CountDownLatch(1);
+            var ticker = new Thread(replica::refreshDue);
+            ticker.start();
+            while (ticker.isAlive() && corp.entered.getCount() > 0) Thread.sleep(1);
+            if (corp.entered.getCount() == 0) {
+                clock.advance(Duration.ofMinutes(1));
+                assertFalse(service.stale("default"));
+            }
+            corp.release.countDown();
+            ticker.join(5000);
+            corp.entered = null;
+            assertFalse(service.stale("default"));
+        }
+        assertEquals(2, corp.scans.get());
+        assertFalse(service.facets("default").stale());
+        assertNotSame(shared, replica.current("default").orElseThrow());
+
+        // A replica only adopts a shared snapshot that is not yet due.
+        clock.advance(Duration.ofMinutes(14));
+        store(catalog, cache, clock).current("default");
+        assertEquals(3, corp.scans.get());
+    }
+
+    @Test
     void retriesBeforeFirstSnapshot() {
         var clock = new MutableClock();
         var corp = new ScriptedSource("corp");
