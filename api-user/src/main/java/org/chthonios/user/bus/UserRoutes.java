@@ -277,8 +277,7 @@ public final class UserRoutes extends RouteBuilder {
             case "resetPreferences" -> {
                 String realm = access.require(caller, SELF, null);
                 fields(request);
-                preferences.reset(realm, caller.subject());
-                return preferences.read(realm, caller.subject());
+                return preferences.reset(realm, caller.subject());
             }
             case "resolve" -> {
                 String realm = access.require(caller, RESOLVE, null);

@@ -117,12 +117,20 @@ class PreferenceServiceTest {
         reanchor("alice");
         assertTrue(service.read("default", "alice").types().isEmpty());
         assertEquals(0, service.read("default", "alice").version());
-        assertEquals(1, service.write("default", "alice", 0, prefs(Map.of("x/y", optOut()))).version());
+        // The new holder starts from version 0; its first write continues the stored versions so none repeats.
+        assertEquals(3, service.write("default", "alice", 0, prefs(Map.of("x/y", optOut()))).version());
 
-        // Reset deletes; the principal then reads defaults.
-        service.reset("default", "alice");
-        assertEquals(0, service.read("default", "alice").version());
-        service.reset("default", "alice");
+        // Reset empties the document at the next version; the principal then reads defaults at that version.
+        var reset = service.reset("default", "alice");
+        assertEquals(new UserPreferences(Map.of(), 4), reset);
+        assertEquals(reset, service.read("default", "alice"));
+        assertTrue(service.forType(reset, "x/y").isEmpty());
+        assertThrows(VersionConflictException.class, () -> service.write("default", "alice", 0, prefs(types)));
+        assertThrows(VersionConflictException.class, () -> service.write("default", "alice", 3, prefs(types)));
+        assertEquals(5, service.reset("default", "alice").version());
+        assertEquals(6, service.write("default", "alice", 5, prefs(types)).version());
+        // Nothing stored: reset leaves defaults at version 0.
+        assertEquals(new UserPreferences(Map.of(), 0), service.reset("default", "bob"));
 
         // Unknown principals read defaults, and cannot write or reset.
         assertEquals(0, service.read("default", "nobody").version());

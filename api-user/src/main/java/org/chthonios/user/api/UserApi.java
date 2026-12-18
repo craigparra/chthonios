@@ -147,7 +147,7 @@ public final class UserApi {
         write(response, routes.execute(caller, "savePreferences", bytes, version), false);
     }
 
-    /** Resets the preferences to the defaults. */
+    /** Resets the preferences to the defaults; the {@code ETag} is the new version, never one used before. */
     @DeleteMapping("/user/me/preferences")
     public void resetPreferences(HttpServletResponse response, Authentication principal) throws IOException {
         read(response, principal, "resetPreferences", JSON.createObjectNode());

@@ -86,7 +86,7 @@ Send `Authorization: Bearer <token>` with each request. Do not send identity or 
 | 403 | Wrong audience or a missing scope. |
 | 404 | The caller's realm has no such subject, link instance or stored link. A subject that exists only in another realm is also 404, so a reply never discloses that it exists. |
 | 409 | Another subject's verified or suspended link already holds the external account. |
-| 412 | `If-Match` is not the stored version of the preferences. |
+| 412 | `If-Match` is not the stored version of the preferences, or a reset kept losing races with concurrent writes. |
 | 428 | A preferences write has no `If-Match`. |
 | 503 | The caller's realm has never loaded a snapshot, or a resolve could not read the link store. Replies never say why. |
 
@@ -117,19 +117,26 @@ reads or writes another person's, and a client credential gets 403.
   starting with a letter, at most 63 characters. An exact type wins over its service's `*`. At most 64 types.
 * **Channels.** Each type lists its channels in order of preference, at most 8. A channel has a `transport` and an
   optional `provider`, both names as above. A channel may not repeat. `optOut` true turns the type off.
-* **Version.** A person with nothing stored has no types and version 0. Each write stores the next version. A reset
-  deletes the document, so the next write starts again from version 0.
+* **Version.** A person with nothing stored has no types and version 0. Each write stores the next version, and a
+  version never repeats for a person: a device still holding an old version cannot overwrite a newer document, even
+  after a reset and further writes elsewhere.
 * **Read.** `GET` returns the document and `ETag: "<version>"`, for example `"0"`.
 * **Write.** `PUT` takes `{"types": {...}}` and nothing else, within 64 KiB, and `If-Match: "<version>"` with exactly
   the version last read. `W/` and `*` are not accepted. A missing `If-Match` gives 428. A malformed or stale one gives
   412 and changes nothing. The reply is the stored document with its new `ETag`.
-* **Reset.** `DELETE` returns the defaults with `ETag: "0"`.
+* **Reset.** `DELETE` empties the document at the next version and returns the defaults with that `ETag`, for
+  example `"4"`. Send that version with the next write. With nothing stored, it returns the defaults with `ETag: "0"`.
+  A reset that keeps losing races with concurrent writes gives 412.
 * **Unknown person.** A caller the realm directory does not list reads the defaults. A write or reset gives 404.
+* **Reused username.** A person who receives a username an earlier person had reads the defaults at version 0, and
+  writes their first document with `If-Match: "0"`. The reply's `ETag` continues the earlier person's versions, so it
+  may be higher than `"1"`.
 * **Errors.** A body the rules refuse gives 400. A reply never repeats the body.
 
 Over the bus the version travels in the `x-chth-user-version` header as a bare number, such as `3`. The operations are
 `preferences`, `savePreferences` and `resetPreferences`. A `savePreferences` without the header gives 428, and a
-malformed or stale one 412. A successful reply carries the document's version in the same header.
+malformed or stale one 412. A successful reply, including a reset's, carries the document's version in the same
+header.
 
 ## Linked accounts
 

@@ -21,7 +21,8 @@ import java.util.regex.Pattern;
 /**
  * Reads and writes a person's notification preferences. A person must be in the realm's current snapshot to have any;
  * the stored document belongs to the snapshot's source-qualified anchor, so a name reused by someone else reads as
- * defaults and the new person's first write replaces the old document.
+ * defaults at version 0 and the new person's first write, at version 0, replaces the old document. Versions never
+ * repeat for a subject: a reset empties the document at the next version.
  *
  * <p>Errors: a write or reset for a subject the realm does not know is {@link NoSuchElementException}; a document the
  * rules refuse is {@link IllegalArgumentException} with a fixed message; a stale version is
@@ -46,7 +47,10 @@ public class PreferenceService {
         this.directory = directory;
     }
 
-    /** The stored preferences, or version 0 and none when there are none, the subject is unknown, or the anchor differs. */
+    /**
+     * The stored preferences, or version 0 and none when there are none, the subject is unknown, or the anchor
+     * differs. A reset document reads as none at its own version.
+     */
     public UserPreferences read(String realm, String subject) throws ServiceUnavailableException {
         var anchor = anchor(realm, subject);
         if (anchor.isEmpty()) return new UserPreferences(Map.of(), 0);
@@ -67,10 +71,15 @@ public class PreferenceService {
         return new UserPreferences(preferences.types(), stored);
     }
 
-    /** Deletes the subject's stored preferences, if any. */
-    public void reset(String realm, String subject) throws ServiceUnavailableException {
-        if (anchor(realm, subject).isEmpty()) throw new NoSuchElementException("Unknown directory subject");
-        store.delete(realm, subject);
+    /**
+     * Returns the subject to the defaults and returns them with their version: the stored document is emptied at the
+     * next version, so no version is ever reused; with nothing stored, the defaults stay at version 0.
+     */
+    public UserPreferences reset(String realm, String subject) throws ServiceUnavailableException {
+        var anchor = anchor(realm, subject).orElseThrow(() -> new NoSuchElementException("Unknown directory subject"));
+        var empty = JSON.createObjectNode();
+        empty.set("types", JSON.createObjectNode());
+        return new UserPreferences(Map.of(), store.reset(realm, subject, anchor, empty));
     }
 
     /** The preference for the type: the exact type if the person set one, else the service's wildcard. */

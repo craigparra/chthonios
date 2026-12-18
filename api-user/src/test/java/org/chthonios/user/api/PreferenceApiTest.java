@@ -204,14 +204,20 @@ class PreferenceApiTest {
             }
             assertEquals("\"2\"", api(alice, GET, null).etag());
 
-            // Reset returns to defaults, and the next write starts from version 0 again.
+            // Reset returns to defaults at the next version: versions never repeat, so a device still holding an
+            // earlier one cannot overwrite after another device resets and writes again.
             var reset = api(alice, DELETE, null);
             assertEquals(200, reset.status());
-            assertEquals("\"0\"", reset.etag());
+            assertEquals("\"3\"", reset.etag());
             assertEquals(0, reset.body().get("types").size());
-            assertEquals("\"0\"", api(alice, GET, null).etag());
+            assertEquals(3, reset.body().get("version").asInt());
+            assertEquals("\"3\"", api(alice, GET, null).etag());
             assertEquals(412, api(alice, PUT, MAIL, "If-Match", "\"2\"").status());
-            assertEquals("\"1\"", api(alice, PUT, MAIL, "If-Match", "\"0\"").etag());
+            assertEquals(412, api(alice, PUT, MAIL, "If-Match", "\"0\"").status());
+            assertEquals("\"4\"", api(alice, PUT, MAIL, "If-Match", "\"3\"").etag());
+            assertEquals("\"5\"", api(alice, PUT, IM, "If-Match", "\"4\"").etag());
+            assertEquals("\"6\"", api(alice, PUT, MAIL, "If-Match", "\"5\"").etag());
+            assertEquals(412, api(alice, PUT, IM, "If-Match", "\"2\"").status());
 
             // Persons only, and only with user:self.
             assertEquals(403, api(client, GET, null).status());
@@ -242,8 +248,11 @@ class PreferenceApiTest {
             assertEquals(types, saved.getBody().types());
             assertEquals("412", sdk.savePreferences(mine, 0, new UserPreferences(types, 0)).getHeader(USER_STATUS));
             assertNull(sdk.savePreferences(mine, 0, new UserPreferences(types, 0)).getBody());
-            assertEquals("200", sdk.resetPreferences(mine).getHeader(USER_STATUS));
-            assertEquals("0", sdk.preferences(mine).getBody().version() + "");
+            var cleared = sdk.resetPreferences(mine);
+            assertEquals("200", cleared.getHeader(USER_STATUS));
+            assertEquals("2", cleared.getHeader(USER_VERSION));
+            assertEquals(2, cleared.getBody().version());
+            assertEquals(2, sdk.preferences(mine).getBody().version());
             assertEquals("403", sdk.preferences(Map.of(IAM_TOKEN, client)).getHeader(USER_STATUS));
 
             // Over the bus, a write without the version header is 428; with it, the reply carries the new one.
@@ -257,7 +266,7 @@ class PreferenceApiTest {
             });
             assertEquals("428", missing.getMessage().getHeader(USER_STATUS));
             assertNull(missing.getMessage().getHeader(USER_VERSION));
-            for (String version : List.of("1", "abc", "\"0\"", "0 ")) {
+            for (String version : List.of("0", "1", "abc", "\"2\"", "2 ")) {
                 var stale = producer.request("direct:PRIVILEGED.QUEUE.SERVICE.USER.REQ.V1", input -> {
                     var message = input.getMessage();
                     message.setHeader(IAM_TOKEN, bob);
@@ -273,23 +282,33 @@ class PreferenceApiTest {
                 message.setHeader(IAM_TOKEN, bob);
                 message.setHeader(CORRELATION_ID, "trace");
                 message.setHeader(USER_OPERATION, "savePreferences");
-                message.setHeader(USER_VERSION, "0");
+                message.setHeader(USER_VERSION, "2");
                 message.setBody(MAIL);
             });
             assertEquals("200", bus.getMessage().getHeader(USER_STATUS));
-            assertEquals("1", bus.getMessage().getHeader(USER_VERSION));
+            assertEquals("3", bus.getMessage().getHeader(USER_VERSION));
+            // A bus reset replies with the new version in the same header.
+            var busReset = producer.request("direct:PRIVILEGED.QUEUE.SERVICE.USER.REQ.V1", input -> {
+                var message = input.getMessage();
+                message.setHeader(IAM_TOKEN, bob);
+                message.setHeader(CORRELATION_ID, "trace");
+                message.setHeader(USER_OPERATION, "resetPreferences");
+                message.setBody("{}");
+            });
+            assertEquals("200", busReset.getMessage().getHeader(USER_STATUS));
+            assertEquals("4", busReset.getMessage().getHeader(USER_VERSION));
 
             // The same through the peer exchange, which relays the version header both ways.
             var peer = request(POST, PEER, null, IM, CLUSTER_PASSPHRASE, KEY, USER_OPERATION, "savePreferences",
-                    IAM_TOKEN, bob, USER_VERSION, "1");
+                    IAM_TOKEN, bob, USER_VERSION, "4");
             assertEquals("200", peer.headers().firstValue(USER_STATUS).orElseThrow());
-            assertEquals("2", peer.headers().firstValue(USER_VERSION).orElseThrow());
+            assertEquals("5", peer.headers().firstValue(USER_VERSION).orElseThrow());
             var peerMissing = request(POST, PEER, null, IM, CLUSTER_PASSPHRASE, KEY, USER_OPERATION,
                     "savePreferences", IAM_TOKEN, bob);
             assertEquals("428", peerMissing.headers().firstValue(USER_STATUS).orElseThrow());
             var peerRead = request(POST, PEER, null, "{}", CLUSTER_PASSPHRASE, KEY, USER_OPERATION, "preferences",
                     IAM_TOKEN, bob);
-            assertEquals("2", peerRead.headers().firstValue(USER_VERSION).orElseThrow());
+            assertEquals("5", peerRead.headers().firstValue(USER_VERSION).orElseThrow());
             // Operations take no extra fields.
             var extra = request(POST, PEER, null, "{\"subject\":\"alice\"}", CLUSTER_PASSPHRASE, KEY, USER_OPERATION,
                     "preferences", IAM_TOKEN, bob);

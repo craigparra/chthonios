@@ -15,8 +15,10 @@ import java.util.Optional;
 
 /**
  * One versioned preference document per person. Subjects compare as the directory compares them. Writes are
- * optimistic: the caller names the version it read, and 0 means it read nothing. The document is never put in an
- * exception or a log.
+ * optimistic: the caller names the version it read, and 0 means it read nothing. Once a row exists for a realm and
+ * subject it is never deleted, so its version only grows and a version never names two documents: a reset stores an
+ * empty document at the next version, and a new anchor's first write continues the earlier holder's versions. The
+ * document is never put in an exception or a log.
  */
 @Component
 public class PreferenceStore {
@@ -48,9 +50,10 @@ public class PreferenceStore {
     }
 
     /**
-     * Store the document and return its new version. Version 0 creates the row, or replaces one written under a
-     * different anchor (an earlier person's); it conflicts with a row under the same anchor. Any other version must
-     * be the stored one under the same anchor. Otherwise throws {@link VersionConflictException}.
+     * Store the document and return its new version. Version 0 creates the row at version 1, or replaces one written
+     * under a different anchor (an earlier person's) at that row's version plus one; it conflicts with a row under the
+     * same anchor. Any other version must be the stored one under the same anchor. Otherwise throws
+     * {@link VersionConflictException}.
      */
     public long write(String realm, String subject, String anchor, long expectedVersion, JsonNode document) {
         String text = JSON.writeValueAsString(document);
@@ -65,7 +68,7 @@ public class PreferenceStore {
             } else if (stored.get().anchor().equals(anchor)) {
                 throw new VersionConflictException();
             } else if (replace(realm, subject, stored.get(), anchor, text, now)) {
-                return 1;
+                return stored.get().version() + 1;
             }
             // Another writer got in between the read and the write; look again.
         }
@@ -83,9 +86,10 @@ public class PreferenceStore {
 
     private boolean replace(String realm, String subject, Row seen, String anchor, String text, Timestamp now) {
         return jdbc.update("""
-                update user_preferences set subject = ?, anchor = ?, version = 1, document = ?, updated_at = ?
+                update user_preferences set subject = ?, anchor = ?, version = ?, document = ?, updated_at = ?
                 where realm = ? and subject_key = ? and anchor = ? and version = ?
-                """, subject, anchor, text, now, realm, key(subject), seen.anchor(), seen.version()) > 0;
+                """, subject, anchor, seen.version() + 1, text, now, realm, key(subject), seen.anchor(), seen.version())
+                > 0;
     }
 
     private boolean insert(String realm, String subject, String anchor, String text, Timestamp now) {
@@ -105,8 +109,20 @@ public class PreferenceStore {
                 .stream().findFirst();
     }
 
-    public boolean delete(String realm, String subject) {
-        return jdbc.update("delete from user_preferences where realm = ? and subject_key = ?", realm, key(subject)) > 0;
+    /**
+     * Replace whatever is stored with {@code empty} under {@code anchor}, at the next version, and return that version;
+     * with nothing stored, store nothing and return 0. Throws {@link VersionConflictException} only if writers keep
+     * getting in between.
+     */
+    public long reset(String realm, String subject, String anchor, JsonNode empty) {
+        String text = JSON.writeValueAsString(empty);
+        Timestamp now = Timestamp.from(clock.instant());
+        for (int attempt = 1; attempt <= ATTEMPTS; attempt++) {
+            var stored = current(realm, subject);
+            if (stored.isEmpty()) return 0;
+            if (replace(realm, subject, stored.get(), anchor, text, now)) return stored.get().version() + 1;
+        }
+        throw new VersionConflictException();
     }
 
     private static String key(String subject) {

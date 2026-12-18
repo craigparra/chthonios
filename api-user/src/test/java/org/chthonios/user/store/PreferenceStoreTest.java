@@ -52,8 +52,9 @@ class PreferenceStoreTest {
         // A different anchor cannot update by version.
         assertThrows(VersionConflictException.class, () -> store.write("default", "alice", a2, 2, doc("other")));
         assertEquals(doc("two"), store.read("default", "alice").orElseThrow().document());
-        assertEquals(1, store.write("default", "alice", a2, 0, doc("three")));
-        assertEquals(new PreferenceStore.Stored(a2, 1, doc("three")), store.read("default", "alice").orElseThrow());
+        // Version 0 under a new anchor replaces the earlier holder's row, continuing its versions: they never repeat.
+        assertEquals(3, store.write("default", "alice", a2, 0, doc("three")));
+        assertEquals(new PreferenceStore.Stored(a2, 3, doc("three")), store.read("default", "alice").orElseThrow());
         assertTrue(store.read("other", "alice").isEmpty());
 
         // The document never appears in an exception.
@@ -94,9 +95,25 @@ class PreferenceStoreTest {
             pool.shutdownNow();
         }
 
-        assertTrue(store.delete("default", "ALICE"));
-        assertFalse(store.delete("default", "alice"));
-        assertTrue(store.read("default", "alice").isEmpty());
-        assertEquals(1, store.write("default", "alice", a1, 0, doc("again")));
+        // Reset keeps the row with the empty document, under the resetting anchor, at the next version.
+        var empty = JSON.readTree("{\"types\":{}}");
+        assertEquals(0, store.reset("default", "nobody", a1, empty));
+        assertTrue(store.read("default", "nobody").isEmpty());
+        assertEquals(4, store.reset("default", "ALICE", a1, empty));
+        assertEquals(new PreferenceStore.Stored(a1, 4, empty), store.read("default", "alice").orElseThrow());
+        assertEquals(5, store.reset("default", "alice", a1, empty));
+        assertThrows(VersionConflictException.class, () -> store.write("default", "alice", a1, 0, doc("again")));
+        assertEquals(6, store.write("default", "alice", a1, 5, doc("again")));
+
+        // ABA: a device holding version 3 cannot overwrite after another device resets and writes three times.
+        assertEquals(1, store.write("default", "bob", a1, 0, doc("b1")));
+        assertEquals(2, store.write("default", "bob", a1, 1, doc("b2")));
+        assertEquals(3, store.write("default", "bob", a1, 2, doc("b3")));
+        long held = store.read("default", "bob").orElseThrow().version();
+        long now = store.reset("default", "bob", a1, empty);
+        for (int i = 0; i < 3; i++) now = store.write("default", "bob", a1, now, doc("again" + i));
+        assertEquals(7, now);
+        assertThrows(VersionConflictException.class, () -> store.write("default", "bob", a1, held, doc("stale")));
+        assertEquals(doc("again2"), store.read("default", "bob").orElseThrow().document());
     }
 }
