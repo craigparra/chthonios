@@ -48,6 +48,8 @@ public final class LdapDirectorySource implements DirectorySource {
 
     // Active Directory returns at most 1000 entries to a search that does not ask for pages.
     private static final int PAGE_SIZE = 500;
+    private static final int COMPLETE = -1;
+    private static final int NO_RANGE = -2;
 
     // Spring's EqualsFilter refuses the matching rule in these attribute descriptions.
     private static final HardcodedFilter ENABLED = new HardcodedFilter("(!(userAccountControl:1.2.840.113556.1.4.803:=2))");
@@ -156,6 +158,7 @@ public final class LdapDirectorySource implements DirectorySource {
         Map<LdapName, String> names = new LinkedHashMap<>();
         Map<LdapName, String> mails = new HashMap<>();
         Map<LdapName, List<LdapName>> members = new HashMap<>();
+        Map<LdapName, Integer> unfinished = new LinkedHashMap<>();
         pages(template, settings.groupBase(), GROUPS.encode(), controls("cn", "mail", "member"), result -> {
             Attributes attributes = result.getAttributes();
             String cn = first(attributes, "cn");
@@ -165,12 +168,66 @@ public final class LdapDirectorySource implements DirectorySource {
             LdapName dn = LdapUtils.newLdapName(result.getNameInNamespace());
             names.put(dn, cn);
             mails.put(dn, first(attributes, "mail"));
-            members.put(dn, values(attributes, "member").stream().map(LdapDirectorySource::dn)
-                    .filter(java.util.Objects::nonNull).toList());
+            List<LdapName> direct = new ArrayList<>();
+            int next = addMembers(attributes, direct);
+            members.put(dn, direct);
+            if (next >= 0) {
+                unfinished.put(dn, next);
+            }
         });
+        // Active Directory answers a group of more than about 1500 members in ranges. Reading only the first would
+        // pass a short membership as the whole of it.
+        unfinished.forEach((dn, next) -> followRanges(template, dn, next, members.get(dn)));
         List<SourceGroup> groups = new ArrayList<>();
         names.forEach((dn, cn) -> groups.add(new SourceGroup(cn, mails.get(dn), transitive(dn, members, subjects))));
         return groups;
+    }
+
+    /** Adds the members that the attributes hold, and returns where the next range starts. That is
+     * {@code COMPLETE} when the last range came and {@code NO_RANGE} when none came. */
+    private static int addMembers(Attributes attributes, List<LdapName> into) throws javax.naming.NamingException {
+        int next = NO_RANGE;
+        var all = attributes.getAll();
+        while (all.hasMore()) {
+            Attribute attribute = all.next();
+            String id = attribute.getID().toLowerCase(Locale.ROOT);
+            if (!id.equals("member") && !id.startsWith("member;range=")) {
+                continue;
+            }
+            for (int i = 0; i < attribute.size(); i++) {
+                if (attribute.get(i) instanceof String value && dn(value) != null) {
+                    into.add(dn(value));
+                }
+            }
+            if (id.startsWith("member;range=")) {
+                String end = id.substring(id.indexOf('-') + 1);
+                next = end.equals("*") ? COMPLETE : Integer.parseInt(end) + 1;
+            }
+        }
+        return next;
+    }
+
+    private void followRanges(LdapTemplate template, LdapName group, int start, List<LdapName> into) {
+        int next = start;
+        while (next != COMPLETE) {
+            int from = next;
+            int[] following = {NO_RANGE};
+            LdapName base = context.getBaseLdapName();
+            LdapName relative = group.startsWith(base) ? LdapUtils.removeFirst(group, base) : group;
+            NameClassPairCallbackHandler handler = entry -> {
+                Attributes attributes = ((SearchResult) entry).getAttributes();
+                following[0] = addMembers(attributes, into);
+            };
+            SearchControls controls = new SearchControls();
+            controls.setSearchScope(SearchControls.OBJECT_SCOPE);
+            controls.setReturningAttributes(new String[] {"member;range=" + from + "-*"});
+            template.search(relative, "(objectClass=*)", controls, handler);
+            // A range that did not come back, or did not advance, cannot be completed.
+            if (following[0] == NO_RANGE || following[0] != COMPLETE && following[0] <= from) {
+                throw new IllegalStateException("A range of group members could not be read");
+            }
+            next = following[0];
+        }
     }
 
     // A group lists the groups inside it as members, and groups may contain each other.

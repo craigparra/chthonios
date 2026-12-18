@@ -181,6 +181,52 @@ class LdapDirectorySourceTest {
         assertEquals(503, scan.principals().size());
     }
 
+    @Test
+    void followsRangesOfAGroupWithManyMembers() throws Exception {
+        bigGroup();
+        SourceGroup big = group(source().scan("corporate"), "big");
+        // 1100 names that are nobody come first, so the last 100 people arrive in the second range.
+        assertEquals(498, big.members().size());
+        assertTrue(big.members().contains("alice"));
+        assertTrue(big.members().contains("bulk496"));
+        assertTrue(searches.ranges.get() == 1);
+    }
+
+    @Test
+    void aRangeThatDoesNotComeIsUnavailable() throws Exception {
+        bigGroup();
+        searches.dropRanges = true;
+        assertThrows(SourceUnavailableException.class, () -> source().scan("corporate"));
+    }
+
+    @Test
+    void aReferralIsUnavailable() {
+        searches.referral = true;
+        assertThrows(SourceUnavailableException.class, () -> source().scan("corporate"));
+    }
+
+    @Test
+    void aSearchReferenceIsUnavailable() {
+        searches.reference = true;
+        assertThrows(SourceUnavailableException.class, () -> source().scan("corporate"));
+    }
+
+    private void bigGroup() throws Exception {
+        List<String> members = new java.util.ArrayList<>();
+        for (int i = 0; i < 1100; i++) {
+            members.add("cn=Nobody " + i + ",ou=people," + ROOT);
+        }
+        members.add("cn=Alice A,ou=people," + ROOT);
+        for (int i = 0; i < BULK; i++) {
+            members.add("cn=Bulk " + i + ",ou=people," + ROOT);
+        }
+        Entry group = new Entry("cn=big,ou=groups," + ROOT);
+        group.addAttribute("objectClass", "group");
+        group.addAttribute("cn", "big");
+        group.addAttribute("member", members);
+        server.add(group);
+    }
+
     private void scanWithServerStopped() throws Exception {
         DirectorySource source = source();
         server.shutDown(true);
@@ -248,6 +294,12 @@ class LdapDirectorySourceTest {
         private final java.util.concurrent.atomic.AtomicInteger paged = new java.util.concurrent.atomic.AtomicInteger();
         private final List<Filter> seen = new CopyOnWriteArrayList<>();
         private volatile boolean partial;
+        private volatile boolean referral;
+        private volatile boolean reference;
+        private volatile boolean dropRanges;
+        private final java.util.concurrent.atomic.AtomicInteger ranges = new java.util.concurrent.atomic.AtomicInteger();
+        // Where the range that a search asked for starts, by connection and message.
+        private final Map<String, Integer> starts = new java.util.concurrent.ConcurrentHashMap<>();
 
         @Override
         public void processSearchRequest(InMemoryInterceptedSearchRequest request) throws LDAPException {
@@ -256,18 +308,58 @@ class LdapDirectorySourceTest {
             if (original.getControl("1.2.840.113556.1.4.319") != null) {
                 paged.incrementAndGet();
             }
+            if (referral) {
+                throw new LDAPException(ResultCode.REFERRAL, "referral", null,
+                        new String[] {"ldap://elsewhere.invalid/" + ROOT});
+            }
+            if (reference) {
+                request.sendSearchReference(new com.unboundid.ldap.sdk.SearchResultReference(
+                        new String[] {"ldap://elsewhere.invalid/" + ROOT}, null));
+            }
             if (partial) {
                 throw new LDAPException(ResultCode.valueOf(9), "partial results");
             }
-            Filter filter = original.getFilter();
-            if (filter.getFilterType() == Filter.FILTER_TYPE_AND) {
+            List<String> asked = original.getAttributeList();
+            String key = request.getConnectionID() + ":" + request.getMessageID();
+            asked.stream().filter(a -> a.startsWith("member;range=")).findFirst().ifPresent(a -> {
+                ranges.incrementAndGet();
                 SearchRequest plain = original.duplicate();
+                plain.setAttributes("member");
+                starts.put(key, Integer.parseInt(a.substring(13, a.indexOf('-'))));
+                request.setRequest(plain);
+            });
+            if (asked.contains("member")) {
+                starts.put(key, 0);
+            }
+            Filter filter = request.getRequest().getFilter();
+            if (filter.getFilterType() == Filter.FILTER_TYPE_AND) {
+                SearchRequest plain = request.getRequest().duplicate();
                 plain.setFilter(Filter.createANDFilter(Stream.of(filter.getComponents())
                         .map(part -> part.getFilterType() == Filter.FILTER_TYPE_NOT
                                 ? Filter.createNOTFilter(Filter.createEqualityFilter("userAccountControl", "514"))
                                 : part).toList()));
                 request.setRequest(plain);
             }
+        }
+
+        /** Answers a group of more than 1500 members in ranges of 1500, as Active Directory does. */
+        @Override
+        public void processSearchEntry(com.unboundid.ldap.listener.interceptor.InMemoryInterceptedSearchEntry result) {
+            Integer start = starts.get(result.getConnectionID() + ":" + result.getMessageID());
+            Entry entry = result.getSearchEntry().duplicate();
+            String[] all = entry.getAttributeValues("member");
+            if (start == null || all == null || all.length <= 1500) {
+                return;
+            }
+            entry.removeAttribute("member");
+            if (dropRanges && start > 0) {
+                result.setSearchEntry(entry);
+                return;
+            }
+            int end = Math.min(start + 1500, all.length);
+            String id = "member;range=" + start + "-" + (end == all.length ? "*" : String.valueOf(end - 1));
+            entry.addAttribute(id, java.util.Arrays.copyOfRange(all, start, end));
+            result.setSearchEntry(entry);
         }
     }
 }
