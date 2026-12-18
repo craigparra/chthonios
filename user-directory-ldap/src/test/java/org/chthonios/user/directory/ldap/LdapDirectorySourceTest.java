@@ -1,0 +1,250 @@
+package org.chthonios.user.directory.ldap;
+
+import com.unboundid.ldap.listener.InMemoryDirectoryServer;
+import com.unboundid.ldap.listener.InMemoryDirectoryServerConfig;
+import com.unboundid.ldap.listener.InMemoryListenerConfig;
+import com.unboundid.ldap.listener.interceptor.InMemoryInterceptedSearchRequest;
+import com.unboundid.ldap.listener.interceptor.InMemoryOperationInterceptor;
+import com.unboundid.ldap.sdk.Entry;
+import com.unboundid.ldap.sdk.Filter;
+import com.unboundid.ldap.sdk.LDAPException;
+import com.unboundid.ldap.sdk.ReadOnlySearchRequest;
+import com.unboundid.ldap.sdk.ResultCode;
+import com.unboundid.ldap.sdk.SearchRequest;
+import org.chthonios.user.spi.DirectoryScan;
+import org.chthonios.user.spi.DirectorySource;
+import org.chthonios.user.spi.DirectorySourceFactory;
+import org.chthonios.user.spi.PrincipalKind;
+import org.chthonios.user.spi.SourceConfiguration;
+import org.chthonios.user.spi.SourceGroup;
+import org.chthonios.user.spi.SourcePrincipal;
+import org.chthonios.user.spi.SourceUnavailableException;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.autoconfigure.AutoConfigurations;
+import org.springframework.boot.autoconfigure.context.ConfigurationPropertiesAutoConfiguration;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.ldap.core.support.LdapContextSource;
+
+import java.net.InetAddress;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.stream.Stream;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class LdapDirectorySourceTest {
+
+    private static final String ROOT = "dc=example,dc=test";
+    private static final String SEARCHER = "cn=searcher";
+    private static final String PASSWORD = "searcherpass";
+    // The 500 entries of a page and this many more: named enabled accounts are 6, and there is one disabled.
+    private static final int BULK = 497;
+
+    private final Searches searches = new Searches();
+    private InMemoryDirectoryServer server;
+
+    @BeforeEach
+    void startDirectory() throws Exception {
+        InMemoryDirectoryServerConfig config = new InMemoryDirectoryServerConfig(ROOT);
+        config.setSchema(null);
+        config.addAdditionalBindCredentials(SEARCHER, PASSWORD);
+        // A search that does not ask for pages fails, as it does against Active Directory.
+        config.setMaxSizeLimit(500);
+        config.setListenerConfigs(new InMemoryListenerConfig("ldap", InetAddress.getLoopbackAddress(), 0, null, null, null));
+        config.addInMemoryOperationInterceptor(searches);
+        server = new InMemoryDirectoryServer(config);
+        server.importFromLDIF(true, getClass().getResource("/directory.ldif").getPath());
+        for (int i = 0; i < BULK; i++) {
+            Entry entry = new Entry("cn=Bulk " + i + ",ou=people," + ROOT);
+            entry.addAttribute("objectClass", "user");
+            entry.addAttribute("objectCategory", "person");
+            entry.addAttribute("uid", "bulk" + i);
+            entry.addAttribute("objectGUID", guid(i));
+            entry.addAttribute("userAccountControl", "512");
+            server.add(entry);
+        }
+        server.startListening();
+    }
+
+    @AfterEach
+    void stopDirectory() {
+        server.shutDown(true);
+    }
+
+    @Test
+    void scanDirectory() throws Exception {
+        DirectoryScan scan = source().scan("corporate");
+
+        assertEquals(PrincipalKind.SERVICE, kind(scan, "svc-build"));
+        assertEquals(PrincipalKind.PRIVILEGED, kind(scan, "adm-alice"));
+        assertEquals(PrincipalKind.PERSON, kind(scan, "bob"));
+        assertFalse(subjects(scan).contains("disabled1"));
+        assertEquals("alice", principal(scan, "bob").manager());
+        assertNull(principal(scan, "carol").manager());
+        assertNull(principal(scan, "alice").manager());
+        assertTrue(group(scan, "all-staff").members().contains("bob"));
+        assertEquals("staff@example.test", group(scan, "all-staff").mail());
+        assertEquals(Set.of("alice", "bob"), group(scan, "all-staff").members());
+        assertEquals(Set.of("alice", "bob"), group(scan, "eng").members());
+        assertNull(group(scan, "eng").mail());
+        // 6 named enabled accounts and the bulk, which takes more than one page of 500.
+        assertEquals(503, scan.principals().size());
+        assertTrue(searches.paged.get() >= 2);
+        assertThrows(SourceUnavailableException.class, this::scanWithServerStopped);
+    }
+
+    @Test
+    void mapsAttributes() throws Exception {
+        DirectoryScan scan = source().scan("corporate");
+
+        SourcePrincipal alice = principal(scan, "alice");
+        assertEquals("04030201-0605-0807-090a-0b0c0d0e0f10", alice.anchor());
+        assertEquals("Alice Anderson", alice.displayName());
+        assertEquals("alice@example.test", alice.email());
+        assertEquals("Chief", alice.title());
+        assertEquals("Executive", alice.department());
+        assertEquals("Head Office", alice.division());
+        assertEquals("Example Pty", alice.company());
+        assertEquals("Melbourne", alice.location());
+        assertEquals("+61 3 5550 0001", alice.phone());
+        assertEquals("+61 400 000 001", alice.mobile());
+        assertEquals("Sydney", principal(scan, "dave").location());
+        assertEquals("10101010-1010-1010-1010-101010101010", principal(scan, "bob").anchor());
+    }
+
+    @Test
+    void aRefusedSearchAccountIsUnavailable() throws Exception {
+        LdapContextSource wrong = context("wrong");
+        DirectorySource source = factory(wrong).create(new SourceConfiguration("corporate", settings()));
+        assertThrows(SourceUnavailableException.class, () -> source.scan("corporate"));
+    }
+
+    @Test
+    void aPartialResultIsUnavailable() {
+        searches.partial = true;
+        assertThrows(SourceUnavailableException.class, () -> source().scan("corporate"));
+    }
+
+    @Test
+    void theFactoryIsContributedToTheContext() {
+        new ApplicationContextRunner()
+                .withConfiguration(AutoConfigurations.of(ConfigurationPropertiesAutoConfiguration.class,
+                        LdapDirectoryConfiguration.class))
+                .withPropertyValues("chthonios.adapter.ldap.urls=ldap://127.0.0.1:" + server.getListenPort(),
+                        "chthonios.adapter.ldap.username=" + SEARCHER, "chthonios.adapter.ldap.password=" + PASSWORD,
+                        "chthonios.adapter.ldap.user.searchbase=ou=people," + ROOT)
+                .run(context -> {
+                    DirectorySourceFactory factory = context.getBean(DirectorySourceFactory.class);
+                    assertEquals("ldap", factory.type());
+                    DirectorySource source = factory.create(new SourceConfiguration("corp",
+                            Map.of("user-field", "uid", "active-directory", "true")));
+                    assertEquals("corp", source.name());
+                    assertEquals(501, source.scan("corporate").principals().size());
+                });
+    }
+
+    @Test
+    void splitsBasesAtTheEndOfTheirDomain() {
+        assertEquals(List.of("ou=a,ou=b,dc=x,dc=y", "ou=c,dc=x,dc=y"),
+                LdapDirectoryFactory.bases("ou=a,ou=b,dc=x,dc=y, ou=c,dc=x,dc=y"));
+    }
+
+    private void scanWithServerStopped() throws Exception {
+        DirectorySource source = source();
+        server.shutDown(true);
+        source.scan("corporate");
+    }
+
+    private DirectorySource source() throws Exception {
+        return factory(context(PASSWORD)).create(new SourceConfiguration("corporate", settings()));
+    }
+
+    private static Map<String, String> settings() {
+        Map<String, String> settings = new HashMap<>();
+        settings.put("user-bases", "ou=people," + ROOT);
+        settings.put("service-base", "ou=services," + ROOT);
+        settings.put("privileged-base", "ou=admins," + ROOT);
+        settings.put("group-base", "ou=groups," + ROOT);
+        settings.put("user-field", "uid");
+        settings.put("active-directory", "true");
+        return settings;
+    }
+
+    private static LdapDirectoryFactory factory(LdapContextSource context) {
+        return new LdapDirectoryFactory(context, Map.of(), true, Map.of());
+    }
+
+    private LdapContextSource context(String password) throws Exception {
+        LdapContextSource context = new LdapContextSource();
+        context.setUrl("ldap://127.0.0.1:" + server.getListenPort());
+        context.setUserDn(SEARCHER);
+        context.setPassword(password);
+        context.afterPropertiesSet();
+        return context;
+    }
+
+    private static byte[] guid(int i) {
+        byte[] bytes = new byte[16];
+        bytes[0] = (byte) i;
+        bytes[1] = (byte) (i >> 8);
+        bytes[15] = (byte) 0x7f;
+        return bytes;
+    }
+
+    private static List<String> subjects(DirectoryScan scan) {
+        return scan.principals().stream().map(SourcePrincipal::subject).toList();
+    }
+
+    private static SourcePrincipal principal(DirectoryScan scan, String subject) {
+        return scan.principals().stream().filter(p -> p.subject().equals(subject)).findFirst().orElseThrow();
+    }
+
+    private static PrincipalKind kind(DirectoryScan scan, String subject) {
+        return principal(scan, subject).kind();
+    }
+
+    private static SourceGroup group(DirectoryScan scan, String name) {
+        return scan.groups().stream().filter(g -> g.name().equals(name)).findFirst().orElseThrow();
+    }
+
+    /**
+     * The in-memory server cannot evaluate Active Directory's bit rule, so a disabled account is told by its
+     * {@code userAccountControl} instead. It also counts the paged searches.
+     */
+    private static final class Searches extends InMemoryOperationInterceptor {
+
+        private final java.util.concurrent.atomic.AtomicInteger paged = new java.util.concurrent.atomic.AtomicInteger();
+        private final List<Filter> seen = new CopyOnWriteArrayList<>();
+        private volatile boolean partial;
+
+        @Override
+        public void processSearchRequest(InMemoryInterceptedSearchRequest request) throws LDAPException {
+            ReadOnlySearchRequest original = request.getRequest();
+            seen.add(original.getFilter());
+            if (original.getControl("1.2.840.113556.1.4.319") != null) {
+                paged.incrementAndGet();
+            }
+            if (partial) {
+                throw new LDAPException(ResultCode.valueOf(9), "partial results");
+            }
+            Filter filter = original.getFilter();
+            if (filter.getFilterType() == Filter.FILTER_TYPE_AND) {
+                SearchRequest plain = original.duplicate();
+                plain.setFilter(Filter.createANDFilter(Stream.of(filter.getComponents())
+                        .map(part -> part.getFilterType() == Filter.FILTER_TYPE_NOT
+                                ? Filter.createNOTFilter(Filter.createEqualityFilter("userAccountControl", "514"))
+                                : part).toList()));
+                request.setRequest(plain);
+            }
+        }
+    }
+}

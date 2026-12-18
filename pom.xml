@@ -41,6 +41,7 @@
         <module>core-test</module>
         <module>message-spi</module>
         <module>user-spi</module>
+        <module>user-directory-ldap</module>
         <module>message-transport-mail</module>
         <module>message-provider-smtp</module>
         <module>message-transport-im</module>

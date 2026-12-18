@@ -1,0 +1,97 @@
+dn: dc=example,dc=test
+objectClass: domain
+dc: example
+
+dn: ou=people,dc=example,dc=test
+objectClass: organizationalUnit
+ou: people
+
+dn: ou=services,dc=example,dc=test
+objectClass: organizationalUnit
+ou: services
+
+dn: ou=admins,dc=example,dc=test
+objectClass: organizationalUnit
+ou: admins
+
+dn: ou=groups,dc=example,dc=test
+objectClass: organizationalUnit
+ou: groups
+
+dn: cn=Alice A,ou=people,dc=example,dc=test
+objectClass: user
+objectCategory: person
+uid: alice
+objectGUID:: AQIDBAUGBwgJCgsMDQ4PEA==
+userAccountControl: 512
+displayName: Alice Anderson
+mail: alice@example.test
+title: Chief
+department: Executive
+division: Head Office
+company: Example Pty
+physicalDeliveryOfficeName: Melbourne
+l: Elsewhere
+telephoneNumber: +61 3 5550 0001
+mobile: +61 400 000 001
+
+dn: cn=Bob B,ou=people,dc=example,dc=test
+objectClass: user
+objectCategory: person
+uid: bob
+objectGUID:: EBAQEBAQEBAQEBAQEBAQEA==
+userAccountControl: 512
+displayName: Bob Brown
+manager: CN=ALICE A, OU=People, DC=example, DC=test
+
+dn: cn=Carol C,ou=people,dc=example,dc=test
+objectClass: user
+objectCategory: person
+uid: carol
+objectGUID:: EREREREREREREREREREREQ==
+userAccountControl: 512
+displayName: Carol Clark
+manager: cn=Ghost,ou=people,dc=example,dc=test
+
+dn: cn=Dave D,ou=people,dc=example,dc=test
+objectClass: user
+objectCategory: person
+uid: dave
+objectGUID:: EhISEhISEhISEhISEhISEg==
+userAccountControl: 512
+l: Sydney
+
+dn: cn=Disabled One,ou=people,dc=example,dc=test
+objectClass: user
+objectCategory: person
+uid: disabled1
+objectGUID:: ExMTExMTExMTExMTExMTEw==
+userAccountControl: 514
+
+dn: cn=Build Robot,ou=services,dc=example,dc=test
+objectClass: user
+objectCategory: person
+uid: svc-build
+objectGUID:: FBQUFBQUFBQUFBQUFBQUFA==
+userAccountControl: 512
+
+dn: cn=Alice Admin,ou=admins,dc=example,dc=test
+objectClass: user
+objectCategory: person
+uid: adm-alice
+objectGUID:: FRUVFRUVFRUVFRUVFRUVFQ==
+userAccountControl: 512
+
+dn: cn=all-staff,ou=groups,dc=example,dc=test
+objectClass: group
+cn: all-staff
+mail: staff@example.test
+member: cn=Alice A,ou=people,dc=example,dc=test
+member: cn=eng,ou=groups,dc=example,dc=test
+member: cn=Disabled One,ou=people,dc=example,dc=test
+
+dn: cn=eng,ou=groups,dc=example,dc=test
+objectClass: group
+cn: eng
+member: cn=Bob B,ou=people,dc=example,dc=test
+member: cn=all-staff,ou=groups,dc=example,dc=test
