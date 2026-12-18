@@ -143,8 +143,24 @@ ends that branch because `boundedObject` is false.
   a label or field selector returns HTTP 400, including at depth zero, because those selectors
   run after SQL pagination. [Policy examples and list semantics](docs/list-expansion.md)
 
+- User directory (`api-user`): search, facets, cards, an organisation tree and profiles for the people of the
+  caller's realm, over HTTP under `/user` and the bus with the `org.chthonios.core.sdk.Users` client. It merges
+  ordered directory sources per realm into a snapshot shared through `api-cache`, and never writes to a directory.
+  The `ldap` source (`user-directory-ldap`) reads the shared directory. The `iam` source (`user-directory-iam`) lists
+  a realm's own file and database users through IAM's new `GET /realms/{realm}/directory`, which needs IAM's audience
+  and the new scope `iam:directory`. Scopes `user:self`, `user:directory` and `user:profile` control access.
+  `deployment-all` includes it, with realm `default` reading `[ldap, iam]`. See [User directory](docs/api-user.md).
+- IAM database users get a stable `user_id`. Migration `V1.0.0.009` adds and backfills it.
+- The development profiles register a second client, `user-directory`, with the published secret
+  `user-directory-dev-secret`, IAM's audience and `iam:directory`. It can list the file and database users of
+  `default`. `standalone` and `in-memory` also encrypt directory snapshots with synthetic cache settings.
+
 ### Changed
 
+- **Name `resource` when you request a token for IAC.** A `default` realm with no grants of its own now also grants
+  every user `user:self` on the user directory's audience. A token requested without `resource` therefore also
+  carries that audience, and IAC refuses tokens with audiences other than its own and IAM's. The `chth` CLI already
+  names `resource`. See [Grants and scopes](docs/iam-realms.md#grants-and-scopes).
 - IAC checks realm access tokens and PATs over HTTP and the bus. `get` and `list` need `iac:read` or `iac:write`.
   All other verbs need `iac:write`, even without a RoleBinding. Write previews also require this scope on a token.
   Anonymous and passphrase requests still use RoleBindings. See [Service authentication](docs/service-authentication.md).
@@ -444,5 +460,10 @@ Follow these steps in order for IAM and IAC.
 9. **Sign in again.** Old sessions end at the upgrade. Issue new PATs after resetting IAM.
    The top-level `./chth login` still uses the removed UUID endpoint. Use the
    [credential file](docs/iam-realms.md#upgrade) with a realm token or PAT until stage 4.
+10. **Configure the user directory before starting `deployment-all` outside `standalone` and `in-memory`.** Supply
+   `USER_CACHE_SECRET`, `USER_CACHE_SALT` and `USER_CACHE_ITERATIONS` through protected settings, the same on every
+   replica; the bundle does not start without them. Outside the Compose profiles, also register a `user-directory`
+   client in each realm with IAM's audience and `iam:directory`, and supply its secret as
+   `USER_DIRECTORY_IAM_SECRET`. See [User directory](docs/api-user.md#in-deployment-all).
 
 [Unreleased]: https://github.com/craigparra/chthonios/commits/HEAD

@@ -10,7 +10,7 @@ TOKEN=$(curl -fsS -u chthonios -d grant_type=client_credentials \
 `curl` asks for the password, so it is not in your shell history. In the development directory the password of `chthonios` is `chthonios`. The token comes from a standard OAuth response.
 
 ```json
-{"access_token":"eyJ...","scope":"iac:read iac:write iam:tokens","token_type":"Bearer","expires_in":1799}
+{"access_token":"eyJ...","scope":"iac:read iac:write iam:tokens user:self","token_type":"Bearer","expires_in":1799}
 ```
 
 In a script, read the password from your secret store and hand it to `curl` on its standard input. It is then neither in a URL nor in the list of running processes:

@@ -27,6 +27,10 @@ hold grants of their own. Grant `user:directory` and `user:profile` explicitly, 
   scopes: ["user:directory", "user:profile"]
 ```
 
+Because of the shipped `user:self` grant, a token from a `default` realm with no grants of its own that is requested
+without `resource` also carries the user audience. IAC refuses a token with that extra audience, so callers of IAC must
+name `resource`. The `chth` CLI already does.
+
 The service trusts only the realms listed under `chthonios.service.user.realms`, or only `default` when none is
 listed. A token from any other realm gets 401. For personal access token (PAT) introspection, set both
 `chthonios.service.user.client.id` and `client.secret` to a confidential client registered in the trusted realms.
@@ -144,6 +148,19 @@ chthonios.service.user:
     salt: ${USER_CACHE_SALT}
     iterations: ${USER_CACHE_ITERATIONS}
 ```
+
+## In deployment-all
+
+The bundle runs the user directory with realm `default` reading `[ldap, iam]`, as in the example above.
+
+* `standalone` and `in-memory` read the embedded directory with `anchor-field: entryUUID`. They register the
+  development client `user-directory` with secret `user-directory-dev-secret`, and encrypt snapshots with synthetic
+  cache settings. Everybody can read these values, so keep these profiles private.
+* `compose` and `ide-to-compose` read the Compose OpenLDAP with `anchor-field: entryUUID` and register the same
+  development client. Supply `USER_CACHE_SECRET`, `USER_CACHE_SALT` and `USER_CACHE_ITERATIONS`.
+* Every other profile needs those three and `USER_DIRECTORY_IAM_SECRET`. The bundle does not start without the cache
+  settings. Register the `user-directory` client in the realm with that secret, IAM's audience and `iam:directory`.
+  See [Clients](iam-realms.md#clients).
 
 ## Anchors
 

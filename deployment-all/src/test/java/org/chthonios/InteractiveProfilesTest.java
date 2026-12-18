@@ -95,7 +95,7 @@ class InteractiveProfilesTest {
         var jdbc = new JdbcTemplate(source);
         jdbc.update("insert into realm_groups (realm, name) values ('default', 'survivor')");
         var current = config.target("latest").load();
-        assertEquals(9, current.migrate().migrationsExecuted);
+        assertEquals(10, current.migrate().migrationsExecuted);
         current.validate();
         assertEquals("survivor", jdbc.queryForObject("select name from realm_groups", String.class));
         assertEquals(0, jdbc.queryForObject("select count(*) from browser_sessions", Integer.class));
@@ -115,7 +115,7 @@ class InteractiveProfilesTest {
             try (var context = start(args, postgres)) {
                 assertTrue(output.getAll().substring(start).contains("DO NOT USE IN PRODUCTION"));
                 assertEquals(root + "/iam/realms/default", context.getBean(Realms.class).find("default").orElseThrow().issuer());
-                assertEquals(10, context.getBean(FLYWAY_IAM, Flyway.class).info().applied().length);
+                assertEquals(11, context.getBean(FLYWAY_IAM, Flyway.class).info().applied().length);
                 signIn(browser, root);
                 assertEquals(1, sessions(context));
             }

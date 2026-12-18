@@ -54,7 +54,7 @@ Do these on every server that others can reach.
 7. **Keep the logger `org.apache.camel.component.jms` at `INFO`.** At `DEBUG` it prints whole messages, with passwords and tokens.
 8. **[Register IAC](service-authentication.md#configure-iac)** in every realm it trusts and configure the matching secret on IAC.
 
-**Keep `standalone`, `in-memory`, `compose` and `ide-to-compose` private.** `deployment-all` runs `standalone` when you name no profile. All four let every user exchange a password for a token and enable Basic sign-in at IAC. They ship a client with a published secret that can read anyone's groups in `default`.
+**Keep `standalone`, `in-memory`, `compose` and `ide-to-compose` private.** `deployment-all` runs `standalone` when you name no profile. All four let every user exchange a password for a token and enable Basic sign-in at IAC. They ship clients with published secrets that can read anyone's groups in `default` and list its file and database users.
 
 ## Configuration
 
@@ -68,13 +68,16 @@ chthonios.service.iam:
   realms:
     default:
       grants:
-        # These two are what the realm has when it lists no grants, so keep them if you still want them.
+        # These three are what the realm has when it lists no grants, so keep them if you still want them.
         - group: system:authenticated
           audience: https://service-iam-v1.dev.chthonios.org
           scopes: [iam:tokens]
         - group: system:authenticated
           audience: https://service-iac-v1.dev.chthonios.org
           scopes: [iac:read, iac:write]
+        - group: system:authenticated
+          audience: https://service-user-v1.dev.chthonios.org
+          scopes: [user:self]
         - group: DG-Super
           audience: https://service-iam-v1.dev.chthonios.org
           scopes: [iam:admin]
@@ -124,7 +127,7 @@ Settings for one realm, under `chthonios.service.iam.realms.<name>`. A name has 
 | `password-for-token` | The setting for all realms | The same, for this realm |
 | `users` | None | `username`, `password` (a hash), `service-account`, `display-name`, `email` |
 | `groups` | None | `name`, `members` |
-| `grants` | None. `default` has the two shown above | `user` or `group`, `audience`, `scopes` |
+| `grants` | None. `default` has the three shown above | `user` or `group`, `audience`, `scopes` |
 | `clients` | None | `id`, `secret` (a hash), `audiences`, `scopes`, `acts-for-users` |
 
 The directory is shared by all realms. Its settings are under `chthonios.adapter.ldap`:
@@ -176,11 +179,17 @@ A grant gives a user or a group an audience and scopes for it. An audience is th
 | `iam:tokens` | Managing your own PATs | Yes |
 | `iam:admin` | Administration. **It can act as any user of the realm and grant anything to anyone** | No |
 | `iam:groups` | Looking up another user's groups | No. Meant for services |
+| `iam:directory` | Listing the realm's own file and database users with `GET /directory`. The [user directory](api-user.md) uses it | No. Meant for services |
 | `iac:read`, `iac:write` | IAC `get` and `list` accept either scope. Other verbs require `iac:write`. RoleBindings still apply | Yes |
+| `user:self` | Reading your own profile in the [user directory](api-user.md#identity-and-scopes) | Yes |
+| `user:directory` | Searching people and reading their cards and the organisation tree in the user directory | No |
+| `user:profile` | Reading anyone's profile in the user directory, including service and privileged accounts | No |
 
 **Give `iam:admin` only to people you trust with every account in the realm.** Its holder can register a client that acts for users, and then get a token for any user without a password, as often as they like.
 
 Only `default` has grants at first. In another realm no user gets a token until you add some. A client needs no grant: it gets the `audiences` and `scopes` it was registered with.
+
+**Name `resource` when you ask for a token for IAC.** A token requested without `resource` carries every audience the caller is granted. In a `default` realm with no grants of its own, that now includes the user directory's audience as well as IAM's and IAC's. IAC refuses any token that has an audience other than its own and IAM's, so it refuses such a token. The `chth` CLI already names `resource`. A token you use only with IAM, such as the one in [Try it](#try-it), still works.
 
 **Put the service's name in every scope, such as `iac:read`.** A token has one list of scopes for all its audiences, so a plain `read` meant for one service would also count at another.
 
@@ -204,13 +213,14 @@ separately.
 
 ### The development client
 
-The `standalone`, `in-memory`, `compose` and `ide-to-compose` profiles register this IAC client in `default`.
+The `standalone`, `in-memory`, `compose` and `ide-to-compose` profiles register these clients in `default`.
 
 | ID | Secret | Audience | Scopes | Acts for users |
 | --- | --- | --- | --- | --- |
 | `iac` | `iac-dev-secret` (**for development only**) | IAM | `iam:groups` | No |
+| `user-directory` | `user-directory-dev-secret` (**for development only**) | IAM | `iam:directory` | No |
 
-It can introspect tokens and look up groups. Keep its secret out of other deployments.
+`iac` can introspect tokens and look up groups. The [user directory](api-user.md#iam-source) signs in as `user-directory` to list the realm's file and database users. Keep both secrets out of other deployments.
 
 ### Act for a user
 
@@ -241,6 +251,7 @@ These are under `{base-url}/realms/{realm}`. The operation is the name to use [o
 | `POST /oauth2/revoke` | `revoke` | A public client revoking its refresh family or an authenticated client as described below |
 | `GET /userinfo` | `userinfo` | Realm credentials. Interactive access tokens require `openid`. External sign-ins return only `sub` |
 | `GET /groups` | `groups` | Any valid token, for its own subject. Another `subject` needs IAM's audience and `iam:groups` |
+| `GET /directory` | `directory` | A token with IAM's audience and `iam:directory`. Lists the realm's own `file` and `db` users that sign-in reaches, not directory users |
 | `GET /oauth2/jwks` | `jwks` | Everyone |
 | `GET /.well-known/openid-configuration` | `discovery` | Everyone |
 | `GET /tokens`, `POST /tokens`, `DELETE /tokens/{id}` | `tokens.list`, `tokens.issue`, `tokens.revoke` | A user's token with IAM's audience and `iam:tokens` |
@@ -291,8 +302,8 @@ An access token is a JWT. This is what one for `chthonios` holds:
   "iss": "http://localhost:8080/iam/realms/default",
   "sub": "chthonios",
   "azp": "chthonios",
-  "aud": ["https://service-iac-v1.dev.chthonios.org", "https://service-iam-v1.dev.chthonios.org"],
-  "scope": "iac:read iac:write iam:tokens",
+  "aud": ["https://service-iac-v1.dev.chthonios.org", "https://service-iam-v1.dev.chthonios.org", "https://service-user-v1.dev.chthonios.org"],
+  "scope": "iac:read iac:write iam:tokens user:self",
   "iat": 1797200000, "nbf": 1797200000, "exp": 1797201800,
   "jti": "0b9e6d3c-5f0e-4f0e-9d5b-2f6b8f5f7a11"
 }
