@@ -149,7 +149,7 @@ ends that branch because `boundedObject` is false.
   The `ldap` source (`user-directory-ldap`) reads the shared directory. The `iam` source (`user-directory-iam`) lists
   a realm's own file and database users through IAM's new `GET /realms/{realm}/directory`, which needs IAM's audience
   and the new scope `iam:directory`. Scopes `user:self`, `user:directory` and `user:profile` control access.
-  `deployment-all` includes it, with realm `default` reading `[ldap, iam]`. See [User directory](docs/api-user.md).
+  `deployment-all` includes it, with realm `default` reading `[iam, ldap]`, the order IAM signs users in. See [User directory](docs/api-user.md).
 - IAM database users get a stable `user_id`. Migration `V1.0.0.009` adds and backfills it.
 - The development profiles register a second client, `user-directory`, with the published secret
   `user-directory-dev-secret`, IAM's audience and `iam:directory`. It can list the file and database users of

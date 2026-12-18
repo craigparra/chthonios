@@ -119,7 +119,9 @@ directory as Active Directory unless `active-directory` says otherwise.
 ### IAM source
 
 Type `iam` lists the realm's own `file` and `db` users. Users from an LDAP source in IAM are left out; list an `ldap`
-source for them.
+source for them. List the `iam` source ahead of any source that covers the same names, as IAM's own sources come
+ahead of LDAP: the first source wins, so a database user who shares a name with a directory user then shows their
+own card. IAM already leaves out a `file` or `db` user that an earlier LDAP source in IAM would sign in instead.
 
 | Setting | Meaning |
 | --- | --- |
@@ -129,7 +131,7 @@ source for them.
 chthonios.service.user:
   realms:
     default:
-      directory: [ldap, iam]
+      directory: [iam, ldap]
     partner:
       directory: [partner-users]
   directory:
@@ -151,7 +153,7 @@ chthonios.service.user:
 
 ## In deployment-all
 
-The bundle runs the user directory with realm `default` reading `[ldap, iam]`, as in the example above.
+The bundle runs the user directory with realm `default` reading `[iam, ldap]`, as in the example above.
 
 * `standalone` and `in-memory` read the embedded directory with `anchor-field: entryUUID`. They register the
   development client `user-directory` with secret `user-directory-dev-secret`, and encrypt snapshots with synthetic

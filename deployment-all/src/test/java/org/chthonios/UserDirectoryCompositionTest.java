@@ -121,6 +121,16 @@ class UserDirectoryCompositionTest {
             cn: engineering
             member: uid=alice,%1$s
             member: uid=bob,%1$s
+
+            dn: uid=carol,%1$s
+            objectclass: top
+            objectclass: person
+            objectclass: organizationalPerson
+            objectclass: inetOrgPerson
+            cn: Carol Directory
+            sn: Directory
+            uid: carol
+            displayName: Carol Directory
             """.formatted(PEOPLE, GROUPS);
 
     @TempDir Path home;
@@ -170,12 +180,15 @@ class UserDirectoryCompositionTest {
         assertEquals(search, separateProcessSearch);
     }
 
-    /** Adds a user to IAM's database through the administration API. */
+    /** Adds users to IAM's database through the administration API, one of them named as a directory user. */
     private static void addDatabaseUser(Iam iam) throws Exception {
         var admin = token(iam, IAM, "iam:admin");
         var created = iam.call("default", "admin.users.put", Iam.bearer(admin), Map.of("username", "dbuser",
                 "password", "db-only", "displayName", "Dee Bee", "email", "dbuser@example.test"));
         assertEquals(201, created.status());
+        var shadowing = iam.call("default", "admin.users.put", Iam.bearer(admin), Map.of("username", "carol",
+                "password", "carol-db", "displayName", "Carol Database"));
+        assertEquals(201, shadowing.status());
     }
 
     /** Searches, walks the tree and reads profiles for a directory person and an IAM database person. */
@@ -213,6 +226,15 @@ class UserDirectoryCompositionTest {
             assertEquals("ok", status(profile, "directory"));
         }
         assertEquals(List.of("engineering"), users.profile("alice", headers).getBody().groups());
+
+        // IAM signs carol in from its database ahead of the directory, so her own card is the database one.
+        var carol = Map.of("Authorization", Iam.bearer(iam.call("default", "token", Iam.basic("carol", "carol-db"),
+                Map.of("grant_type", "client_credentials", "resource", USER, "scope", "user:self")).body()
+                .get("access_token").stringValue()));
+        UserProfile me = users.me(carol).getBody();
+        assertNotNull(me);
+        assertEquals("Carol Database", me.card().displayName());
+        assertEquals("Carol Database", card(search.cards(), "carol").displayName());
 
         // The snapshot is shared through the cache service, encrypted with the configured settings.
         Environment environment = context.getEnvironment();
@@ -255,12 +277,15 @@ class UserDirectoryCompositionTest {
                 .orElseThrow().status();
     }
 
-    /** Realm grants for both runs: the directory's DG-Super administers IAM and reads the user directory. */
+    /** Realm grants for both runs: the directory's DG-Super administers IAM and reads the user directory, and
+     * every user reads their own profile. */
     private static List<String> grants() {
         String grants = "chthonios.service.iam.realms.default.grants";
         return List.of(grants + "[0].group=DG-Super", grants + "[0].audience=" + IAM, grants + "[0].scopes=iam:admin",
                 grants + "[1].group=DG-Super", grants + "[1].audience=" + USER,
-                grants + "[1].scopes=user:directory,user:profile");
+                grants + "[1].scopes=user:directory,user:profile",
+                grants + "[2].group=system:authenticated", grants + "[2].audience=" + USER,
+                grants + "[2].scopes=user:self");
     }
 
     /** The bundle as shipped with the standalone profile: embedded directory and IAM, and its own user settings. */
@@ -358,7 +383,7 @@ class UserDirectoryCompositionTest {
             config.setProperty("chthonios.adapter.ldap.user.searchfield", "uid");
             config.setProperty("chthonios.adapter.ldap.group.searchbase", GROUPS);
             String user = "chthonios.service.user.";
-            config.setProperty(user + "realms.default.directory", "ldap,iam");
+            config.setProperty(user + "realms.default.directory", "iam,ldap");
             config.setProperty(user + "directory.ldap.anchor-field", "entryUUID");
             config.setProperty(user + "directory.iam.client-id", "user-directory");
             config.setProperty(user + "directory.iam.client-secret", "directory-only");
