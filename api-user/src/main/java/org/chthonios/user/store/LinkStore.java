@@ -1,5 +1,6 @@
 package org.chthonios.user.store;
 
+import org.chthonios.user.directory.DirectoryMerger;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.ConnectionCallback;
@@ -19,7 +20,10 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 
-/** Verified account links and their audit trail. Every change and its event commit together. */
+/**
+ * Verified account links and their audit trail. Every change and its event commit together. Subjects are identified
+ * by {@link DirectoryMerger#key}, as the directory compares them; {@code subject} keeps the latest display spelling.
+ */
 @Component
 public class LinkStore {
     private static final int ATTEMPTS = 3;
@@ -59,18 +63,28 @@ public class LinkStore {
     }
 
     public List<LinkRecord> find(String realm, String subject) {
-        return jdbc.query("select " + COLUMNS + " from user_links where realm = ? and subject = ? order by instance",
-                ROWS, realm, subject);
+        return jdbc.query("select " + COLUMNS
+                        + " from user_links where realm = ? and subject_key = ? order by instance",
+                ROWS, realm, key(subject));
     }
 
     public Optional<LinkRecord> find(String realm, String subject, String instance) {
-        return jdbc.query("select " + COLUMNS + " from user_links where realm = ? and subject = ? and instance = ?",
-                ROWS, realm, subject, instance).stream().findFirst();
+        return jdbc.query("select " + COLUMNS
+                        + " from user_links where realm = ? and subject_key = ? and instance = ?",
+                ROWS, realm, key(subject), instance).stream().findFirst();
     }
 
-    /** The holder key that, with realm, instance and external ID, must be unique: the subject only for owner links. */
+    /** Subjects compare as the directory compares them, whatever capitals a source or caller uses. */
+    private static String key(String subject) {
+        return DirectoryMerger.key(subject);
+    }
+
+    /**
+     * The holder key that, with realm, instance and external ID, must be unique: the subject's key only for owner
+     * links.
+     */
     private static String holderKey(String instance, String subject) {
-        return SHARED_INSTANCE.equals(instance) ? subject : "";
+        return SHARED_INSTANCE.equals(instance) ? key(subject) : "";
     }
 
     /** The subject holding the external ID exclusively. Owner links are not exclusive, so they have no holder. */
@@ -98,26 +112,27 @@ public class LinkStore {
     private LinkRecord write(LinkRecord record, String actor) {
         String action = "put";
         var holder = lockedHolder(record);
-        if (holder.isPresent() && !holder.get().subject().equals(record.subject())) {
+        if (holder.isPresent() && !key(holder.get().subject()).equals(key(record.subject()))) {
             if (!"revoked".equals(holder.get().status())) throw new LinkConflictException();
-            jdbc.update("delete from user_links where realm = ? and subject = ? and instance = ?",
-                    record.realm(), holder.get().subject(), record.instance());
+            jdbc.update("delete from user_links where realm = ? and subject_key = ? and instance = ?",
+                    record.realm(), key(holder.get().subject()), record.instance());
             action = "replace";
         }
         int updated = jdbc.update("""
-                update user_links set anchor = ?, external_id = ?, method = ?, status = ?, verified_at = ?,
-                                      asserted_by = ?, external_anchor = ?
-                where realm = ? and subject = ? and instance = ?
-                """, record.anchor(), record.externalId(), record.method(), record.status(),
+                update user_links set subject = ?, anchor = ?, external_id = ?, method = ?, status = ?,
+                                      verified_at = ?, asserted_by = ?, external_anchor = ?
+                where realm = ? and subject_key = ? and instance = ?
+                """, record.subject(), record.anchor(), record.externalId(), record.method(), record.status(),
                 Timestamp.from(record.verifiedAt()), record.assertedBy(), record.externalAnchor(),
-                record.realm(), record.subject(), record.instance());
+                record.realm(), key(record.subject()), record.instance());
         if (updated == 0) {
             // PostgreSQL logs the key of a unique violation, which would include the external ID.
-            int inserted = jdbc.update("insert into user_links (" + COLUMNS + ", holder_key)"
-                            + " values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)" + (postgres ? " on conflict do nothing" : ""),
+            int inserted = jdbc.update("insert into user_links (" + COLUMNS + ", subject_key, holder_key)"
+                            + " values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                            + (postgres ? " on conflict do nothing" : ""),
                     record.realm(), record.subject(), record.anchor(), record.instance(), record.externalId(),
                     record.method(), record.status(), Timestamp.from(record.verifiedAt()), record.assertedBy(),
-                    record.externalAnchor(), holderKey(record.instance(), record.subject()));
+                    record.externalAnchor(), key(record.subject()), holderKey(record.instance(), record.subject()));
             if (inserted == 0) throw new LostRace();
         }
         append(record, action, actor);
@@ -137,8 +152,8 @@ public class LinkStore {
         return writes.execute(tx -> {
             var current = find(realm, subject, instance);
             if (current.isEmpty()) return false;
-            jdbc.update("update user_links set status = ? where realm = ? and subject = ? and instance = ?",
-                    status, realm, subject, instance);
+            jdbc.update("update user_links set status = ? where realm = ? and subject_key = ? and instance = ?",
+                    status, realm, key(subject), instance);
             append(current.get(), switch (status) {
                 case "revoked" -> "revoke";
                 case "suspended" -> "suspend";
@@ -156,9 +171,9 @@ public class LinkStore {
         return writes.execute(tx -> {
             int updated = jdbc.update("""
                     update user_links set status = 'suspended'
-                    where realm = ? and subject = ? and instance = ? and anchor = ? and status = 'verified'
+                    where realm = ? and subject_key = ? and instance = ? and anchor = ? and status = 'verified'
                       and external_anchor is not distinct from ?
-                    """, seen.realm(), seen.subject(), seen.instance(), seen.anchor(), seen.externalAnchor());
+                    """, seen.realm(), key(seen.subject()), seen.instance(), seen.anchor(), seen.externalAnchor());
             if (updated == 0) return false;
             append(find(seen.realm(), seen.subject(), seen.instance()).orElseThrow(), "suspend", actor);
             return true;
@@ -169,8 +184,8 @@ public class LinkStore {
         return writes.execute(tx -> {
             var current = find(realm, subject, instance);
             if (current.isEmpty()) return false;
-            jdbc.update("delete from user_links where realm = ? and subject = ? and instance = ?",
-                    realm, subject, instance);
+            jdbc.update("delete from user_links where realm = ? and subject_key = ? and instance = ?",
+                    realm, key(subject), instance);
             append(current.get(), "remove", actor);
             return true;
         });

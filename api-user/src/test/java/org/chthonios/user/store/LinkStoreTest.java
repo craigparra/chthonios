@@ -122,6 +122,25 @@ class LinkStoreTest {
         store.put(plain, "admin");
         assertTrue(store.suspendVerified(plain, "guard"));
         assertEquals("suspended", store.find("default", "hank", "gitlab").orElseThrow().status());
+
+        // Subjects compare case-insensitively; the row keeps the latest spelling.
+        var ivy = new LinkRecord("default", "Ivy", "ivy-anchor", "gitlab", "606", "admin", "verified", NOW, "admin",
+                null);
+        store.put(ivy, "admin");
+        assertEquals(ivy, store.find("default", "IVY", "gitlab").orElseThrow());
+        assertEquals(List.of(ivy), store.find("default", "ivy"));
+        var respelled = new LinkRecord("default", "iVY", "ivy-anchor", "gitlab", "606", "admin", "verified", NOW,
+                "admin", null);
+        assertEquals(respelled, store.put(respelled, "admin"));
+        assertEquals(List.of(respelled), store.find("default", "Ivy"));
+        assertTrue(store.suspendVerified(ivy, "guard"));
+        assertTrue(store.status("default", "ivy", "gitlab", "revoked", "admin"));
+        assertTrue(store.remove("default", "IVY", "gitlab", "admin"));
+        assertTrue(store.find("default", "ivy").isEmpty());
+        // Owner links held by differently-cased spellings of one subject are still one row.
+        store.put(new LinkRecord("default", "SVC-BUILD", "svc-build-anchor", "owner", "alice", "admin", "verified",
+                NOW, "admin", "corp:alice-anchor"), "admin");
+        assertEquals("SVC-BUILD", store.find("default", "svc-build", "owner").orElseThrow().subject());
     }
 
     private static LinkRecord owner(String subject) {

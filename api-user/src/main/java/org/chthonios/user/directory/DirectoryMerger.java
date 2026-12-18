@@ -44,7 +44,8 @@ public class DirectoryMerger {
         this.clock = clock;
     }
 
-    static String key(String subject) {
+    /** How subjects compare everywhere: the snapshot, the index and the link store. */
+    public static String key(String subject) {
         return subject.toLowerCase(Locale.ROOT);
     }
 

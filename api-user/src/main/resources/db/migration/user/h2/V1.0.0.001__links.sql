@@ -1,6 +1,8 @@
 create table user_links (
     realm varchar not null,
+    -- The display spelling; subject_key, its lower case, is what identifies the subject.
     subject varchar not null,
+    subject_key varchar not null,
     anchor varchar not null,
     instance varchar not null,
     external_id varchar not null,
@@ -10,9 +12,10 @@ create table user_links (
     asserted_by varchar,
     -- For owner links, the owning person's source-qualified anchor; null otherwise.
     external_anchor varchar,
-    -- '' where one subject holds an external ID exclusively; the subject for owner links, so a person can own many.
+    -- '' where one subject holds an external ID exclusively; the subject_key for owner links, so a person can own
+    -- many.
     holder_key varchar not null,
-    primary key (realm, subject, instance),
+    primary key (realm, subject_key, instance),
     constraint user_links_external unique (realm, instance, external_id, holder_key)
 );
 

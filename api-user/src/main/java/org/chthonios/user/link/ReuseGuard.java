@@ -40,12 +40,14 @@ public class ReuseGuard {
     /**
      * Checks the record against the principal now holding its subject, qualifying that principal's anchor by the
      * source the realm's current snapshot names for it. An owner link is also checked against its owner's anchor.
+     * While the realm has no snapshot the record is returned unchanged: a directory outage is not an anchor mismatch.
      */
     public LinkRecord check(String realm, LinkRecord record, Optional<SourcePrincipal> current) {
         var snapshot = directory.snapshot(realm);
-        var anchor = current.flatMap(principal -> snapshot.map(s -> s.sourceOf(principal.subject()))
+        if (snapshot.isEmpty()) return record;
+        var anchor = current.flatMap(principal -> Optional.ofNullable(snapshot.get().sourceOf(principal.subject()))
                 .map(source -> source + ":" + principal.anchor()));
-        return check(record, anchor, snapshot.flatMap(s -> ownerAnchor(s, record)));
+        return check(record, anchor, ownerAnchor(snapshot.get(), record));
     }
 
     /** Checks the record against the snapshot the caller already holds. */

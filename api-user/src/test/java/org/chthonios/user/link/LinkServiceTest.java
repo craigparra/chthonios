@@ -60,6 +60,8 @@ class LinkServiceTest {
         private final String name;
         private final Map<String, PrincipalKind> kinds;
         final Set<String> left = ConcurrentHashMap.newKeySet();
+        /** How the source spells a subject now, when it has re-cased it. */
+        final Map<String, String> spelling = new ConcurrentHashMap<>();
         final Map<String, String> anchors = new ConcurrentHashMap<>();
 
         Source(String name, Map<String, PrincipalKind> kinds) {
@@ -74,7 +76,8 @@ class LinkServiceTest {
             var principals = new ArrayList<SourcePrincipal>();
             kinds.forEach((subject, kind) -> {
                 if (left.contains(subject)) return;
-                principals.add(new SourcePrincipal(subject, anchors.get(subject), kind, "Name of " + subject,
+                principals.add(new SourcePrincipal(spelling.getOrDefault(subject, subject), anchors.get(subject),
+                        kind, "Name of " + subject,
                         subject + "@corp.test", "Engineer", "Engineering", null, null, null, null, null, null));
             });
             return new DirectoryScan(principals, List.of());
@@ -85,11 +88,18 @@ class LinkServiceTest {
         public JsonNode summary(String externalId) { return JsonNodeFactory.instance.objectNode(); }
     }
 
-    private final Source corp = new Source("corp", Map.of(
-            "alice", PrincipalKind.PERSON, "bob", PrincipalKind.PERSON, "carol", PrincipalKind.PERSON,
-            "dave", PrincipalKind.PERSON, "svc-build", PrincipalKind.SERVICE, "svc-other", PrincipalKind.SERVICE,
-            "svc-deploy", PrincipalKind.SERVICE, "erin", PrincipalKind.PERSON, "frank", PrincipalKind.PERSON,
-            "root-admin", PrincipalKind.PRIVILEGED));
+    private final Source corp = new Source("corp", Map.ofEntries(
+            Map.entry("alice", PrincipalKind.PERSON),
+            Map.entry("bob", PrincipalKind.PERSON),
+            Map.entry("carol", PrincipalKind.PERSON),
+            Map.entry("dave", PrincipalKind.PERSON),
+            Map.entry("svc-build", PrincipalKind.SERVICE),
+            Map.entry("svc-other", PrincipalKind.SERVICE),
+            Map.entry("svc-deploy", PrincipalKind.SERVICE),
+            Map.entry("erin", PrincipalKind.PERSON),
+            Map.entry("Frank", PrincipalKind.PERSON),
+            Map.entry("Gina", PrincipalKind.PERSON),
+            Map.entry("root-admin", PrincipalKind.PRIVILEGED)));
     private final Source guests = new Source("guests", Map.of("guest1", PrincipalKind.PERSON));
     private SnapshotStore snapshots;
     private LinkStore store;
@@ -284,7 +294,7 @@ class LinkServiceTest {
         // can still suspend or revoke them.
         service.assertLink("default", "erin", "gitlab", "606", "admin1");
         service.assertLink("default", "frank", "gitlab", "707", "admin1");
-        corp.left.addAll(Set.of("erin", "frank"));
+        corp.left.addAll(Set.of("erin", "Frank"));
         assertTrue(snapshots.refresh("default"));
         assertThrows(NoSuchElementException.class, () -> service.anchor("default", "erin"));
         var erin = only(service.links("default", "erin"));
@@ -292,9 +302,28 @@ class LinkServiceTest {
         assertEquals("606", erin.externalId());
         assertEquals("revoked", service.revoke("default", "erin", "gitlab", "admin1").status());
         assertEquals("revoked", only(service.links("default", "erin")).status());
+        // Frank's source spelled him with a capital; his leaver link is still found by the lower-case spelling.
+        assertEquals("Frank", only(service.links("default", "frank")).subject());
         assertEquals("suspended", service.suspend("default", "frank", "gitlab", "admin1").status());
         assertEquals("revoked", service.revoke("default", "frank", "gitlab", "admin1").status());
         assertThrows(NoSuchElementException.class, () -> service.revoke("default", "frank", "readonly", "admin1"));
+
+        // A mixed-case subject keeps its source's spelling and is found by any capitals.
+        var gina = service.assertLink("default", "gina", "gitlab", "808", "admin1");
+        assertEquals("Gina", gina.subject());
+        assertEquals(gina, only(service.links("default", "GINA")));
+        // The source re-cases her: the same link is found and guarded, and a re-assert updates it in place.
+        corp.spelling.put("Gina", "gINA");
+        assertTrue(snapshots.refresh("default"));
+        assertEquals(gina, only(service.links("default", "gina")));
+        var recased = service.assertLink("default", "GINA", "gitlab", "808", "admin1");
+        assertEquals("gINA", recased.subject());
+        assertEquals(recased, only(service.links("default", "Gina")));
+        corp.anchors.put("Gina", "Gina-2");
+        assertTrue(snapshots.refresh("default"));
+        assertEquals("suspended", only(service.links("default", "gina")).status());
+        assertEquals("revoked", service.revoke("default", "gina", "gitlab", "admin1").status());
+        assertEquals("revoked", only(service.links("default", "GINA")).status());
 
         // Revoked, the external ID can go to someone else.
         service.revoke("default", "alice", "gitlab", "admin1");
@@ -315,5 +344,13 @@ class LinkServiceTest {
         assertThrows(ServiceUnavailableException.class,
                 () -> service.assertLink("default", "alice", "gitlab", "101", "admin1"));
         assertThrows(ServiceUnavailableException.class, () -> service.links("default", "alice"));
+
+        // A directory outage is not an anchor mismatch: the guard leaves links alone while there is no snapshot.
+        var stored = store.put(new LinkRecord("default", "alice", "corp:alice-1", "gitlab", "101", "admin", "verified",
+                NOW, "admin1", null), "admin1");
+        var guard = new ReuseGuard(store, new DirectoryService(snapshots));
+        assertSame(stored, guard.check("default", stored, Optional.empty()));
+        assertEquals("verified", store.find("default", "alice", "gitlab").orElseThrow().status());
+        assertEquals(0, eventCount("suspend"));
     }
 }

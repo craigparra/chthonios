@@ -103,8 +103,8 @@ public class LinkService {
      */
     public List<LinkRecord> links(String realm, String subject) throws ServiceUnavailableException {
         var snapshot = snapshot(realm);
-        return store.find(realm, stored(snapshot, subject)).stream().map(link -> guard.check(link, snapshot))
-                .toList();
+        require(subject);
+        return store.find(realm, subject).stream().map(link -> guard.check(link, snapshot)).toList();
     }
 
     /**
@@ -138,15 +138,10 @@ public class LinkService {
     private LinkRecord stored(String realm, String subject, String instance, String actor)
             throws ServiceUnavailableException {
         require(actor);
+        require(subject);
         provider(realm, instance);
-        return store.find(realm, stored(snapshot(realm), subject), instance)
-                .orElseThrow(() -> new NoSuchElementException("No such link"));
-    }
-
-    /** The subject as links store it: the snapshot's spelling while the subject is there, else as given. */
-    private static String stored(DirectorySnapshot snapshot, String subject) {
-        if (subject == null || subject.isBlank()) throw new IllegalArgumentException("Missing subject");
-        return snapshot.principal(subject).map(SourcePrincipal::subject).orElse(subject);
+        snapshot(realm);
+        return store.find(realm, subject, instance).orElseThrow(() -> new NoSuchElementException("No such link"));
     }
 
     private LinkRecord change(LinkRecord link, String status, String actor) {
