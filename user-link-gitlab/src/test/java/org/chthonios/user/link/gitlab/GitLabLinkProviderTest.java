@@ -209,8 +209,12 @@ class GitLabLinkProviderTest {
         assertThrows(LinkUnavailableException.class, () -> connect.exchange("code", verifier, nonce, REDIRECT));
         gitlab.stubFor(post("/oauth/token").willReturn(okJson("{\"access_token\":\"access-marker\"}")));
         assertThrows(LinkUnavailableException.class, () -> connect.exchange("code", verifier, nonce, REDIRECT));
-        gitlab.stubFor(post("/oauth/token").willReturn(okJson("{}").withFixedDelay(3000)));
+        gitlab.stubFor(post("/oauth/token").willReturn(jsonResponse("{\"error\":\"invalid_client\"}", 401)));
         assertThrows(LinkUnavailableException.class, () -> connect.exchange("code", verifier, nonce, REDIRECT));
+        gitlab.stubFor(post("/oauth/token").willReturn(okJson("{}").withFixedDelay(3000)));
+        started = System.nanoTime();
+        assertThrows(LinkUnavailableException.class, () -> connect.exchange("code", verifier, nonce, REDIRECT));
+        assertTrue(System.nanoTime() - started < 2_500_000_000L, "the adapter's response timeout bounds the call");
         for (String blank : Arrays.asList(null, " ")) {
             assertThrows(IllegalArgumentException.class, () -> connect.exchange(blank, verifier, nonce, REDIRECT));
             assertThrows(IllegalArgumentException.class, () -> connect.exchange("code", blank, nonce, REDIRECT));
@@ -236,6 +240,8 @@ class GitLabLinkProviderTest {
             }
         }
         for (var bad : List.of(Map.of("authorize-url", "not a url"), Map.of("authorize-url", "ftp://gitlab.example.org"),
+                Map.of("authorize-url", "http://gitlab.example.org/oauth/authorize"),
+                Map.of("authorize-url", "http://127.0.0.2.example.org/oauth/authorize"),
                 Map.of("authorize-url", ISSUER + "/oauth/authorize?x=1"), Map.of("adapter", "Not A Name"),
                 Map.of("oauth-adapter", "http://gitlab.example.org"), Map.of("token", "private"))) {
             var changed = new HashMap<>(settings());
@@ -243,6 +249,18 @@ class GitLabLinkProviderTest {
             assertThrows(IllegalArgumentException.class, () -> factory.create(new SourceConfiguration("gitlab", changed)));
         }
         assertEquals("work", factory.create(new SourceConfiguration("work", settings())).name());
+        var plain = new HashMap<>(settings());
+        plain.put("authorize-url", "http://gitlab.example.org/oauth/authorize");
+        assertEquals("Invalid GitLab link setting 'authorize-url'", assertThrows(IllegalArgumentException.class,
+                () -> factory.create(new SourceConfiguration("work", plain))).getMessage());
+        for (String loopback : List.of("http://127.0.0.1:8929", "http://localhost:8929", "http://[::1]:8929",
+                "https://gitlab.example.org")) {
+            var local = new HashMap<>(settings());
+            local.put("authorize-url", loopback + "/oauth/authorize");
+            var authorize = factory.create(new SourceConfiguration("work", local)).oauth().orElseThrow()
+                    .authorize("state", "nonce", "challenge", REDIRECT);
+            assertTrue(authorize.toString().startsWith(loopback + "/oauth/authorize?"));
+        }
     }
 
     @Test void autoConfigurationSuppliesTheFactory() {

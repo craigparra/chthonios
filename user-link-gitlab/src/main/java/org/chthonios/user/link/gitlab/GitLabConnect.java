@@ -76,8 +76,9 @@ final class GitLabConnect implements OAuthConnect {
         var reply = GitLabLinkProvider.call(token,
                 new HttpRequestContext(FORM, null, "POST", "/oauth/token", form(params)));
         int status = reply.status();
-        // RFC 6749 5.2: the code, verifier or redirect was refused (invalid_grant and kin).
-        if (status == 400 || status == 401) throw new IllegalArgumentException("GitLab refused the authorization code");
+        // RFC 6749 5.2: 400 means the code, verifier or redirect was refused (invalid_grant and kin). 401 means
+        // invalid_client, a misconfiguration rather than the user's doing, so it falls through to unavailability.
+        if (status == 400) throw new IllegalArgumentException("GitLab refused the authorization code");
         if (status / 100 != 2) throw GitLabLinkProvider.unusable();
         var idToken = idToken(reply.body());
         return subject(idToken, nonce);

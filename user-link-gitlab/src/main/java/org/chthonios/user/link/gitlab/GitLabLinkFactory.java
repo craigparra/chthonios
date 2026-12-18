@@ -9,12 +9,19 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.time.Clock;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 
 /**
  * Creates {@code gitlab} link instances. Settings are {@code adapter} (a {@code bus-http} adapter for the GitLab API,
  * with base path {@code /api/v4} and an admin-read token), {@code oauth-adapter} (a {@code bus-http} adapter for
  * GitLab's {@code /oauth/token} that authenticates the client with {@code client_secret_basic}), {@code client-id},
- * {@code authorize-url} and {@code issuer}. Creation never contacts GitLab.
+ * {@code authorize-url} and {@code issuer}. Creation never contacts GitLab. {@code authorize-url} must be
+ * {@code https} (plain {@code http} only for loopback hosts).
+ *
+ * <p>The ID token's signature is not checked, which is safe only because the token endpoint is reached over TLS. The
+ * adapters' origins live in {@code bus-http}, which may run as another service, so this factory cannot see them; the
+ * deployment must declare both adapters with {@code https} base URLs.
  *
  * <p>Each call is bounded by its adapter's {@code connect-timeout} and {@code response-timeout}, so those must fit
  * within a profile section's budget.
@@ -23,6 +30,8 @@ import java.util.List;
  */
 record GitLabLinkFactory(HttpAdapters adapters, Clock clock) implements LinkProviderFactory {
     static final String TYPE = "gitlab";
+    /** Plain HTTP is allowed only to these hosts, for local fixtures. */
+    private static final Set<String> LOOPBACK = Set.of("127.0.0.1", "localhost", "[::1]", "::1");
     private static final List<String> SETTINGS = List.of("adapter", "oauth-adapter", "client-id", "authorize-url", "issuer");
 
     @Override public String type() { return TYPE; }
@@ -47,8 +56,9 @@ record GitLabLinkFactory(HttpAdapters adapters, Clock clock) implements LinkProv
     private static URI authorizeUrl(String value) {
         try {
             var uri = new URI(value);
-            if (("https".equalsIgnoreCase(uri.getScheme()) || "http".equalsIgnoreCase(uri.getScheme()))
-                    && uri.getHost() != null && uri.getRawUserInfo() == null
+            if (uri.getHost() != null && ("https".equalsIgnoreCase(uri.getScheme())
+                    || "http".equalsIgnoreCase(uri.getScheme()) && LOOPBACK.contains(uri.getHost().toLowerCase(Locale.ROOT)))
+                    && uri.getRawUserInfo() == null
                     && uri.getRawQuery() == null && uri.getRawFragment() == null) {
                 return uri;
             }
