@@ -37,20 +37,22 @@ class UserAccessTest {
 
         // Each operation needs its own scope and no other scope stands in for it.
         var scopes = Map.of(SELF, "user:self", DIRECTORY, "user:directory", PROFILE, "user:profile",
-                LINKS_ADMIN, "user:links:admin");
+                LINKS_ADMIN, "user:links:admin", RESOLVE, "user:resolve");
         for (var operation : UserAccess.Operation.values()) {
-            var granted = caller("default", "alice", scopes.get(operation));
+            // Resolve is for service clients, so its holder is one.
+            String holder = operation == RESOLVE ? "client:notifier" : "alice";
+            var granted = caller("default", holder, scopes.get(operation));
             assertEquals("default", access.require(granted, operation, "bob"), operation.name());
             for (var other : UserAccess.Operation.values()) {
                 if (other == operation) continue;
-                var denied = caller("default", "alice", scopes.get(other));
+                var denied = caller("default", holder, scopes.get(other));
                 assertThrows(UnauthorisedAccessException.class, () -> access.require(denied, operation, "bob"),
                         operation + " with " + other);
             }
         }
 
         // A mixed or missing audience, or an unconfigured realm, is refused before any scope counts.
-        var all = new String[]{"user:self", "user:directory", "user:profile", "user:links:admin"};
+        var all = new String[]{"user:self", "user:directory", "user:profile", "user:links:admin", "user:resolve"};
         var future = System.currentTimeMillis() + 60_000;
         assertThrows(UnauthorisedAccessException.class, () -> access.require(
                 caller("default", "alice", List.of(AUDIENCE, "https://other"), future, all), DIRECTORY, null));
@@ -81,5 +83,26 @@ class UserAccessTest {
         assertThrows(IllegalArgumentException.class, () -> access.require(admin, LINKS_ADMIN, null));
         assertThrows(IllegalArgumentException.class, () -> access.require(admin, LINKS_ADMIN, " "));
         assertThrows(IllegalArgumentException.class, () -> access.require(partner, null, null));
+    }
+
+    @Test void resolveIsForServiceClients() throws Exception {
+        // A client with the scope resolves, in its own realm.
+        assertEquals("partner", access.require(caller("partner", "client:notifier", "user:resolve"), RESOLVE, null));
+        // A person holding the scope, or a client without it, is refused.
+        assertThrows(UnauthorisedAccessException.class, () -> access.require(
+                caller("default", "alice", "user:resolve"), RESOLVE, null));
+        assertThrows(UnauthorisedAccessException.class, () -> access.require(
+                caller("default", "client:notifier", "user:directory", "user:profile"), RESOLVE, null));
+        // Only a well-formed client subject counts: a prefix with no id, other prefixes and padding do not.
+        for (String subject : List.of("client:", "client: ", "client", "system:authenticated", "Client:x", " client:x",
+                "client:x ", "client:a\nb", "xclient:x")) {
+            assertThrows(UnauthorisedAccessException.class, () -> access.require(
+                    caller("default", subject, "user:resolve"), RESOLVE, null), subject);
+        }
+        // Expired or foreign-audience clients stay refused before the scope counts.
+        assertThrows(InvalidCredentialException.class, () -> access.require(caller("default", "client:notifier",
+                List.of(AUDIENCE), System.currentTimeMillis() - 1, "user:resolve"), RESOLVE, null));
+        assertThrows(UnauthorisedAccessException.class, () -> access.require(caller("default", "client:notifier",
+                List.of("https://other"), System.currentTimeMillis() + 60_000, "user:resolve"), RESOLVE, null));
     }
 }

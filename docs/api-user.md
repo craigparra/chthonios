@@ -18,6 +18,7 @@ refused with 403. See [IAM grants and scopes](iam-realms.md#grants-and-scopes).
 | `user:directory` | Search, facets, cards and the organisation tree. |
 | `user:profile` | Anyone's profile with `GET /user/profiles/{subject}`, including service and privileged accounts, their links and unverified matches. |
 | `user:links:admin` | Asserting, suspending and revoking anyone's links, including owner links. A client credential may hold it. |
+| `user:resolve` | `POST /user/resolve`, which turns users and groups into addresses. Only a client credential (subject `client:<id>`) may use it: a person token that holds it gets 403. Grant it only to notification services. See [Resolving recipients](#resolving-recipients). |
 
 Each scope allows only its own routes. `user:self` does not open `/user/profiles/{subject}`, even for the caller's
 own subject, and does not let a person change their own links. Unverified matches appear in a profile, including the
@@ -64,6 +65,7 @@ Send `Authorization: Bearer <token>` with each request. Do not send identity or 
 | `DELETE /user/links/{subject}/{instance}` | `user:links:admin` | Revokes the subject's link. |
 | `PUT /user/groups/{name}/links/{instance}` | `user:links:admin` | Gives a group a channel at the link instance. The body is `{"target": "..."}`, the provider's own channel identifier. |
 | `DELETE /user/groups/{name}/links/{instance}` | `user:links:admin` | Removes the group's channel at the instance. |
+| `POST /user/resolve` | `user:resolve` | Resolves users and groups into recipients, group channels and refusals. Clients only. |
 
 * `q` matches a literal, case-insensitive substring of display name, email, title or subject. Patterns such as `*`
   have no special meaning. Each facet matches its value exactly. Blank parameters count as absent.
@@ -75,20 +77,20 @@ Send `Authorization: Bearer <token>` with each request. Do not send identity or 
 
 | Status | Meaning |
 | --- | --- |
-| 400 | An invalid request, or a link change the rules refuse. |
+| 400 | An invalid request, or a link change the rules refuse. A resolve request that is too large or names too much. |
 | 401 | Missing, unknown or expired credential, or a token from a realm the service does not trust. |
 | 403 | Wrong audience or a missing scope. |
 | 404 | The caller's realm has no such subject, link instance or stored link. A subject that exists only in another realm is also 404, so a reply never discloses that it exists. |
 | 409 | Another subject's verified or suspended link already holds the external account. |
 | 412 | `If-Match` is not the stored version of the preferences. |
 | 428 | A preferences write has no `If-Match`. |
-| 503 | The caller's realm has never loaded a snapshot. Replies never say why. |
+| 503 | The caller's realm has never loaded a snapshot, or a resolve could not read the link store. Replies never say why. |
 
 Each profile section reports `ok`, `failed` or `unknown`, with a short fixed reason for the last two. A failed section
 never fails the profile. The shipped `directory` section is `ok` for a fresh snapshot and `unknown` for a stale one.
 
 The core `Users` SDK has `search`, `facets`, `tree`, `card`, `profile`, `me`, `links`, `preferences`,
-`savePreferences`, `resetPreferences`, `assertLink`, `suspendLink`, `revokeLink`, `assertGroupLink` and `removeGroupLink`. Each takes optional headers: a raw
+`savePreferences`, `resetPreferences`, `resolve`, `assertLink`, `suspendLink`, `revokeLink`, `assertGroupLink` and `removeGroupLink`. Each takes optional headers: a raw
 `x-chth-iam-token` or Bearer authorization, and `x-chth-correlation-id`. Check `x-chth-user-status` on the reply. A
 refusal has a null body.
 
@@ -195,6 +197,57 @@ the gateway's IAM client (`chthonios.service.user.client.id`), connecting answer
 The page says only `Linked`, `Expired` or `Failed`, never provider text or identifiers. Another subject's `verified`
 or `suspended` link to the same account gives 409. Every cookie is `__Host-` prefixed, `Secure`, `HttpOnly` and
 `SameSite=Lax`, so serve the gateway over HTTPS; browsers accept `Secure` cookies over plain HTTP only on loopback.
+
+## Resolving recipients
+
+> **Warning:** `POST /user/resolve` returns email addresses, phone numbers and chat targets. Grant `user:resolve`
+> only to notification services such as `api-notify`, never to people, dashboards or general-purpose clients.
+
+`POST /user/resolve` turns the users and groups a notification names into the people to reach. It is for client
+credentials only: the caller's subject must be `client:<id>` with a non-blank id and its token must hold `user:resolve`
+for the user audience. A person token that somehow holds the scope gets 403, as does a client without it. The realm is
+always the caller's: a `partner` client that names `alice` gets the refusal `unknown` and learns nothing of the
+default realm.
+
+The body is a JSON object with these fields and no others:
+
+```json
+{
+  "users": ["alice", "bob"],
+  "groups": [{"name": "all-staff", "expand": true}, {"name": "ops", "expand": false}],
+  "type": "inbox/message"
+}
+```
+
+`users` and `groups` default to empty and `type` to none. Each user is a subject and each group has both `name` and
+`expand`. The body is parsed strictly: a duplicate key, a trailing token, an unknown field, a value of the wrong type
+or a null entry gives 400, and a reply never echoes the body. Subjects and group names match case-insensitively.
+
+Limits:
+
+* A resolve body may be up to **256 KiB**; a larger one gives 400 before it is parsed. Every other route keeps 64 KiB.
+* A request that names more users and groups than `chthonios.service.user.resolve.max-recipients` (default 2000), one
+  that names the same group twice, or one that would resolve to more distinct people than that, gives 400 whole.
+* An expanded group with more transitive members than `chthonios.service.user.resolve.member-limit` (default 500) is
+  refused `too-many-members` and adds no one.
+
+The reply holds:
+
+* `recipients`: each person once, with `subject` as the directory spells it, `via` (`user` when the request named them,
+  else `group:<name>` for the first expanded group that reached them), `addresses` and `preference`.
+  `addresses` has `mail`, `sms`, `im` (each `{provider, target}`, from links verified under the person's current
+  anchor) and `inbox` (`user:<subject>`). `preference` is the person's stored choice for `type`, opt-outs included,
+  and absent when the request gave no `type` or the person has none.
+* `channels`: for each group with `expand` false, its `mail` and admin channels as `{group, transport, provider,
+  target}`.
+* `refused`: each `{name, reason}` that will not be notified, with the name as the request gave it. The reasons are
+  `unknown` (not in the caller's realm snapshot), `not-a-person` (a service or privileged account),
+  `too-many-members` and `no-channel` (an unexpanded group with no mail and no channel). A member of an expanded group
+  that is not a person is skipped silently.
+* `snapshotAt` and `stale`, as for the directory.
+
+A realm that has never loaded a snapshot, or a link store that cannot be read, gives 503: the service never returns
+people without the channels it could not read. Addresses and targets are never logged. Do not log the reply.
 
 ## Snapshots and staleness
 

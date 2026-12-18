@@ -16,7 +16,7 @@ public final class UserAccess {
 
     public enum Operation {
         SELF("user:self"), DIRECTORY("user:directory"), PROFILE("user:profile"),
-        LINKS_ADMIN("user:links:admin");
+        LINKS_ADMIN("user:links:admin"), RESOLVE("user:resolve");
 
         private final String scope;
 
@@ -48,9 +48,16 @@ public final class UserAccess {
         if (op == null) throw new IllegalArgumentException();
         if (!caller.has(op.scope())) throw new UnauthorisedAccessException();
         if (op == Operation.SELF && !isUser(caller.subject())) throw new UnauthorisedAccessException();
+        if (op == Operation.RESOLVE && !isClient(caller.subject())) throw new UnauthorisedAccessException();
         if ((op == Operation.PROFILE || op == Operation.LINKS_ADMIN) && (subject == null || subject.isBlank()))
             throw new IllegalArgumentException();
         return realm;
+    }
+
+    /** A client credential's subject is {@code client:<id>} with a non-blank id, as IAM and api-inbox issue it. */
+    private static boolean isClient(String subject) {
+        return subject.startsWith("client:") && subject.length() > "client:".length()
+                && subject.equals(subject.strip()) && subject.chars().noneMatch(Character::isISOControl);
     }
 
     /** Clients and system identities carry a prefix. Only a person has a profile of their own. */

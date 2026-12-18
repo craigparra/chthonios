@@ -7,6 +7,8 @@ import org.chthonios.core.model.user.DirectoryFacets;
 import org.chthonios.core.model.user.DirectoryPage;
 import org.chthonios.core.model.user.LinkView;
 import org.chthonios.core.model.user.OrgNode;
+import org.chthonios.core.model.user.ResolveReply;
+import org.chthonios.core.model.user.ResolveRequest;
 import org.chthonios.core.model.user.UserCard;
 import org.chthonios.core.model.user.UserPreferences;
 import org.chthonios.core.model.user.UserProfile;
@@ -159,6 +161,18 @@ public final class Users {
     public RemoteExchange<LinkView> removeGroupLink(String group, String instance, Map<String, String> headers)
             throws Exception {
         return call("removeGroupLink", groupLink(group, instance), headers, LinkView.class);
+    }
+
+    /**
+     * Resolves users and groups into addresses and preferences, within the caller's realm. Needs {@code user:resolve},
+     * which only a client credential may use (else 403). The request may be up to 256 KiB and name as many users and
+     * groups as the service's recipient limit allows (else 400). The reply carries addresses: never log it.
+     */
+    public RemoteExchange<ResolveReply> resolve(Map<String, String> headers, ResolveRequest request) throws Exception {
+        if (request == null) throw new IllegalArgumentException("Invalid resolve request");
+        ObjectNode body = JSON.valueToTree(request);
+        if (request.type() == null) body.remove("type");
+        return call("resolve", body, headers, ResolveReply.class);
     }
 
     private static ObjectNode groupLink(String group, String instance) {

@@ -11,6 +11,11 @@ import org.chthonios.core.model.user.DirectoryFacets;
 import org.chthonios.core.model.user.DirectoryPage;
 import org.chthonios.core.model.user.LinkView;
 import org.chthonios.core.model.user.OrgNode;
+import org.chthonios.core.model.user.Addresses;
+import org.chthonios.core.model.user.GroupSelector;
+import org.chthonios.core.model.user.Recipient;
+import org.chthonios.core.model.user.ResolveReply;
+import org.chthonios.core.model.user.ResolveRequest;
 import org.chthonios.core.model.user.SectionResult;
 import org.chthonios.core.model.user.TypePreference;
 import org.chthonios.core.model.user.UserCard;
@@ -57,6 +62,9 @@ class UsersTest {
             case "links" -> new LinkView[]{GITLAB};
             case "assertLink", "suspendLink", "revokeLink", "assertGroupLink", "removeGroupLink" -> GITLAB;
             case "preferences", "savePreferences", "resetPreferences" -> PREFERENCES;
+            case "resolve" -> new ResolveReply(List.of(new Recipient("alice", "user",
+                    new Addresses(List.of("alice@example.org"), null, null, List.of("user:alice")), null)), null, null,
+                    AT, false);
             default -> new UserProfile("alice", "person", ALICE, List.of("staff"),
                     List.of(new SectionResult("directory", "ok", null)), List.of(), List.of(), null, AT, false);
         };
@@ -149,6 +157,13 @@ class UsersTest {
             assertEquals("resetPreferences", headers.getLast().get(USER_OPERATION));
             assertThrows(IllegalArgumentException.class, () -> sdk.savePreferences(raw, -1, PREFERENCES));
             assertThrows(IllegalArgumentException.class, () -> sdk.savePreferences(raw, 0, null));
+            var request = new ResolveRequest(List.of("alice"), List.of(new GroupSelector("all-staff", true)), "inbox/message");
+            var resolved = sdk.resolve(raw, request);
+            assertEquals(reply("resolve"), resolved.getBody());
+            assertEquals("resolve", headers.getLast().get(USER_OPERATION));
+            assertEquals(json.readTree("{\"users\":[\"alice\"],\"groups\":[{\"name\":\"all-staff\","
+                    + "\"expand\":true}],\"type\":\"inbox/message\"}"), json.readTree(bodies.getLast()));
+            assertThrows(IllegalArgumentException.class, () -> sdk.resolve(raw, null));
             var me = sdk.me(null);
             assertEquals(reply("me"), me.getBody());
             assertEquals("me", headers.getLast().get(USER_OPERATION));

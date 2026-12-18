@@ -9,6 +9,8 @@ import org.chthonios.core.lang.ThreadLocalState;
 import org.chthonios.core.lang.UnauthorisedAccessException;
 import org.chthonios.core.model.auth.AuthenticationDetails;
 import org.chthonios.core.model.user.LinkView;
+import org.chthonios.core.model.user.GroupSelector;
+import org.chthonios.core.model.user.ResolveRequest;
 import org.chthonios.core.model.user.TypePreference;
 import org.chthonios.core.model.user.UserPreferences;
 import org.chthonios.core.sdk.HttpAddresses;
@@ -19,6 +21,7 @@ import org.chthonios.user.link.LinkService;
 import org.chthonios.user.preference.PreferenceService;
 import org.chthonios.user.profile.ProfileSection.Viewer;
 import org.chthonios.user.profile.ProfileService;
+import org.chthonios.user.resolve.ResolveService;
 import org.chthonios.user.service.UserAccess;
 import org.chthonios.user.store.GroupLinkRecord;
 import org.chthonios.user.store.LinkConflictException;
@@ -33,6 +36,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.NoSuchElementException;
@@ -54,6 +58,8 @@ import static org.chthonios.user.service.UserAccess.Operation.*;
 @Component
 public final class UserRoutes extends RouteBuilder {
     public static final int MAX_BYTES = 64 * 1024;
+    /** Resolve names up to 2000 users and groups of up to ~64 characters each: more than {@link #MAX_BYTES}. */
+    public static final int MAX_RESOLVE_BYTES = 256 * 1024;
     public static final int DEFAULT_SIZE = 25;
     public static final int MAX_SIZE = 100;
     private static final Set<String> FACETS = Set.of("department", "division", "company", "location");
@@ -69,10 +75,12 @@ public final class UserRoutes extends RouteBuilder {
     private final LinkService links;
     private final PreferenceService preferences;
     private final GroupLinkService groupLinks;
+    private final ResolveService resolver;
 
     public UserRoutes(Environment environment, HttpAddresses addresses, UserSecurity security, UserAccess access,
                       DirectoryService directory, ProfileService profiles, LinkService links,
-                      PreferenceService preferences, GroupLinkService groupLinks) {
+                      PreferenceService preferences, GroupLinkService groupLinks, ResolveService resolver) {
+        this.resolver = resolver;
         this.preferences = preferences;
         this.groupLinks = groupLinks;
         this.security = security;
@@ -90,6 +98,11 @@ public final class UserRoutes extends RouteBuilder {
     @Override public void configure() {
         errorHandler(noErrorHandler());
         from(consumer).routeId("User - Directory").process(this::receive);
+    }
+
+    /** The most a request body for the operation may hold, in bytes. Only resolve may exceed 64 KiB. */
+    public static int limit(Object operation) {
+        return "resolve".equals(operation) ? MAX_RESOLVE_BYTES : MAX_BYTES;
     }
 
     public String consumerUri() { return consumer; }
@@ -118,7 +131,7 @@ public final class UserRoutes extends RouteBuilder {
             if (!(message.getHeader(USER_OPERATION) instanceof String operation)) throw new IllegalArgumentException();
             var bytes = switch (message.getBody()) {
                 case byte[] raw -> raw;
-                case String text when text.length() <= MAX_BYTES -> text.getBytes(UTF_8);
+                case String text when text.length() <= limit(operation) -> text.getBytes(UTF_8);
                 default -> throw new IllegalArgumentException();
             };
             reply = execute(caller, operation, bytes, message.getHeader(USER_VERSION));
@@ -156,7 +169,7 @@ public final class UserRoutes extends RouteBuilder {
      */
     public Reply execute(AuthenticationDetails caller, String operation, byte[] body, Object version) {
         if (caller == null) return Reply.refused(401);
-        if (body.length > MAX_BYTES) return Reply.refused(400);
+        if (body.length > limit(operation)) return Reply.refused(400);
         try {
             var result = dispatch(caller, operation, JSON.readTree(body), version);
             return new Reply(200, JSON.writeValueAsString(result),
@@ -267,6 +280,11 @@ public final class UserRoutes extends RouteBuilder {
                 preferences.reset(realm, caller.subject());
                 return preferences.read(realm, caller.subject());
             }
+            case "resolve" -> {
+                String realm = access.require(caller, RESOLVE, null);
+                fields(request, "users", "groups", "type");
+                return resolver.resolve(realm, resolveRequest(request));
+            }
             case "assertLink" -> {
                 String realm = access.require(caller, LINKS_ADMIN, subject(request));
                 fields(request, "subject", "instance", "externalId");
@@ -299,6 +317,35 @@ public final class UserRoutes extends RouteBuilder {
             }
             default -> throw new IllegalArgumentException();
         }
+    }
+
+    /** Every entry must be of its exact type: a null, a number for a name or an extra field is invalid. */
+    private static ResolveRequest resolveRequest(JsonNode request) {
+        var users = new ArrayList<String>();
+        if (request.has("users")) {
+            if (!request.get("users").isArray()) throw new IllegalArgumentException();
+            for (var user : request.get("users")) {
+                if (!user.isString()) throw new IllegalArgumentException();
+                users.add(user.stringValue());
+            }
+        }
+        var groups = new ArrayList<GroupSelector>();
+        if (request.has("groups")) {
+            if (!request.get("groups").isArray()) throw new IllegalArgumentException();
+            for (var group : request.get("groups")) {
+                if (!group.isObject()) throw new IllegalArgumentException();
+                fields(group, "name", "expand");
+                if (!group.path("name").isString() || !group.path("expand").isBoolean())
+                    throw new IllegalArgumentException();
+                groups.add(new GroupSelector(group.get("name").stringValue(), group.get("expand").booleanValue()));
+            }
+        }
+        String type = null;
+        if (request.has("type")) {
+            if (!request.get("type").isString()) throw new IllegalArgumentException();
+            type = request.get("type").stringValue();
+        }
+        return new ResolveRequest(users, groups, type);
     }
 
     private static String group(JsonNode request) {

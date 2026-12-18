@@ -153,6 +153,22 @@ public final class UserApi {
         read(response, principal, "resetPreferences", JSON.createObjectNode());
     }
 
+    /**
+     * Resolves users and groups into addresses. Only a client with {@code user:resolve} may; the body may be up to
+     * 256 KiB and is never echoed.
+     */
+    @PostMapping("/user/resolve")
+    public void resolve(HttpServletRequest request, HttpServletResponse response, Authentication principal)
+            throws IOException {
+        var caller = caller(principal);
+        if (caller == null) {
+            write(response, Reply.refused(401), false);
+            return;
+        }
+        var bytes = request.getInputStream().readNBytes(UserRoutes.MAX_RESOLVE_BYTES + 1);
+        write(response, routes.execute(caller, "resolve", bytes), false);
+    }
+
     /** The body is {@code {"externalId": "..."}} and nothing else. */
     @PutMapping("/user/links/{subject}/{instance}")
     public void assertLink(HttpServletRequest request, HttpServletResponse response, Authentication principal,
@@ -262,7 +278,7 @@ public final class UserApi {
     }
 
     private Reply relay(HttpHeaders headers, String correlation, HttpServletRequest request) throws IOException {
-        var bytes = request.getInputStream().readNBytes(UserRoutes.MAX_BYTES + 1);
+        var bytes = request.getInputStream().readNBytes(UserRoutes.limit(headers.getFirst(USER_OPERATION)) + 1);
         var exchange = producer.request(routes.consumerUri(), input -> {
             var message = input.getMessage();
             message.setHeader(CORRELATION_ID, correlation);
