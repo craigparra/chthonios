@@ -13,6 +13,7 @@ import org.chthonios.iam.realm.browser.InteractiveAudit;
 import org.chthonios.iam.realm.key.RealmKeys;
 import org.chthonios.iam.realm.pat.PatApi;
 import org.chthonios.iam.realm.pat.PatService;
+import org.chthonios.iam.realm.user.DirectoryApi;
 import org.chthonios.iam.realm.user.GroupsApi;
 import org.chthonios.iam.realm.web.OAuthErrors;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -111,6 +112,7 @@ public class RealmSecurity {
                 realm.matcher(HttpMethod.GET, "/.well-known/openid-configuration"),
                 realm.matcher(HttpMethod.GET, settings.getOidcUserInfoEndpoint()),
                 realm.matcher(HttpMethod.GET, GroupsApi.PATH),
+                realm.matcher(HttpMethod.GET, DirectoryApi.PATH),
                 realm.matcher(HttpMethod.GET, PatApi.PATH),
                 realm.matcher(HttpMethod.POST, PatApi.PATH),
                 realm.matcher(HttpMethod.DELETE, PatApi.PATH + "/{id}")));

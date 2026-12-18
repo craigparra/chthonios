@@ -7,6 +7,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -32,6 +33,11 @@ public final class DbSource implements UserSource, RealmStore {
     public static final String NAME = "db";
 
     private static final Logger LOG = LoggerFactory.getLogger(DbSource.class);
+    private static final String SELECT_USERS = "select username, service_account, display_name, email, user_id "
+            + "from realm_users where realm = ?";
+    private static final RowMapper<RealmUser> USER = (rs, row) -> new RealmUser(rs.getString("username"), NAME,
+            rs.getBoolean("service_account"), rs.getString("display_name"), rs.getString("email"),
+            rs.getString("user_id"));
 
     private final JdbcTemplate jdbc;
     private final String realm;
@@ -55,13 +61,14 @@ public final class DbSource implements UserSource, RealmStore {
         if (username == null) {
             return Optional.empty();
         }
-        List<RealmUser> found = read(() -> jdbc.query(
-                "select username, service_account, display_name, email from realm_users "
-                        + "where realm = ? and username_key = ?",
-                (rs, row) -> new RealmUser(rs.getString("username"), NAME, rs.getBoolean("service_account"),
-                        rs.getString("display_name"), rs.getString("email")),
-                realm, key(username)));
+        List<RealmUser> found = read(() -> jdbc.query(SELECT_USERS + " and username_key = ?", USER, realm,
+                key(username)));
         return found.stream().findFirst();
+    }
+
+    @Override
+    public List<RealmUser> list() {
+        return read(() -> jdbc.query(SELECT_USERS + " order by username_key", USER, realm));
     }
 
     @Override

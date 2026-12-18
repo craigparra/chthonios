@@ -144,6 +144,12 @@ public final class LdapSource implements UserSource {
                 ? groupsInChain(template, found.dn()) : groupsStepByStep(template, found.dn()))).orElse(Set.of());
     }
 
+    /** The user directory reads the directory itself, through its own {@code ldap} source. */
+    @Override
+    public List<RealmUser> list() {
+        throw new UnsupportedOperationException("The user directory reads LDAP users itself");
+    }
+
     // Resolve by immutable attribute. Use the same entry for nested groups, even across a rename.
     LdapLink.Match match(String attribute, String value) {
         if (attribute.equalsIgnoreCase(settings.userField())) {

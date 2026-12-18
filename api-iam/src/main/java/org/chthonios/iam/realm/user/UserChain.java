@@ -1,6 +1,9 @@
 package org.chthonios.iam.realm.user;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -11,6 +14,8 @@ import java.util.Set;
  * @since 1.0.0
  */
 public class UserChain {
+
+    private static final Set<String> LISTED = Set.of(FileSource.NAME, DbSource.NAME);
 
     private final List<UserSource> sources;
 
@@ -67,6 +72,25 @@ public class UserChain {
      */
     public Set<String> sourceGroups(String username) {
         return lookup(username).map(f -> f.source().groups(f.user())).orElse(Set.of());
+    }
+
+    /**
+     * The users of the realm's {@code file} and {@code db} sources, in the order of the sources. A user whose name an
+     * earlier of these sources already lists, whatever the capitals, is left out, because sign-in never reaches them.
+     * So is a name that sign-in would refuse.
+     *
+     * @return the users
+     * @throws SourceUnavailableException when one of these sources could not answer
+     */
+    public List<RealmUser> listed() {
+        Map<String, RealmUser> users = new LinkedHashMap<>();
+        for (UserSource source : sources) {
+            if (LISTED.contains(source.name())) {
+                source.list().stream().filter(user -> unambiguous(user.username()))
+                        .forEach(user -> users.putIfAbsent(user.username().toLowerCase(Locale.ROOT), user));
+            }
+        }
+        return List.copyOf(users.values());
     }
 
     private Optional<Found> lookup(String username) {

@@ -26,6 +26,7 @@ enum RealmOperation {
     REVOKE("revoke", POST, "/oauth2/revoke", FORM),
     USERINFO("userinfo", GET, "/userinfo", QUERY),
     GROUPS("groups", GET, "/groups", QUERY),
+    DIRECTORY("directory", GET, "/directory", QUERY),
     JWKS("jwks", GET, "/oauth2/jwks", QUERY),
     DISCOVERY("discovery", GET, "/.well-known/openid-configuration", QUERY),
 

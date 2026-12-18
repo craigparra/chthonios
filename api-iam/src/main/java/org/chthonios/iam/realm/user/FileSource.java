@@ -63,6 +63,11 @@ public final class FileSource implements UserSource, RealmStore {
     }
 
     @Override
+    public List<RealmUser> list() {
+        return users.values().stream().map(Entry::user).toList();
+    }
+
+    @Override
     public boolean passwordMatches(RealmUser user, String password) {
         Entry entry = users.get(key(user.username()));
         return entry != null && PasswordHashes.matches(password, entry.hash(), "user '" + user.username() + "'");
@@ -114,7 +119,8 @@ public final class FileSource implements UserSource, RealmStore {
             requireName(path + ".username", user.username(), "user");
             PasswordHashes.require(path + ".password", "user '" + user.username() + "'", user.password());
             Entry previous = users.putIfAbsent(key(user.username()), new Entry(new RealmUser(user.username(), NAME,
-                    user.serviceAccount(), user.displayName(), user.email()), user.password()));
+                    user.serviceAccount(), user.displayName(), user.email(), NAME + ":" + user.username()),
+                    user.password()));
             if (previous != null) {
                 throw new IllegalStateException(path + ".username: user '" + user.username()
                         + "' is already listed as '" + previous.user().username() + "'; usernames ignore case");

@@ -42,6 +42,7 @@
         <module>message-spi</module>
         <module>user-spi</module>
         <module>user-directory-ldap</module>
+        <module>user-directory-iam</module>
         <module>message-transport-mail</module>
         <module>message-provider-smtp</module>
         <module>message-transport-im</module>

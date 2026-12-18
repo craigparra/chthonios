@@ -147,6 +147,22 @@ class UserChainTest {
         assertEquals(0, first.checks.size());
     }
 
+    @Test
+    void onlyFileAndDbUsersAreListedAndAnEarlierSourceSpeaksForAName() {
+        StubSource ldap = new StubSource("ldap").user("Bob", "pw");
+        StubSource file = new StubSource("file").user("Bob", "pw").user("ann", "pw").user("a:b", "pw");
+        StubSource db = new StubSource("db").user("BOB", "pw").user("cat", "pw");
+        UserChain chain = new UserChain(List.of(ldap, file, db));
+
+        List<RealmUser> listed = chain.listed();
+        assertEquals(List.of("Bob", "ann", "cat"), listed.stream().map(RealmUser::username).sorted().toList());
+        assertEquals("file", listed.stream().filter(u -> u.username().equals("Bob")).findFirst().orElseThrow()
+                .source());
+        assertEquals(List.of(), new UserChain(List.of(ldap)).listed());
+        db.available = false;
+        assertThrows(SourceUnavailableException.class, chain::listed);
+    }
+
     /** Knows users by exact name and records every password it is asked to check. */
     private static final class StubSource implements UserSource {
         private final String name;
@@ -191,6 +207,17 @@ class UserChainTest {
             return passwords.containsKey(username)
                     ? Optional.of(new RealmUser(username, name, false, null, null))
                     : Optional.empty();
+        }
+
+        @Override
+        public List<RealmUser> list() {
+            if (!available) {
+                throw new SourceUnavailableException(name + " is down");
+            }
+            if (name.equals("ldap")) {
+                throw new UnsupportedOperationException();
+            }
+            return passwords.keySet().stream().sorted().map(u -> new RealmUser(u, name, false, null, null)).toList();
         }
 
         @Override

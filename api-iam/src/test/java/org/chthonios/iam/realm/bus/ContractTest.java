@@ -318,6 +318,9 @@ class ContractTest {
                 new Case("another realm's token", 401, "default", "groups", GROUPS,
                         test -> test.bearer("partners", basic("bob", "partnerpass")), Map.of(), test -> null),
 
+                asBob("without the scope", 403, "directory", "GET /directory query", Map.of()),
+                as(null, "no token", 401, "directory", "GET /directory query", Map.of()),
+
                 as(null, "the realm's keys", 200, "jwks", "GET /oauth2/jwks query", Map.of()),
                 as(null, "the realm", 200, "discovery", "GET /.well-known/openid-configuration query", Map.of()),
                 new Case("an unknown realm", 404, "nowhere", "discovery",
