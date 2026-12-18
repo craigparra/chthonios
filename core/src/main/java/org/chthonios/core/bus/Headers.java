@@ -165,6 +165,7 @@ public class Headers {
 
     public static final String USER_OPERATION = "x-chth-user-operation";
     public static final String USER_STATUS = "x-chth-user-status";
+    public static final String USER_VERSION = "x-chth-user-version";
 
     public static final String MAIL_ADAPTER = "x-chth-mail-adapter";
     public static final String MAIL_STATUS = "x-chth-mail-status";

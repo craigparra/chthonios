@@ -6,12 +6,15 @@ import org.apache.camel.ProducerTemplate;
 import org.apache.camel.builder.RouteBuilder;
 import org.apache.camel.impl.DefaultCamelContext;
 import org.chthonios.core.lang.ThreadLocalState;
+import org.chthonios.core.model.user.ChannelChoice;
 import org.chthonios.core.model.user.DirectoryFacets;
 import org.chthonios.core.model.user.DirectoryPage;
 import org.chthonios.core.model.user.LinkView;
 import org.chthonios.core.model.user.OrgNode;
 import org.chthonios.core.model.user.SectionResult;
+import org.chthonios.core.model.user.TypePreference;
 import org.chthonios.core.model.user.UserCard;
+import org.chthonios.core.model.user.UserPreferences;
 import org.chthonios.core.model.user.UserProfile;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
@@ -39,6 +42,8 @@ class UsersTest {
     private static final UserCard ALICE = new UserCard("alice", "Alice", "alice@example.org", null, "Research",
             null, null, null, null, null, "bob");
     private static final LinkView GITLAB = new LinkView("gitlab", "admin", "verified", AT, null);
+    private static final UserPreferences PREFERENCES = new UserPreferences(
+            Map.of("inbox/message", new TypePreference(List.of(new ChannelChoice("mail", null)), false)), 3);
     private final JsonMapper json = JsonMapper.shared();
     private final MockEnvironment env = new MockEnvironment();
 
@@ -51,6 +56,7 @@ class UsersTest {
             case "card" -> ALICE;
             case "links" -> new LinkView[]{GITLAB};
             case "assertLink", "suspendLink", "revokeLink" -> GITLAB;
+            case "preferences", "savePreferences", "resetPreferences" -> PREFERENCES;
             default -> new UserProfile("alice", "person", ALICE, List.of("staff"),
                     List.of(new SectionResult("directory", "ok", null)), List.of(), List.of(), null, AT, false);
         };
@@ -121,6 +127,20 @@ class UsersTest {
             assertEquals("revokeLink", headers.getLast().get(USER_OPERATION));
             assertEquals(json.readTree("{\"subject\":\"alice\",\"instance\":\"gitlab\"}"),
                     json.readTree(bodies.getLast()));
+            assertEquals(PREFERENCES, sdk.preferences(raw).getBody());
+            assertEquals("preferences", headers.getLast().get(USER_OPERATION));
+            assertFalse(headers.getLast().containsKey(USER_VERSION));
+            assertEquals(json.readTree("{}"), json.readTree(bodies.getLast()));
+            var saved = sdk.savePreferences(raw, 2, PREFERENCES);
+            assertEquals(PREFERENCES, saved.getBody());
+            assertEquals("savePreferences", headers.getLast().get(USER_OPERATION));
+            assertEquals("2", headers.getLast().get(USER_VERSION));
+            assertEquals(json.readTree("{\"types\":{\"inbox/message\":{\"channels\":[{\"transport\":\"mail\"}],"
+                    + "\"optOut\":false}}}"), json.readTree(bodies.getLast()));
+            assertEquals(PREFERENCES, sdk.resetPreferences(raw).getBody());
+            assertEquals("resetPreferences", headers.getLast().get(USER_OPERATION));
+            assertThrows(IllegalArgumentException.class, () -> sdk.savePreferences(raw, -1, PREFERENCES));
+            assertThrows(IllegalArgumentException.class, () -> sdk.savePreferences(raw, 0, null));
             var me = sdk.me(null);
             assertEquals(reply("me"), me.getBody());
             assertEquals("me", headers.getLast().get(USER_OPERATION));

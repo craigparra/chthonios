@@ -9,21 +9,26 @@ import org.chthonios.core.lang.ThreadLocalState;
 import org.chthonios.core.lang.UnauthorisedAccessException;
 import org.chthonios.core.model.auth.AuthenticationDetails;
 import org.chthonios.core.model.user.LinkView;
+import org.chthonios.core.model.user.TypePreference;
+import org.chthonios.core.model.user.UserPreferences;
 import org.chthonios.core.sdk.HttpAddresses;
 import org.chthonios.user.conf.UserSecurity;
 import org.chthonios.user.directory.DirectoryService;
 import org.chthonios.user.link.LinkService;
+import org.chthonios.user.preference.PreferenceService;
 import org.chthonios.user.profile.ProfileSection.Viewer;
 import org.chthonios.user.profile.ProfileService;
 import org.chthonios.user.service.UserAccess;
 import org.chthonios.user.store.LinkConflictException;
 import org.chthonios.user.store.LinkRecord;
+import org.chthonios.user.store.VersionConflictException;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.StreamReadFeature;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.util.HashMap;
@@ -31,6 +36,7 @@ import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.chthonios.core.bus.Headers.*;
@@ -59,9 +65,12 @@ public final class UserRoutes extends RouteBuilder {
     private final DirectoryService directory;
     private final ProfileService profiles;
     private final LinkService links;
+    private final PreferenceService preferences;
 
     public UserRoutes(Environment environment, HttpAddresses addresses, UserSecurity security, UserAccess access,
-                      DirectoryService directory, ProfileService profiles, LinkService links) {
+                      DirectoryService directory, ProfileService profiles, LinkService links,
+                      PreferenceService preferences) {
+        this.preferences = preferences;
         this.security = security;
         this.access = access;
         this.directory = directory;
@@ -81,7 +90,9 @@ public final class UserRoutes extends RouteBuilder {
 
     public String consumerUri() { return consumer; }
 
-    public record Reply(int status, String json) {
+    /** A reply. {@code version} is the preferences version, set only on a successful preferences reply. */
+    public record Reply(int status, String json, Long version) {
+        public Reply(int status, String json) { this(status, json, null); }
         public static Reply refused(int status) { return new Reply(status, "{}"); }
         @Override public String toString() { return "User reply " + status; }
     }
@@ -106,7 +117,7 @@ public final class UserRoutes extends RouteBuilder {
                 case String text when text.length() <= MAX_BYTES -> text.getBytes(UTF_8);
                 default -> throw new IllegalArgumentException();
             };
-            reply = execute(caller, operation, bytes);
+            reply = execute(caller, operation, bytes, message.getHeader(USER_VERSION));
         } catch (InvalidCredentialException invalid) {
             reply = Reply.refused(401);
         } catch (UnauthorisedAccessException denied) {
@@ -123,17 +134,29 @@ public final class UserRoutes extends RouteBuilder {
         exchange.getProperties().clear();
         exchange.removeProperty(Exchange.EXCEPTION_CAUGHT);
         message.setPayloadForTrait(MessageTrait.ATTACHMENTS, null);
-        message.setHeaders(Map.of(CORRELATION_ID, correlation, USER_STATUS, Integer.toString(reply.status())));
+        var replyHeaders = new HashMap<String, Object>(Map.of(CORRELATION_ID, correlation, USER_STATUS,
+                Integer.toString(reply.status())));
+        if (reply.version() != null) replyHeaders.put(USER_VERSION, Long.toString(reply.version()));
+        message.setHeaders(replyHeaders);
         message.setBody(reply.json());
     }
 
     /** Both public HTTP and the bus enter here with a service-checked principal. */
     public Reply execute(AuthenticationDetails caller, String operation, byte[] body) {
+        return execute(caller, operation, body, null);
+    }
+
+    /**
+     * As above, with the version a preferences write expects: the {@code x-chth-user-version} header, which is one
+     * decimal number. A write without it is 428; a malformed or stale one is 412. Other operations ignore it.
+     */
+    public Reply execute(AuthenticationDetails caller, String operation, byte[] body, Object version) {
         if (caller == null) return Reply.refused(401);
         if (body.length > MAX_BYTES) return Reply.refused(400);
         try {
-            var result = dispatch(caller, operation, JSON.readTree(body));
-            return new Reply(200, JSON.writeValueAsString(result));
+            var result = dispatch(caller, operation, JSON.readTree(body), version);
+            return new Reply(200, JSON.writeValueAsString(result),
+                    result instanceof UserPreferences stored ? stored.version() : null);
         } catch (InvalidCredentialException invalid) {
             return Reply.refused(401);
         } catch (UnauthorisedAccessException denied) {
@@ -142,6 +165,10 @@ public final class UserRoutes extends RouteBuilder {
             return Reply.refused(404);
         } catch (LinkConflictException conflict) {
             return Reply.refused(409);
+        } catch (VersionConflictException stale) {
+            return Reply.refused(412);
+        } catch (PreconditionRequiredException required) {
+            return Reply.refused(428);
         } catch (ServiceUnavailableException unavailable) {
             return Reply.refused(503);
         } catch (IllegalArgumentException | JacksonException invalid) {
@@ -151,7 +178,14 @@ public final class UserRoutes extends RouteBuilder {
         }
     }
 
-    private Object dispatch(AuthenticationDetails caller, String operation, JsonNode request)
+    private static final class PreconditionRequiredException extends RuntimeException {
+        PreconditionRequiredException() { super("Precondition required", null, false, false); }
+    }
+
+    private static final Pattern VERSION = Pattern.compile("0|[1-9][0-9]{0,17}");
+    private static final TypeReference<Map<String, TypePreference>> TYPES = new TypeReference<>() {};
+
+    private Object dispatch(AuthenticationDetails caller, String operation, JsonNode request, Object version)
             throws InvalidCredentialException, UnauthorisedAccessException, ServiceUnavailableException {
         if (!request.isObject()) throw new IllegalArgumentException();
         switch (operation) {
@@ -207,6 +241,28 @@ public final class UserRoutes extends RouteBuilder {
                         .filter(link -> anchor.equals(link.anchor()) && !"revoked".equals(link.status()))
                         .map(UserRoutes::view).toList();
             }
+            case "preferences" -> {
+                String realm = access.require(caller, SELF, null);
+                fields(request);
+                return preferences.read(realm, caller.subject());
+            }
+            case "savePreferences" -> {
+                String realm = access.require(caller, SELF, null);
+                fields(request, "types");
+                var types = request.path("types");
+                if (!types.isObject()) throw new IllegalArgumentException();
+                if (version == null) throw new PreconditionRequiredException();
+                long expected = version instanceof String text && VERSION.matcher(text).matches()
+                        ? Long.parseLong(text) : -1;
+                if (expected < 0) throw new VersionConflictException();
+                return preferences.write(realm, caller.subject(), expected, types(types));
+            }
+            case "resetPreferences" -> {
+                String realm = access.require(caller, SELF, null);
+                fields(request);
+                preferences.reset(realm, caller.subject());
+                return preferences.read(realm, caller.subject());
+            }
             case "assertLink" -> {
                 String realm = access.require(caller, LINKS_ADMIN, subject(request));
                 fields(request, "subject", "instance", "externalId");
@@ -247,6 +303,15 @@ public final class UserRoutes extends RouteBuilder {
     /** Only a realm that has never loaded is unavailable. A stale snapshot still answers, marked stale. */
     private void loaded(String realm) throws ServiceUnavailableException {
         if (directory.snapshot(realm).isEmpty()) throw new ServiceUnavailableException();
+    }
+
+    /** A body that decodes to a null entry is as invalid as any other. Nothing of the body goes in the exception. */
+    private static UserPreferences types(JsonNode node) {
+        try {
+            return new UserPreferences(JSON.treeToValue(node, TYPES), 0);
+        } catch (JacksonException | NullPointerException invalid) {
+            throw new IllegalArgumentException();
+        }
     }
 
     private static Map<String, String> facets(JsonNode request) {

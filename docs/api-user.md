@@ -14,7 +14,7 @@ refused with 403. See [IAM grants and scopes](iam-realms.md#grants-and-scopes).
 
 | Scope | Allows |
 | --- | --- |
-| `user:self` | `GET /user/me` and `GET /user/me/links`, the caller's own profile and links. Only a person has them: a client credential gets 403. |
+| `user:self` | `GET /user/me`, `GET /user/me/links` and `/user/me/preferences`, the caller's own profile, links and notification preferences. Only a person has them: a client credential gets 403. |
 | `user:directory` | Search, facets, cards and the organisation tree. |
 | `user:profile` | Anyone's profile with `GET /user/profiles/{subject}`, including service and privileged accounts, their links and unverified matches. |
 | `user:links:admin` | Asserting, suspending and revoking anyone's links, including owner links. A client credential may hold it. |
@@ -56,6 +56,9 @@ Send `Authorization: Bearer <token>` with each request. Do not send identity or 
 | `GET /user/profiles/{subject}` | `user:profile` | A profile: kind, card (people only), groups and section outcomes. |
 | `GET /user/me` | `user:self` | The caller's profile. |
 | `GET /user/me/links` | `user:self` | The caller's links. |
+| `GET /user/me/preferences` | `user:self` | The caller's preferences, with their version as the `ETag`. |
+| `PUT /user/me/preferences` | `user:self` | Replaces the caller's preferences. Needs `If-Match`. The body is `{"types": {...}}`. |
+| `DELETE /user/me/preferences` | `user:self` | Resets the caller's preferences to the defaults. |
 | `PUT /user/links/{subject}/{instance}` | `user:links:admin` | Links the subject to an external account. The body is `{"externalId": "..."}`. |
 | `POST /user/links/{subject}/{instance}/suspend` | `user:links:admin` | Suspends the subject's link. |
 | `DELETE /user/links/{subject}/{instance}` | `user:links:admin` | Revokes the subject's link. |
@@ -75,15 +78,50 @@ Send `Authorization: Bearer <token>` with each request. Do not send identity or 
 | 403 | Wrong audience or a missing scope. |
 | 404 | The caller's realm has no such subject, link instance or stored link. A subject that exists only in another realm is also 404, so a reply never discloses that it exists. |
 | 409 | Another subject's verified or suspended link already holds the external account. |
+| 412 | `If-Match` is not the stored version of the preferences. |
+| 428 | A preferences write has no `If-Match`. |
 | 503 | The caller's realm has never loaded a snapshot. Replies never say why. |
 
 Each profile section reports `ok`, `failed` or `unknown`, with a short fixed reason for the last two. A failed section
 never fails the profile. The shipped `directory` section is `ok` for a fresh snapshot and `unknown` for a stale one.
 
-The core `Users` SDK has `search`, `facets`, `tree`, `card`, `profile`, `me`, `links`, `assertLink`, `suspendLink`
-and `revokeLink`. Each takes optional headers: a raw
+The core `Users` SDK has `search`, `facets`, `tree`, `card`, `profile`, `me`, `links`, `preferences`,
+`savePreferences`, `resetPreferences`, `assertLink`, `suspendLink` and `revokeLink`. Each takes optional headers: a raw
 `x-chth-iam-token` or Bearer authorization, and `x-chth-correlation-id`. Check `x-chth-user-status` on the reply. A
 refusal has a null body.
+
+## Preferences
+
+A person's preferences say how they want to be told about each notification type. They are the caller's own: no route
+reads or writes another person's, and a client credential gets 403.
+
+```json
+{
+  "types": {
+    "inbox/message": {"channels": [{"transport": "im", "provider": "slack"}, {"transport": "mail"}], "optOut": false},
+    "inbox/*": {"channels": [], "optOut": true}
+  },
+  "version": 3
+}
+```
+
+* **Types.** A key is `<service>/<event>` or `<service>/*`. Each part is a lower-case name of letters, digits and `-`,
+  starting with a letter, at most 63 characters. An exact type wins over its service's `*`. At most 64 types.
+* **Channels.** Each type lists its channels in order of preference, at most 8. A channel has a `transport` and an
+  optional `provider`, both names as above. A channel may not repeat. `optOut` true turns the type off.
+* **Version.** A person with nothing stored has no types and version 0. Each write stores the next version. A reset
+  deletes the document, so the next write starts again from version 0.
+* **Read.** `GET` returns the document and `ETag: "<version>"`, for example `"0"`.
+* **Write.** `PUT` takes `{"types": {...}}` and nothing else, within 64 KiB, and `If-Match: "<version>"` with exactly
+  the version last read. `W/` and `*` are not accepted. A missing `If-Match` gives 428. A malformed or stale one gives
+  412 and changes nothing. The reply is the stored document with its new `ETag`.
+* **Reset.** `DELETE` returns the defaults with `ETag: "0"`.
+* **Unknown person.** A caller the realm directory does not list reads the defaults. A write or reset gives 404.
+* **Errors.** A body the rules refuse gives 400. A reply never repeats the body.
+
+Over the bus the version travels in the `x-chth-user-version` header as a bare number, such as `3`. The operations are
+`preferences`, `savePreferences` and `resetPreferences`. A `savePreferences` without the header gives 428, and a
+malformed or stale one 412. A successful reply carries the document's version in the same header.
 
 ## Linked accounts
 

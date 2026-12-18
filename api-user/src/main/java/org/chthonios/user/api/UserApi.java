@@ -18,7 +18,9 @@ import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 import java.io.IOException;
+import java.util.Collections;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.chthonios.core.bus.Headers.*;
@@ -30,6 +32,7 @@ public final class UserApi {
             .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
             .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
             .build();
+    private static final Pattern ETAG = Pattern.compile("\"(0|[1-9][0-9]{0,17})\"");
     private static final String[] FACETS = {"department", "division", "company", "location"};
     private final UserRoutes routes;
     private final ProducerTemplate producer;
@@ -121,6 +124,35 @@ public final class UserApi {
         read(response, principal, "links", JSON.createObjectNode());
     }
 
+    /** The preferences and their version as the {@code ETag}: {@code "0"} when none are stored. */
+    @GetMapping("/user/me/preferences")
+    public void preferences(HttpServletResponse response, Authentication principal) throws IOException {
+        read(response, principal, "preferences", JSON.createObjectNode());
+    }
+
+    /** Replaces the preferences. {@code If-Match} must be exactly one quoted version: none is 428, any other 412. */
+    @PutMapping("/user/me/preferences")
+    public void savePreferences(HttpServletRequest request, HttpServletResponse response, Authentication principal)
+            throws IOException {
+        var caller = caller(principal);
+        if (caller == null) {
+            write(response, Reply.refused(401), false);
+            return;
+        }
+        var bytes = request.getInputStream().readNBytes(UserRoutes.MAX_BYTES + 1);
+        var tags = Collections.list(request.getHeaders(HttpHeaders.IF_MATCH));
+        String version = tags.isEmpty() ? null
+                : tags.size() == 1 && ETAG.matcher(tags.getFirst()).matches()
+                ? tags.getFirst().substring(1, tags.getFirst().length() - 1) : "invalid";
+        write(response, routes.execute(caller, "savePreferences", bytes, version), false);
+    }
+
+    /** Resets the preferences to the defaults. */
+    @DeleteMapping("/user/me/preferences")
+    public void resetPreferences(HttpServletResponse response, Authentication principal) throws IOException {
+        read(response, principal, "resetPreferences", JSON.createObjectNode());
+    }
+
     /** The body is {@code {"externalId": "..."}} and nothing else. */
     @PutMapping("/user/links/{subject}/{instance}")
     public void assertLink(HttpServletRequest request, HttpServletResponse response, Authentication principal,
@@ -203,18 +235,24 @@ public final class UserApi {
             message.setHeader(CORRELATION_ID, correlation);
             message.setHeader(IAM_TOKEN, headers.getFirst(IAM_TOKEN));
             message.setHeader(USER_OPERATION, headers.getFirst(USER_OPERATION));
+            if (headers.getFirst(USER_VERSION) != null) message.setHeader(USER_VERSION, headers.getFirst(USER_VERSION));
             message.setBody(bytes);
         });
         var message = exchange.getMessage();
         if (exchange.isFailed() || !correlation.equals(message.getHeader(CORRELATION_ID))
                 || !(message.getHeader(USER_STATUS) instanceof String status) || !status.matches("200|[45][0-9]{2}")
                 || !(message.getBody() instanceof String body)) throw new IllegalStateException();
-        return new Reply(Integer.parseInt(status), body);
+        return new Reply(Integer.parseInt(status), body, message.getHeader(USER_VERSION) instanceof String version
+                && version.matches("0|[1-9][0-9]{0,17}") ? Long.parseLong(version) : null);
     }
 
     private static void write(HttpServletResponse response, Reply reply, boolean peer) throws IOException {
         if (!peer && reply.status() == 401) response.setHeader(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
         response.setHeader(USER_STATUS, Integer.toString(reply.status()));
+        if (reply.version() != null) {
+            if (peer) response.setHeader(USER_VERSION, Long.toString(reply.version()));
+            else response.setHeader(HttpHeaders.ETAG, "\"" + reply.version() + "\"");
+        }
         response.setStatus(peer ? 200 : reply.status());
         response.setContentType("application/json");
         response.getOutputStream().write(reply.json().getBytes(UTF_8));

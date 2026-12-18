@@ -8,6 +8,7 @@ import org.chthonios.core.model.user.DirectoryPage;
 import org.chthonios.core.model.user.LinkView;
 import org.chthonios.core.model.user.OrgNode;
 import org.chthonios.core.model.user.UserCard;
+import org.chthonios.core.model.user.UserPreferences;
 import org.chthonios.core.model.user.UserProfile;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.env.Environment;
@@ -99,6 +100,28 @@ public final class Users {
         return call("links", JSON.createObjectNode(), headers, LinkView[].class);
     }
 
+    /** The caller's own notification preferences. The reply's {@code x-chth-user-version} is their version. */
+    public RemoteExchange<UserPreferences> preferences(Map<String, String> headers) throws Exception {
+        return call("preferences", JSON.createObjectNode(), headers, UserPreferences.class);
+    }
+
+    /**
+     * Replaces the caller's preferences if {@code version} is the stored one (0 for none); a stale one gives 412.
+     * The version in {@code preferences} is ignored.
+     */
+    public RemoteExchange<UserPreferences> savePreferences(Map<String, String> headers, long version,
+                                                           UserPreferences preferences) throws Exception {
+        if (version < 0 || preferences == null) throw new IllegalArgumentException("Invalid preferences");
+        var request = JSON.createObjectNode();
+        request.set("types", JSON.valueToTree(preferences.types()));
+        return call("savePreferences", request, headers, UserPreferences.class, Long.toString(version));
+    }
+
+    /** Resets the caller's preferences to the defaults. */
+    public RemoteExchange<UserPreferences> resetPreferences(Map<String, String> headers) throws Exception {
+        return call("resetPreferences", JSON.createObjectNode(), headers, UserPreferences.class);
+    }
+
     /**
      * Links the subject to the external account at the instance, or re-verifies the subject's link there. Needs
      * {@code user:links:admin}. Another subject's verified or suspended link to the same account gives 409.
@@ -137,7 +160,13 @@ public final class Users {
 
     private <T> RemoteExchange<T> call(String operation, ObjectNode request, Map<String, String> headers,
                                        Class<T> type) throws Exception {
+        return call(operation, request, headers, type, null);
+    }
+
+    private <T> RemoteExchange<T> call(String operation, ObjectNode request, Map<String, String> headers,
+                                       Class<T> type, String version) throws Exception {
         var outbound = outboundHeaders(operation, headers);
+        if (version != null) outbound.put(USER_VERSION, version);
         var result = new RemoteExchange<T>();
         String reply;
         try {
@@ -145,6 +174,7 @@ public final class Users {
                     response.forEach((key, value) -> {
                         if (USER_STATUS.equalsIgnoreCase(key)) result.setHeader(USER_STATUS, String.valueOf(value));
                         if (CORRELATION_ID.equalsIgnoreCase(key)) result.setHeader(CORRELATION_ID, String.valueOf(value));
+                        if (USER_VERSION.equalsIgnoreCase(key)) result.setHeader(USER_VERSION, String.valueOf(value));
                     }));
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
