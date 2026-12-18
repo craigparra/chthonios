@@ -197,7 +197,7 @@ class UserResolveCompositionTest {
         ResolveReply loaded = null;
         for (long deadline = System.nanoTime() + Duration.ofSeconds(60).toNanos(); System.nanoTime() < deadline; ) {
             try {
-                loaded = users.resolve(notify, probe).getBody();
+                loaded = users.resolve(probe, notify).getBody();
                 if (loaded != null && loaded.refused().isEmpty()) break;
             } catch (Exception notYet) {
                 // The directory has not loaded yet.
@@ -209,7 +209,7 @@ class UserResolveCompositionTest {
 
         var stored = users.preferences(alice);
         assertEquals("0", stored.getHeader(USER_VERSION));
-        var saved = users.savePreferences(alice, 0, new UserPreferences(Map.of(TYPE, ALICE_CHOICE), 0));
+        var saved = users.savePreferences(0, new UserPreferences(Map.of(TYPE, ALICE_CHOICE), 0), alice);
         assertEquals("200", saved.getHeader(USER_STATUS));
         assertEquals(1, saved.getBody().version());
 
@@ -221,9 +221,9 @@ class UserResolveCompositionTest {
         // A target the instance cannot post to is refused when asserted, not when resolved.
         assertEquals("400", users.assertGroupLink("engineering", "chat", "engineering", admin).getHeader(USER_STATUS));
 
-        var reply = users.resolve(notify, new ResolveRequest(List.of("alice"), List.of(
+        var reply = users.resolve(new ResolveRequest(List.of("alice"), List.of(
                 new GroupSelector("engineering", true), new GroupSelector("big-team", true),
-                new GroupSelector("all-staff", false)), TYPE));
+                new GroupSelector("all-staff", false)), TYPE), notify);
         assertEquals("200", reply.getHeader(USER_STATUS));
         var resolved = reply.getBody();
         assertFalse(resolved.stale());
@@ -248,7 +248,7 @@ class UserResolveCompositionTest {
         assertEquals(List.of(new Refusal("big-team", Refusal.TOO_MANY_MEMBERS)), resolved.refused());
 
         // alice's own token cannot resolve, even for herself.
-        assertEquals("403", users.resolve(alice, probe).getHeader(USER_STATUS));
+        assertEquals("403", users.resolve(probe, alice).getHeader(USER_STATUS));
     }
 
     private static Recipient recipient(ResolveReply reply, String subject) {

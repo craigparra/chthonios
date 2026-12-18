@@ -111,15 +111,15 @@ public final class Users {
      * Replaces the caller's preferences if {@code version} is the stored one (0 for none); a stale one gives 412.
      * The version in {@code preferences} is ignored.
      */
-    public RemoteExchange<UserPreferences> savePreferences(Map<String, String> headers, long version,
-                                                           UserPreferences preferences) throws Exception {
+    public RemoteExchange<UserPreferences> savePreferences(long version, UserPreferences preferences,
+                                                           Map<String, String> headers) throws Exception {
         if (version < 0 || preferences == null) throw new IllegalArgumentException("Invalid preferences");
         var request = JSON.createObjectNode();
         request.set("types", JSON.valueToTree(preferences.types()));
         return call("savePreferences", request, headers, UserPreferences.class, Long.toString(version));
     }
 
-    /** Resets the caller's preferences to the defaults. */
+    /** Resets the caller's preferences to the defaults. The reply's {@code x-chth-user-version} is their new version. */
     public RemoteExchange<UserPreferences> resetPreferences(Map<String, String> headers) throws Exception {
         return call("resetPreferences", JSON.createObjectNode(), headers, UserPreferences.class);
     }
@@ -168,7 +168,7 @@ public final class Users {
      * which only a client credential may use (else 403). The request may be up to 256 KiB and name as many users and
      * groups as the service's recipient limit allows (else 400). The reply carries addresses: never log it.
      */
-    public RemoteExchange<ResolveReply> resolve(Map<String, String> headers, ResolveRequest request) throws Exception {
+    public RemoteExchange<ResolveReply> resolve(ResolveRequest request, Map<String, String> headers) throws Exception {
         if (request == null) throw new IllegalArgumentException("Invalid resolve request");
         ObjectNode body = JSON.valueToTree(request);
         if (request.type() == null) body.remove("type");

@@ -241,13 +241,13 @@ class PreferenceApiTest {
             assertEquals("200", current.getHeader(USER_STATUS));
             assertEquals("0", current.getHeader(USER_VERSION));
             var types = Map.of("inbox/message", new TypePreference(List.of(new ChannelChoice("mail", null)), false));
-            var saved = sdk.savePreferences(mine, 0, new UserPreferences(types, 0));
+            var saved = sdk.savePreferences(0, new UserPreferences(types, 0), mine);
             assertEquals("200", saved.getHeader(USER_STATUS));
             assertEquals("1", saved.getHeader(USER_VERSION));
             assertEquals(1, saved.getBody().version());
             assertEquals(types, saved.getBody().types());
-            assertEquals("412", sdk.savePreferences(mine, 0, new UserPreferences(types, 0)).getHeader(USER_STATUS));
-            assertNull(sdk.savePreferences(mine, 0, new UserPreferences(types, 0)).getBody());
+            assertEquals("412", sdk.savePreferences(0, new UserPreferences(types, 0), mine).getHeader(USER_STATUS));
+            assertNull(sdk.savePreferences(0, new UserPreferences(types, 0), mine).getBody());
             var cleared = sdk.resetPreferences(mine);
             assertEquals("200", cleared.getHeader(USER_STATUS));
             assertEquals("2", cleared.getHeader(USER_VERSION));

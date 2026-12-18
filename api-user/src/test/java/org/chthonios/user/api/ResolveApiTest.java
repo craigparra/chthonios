@@ -233,14 +233,14 @@ class ResolveApiTest {
 
             // The SDK carries the request over the bus.
             var sdk = server.getBean(Users.class);
-            var reply = sdk.resolve(Map.of(IAM_TOKEN, notifier), new ResolveRequest(List.of("alice"),
-                    List.of(new GroupSelector("all-staff", true)), null));
+            var reply = sdk.resolve(new ResolveRequest(List.of("alice"),
+                    List.of(new GroupSelector("all-staff", true)), null), Map.of(IAM_TOKEN, notifier));
             assertEquals("alice", reply.getBody().recipients().getFirst().subject());
-            assertEquals("403", sdk.resolve(Map.of(IAM_TOKEN, person), new ResolveRequest(List.of("alice"), null, null))
+            assertEquals("403", sdk.resolve(new ResolveRequest(List.of("alice"), null, null), Map.of(IAM_TOKEN, person))
                     .getHeader(USER_STATUS));
-            assertEquals("401", sdk.resolve(Map.of(), new ResolveRequest(List.of("alice"), null, null))
+            assertEquals("401", sdk.resolve(new ResolveRequest(List.of("alice"), null, null), Map.of())
                     .getHeader(USER_STATUS));
-            assertThrows(IllegalArgumentException.class, () -> sdk.resolve(Map.of(IAM_TOKEN, notifier), null));
+            assertThrows(IllegalArgumentException.class, () -> sdk.resolve(null, Map.of(IAM_TOKEN, notifier)));
 
             assertFalse(output.getAll().contains("secret-body-marker"));
             assertFalse(output.getAll().contains("alice@corp.test"));

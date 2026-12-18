@@ -147,7 +147,7 @@ class UsersTest {
             assertEquals("preferences", headers.getLast().get(USER_OPERATION));
             assertFalse(headers.getLast().containsKey(USER_VERSION));
             assertEquals(json.readTree("{}"), json.readTree(bodies.getLast()));
-            var saved = sdk.savePreferences(raw, 2, PREFERENCES);
+            var saved = sdk.savePreferences(2, PREFERENCES, raw);
             assertEquals(PREFERENCES, saved.getBody());
             assertEquals("savePreferences", headers.getLast().get(USER_OPERATION));
             assertEquals("2", headers.getLast().get(USER_VERSION));
@@ -155,15 +155,15 @@ class UsersTest {
                     + "\"optOut\":false}}}"), json.readTree(bodies.getLast()));
             assertEquals(PREFERENCES, sdk.resetPreferences(raw).getBody());
             assertEquals("resetPreferences", headers.getLast().get(USER_OPERATION));
-            assertThrows(IllegalArgumentException.class, () -> sdk.savePreferences(raw, -1, PREFERENCES));
-            assertThrows(IllegalArgumentException.class, () -> sdk.savePreferences(raw, 0, null));
+            assertThrows(IllegalArgumentException.class, () -> sdk.savePreferences(-1, PREFERENCES, raw));
+            assertThrows(IllegalArgumentException.class, () -> sdk.savePreferences(0, null, raw));
             var request = new ResolveRequest(List.of("alice"), List.of(new GroupSelector("all-staff", true)), "inbox/message");
-            var resolved = sdk.resolve(raw, request);
+            var resolved = sdk.resolve(request, raw);
             assertEquals(reply("resolve"), resolved.getBody());
             assertEquals("resolve", headers.getLast().get(USER_OPERATION));
             assertEquals(json.readTree("{\"users\":[\"alice\"],\"groups\":[{\"name\":\"all-staff\","
                     + "\"expand\":true}],\"type\":\"inbox/message\"}"), json.readTree(bodies.getLast()));
-            assertThrows(IllegalArgumentException.class, () -> sdk.resolve(raw, null));
+            assertThrows(IllegalArgumentException.class, () -> sdk.resolve(null, raw));
             var me = sdk.me(null);
             assertEquals(reply("me"), me.getBody());
             assertEquals("me", headers.getLast().get(USER_OPERATION));
