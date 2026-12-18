@@ -57,8 +57,9 @@ import java.util.concurrent.Semaphore;
  *
  * <p>Addresses: mail and SMS from the directory, the inbox from the subject, and IM from each link verified under
  * the person's current anchor, exactly the links a profile shows, through the provider's {@code address}. Each
- * address call runs within the service-wide {@link SectionLimiter}, using at most half its permits; one that is busy, times out or fails gives no
- * address and is not an error. Owner links give none. Preferences are returned as stored, opt-outs included.</p>
+ * address call runs within the service-wide {@link SectionLimiter}; all resolves together use at most half its
+ * permits. A call that is busy, times out or fails gives no address and is not an error, but marks the recipient
+ * {@code imComplete} false. Owner links give none. Preferences are returned as stored, opt-outs included.</p>
  *
  * <p>Errors: a request naming more users and groups than the recipient limit, or resolving to more distinct people,
  * or naming a missing user or group, or the same group twice, is {@link IllegalArgumentException} with a fixed
@@ -78,6 +79,8 @@ public class ResolveService {
     private final LinkCatalog catalog;
     private final SectionLimiter limiter;
     private final ResolveSettings settings;
+    /** Half the shared limit, rounded up, across all resolves at once, so that profiles loading meanwhile keep permits. */
+    private final Semaphore gate;
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
 
     public ResolveService(DirectoryService directory, LinkService links, GroupLinkService groupLinks,
@@ -90,6 +93,7 @@ public class ResolveService {
         this.catalog = catalog;
         this.limiter = limiter;
         this.settings = settings;
+        this.gate = new Semaphore((limiter.concurrency() + 1) / 2);
     }
 
     @PreDestroy
@@ -151,11 +155,9 @@ public class ResolveService {
             throws ServiceUnavailableException {
         var instances = catalog.instances(realm).stream().filter(p -> !(p instanceof OwnerProvider)).toList();
         var lookups = new ArrayList<Lookups>();
-        // Half the shared limit, rounded up, so that profiles loading meanwhile keep permits.
-        var gate = new Semaphore((limiter.concurrency() + 1) / 2);
         for (var person : chosen) {
             var verified = verified(realm, snapshot, person.principal().subject());
-            var addresses = new ArrayList<Future<Optional<ImTarget>>>();
+            var addresses = new ArrayList<Future<Answer>>();
             for (var provider : instances) {
                 var externalId = verified.get(provider.name());
                 if (externalId == null) continue;
@@ -174,16 +176,27 @@ public class ResolveService {
         for (var lookup : lookups) {
             var subject = lookup.person().principal().subject();
             var im = new ArrayList<ImTarget>();
-            for (var address : lookup.addresses()) collect(address).ifPresent(im::add);
+            boolean complete = true;
+            for (var address : lookup.addresses()) {
+                var answer = collect(address);
+                complete &= answer.answered();
+                answer.target().ifPresent(im::add);
+            }
             var principal = lookup.person().principal();
             var addresses = new Addresses(present(principal.email()), present(principal.mobile()), im,
                     List.of("user:" + subject));
-            recipients.add(new Recipient(subject, lookup.person().via(), addresses, preference(realm, subject, type)));
+            recipients.add(new Recipient(subject, lookup.person().via(), addresses, preference(realm, subject, type),
+                    complete));
         }
         return recipients;
     }
 
-    private record Lookups(Chosen person, List<Future<Optional<ImTarget>>> addresses) {}
+    private record Lookups(Chosen person, List<Future<Answer>> addresses) {}
+
+    /** An IM lookup's outcome: answered when the provider gave an address or a definite none. */
+    private record Answer(Optional<ImTarget> target, boolean answered) {
+        static final Answer UNANSWERED = new Answer(Optional.empty(), false);
+    }
 
     /** The subject's links verified under the current anchor, by instance: what the subject's profile shows. */
     private Map<String, String> verified(String realm, DirectorySnapshot snapshot, String subject)
@@ -200,22 +213,22 @@ public class ResolveService {
         return verified;
     }
 
-    private Optional<ImTarget> im(LinkProvider provider, String externalId) {
+    private Answer im(LinkProvider provider, String externalId) {
         var result = limiter.call(() -> provider.address(externalId));
-        if (result.status() != SectionLimiter.Status.OK || result.value() == null) return Optional.empty();
-        return result.value().filter(address -> IM.equals(address.transport()))
-                .map(address -> new ImTarget(address.providerInstance(), address.target()));
+        if (result.status() != SectionLimiter.Status.OK || result.value() == null) return Answer.UNANSWERED;
+        return new Answer(result.value().filter(address -> IM.equals(address.transport()))
+                .map(address -> new ImTarget(address.providerInstance(), address.target())), true);
     }
 
-    private static Optional<ImTarget> collect(Future<Optional<ImTarget>> address) {
+    private static Answer collect(Future<Answer> address) {
         try {
             return address.get();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             address.cancel(true);
-            return Optional.empty();
+            return Answer.UNANSWERED;
         } catch (ExecutionException e) {
-            return Optional.empty();
+            return Answer.UNANSWERED;
         }
     }
 

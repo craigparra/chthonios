@@ -238,10 +238,12 @@ Limits:
 The reply holds:
 
 * `recipients`: each person once, with `subject` as the directory spells it, `via` (`user` when the request named them,
-  else `group:<name>` for the first expanded group that reached them), `addresses` and `preference`.
+  else `group:<name>` for the first expanded group that reached them), `addresses`, `imComplete` and `preference`.
   `addresses` has `mail`, `sms`, `im` (each `{provider, target}`, from links verified under the person's current
-  anchor) and `inbox` (`user:<subject>`). `preference` is the person's stored choice for `type`, opt-outs included,
-  and absent when the request gave no `type` or the person has none.
+  anchor) and `inbox` (`user:<subject>`). `imComplete` is `true` when every IM lookup for the person answered, with
+  an address or a definite none, and `false` when any lookup was busy, timed out or failed: then `im` may lack a
+  channel the person has. `preference` is the person's stored choice for `type`, opt-outs included, and absent when
+  the request gave no `type` or the person has none.
 * `channels`: for each group with `expand` false, its `mail` and admin channels as `{group, transport, provider,
   target}`.
 * `refused`: each `{name, reason}` that will not be notified, with the name as the request gave it. The reasons are
@@ -250,8 +252,13 @@ The reply holds:
   that is not a person is skipped silently.
 * `snapshotAt` and `stale`, as for the directory.
 
-A realm that has never loaded a snapshot, or a link store that cannot be read, gives 503: the service never returns
-people without the channels it could not read. Addresses and targets are never logged. Do not log the reply.
+A realm that has never loaded a snapshot, or a user database that cannot be read, gives 503. A chat provider that
+cannot be read is not an error: the person is still returned, with the addresses that could be read and
+`imComplete: false`. Check `imComplete` before treating a missing `im` address as the person having none.
+
+IM lookups share the profile limit: `profile.concurrency` and `profile.timeout` govern them as they govern profile
+sections, and all resolves together use at most half the permits, rounded up, so that profiles keep the rest.
+Addresses and targets are never logged. Do not log the reply.
 
 ## Snapshots and staleness
 
@@ -277,8 +284,8 @@ All properties in this table are relative to `chthonios.service.user`.
 | `cache.secret`, `cache.salt`, `cache.iterations` | Required, no defaults. Encrypt snapshots in `api-cache`. Supply them through protected settings, identical on every replica. |
 | `cache.ttl` | `PT15M`. Snapshot lifetime before it reports stale. |
 | `directory-retry` | `PT30S`. How often due refreshes are checked, and the shortest gap between attempts for a realm with no snapshot. |
-| `profile.concurrency` | 8. Sections loaded at the same time across all profile requests. A section that cannot start within its timeout reports `unknown`. |
-| `profile.timeout` | `PT5S`. Deadline for each section. A section past it reports `unknown`. |
+| `profile.concurrency` | 8. Sections loaded at the same time across all profile requests, and resolve's IM address lookups. A section that cannot start within its timeout reports `unknown`. All resolves together use at most half the permits, rounded up. |
+| `profile.timeout` | `PT5S`. Deadline for each section, and for each resolve IM lookup to start and to finish. A section past it reports `unknown`; a lookup past it gives no address and `imComplete: false`. |
 | `client.id`, `client.secret` | Unset. The PAT introspection client described above. Connecting accounts uses it too, as the IAM machine client of the gateway's browser application; without it a connect answers 503. |
 | `base-url` | Unset. The browser-facing root of the gateway: an origin followed by exactly `/user`, for example `https://chthonios.example.org/user`. HTTPS, or HTTP on a loopback host only. Falls back to `chthonios.base-url` followed by `/user`; without either, connecting answers 503. |
 | `application-id` | `user`. The gateway's browser application in IAM. Its session cookie is `__Host-user-<application-id>`. |

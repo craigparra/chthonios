@@ -24,15 +24,18 @@ class ResolveWireTest {
                 List.of(new ImTarget("chat", "U-alice")), List.of("user:alice"));
         var reply = new ResolveReply(
                 List.of(new Recipient("alice", "user", addresses,
-                                new TypePreference(List.of(new ChannelChoice("im", "chat")), false)),
+                                new TypePreference(List.of(new ChannelChoice("im", "chat")), false), true),
                         new Recipient("frank", "group:team", new Addresses(null, null, null, List.of("user:frank")),
-                                null)),
+                                null, false)),
                 List.of(new GroupChannel("all-staff", "mail", null, "all@corp.test")),
                 List.of(new Refusal("huge", Refusal.TOO_MANY_MEMBERS)), at, true);
         String json = mapper.writeValueAsString(reply);
         assertEquals(reply, mapper.readValue(json, ResolveReply.class));
         // A recipient with no preference for the type carries none.
         assertEquals(1, json.split("\"preference\"", -1).length - 1, json);
+        // Whether every IM lookup answered travels for every recipient, false included.
+        assertTrue(json.contains("\"imComplete\":true"), json);
+        assertTrue(json.contains("\"imComplete\":false"), json);
     }
 
     @Test void absentFieldsAreEmpty() {
@@ -47,6 +50,8 @@ class ResolveWireTest {
                 && addresses.inbox().isEmpty());
         var reply = mapper.readValue("{\"stale\":false}", ResolveReply.class);
         assertTrue(reply.recipients().isEmpty() && reply.channels().isEmpty() && reply.refused().isEmpty());
+        // A recipient that does not say its IM lookups all answered is taken as incomplete.
+        assertFalse(mapper.readValue("{\"subject\":\"alice\",\"via\":\"user\"}", Recipient.class).imComplete());
     }
 
     @Test void requestKeepsMissingNamesForTheServiceToRefuse() {
@@ -62,7 +67,7 @@ class ResolveWireTest {
     @Test void stringsCarryNoAddresses() {
         var addresses = new Addresses(List.of("alice@corp.test"), List.of("+61400000000"),
                 List.of(new ImTarget("chat", "U-alice")), List.of("user:alice"));
-        var recipient = new Recipient("alice", "user", addresses, null);
+        var recipient = new Recipient("alice", "user", addresses, null, true);
         for (String text : List.of(addresses.toString(), new ImTarget("chat", "U-alice").toString(),
                 recipient.toString())) {
             assertFalse(text.contains("alice"), text);

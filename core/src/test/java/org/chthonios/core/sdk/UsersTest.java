@@ -63,7 +63,7 @@ class UsersTest {
             case "assertLink", "suspendLink", "revokeLink", "assertGroupLink", "removeGroupLink" -> GITLAB;
             case "preferences", "savePreferences", "resetPreferences" -> PREFERENCES;
             case "resolve" -> new ResolveReply(List.of(new Recipient("alice", "user",
-                    new Addresses(List.of("alice@example.org"), null, null, List.of("user:alice")), null)), null, null,
+                    new Addresses(List.of("alice@example.org"), null, null, List.of("user:alice")), null, true)), null, null,
                     AT, false);
             default -> new UserProfile("alice", "person", ALICE, List.of("staff"),
                     List.of(new SectionResult("directory", "ok", null)), List.of(), List.of(), null, AT, false);

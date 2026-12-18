@@ -305,6 +305,12 @@ class ResolveServiceTest {
         assertTrue(addresses(reply, "bob").im().isEmpty());
         assertTrue(addresses(reply, "carol").im().isEmpty());
         assertEquals(List.of(new ImTarget("chat", "addr-erin-chat")), addresses(reply, "erin").im());
+        // Every lookup answered (an address or a definite none) or none was needed: complete. A lookup that timed
+        // out or threw: incomplete, so the caller knows an IM address may be missing.
+        assertTrue(recipient(reply, "Alice").imComplete());
+        assertTrue(recipient(reply, "bob").imComplete());
+        assertTrue(recipient(reply, "carol").imComplete());
+        assertFalse(recipient(reply, "erin").imComplete());
 
         // The preference for the type, opt-outs included: the choice is api-notify's.
         assertTrue(preference(reply, "dave").optOut());
@@ -414,6 +420,39 @@ class ResolveServiceTest {
             assertEquals(3, chatPeak.get());
         } finally {
             chatDelay = 0;
+            gated.close();
+            shared.close();
+        }
+    }
+
+    @Test void concurrentResolvesShareHalfTheLimiter() throws Exception {
+        var subjects = List.of("alice", "bob", "carol", "dave", "erin", "frank");
+        for (var subject : subjects) links.assertLink("default", subject, "chat", subject + "-chat", "admin");
+        var shared = new SectionLimiter(6, Duration.ofSeconds(5));
+        var gated = new ResolveService(directory, links, groupLinks, preferences, catalog, shared,
+                new ResolveSettings(500, 2000));
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(3);
+        try {
+            chatDelay = 150;
+            var start = new java.util.concurrent.CountDownLatch(1);
+            var replies = new ArrayList<java.util.concurrent.Future<ResolveReply>>();
+            for (int i = 0; i < 3; i++) {
+                replies.add(pool.submit(() -> {
+                    start.await();
+                    return gated.resolve("default", new ResolveRequest(subjects, null, null));
+                }));
+            }
+            start.countDown();
+            for (var reply : replies) {
+                var resolved = reply.get(30, java.util.concurrent.TimeUnit.SECONDS);
+                assertTrue(resolved.recipients().stream().allMatch(Recipient::imComplete));
+                assertEquals(6, resolved.recipients().stream().filter(r -> !r.addresses().im().isEmpty()).count());
+            }
+            // Three resolves at once still hold at most half the shared permits between them.
+            assertEquals(3, chatPeak.get());
+        } finally {
+            chatDelay = 0;
+            pool.shutdownNow();
             gated.close();
             shared.close();
         }
