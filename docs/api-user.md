@@ -94,7 +94,7 @@ Each profile section reports `ok`, `failed` or `unknown`, with a short fixed rea
 never fails the profile. The shipped `directory` section is `ok` for a fresh snapshot and `unknown` for a stale one.
 
 The core `Users` SDK has `search`, `facets`, `tree`, `card`, `profile`, `me`, `links`, `preferences`,
-`savePreferences`, `resetPreferences`, `resolve`, `assertLink`, `suspendLink`, `revokeLink`, `assertGroupLink` and `removeGroupLink`. Each takes optional headers: a raw
+`savePreferences`, `resetPreferences`, `resolve`, `assertLink`, `suspendLink`, `revokeLink`, `assertGroupLink` and `removeGroupLink`. Each takes optional headers as its last argument: a raw
 `x-chth-iam-token` or Bearer authorization, and `x-chth-correlation-id`. Check `x-chth-user-status` on the reply. A
 refusal has a null body.
 
