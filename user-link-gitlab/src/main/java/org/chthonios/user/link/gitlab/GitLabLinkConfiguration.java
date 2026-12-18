@@ -4,6 +4,7 @@ import org.chthonios.core.sdk.HttpAdapters;
 import org.chthonios.user.spi.link.LinkProviderFactory;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.context.annotation.Bean;
+import org.springframework.core.env.Environment;
 
 import java.time.Clock;
 
@@ -15,7 +16,7 @@ import java.time.Clock;
 @AutoConfiguration
 public class GitLabLinkConfiguration {
     @Bean
-    LinkProviderFactory gitlabLinkFactory(HttpAdapters adapters) {
-        return new GitLabLinkFactory(adapters, Clock.systemUTC());
+    LinkProviderFactory gitlabLinkFactory(HttpAdapters adapters, Environment environment) {
+        return new GitLabLinkFactory(adapters, Clock.systemUTC(), environment);
     }
 }

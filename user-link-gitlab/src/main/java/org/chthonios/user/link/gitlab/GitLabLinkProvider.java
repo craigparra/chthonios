@@ -24,7 +24,8 @@ import java.util.regex.Pattern;
  * IDs, tokens or GitLab responses, and nothing is logged.
  */
 record GitLabLinkProvider(String name, HttpAdapter api, GitLabConnect connect) implements LinkProvider {
-    static final Pattern USER_ID = Pattern.compile("[0-9]{1,20}");
+    /** A GitLab user ID as GitLab writes it: no sign, no leading zeros. */
+    static final Pattern USER_ID = Pattern.compile("[1-9][0-9]{0,19}");
     /** Summary keys and the GitLab user fields they come from, in display order. Nothing else is read. */
     private static final List<Map.Entry<String, String>> SUMMARY = List.of(Map.entry("username", "username"),
             Map.entry("name", "name"), Map.entry("webUrl", "web_url"), Map.entry("state", "state"));
@@ -33,6 +34,14 @@ record GitLabLinkProvider(String name, HttpAdapter api, GitLabConnect connect) i
     @Override public Set<LinkMethod> methods() { return Set.of(LinkMethod.ADMIN, LinkMethod.OAUTH); }
 
     @Override public Optional<OAuthConnect> oauth() { return Optional.of(connect); }
+
+    /** Only GitLab's own spelling of a user ID, so that {@code 0101} and {@code 101} cannot be two links. */
+    @Override public String canonical(String externalId) {
+        if (externalId == null || !USER_ID.matcher(externalId).matches()) {
+            throw new IllegalArgumentException("Invalid GitLab user ID");
+        }
+        return externalId;
+    }
 
     @Override public JsonNode summary(String externalId) throws LinkUnavailableException {
         if (externalId == null || !USER_ID.matcher(externalId).matches()) {

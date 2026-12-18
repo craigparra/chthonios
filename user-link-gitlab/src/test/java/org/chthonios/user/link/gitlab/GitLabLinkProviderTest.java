@@ -90,7 +90,7 @@ class GitLabLinkProviderTest {
         adapters = new HttpAdapters(addresses);
         adapters.setObjectMapper(new JacksonConf().objectMapper());
         adapters.setProducer(camel.createProducerTemplate());
-        var factory = new GitLabLinkFactory(adapters, Clock.fixed(NOW, ZoneOffset.UTC));
+        var factory = new GitLabLinkFactory(adapters, Clock.fixed(NOW, ZoneOffset.UTC), env);
         provider = factory.create(new SourceConfiguration("gitlab", settings()));
         connect = provider.oauth().orElseThrow();
     }
@@ -228,7 +228,7 @@ class GitLabLinkProviderTest {
     }
 
     @Test void validatesSettingsWhenCreated() {
-        var factory = new GitLabLinkFactory(adapters, Clock.systemUTC());
+        var factory = new GitLabLinkFactory(adapters, Clock.systemUTC(), new MockEnvironment());
         assertEquals("gitlab", factory.type());
         for (String key : settings().keySet()) {
             for (String value : Arrays.asList(null, " ")) {
@@ -261,6 +261,50 @@ class GitLabLinkProviderTest {
                     .authorize("state", "nonce", "challenge", REDIRECT);
             assertTrue(authorize.toString().startsWith(loopback + "/oauth/authorize?"));
         }
+    }
+
+    @Test void externalIdsAreGitLabUserIds() {
+        for (String id : List.of("1", "101", "9".repeat(20))) assertEquals(id, provider.canonical(id));
+        for (String refused : Arrays.asList(null, "", "0", "0101", " 101", "101 ", "+101", "1e3", "x101",
+                "1".repeat(21), "\u0661\u0660\u0661")) {
+            var failure = assertThrows(IllegalArgumentException.class, () -> provider.canonical(refused));
+            assertFalse(refused != null && !refused.isBlank() && failure.getMessage().contains(refused.strip()),
+                    "quoted the ID");
+        }
+        // A token naming a non-canonical ID proves nothing.
+        tokenReturns(claims -> claims.put("sub", "0101"));
+        assertThrows(IllegalArgumentException.class, () -> connect.exchange("code", verifier, nonce, REDIRECT));
+    }
+
+    /**
+     * The ID token's signature is not checked, so its adapters must be HTTPS. When bus-http runs in this process its
+     * adapters' origins are in the environment, and a plain-HTTP origin off loopback refuses startup.
+     */
+    @Test void adaptersInThisProcessMustBeHttps() {
+        String prefix = "chthonios.adapter.http.adapters.";
+        for (String setting : List.of("adapter", "oauth-adapter")) {
+            String adapter = settings().get(setting);
+            for (String origin : List.of("http://gitlab.example.org", "http://127.0.0.2.example.org:80",
+                    "ftp://gitlab.example.org", "not a url", "//gitlab.example.org")) {
+                var env = new MockEnvironment().withProperty(prefix + "gitlab-api.base-url", "https://gitlab.example.org")
+                        .withProperty(prefix + "gitlab-oauth.base-url", "https://gitlab.example.org")
+                        .withProperty(prefix + adapter + ".base-url", origin);
+                var failure = assertThrows(IllegalArgumentException.class, () -> new GitLabLinkFactory(adapters,
+                        Clock.systemUTC(), env).create(new SourceConfiguration("work", settings())));
+                assertTrue(failure.getMessage().contains("'" + prefix + adapter + ".base-url'"), failure.getMessage());
+                assertFalse(failure.getMessage().contains(origin), "quoted the origin");
+            }
+        }
+        for (String origin : List.of("https://gitlab.example.org", "HTTPS://gitlab.example.org/x", "http://127.0.0.1:8929",
+                "http://localhost:8929", "http://[::1]:8929")) {
+            var env = new MockEnvironment().withProperty(prefix + "gitlab-api.base-url", origin)
+                    .withProperty(prefix + "gitlab-oauth.base-url", origin);
+            assertEquals("work", new GitLabLinkFactory(adapters, Clock.systemUTC(), env)
+                    .create(new SourceConfiguration("work", settings())).name());
+        }
+        // With bus-http in another service the origins are not visible here, and the deployment must declare HTTPS.
+        assertEquals("work", new GitLabLinkFactory(adapters, Clock.systemUTC(), new MockEnvironment())
+                .create(new SourceConfiguration("work", settings())).name());
     }
 
     @Test void autoConfigurationSuppliesTheFactory() {

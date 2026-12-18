@@ -18,7 +18,11 @@ import org.springframework.beans.factory.support.RootBeanDefinition;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
-import org.springframework.core.env.Environment;
+import org.springframework.boot.context.properties.bind.Bindable;
+import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.core.ResolvableType;
+import org.springframework.core.env.ConfigurableEnvironment;
+import org.springframework.core.env.PropertyResolver;
 import org.springframework.mock.env.MockEnvironment;
 import org.springframework.test.util.TestSocketUtils;
 import tools.jackson.databind.json.JsonMapper;
@@ -123,7 +127,7 @@ class UserLinksCompositionTest {
 
         int port = TestSocketUtils.findAvailableTcpPort();
         try (var bundle = bundle(home.resolve("bundle"), port)) {
-            requireTls(bundle.getEnvironment());
+            requireTls(bundle.getEnvironment(), bundle.getEnvironment());
             addServiceAccount(bundle.getBean(Iam.class));
             administer(bundle);
             connect(bundle, "http://localhost:" + port);
@@ -142,6 +146,9 @@ class UserLinksCompositionTest {
             // Before api-user starts, so that its first snapshot already has the account.
             addServiceAccount(platform.context.getBean(Iam.class));
             try (var user = new UserProcess(home.resolve("user"), platform, broker, gitlab.port())) {
+                var userEnvironment = new MockEnvironment();
+                user.config.forEach((key, value) -> userEnvironment.setProperty(key.toString(), value.toString()));
+                requireTls(userEnvironment, platform.context.getEnvironment());
                 administer(platform.context);
                 assertTrue(user.process.isAlive());
             }
@@ -245,24 +252,34 @@ class UserLinksCompositionTest {
     }
 
     /**
-     * The GitLab provider skips the ID token's signature, which is safe only over TLS, and it cannot see its
-     * adapters' origins. So every GitLab instance's adapters must be HTTPS; the loopback stand-in here is the only
-     * exception.
+     * The GitLab provider skips the ID token's signature, which is safe only over TLS. It refuses a plain-HTTP adapter
+     * itself only when bus-http shares its process; over JMS it cannot see its adapters' origins. So every configured
+     * GitLab instance's adapters must be HTTPS wherever bus-http runs; the loopback stand-in here is the only exception.
+     *
+     * @param links the environment that configures api-user's link instances
+     * @param adapters the environment of the process that runs bus-http
      */
-    private static void requireTls(Environment environment) {
-        int checked = 0;
-        for (String instance : List.of("gitlab")) {
-            String links = "chthonios.service.user.links." + instance + ".";
-            assertEquals("gitlab", environment.getProperty(links + "type"));
+    private static void requireTls(ConfigurableEnvironment links, PropertyResolver adapters) {
+        var type = ResolvableType.forClassWithGenerics(Map.class, ResolvableType.forClass(String.class),
+                ResolvableType.forClassWithGenerics(Map.class, String.class, String.class));
+        Map<String, Map<String, String>> instances = Binder.get(links)
+                .bind("chthonios.service.user.links", Bindable.<Map<String, Map<String, String>>>of(type))
+                .orElseThrow();
+        int gitlabs = 0, checked = 0;
+        for (var instance : instances.entrySet()) {
+            if (!"gitlab".equals(instance.getValue().get("type"))) continue;
+            gitlabs++;
             for (String setting : List.of("adapter", "oauth-adapter")) {
-                var origin = URI.create(environment.getRequiredProperty("chthonios.adapter.http.adapters."
-                        + environment.getRequiredProperty(links + setting) + ".base-url"));
+                String adapter = Objects.requireNonNull(instance.getValue().get(setting), setting);
+                var origin = URI.create(adapters.getRequiredProperty(
+                        "chthonios.adapter.http.adapters." + adapter + ".base-url"));
                 assertTrue("https".equals(origin.getScheme()) || "http".equals(origin.getScheme())
-                        && "127.0.0.1".equals(origin.getHost()), setting + " must be HTTPS");
+                        && "127.0.0.1".equals(origin.getHost()), instance.getKey() + " " + setting + " must be HTTPS");
                 checked++;
             }
         }
-        assertEquals(2, checked);
+        assertTrue(gitlabs > 0, "no GitLab instance configured");
+        assertEquals(2 * gitlabs, checked);
     }
 
     private void stubUser(String id, String username) {
@@ -461,10 +478,12 @@ class UserLinksCompositionTest {
     /** api-user in its own JVM with only its own modules, an empty working directory and no environment. */
     private static final class UserProcess implements AutoCloseable {
         final Process process;
+        /** The configuration api-user starts with. */
+        final Properties config;
 
         UserProcess(Path home, Platform platform, String broker, int gitlab) throws Exception {
             var directory = Files.createDirectories(home);
-            var config = common(home, TestSocketUtils.findAvailableTcpPort(), "user");
+            config = common(home, TestSocketUtils.findAvailableTcpPort(), "user");
             config.setProperty("spring.profiles.active", "amq");
             config.setProperty("spring.artemis.mode", "native");
             config.setProperty("spring.artemis.broker-url", broker);
