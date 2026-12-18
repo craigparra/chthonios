@@ -1,0 +1,21 @@
+package org.chthonios.user.link.gitlab;
+
+import org.chthonios.core.sdk.HttpAdapters;
+import org.chthonios.user.spi.link.LinkProviderFactory;
+import org.springframework.boot.autoconfigure.AutoConfiguration;
+import org.springframework.context.annotation.Bean;
+
+import java.time.Clock;
+
+/**
+ * Supplies the {@code gitlab} link provider type, which reaches GitLab only through named {@code bus-http} adapters.
+ *
+ * @since 1.0.0
+ */
+@AutoConfiguration
+public class GitLabLinkConfiguration {
+    @Bean
+    LinkProviderFactory gitlabLinkFactory(HttpAdapters adapters) {
+        return new GitLabLinkFactory(adapters, Clock.systemUTC());
+    }
+}
