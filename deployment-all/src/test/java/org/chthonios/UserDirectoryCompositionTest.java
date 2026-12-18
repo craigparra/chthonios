@@ -28,12 +28,15 @@ import tools.jackson.core.type.TypeReference;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Properties;
 import java.util.Set;
@@ -55,34 +58,8 @@ class UserDirectoryCompositionTest {
     // The api-user process gets only its own modules and their reactor dependencies.
     private static final Set<String> USER_MODULES = Set.of("api-user", "user-spi", "user-directory-ldap",
             "user-directory-iam", "api-cache", "api-encryption", "core", "core-api");
-    private static final String LDIF = """
-            dn: dc=dev,dc=chthonios,dc=org
-            objectclass: top
-            objectclass: domain
-            objectclass: extensibleObject
-            dc: dev
-
-            dn: %2$s
-            objectclass: top
-            objectclass: organizationalUnit
-            ou: groups
-
-            dn: %1$s
-            objectclass: top
-            objectclass: organizationalUnit
-            ou: people
-
-            dn: uid=chthonios,%1$s
-            objectclass: top
-            objectclass: person
-            objectclass: organizationalPerson
-            objectclass: inetOrgPerson
-            cn: chthonios
-            sn: chthonios
-            uid: chthonios
-            displayName: Chthonios Admin
-            userPassword: chthonios
-
+    // The shipped development directory, with DG-Super as a groupOfUniqueNames, and people of the test's own.
+    private static final String LDIF = shipped() + "\n\n" + """
             dn: uid=alice,%1$s
             objectclass: top
             objectclass: person
@@ -109,12 +86,6 @@ class UserDirectoryCompositionTest {
             displayName: Bob Brown
             manager: uid=alice,%1$s
 
-            dn: cn=DG-Super,%2$s
-            objectclass: top
-            objectclass: groupOfUniqueNames
-            cn: DG-Super
-            uniqueMember: uid=chthonios,%1$s
-
             dn: cn=engineering,%2$s
             objectclass: top
             objectclass: groupOfNames
@@ -134,6 +105,15 @@ class UserDirectoryCompositionTest {
             """.formatted(PEOPLE, GROUPS);
 
     @TempDir Path home;
+
+    private static String shipped() {
+        try (var ldif = UserDirectoryCompositionTest.class.getResourceAsStream("/ldap/chthonios.ldif")) {
+            return new String(Objects.requireNonNull(ldif, "shipped LDIF").readAllBytes(), StandardCharsets.UTF_8)
+                    .stripTrailing();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
 
     @Test
     void standaloneDirectoryAndProfile() throws Exception {
@@ -226,6 +206,7 @@ class UserDirectoryCompositionTest {
             assertEquals("ok", status(profile, "directory"));
         }
         assertEquals(List.of("engineering"), users.profile("alice", headers).getBody().groups());
+        assertEquals(List.of("DG-Super"), users.profile("chthonios", headers).getBody().groups());
 
         // IAM signs carol in from its database ahead of the directory, so her own card is the database one.
         var carol = Map.of("Authorization", Iam.bearer(iam.call("default", "token", Iam.basic("carol", "carol-db"),
@@ -381,7 +362,7 @@ class UserDirectoryCompositionTest {
             config.setProperty("chthonios.adapter.ldap.active-directory", "false");
             config.setProperty("chthonios.adapter.ldap.user.searchbase", PEOPLE);
             config.setProperty("chthonios.adapter.ldap.user.searchfield", "uid");
-            config.setProperty("chthonios.adapter.ldap.group.searchbase", GROUPS);
+            // No group base, as in the Compose profiles: the source looks where IAM does by default.
             String user = "chthonios.service.user.";
             config.setProperty(user + "realms.default.directory", "iam,ldap");
             config.setProperty(user + "directory.ldap.anchor-field", "entryUUID");
