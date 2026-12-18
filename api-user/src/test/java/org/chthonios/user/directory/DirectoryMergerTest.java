@@ -33,7 +33,7 @@ class DirectoryMergerTest {
                 List.of(new SourceGroup("eng", "eng@corp.test", Set.of("Alice", "carol"))));
         var guests = new DirectoryScan(
                 List.of(person("alice", "Manager", null), person("Alice", "Manager", null),
-                        person("guest1", null, null), person("BOB", null, null)),
+                        person("guest1", null, null), person("BOB", null, null), person("Dave", null, null)),
                 List.of(new SourceGroup("ENG", "other@guests.test", Set.of("guest1")),
                         new SourceGroup("guests", null, Set.of("guest1"))));
 
@@ -47,7 +47,10 @@ class DirectoryMergerTest {
         assertFalse(snap.principals().containsKey("BOB"));
         // The later source's own duplicate of a known subject is not a new ambiguity.
         assertEquals(1.0, registry.counter(DirectoryMerger.AMBIGUOUS_METRIC).count());
-        assertEquals(Set.of("alice", "guest1", "carol"), snap.principals().keySet());
+        // Keyed as the index keys subjects; each principal keeps its source's spelling.
+        assertEquals(Set.of("alice", "guest1", "carol", "dave"), snap.principals().keySet());
+        assertEquals("Dave", snap.principal("DAVE").orElseThrow().subject());
+        assertTrue(snap.principal("bob").isEmpty());
         // References are resolved to the snapshot's own spelling of each subject.
         assertEquals("alice", snap.principals().get("carol").manager());
         assertEquals(List.of("eng"), snap.groupsOf("alice"));

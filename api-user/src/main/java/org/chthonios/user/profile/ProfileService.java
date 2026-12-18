@@ -73,8 +73,7 @@ public class ProfileService {
     public Optional<UserProfile> profile(String realm, String subject) {
         var snapshot = directory.snapshot(realm).orElse(null);
         if (snapshot == null || subject == null) return Optional.empty();
-        var principal = snapshot.principals().values().stream()
-                .filter(p -> p.subject().equalsIgnoreCase(subject)).findFirst().orElse(null);
+        var principal = snapshot.principal(subject).orElse(null);
         if (principal == null) return Optional.empty();
         var card = principal.kind() == PrincipalKind.PERSON ? directory.card(realm, principal.subject()).orElse(null)
                 : null;

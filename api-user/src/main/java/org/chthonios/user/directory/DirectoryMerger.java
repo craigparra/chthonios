@@ -73,7 +73,7 @@ public class DirectoryMerger {
         var spelling = new HashMap<String, String>();
         principals.forEach((key, principal) -> spelling.put(key, principal.subject()));
         var bySubject = new HashMap<String, SourcePrincipal>();
-        principals.values().forEach(p -> bySubject.put(p.subject(), withManager(p, resolve(p.manager(), spelling))));
+        principals.forEach((key, p) -> bySubject.put(key, withManager(p, resolve(p.manager(), spelling))));
         var byName = new HashMap<String, SourceGroup>();
         groups.values().forEach(g -> byName.put(g.name(), new SourceGroup(g.name(), g.mail(), resolve(g.members(), spelling))));
         return new DirectorySnapshot(bySubject, byName, takenAt);
