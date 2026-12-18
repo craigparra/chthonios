@@ -25,5 +25,15 @@
             <artifactId>user-spi</artifactId>
             <version>${revision}${changelist}${sha1}</version>
         </dependency>
+        <dependency>
+            <groupId>org.chthonios</groupId>
+            <artifactId>api-cache</artifactId>
+            <version>${revision}${changelist}${sha1}</version>
+        </dependency>
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-core</artifactId>
+            <version>${micrometer.version}</version>
+        </dependency>
     </dependencies>
 </project>
