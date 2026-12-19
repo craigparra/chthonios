@@ -8,6 +8,8 @@ import org.chthonios.iam.realm.Realm;
 import org.chthonios.iam.realm.RealmProperties;
 import org.chthonios.iam.realm.Realms;
 import org.chthonios.iam.realm.browser.BrowserSecrets;
+import org.chthonios.iam.realm.browser.InteractiveAudit;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.context.properties.bind.Binder;
@@ -28,6 +30,8 @@ import java.util.concurrent.Executors;
 import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 
 class ExternalFixture {
     static final URI ISSUER = URI.create("https://login.example.org");
@@ -137,12 +141,16 @@ class ExternalIdentitiesTest extends ExternalFixture {
     /** A link made before object IDs were recorded gains one at its next sign-in, and keeps it. */
     @Test void anExistingLinkGainsItsObjectIdOnceAndNeverAnother() {
         var ids = entra();
+        var audit = org.mockito.Mockito.mock(InteractiveAudit.class);
+        ReflectionTestUtils.setField(ids, "audit", audit);
         var before = ids.resolve("corp", ENTRA, "alice", claims("tid", TENANT));
         var access = admission(ids, NOW);
         var evidence = access.check(before);
         assertEquals(List.of(), ids.entra("corp", before.subject()));
 
+        org.mockito.Mockito.verify(audit, org.mockito.Mockito.never()).record(eq("link.oid"), any(), any(), any(), any(), any());
         var after = ids.resolve("corp", ENTRA, "alice", claims("oid", OID, "tid", TENANT));
+        org.mockito.Mockito.verify(audit).record("link.oid", "corp", before.subject(), null, "success", null);
         assertEquals(before.id(), after.id());
         assertEquals(before.subject(), after.subject());
         assertEquals(OID, ids.entra("corp", after.subject()).getFirst().oid());
@@ -152,6 +160,38 @@ class ExternalIdentitiesTest extends ExternalFixture {
         assertThrows(ProviderAdmission.Denied.class, () ->
                 ids.resolve("corp", ENTRA, "alice", claims("oid", OTHER_OID, "tid", TENANT)));
         assertEquals(OID, ids.entra("corp", after.subject()).getFirst().oid());
+        org.mockito.Mockito.verify(audit).record(eq("link.oid"), any(), any(), any(), any(), any());
+        org.mockito.Mockito.verify(audit).record("link", "corp", before.subject(), null, "success", null);
+        org.mockito.Mockito.verifyNoMoreInteractions(audit);
+    }
+
+    /** Gaining an object ID never also accepts a change to the rest of the link. */
+    @Test void anUpgradeIsRefusedWhenAnythingElseChanged() {
+        var ids = entra();
+        var before = ids.resolve("corp", ENTRA, "alice", claims("tid", TENANT));
+        String context = "link/" + before.id() + "/" + BrowserSecrets.digest("alice");
+        var changed = new ExternalIdentities.Binding(null, "another-stable", "another-account", null);
+        jdbc.update("update external_identities set binding = ? where id = ?",
+                SECRETS.encrypt(context, tools.jackson.databind.json.JsonMapper.builder().build()
+                        .writeValueAsBytes(changed)), before.id());
+        assertThrows(ProviderAdmission.Denied.class, () ->
+                ids.resolve("corp", ENTRA, "alice", claims("oid", OID, "tid", TENANT)));
+        String stored = jdbc.queryForObject("select binding from external_identities where id = ?", String.class,
+                before.id());
+        assertEquals("another-stable", tools.jackson.databind.json.JsonMapper.builder().build()
+                .readValue(SECRETS.decrypt(context, stored).orElseThrow(), ExternalIdentities.Binding.class).stable());
+        assertEquals(List.of(), ids.entra("corp", before.subject()));
+    }
+
+    /** Graph needs an object ID from any issuer, but only an Entra issuer's is listed. */
+    @Test void aGraphProviderOutsideEntraRecordsAnObjectIdThatIsNeverListed() {
+        String issuer = "https://sts.windows.net/" + TENANT + "/";
+        var ids = identities("issuer-uri=" + issuer, "groups-from=graph");
+        var user = ids.resolve("corp", URI.create(issuer), "gina", claims("oid", OID));
+        assertEquals(List.of(), ids.entra("corp", user.subject()));
+        assertThrows(ProviderAdmission.Denied.class, () ->
+                ids.resolve("corp", URI.create(issuer), "gina", claims("oid", OTHER_OID)));
+        assertEquals(user.id(), ids.resolve("corp", URI.create(issuer), "gina", claims("oid", OID)).id());
     }
 
     /** A recorded object ID outlives a sign-in without one, unless Graph needs it. */

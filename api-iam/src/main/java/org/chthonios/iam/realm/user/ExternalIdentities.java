@@ -148,9 +148,12 @@ public final class ExternalIdentities implements ExternalGroups {
                     && gainsOid(existing.binding(), binding) && validSubject(existing, binding)) {
                 // A link made before object IDs were recorded gains its own once. The update only applies to the
                 // binding it was read with, so of two sign-ins racing with different object IDs one is refused.
-                jdbc.update("update external_identities set binding = ? where id = ? and binding = ?",
+                // An update count of 0 means another sign-in changed the link first: the re-read and the equality
+                // check below then decide, so the count itself is not needed.
+                int updated = jdbc.update("update external_identities set binding = ? where id = ? and binding = ?",
                         secrets.encrypt("link/" + existing.id() + "/" + key, JSON.writeValueAsBytes(binding)),
                         existing.id(), existing.stored());
+                if (updated == 1 && audit != null) audit.record("link.oid", realm, existing.subject(), null, "success", null);
                 existing = find(realm, issuer.toString(), key);
             }
             if (existing != null && tenant != null && provider.groupsFrom() != GroupsFrom.GRAPH
@@ -335,9 +338,7 @@ public final class ExternalIdentities implements ExternalGroups {
                 var data = read("groups/" + version + "/" + rs.getLong("expires_at"),
                         rs.getString("snapshot"), Snapshot.class);
                 var user = new LinkedUser(id, realm, key, rs.getString("subject"), settings, binding, data.groups(), null);
-                if (!data.fingerprint().equals(fingerprint(user)) && !(binding.oid() != null
-                        && settings.groupsFrom() != GroupsFrom.GRAPH && data.fingerprint().equals(fingerprint(
-                        new LinkedUser(id, realm, key, user.subject(), settings, binding.withoutOid(), null, null)))) || !Objects.equals(binding.mapping(), settings.ldap())) {
+                if (!matches(data, user) || !Objects.equals(binding.mapping(), settings.ldap())) {
                     throw new Denied();
                 }
                 return new Stored(user, new MembershipEvidence(key, version, Instant.ofEpochSecond(rs.getLong("expires_at"))));
@@ -345,6 +346,22 @@ public final class ExternalIdentities implements ExternalGroups {
         } catch (DataAccessException failure) {
             throw unavailable();
         }
+    }
+
+    /**
+     * Whether a snapshot was taken of this link. Evidence issued before a non-Graph Entra link gained its object ID
+     * was fingerprinted without one, so it also matches that link without its object ID. This only matters for such
+     * evidence, and only until it expires; a fingerprint without the object ID cannot be issued after the upgrade.
+     */
+    private boolean matches(Snapshot data, LinkedUser user) {
+        if (data.fingerprint().equals(fingerprint(user))) {
+            return true;
+        }
+        var settings = user.settings;
+        var binding = user.binding;
+        return binding.oid() != null && tenant(settings) != null && settings.groupsFrom() != GroupsFrom.GRAPH
+                && data.fingerprint().equals(fingerprint(new LinkedUser(user.id(), user.realm(), user.provider(),
+                user.subject(), settings, binding.withoutOid(), null, null)));
     }
 
     private String fingerprint(LinkedUser user) {
