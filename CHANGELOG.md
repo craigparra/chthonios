@@ -179,6 +179,19 @@ ends that branch because `boundedObject` is false.
   the client `user-notify` with the published secret `user-notify-dev-secret` and `user:resolve`. Migration
   `V1.0.0.003` adds the tables to the `user` datasource. See [Preferences](docs/api-user.md#preferences),
   [Group channels](docs/api-user.md#group-channels) and [Resolving recipients](docs/api-user.md#resolving-recipients).
+- Notifications (`api-notify`). A service sends a notification of a named type (`<service>/<event>`) and severity
+  (`info`, `warning` or `critical`) to users and groups in its realm with `POST /notify` and the new scope
+  `user:notify`. api-notify resolves the recipients through the user directory, chooses each person's channels from
+  their preference or the type's defaults, adds the type's floor, which an opt-out cannot remove, sends through
+  api-message, tries the next channel once after a failed delivery, and answers with a report per recipient. Types
+  come from configuration per realm; holders of the new scope `user:notify:admin` override them with
+  `PUT` and `DELETE /notify/types/{service}/{event}`. The core `Notifications` SDK and the bus carry the same
+  operations. **A lost reply can mean the notification was sent.** `deployment-all` includes it. The development
+  profiles register the client `notify-message` with the published secret `notify-message-dev-secret` and
+  `message:send`, resolve as `user-notify`, and configure an example type, `deploy/failed`. Overrides keep their own
+  database, the `notify` datasource; `db-schemas` creates the PostgreSQL database `notify` with roles
+  `notify_blue`/`notify_green`, and the Compose profiles use the published development password `notify`. See
+  [Notifications](docs/api-notify.md).
 
 ### Changed
 
@@ -499,5 +512,12 @@ Follow these steps in order for IAM and IAC.
    `spring.datasource.user.*`, by default `jdbc:postgresql://127.0.0.1:5432/user` as `user_blue`; supply the password
    through protected settings. Run `db-schemas` (migration `V1.0.0.005`) or create the database yourself; its name
    `user` is reserved in PostgreSQL, so quote it in SQL (`CREATE DATABASE "user"`).
+12. **Give notifications their database and clients outside the development profiles.** api-notify reads
+   `spring.datasource.notify.*`, by default `jdbc:postgresql://127.0.0.1:5432/notify` as `notify_blue`; supply the
+   password through protected settings. Run `db-schemas` (migration `V1.0.0.006`) or create the database yourself.
+   Register the clients `user-notify` (the user directory's audience, `user:resolve`) and `notify-message`
+   (api-message's audience, `message:send`) in every realm that sends notifications, and supply their secrets as
+   `NOTIFY_USER_SECRET` and `NOTIFY_MESSAGE_SECRET`. Until then every notification is refused with 503. See
+   [In deployment-all](docs/api-notify.md#in-deployment-all).
 
 [Unreleased]: https://github.com/craigparra/chthonios/commits/HEAD

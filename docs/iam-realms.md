@@ -186,6 +186,8 @@ A grant gives a user or a group an audience and scopes for it. An audience is th
 | `user:profile` | Reading anyone's profile in the user directory, including service and privileged accounts | No |
 | `user:links:admin` | Asserting, suspending and revoking anyone's [linked accounts](api-user.md#linked-accounts), including the owners of service and privileged accounts. A client may hold it | No |
 | `user:resolve` | [Resolving](api-user.md#resolving-recipients) users and groups into people's addresses and preferences. Only a client may use it. Grant it only to notification services | No. Meant for services |
+| `user:notify` | [Sending a notification](api-notify.md#sending-a-notification) to people and groups in your realm. Grant it to producing services. A person may hold it | No |
+| `user:notify:admin` | Reading, overriding and clearing your realm's [notification types](api-notify.md#types). A client may hold it | No |
 
 **Give `iam:admin` only to people you trust with every account in the realm.** Its holder can register a client that acts for users, and then get a token for any user without a password, as often as they like.
 
@@ -222,8 +224,9 @@ The `standalone`, `in-memory`, `compose` and `ide-to-compose` profiles register 
 | `iac` | `iac-dev-secret` (**for development only**) | IAM | `iam:groups` | No |
 | `user-directory` | `user-directory-dev-secret` (**for development only**) | IAM | `iam:directory` | No |
 | `user-notify` | `user-notify-dev-secret` (**for development only**) | User directory | `user:resolve` | No |
+| `notify-message` | `notify-message-dev-secret` (**for development only**) | Message gateway | `message:send` | No |
 
-`iac` can introspect tokens and look up groups. The [user directory](api-user.md#iam-source) signs in as `user-directory` to list the realm's file and database users. A notification service signs in as `user-notify` to [resolve recipients](api-user.md#resolving-recipients), which returns people's email addresses, phone numbers and chat targets. Keep these secrets out of other deployments.
+`iac` can introspect tokens and look up groups. The [user directory](api-user.md#iam-source) signs in as `user-directory` to list the realm's file and database users. A notification service signs in as `user-notify` to [resolve recipients](api-user.md#resolving-recipients), which returns people's email addresses, phone numbers and chat targets. [api-notify](api-notify.md) resolves as `user-notify` and sends through the message gateway as `notify-message`. Keep these secrets out of other deployments.
 
 ### Act for a user
 

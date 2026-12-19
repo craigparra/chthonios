@@ -255,3 +255,26 @@ default.
 
 One INFO line per notification gives the realm, type, severity, counts and correlation ID. Subjects, group names,
 addresses, content, tokens and references are never logged.
+
+## In deployment-all
+
+The bundle includes api-notify beside api-user and api-message.
+
+* The development profiles (`standalone`, `in-memory`, `compose`, `ide-to-compose`) resolve as the development client
+  `user-notify` and send as `notify-message`, with the published secrets `user-notify-dev-secret` and
+  `notify-message-dev-secret`. Everybody can read these values, so keep these profiles private.
+* They send a channel with no provider to the api-message instances `native` (inbox) and `primary` (mail). These
+  profiles enable no api-message instance, so until you configure instances with those names, or change
+  `default-providers`, those deliveries fail.
+* They configure one example type in `default`, `deploy/failed`: `critical` goes to the inbox then mail, with a floor
+  of `inbox`, and `warning` goes to the inbox.
+* Every other profile names the clients `user-notify` and `notify-message` and reads their secrets from
+  `NOTIFY_USER_SECRET` and `NOTIFY_MESSAGE_SECRET`. Register both clients in every realm that sends, as in
+  [Identity and scopes](#identity-and-scopes). Without the first every notification is 503. Configure the types and
+  `default-providers` yourself.
+* The override store uses the `notify` datasource (`spring.datasource.notify.*`). `standalone` keeps it in an H2 file
+  under `${chthonios.home}/data/notify`, and `in-memory` in memory. `compose` and `ide-to-compose` use the Compose
+  PostgreSQL database `notify` as `notify_blue` with the published development password `notify`. Every other profile
+  reads `jdbc:postgresql://127.0.0.1:5432/notify` as `notify_blue`; supply the password through protected settings.
+  `db-schemas` creates the database and the roles `notify_blue` and `notify_green`, with passwords from
+  `chthonios.service.dbschemas.db.flyway.placeholders.notify.password.{blue,green}`.

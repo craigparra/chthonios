@@ -95,6 +95,8 @@ public class Properties {
     public static final String DATABASE_INBOX_PASSWORD_GREEN = "${chthonios.service.dbschemas.db.flyway.placeholders.inbox.password.green:inbox}";
     public static final String DATABASE_USER_PASSWORD_BLUE = "${chthonios.service.dbschemas.db.flyway.placeholders.user.password.blue:user}";
     public static final String DATABASE_USER_PASSWORD_GREEN = "${chthonios.service.dbschemas.db.flyway.placeholders.user.password.green:user}";
+    public static final String DATABASE_NOTIFY_PASSWORD_BLUE = "${chthonios.service.dbschemas.db.flyway.placeholders.notify.password.blue:notify}";
+    public static final String DATABASE_NOTIFY_PASSWORD_GREEN = "${chthonios.service.dbschemas.db.flyway.placeholders.notify.password.green:notify}";
     public static final String DATABASE_QUERY_LIMIT_DEFAULT = "${chthonios.service.dbschemas.db.flyway.placeholders.query.limit.default:1000}";
     public static final String DATABASE_SERVICE_NAME = "${chthonios.service.name.dbschemas:db-databases}";
 

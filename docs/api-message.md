@@ -303,6 +303,22 @@ For personal access, grant the same audience and scope explicitly to the
 user or group and use the site's approved bearer issuance process. Leave
 password exchange disabled wherever it is disabled today.
 
+### Notifications from api-notify
+
+[api-notify](api-notify.md) is one such caller. It signs in as its own
+client, `chthonios.service.notify.clients.message` (`notify-message` in the
+development profiles), with `message:send` and this gateway's audience. It
+fetches the bearer in each notification's realm, so register the client in
+every realm that sends notifications and list those realms in `realms`.
+It always names the provider instance, from the notification channel or
+from `chthonios.service.notify.default-providers.<transport>`, so this
+gateway's default transports and providers never choose for it. Inbox and
+IM requests carry up to 100 units each. Mail and SMS go as one request per
+recipient with a single `to`, so no recipient sees another's address.
+Every request for one notification carries its correlation ID. After
+`failed` api-notify tries the recipient's next channel once. It never
+resends after `unknown`.
+
 ## Send a request
 
 This example uses Bash, curl and jq. Curl prompts for the sender's secret.

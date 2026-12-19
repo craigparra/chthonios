@@ -29,7 +29,7 @@ class DevelopmentClientTest {
     void theDevelopmentProfilesHaveIt(String profile) {
         withProfiles(profile, environment -> {
             List<Map<String, String>> clients = clients(environment);
-            assertEquals(4, clients.size());
+            assertEquals(5, clients.size());
             assertEquals("iac", clients.getFirst().get("id"));
             assertEquals("iam:groups", clients.getFirst().get("scopes"));
             assertFalse(Boolean.parseBoolean(clients.getFirst().get("acts-for-users")));
@@ -72,6 +72,21 @@ class DevelopmentClientTest {
             assertEquals("user:resolve", notify.get("scopes"));
             assertFalse(Boolean.parseBoolean(notify.get("acts-for-users")));
             assertTrue(PasswordHashes.matches("user-notify-dev-secret", notify.get("secret")));
+            assertEquals("user-notify", environment.getProperty("chthonios.service.notify.clients.user.id"));
+            assertTrue("user-notify-dev-secret".equals(environment.getProperty("chthonios.service.notify.clients.user.secret")));
+
+            // api-notify's client for sending through api-message.
+            var sender = clients.get(4);
+            assertEquals("notify-message", sender.get("id"));
+            assertEquals("https://service-message-v1.dev.chthonios.org", sender.get("audiences"));
+            assertEquals("message:send", sender.get("scopes"));
+            assertFalse(Boolean.parseBoolean(sender.get("acts-for-users")));
+            assertEquals("notify-message", environment.getProperty("chthonios.service.notify.clients.message.id"));
+            assertTrue("notify-message-dev-secret".equals(
+                    environment.getProperty("chthonios.service.notify.clients.message.secret")));
+            assertTrue(PasswordHashes.matches("notify-message-dev-secret", sender.get("secret")));
+            assertEquals("native", environment.getProperty("chthonios.service.notify.default-providers.inbox"));
+            assertEquals("primary", environment.getProperty("chthonios.service.notify.default-providers.mail"));
         });
     }
 
@@ -82,6 +97,11 @@ class DevelopmentClientTest {
             assertTrue(clients(environment).isEmpty());
             assertNull(environment.getProperty("chthonios.service.iam.applications.user.machine-client"));
             assertNull(environment.getProperty("chthonios.service.user.client.secret"));
+            // Outside development the secrets come from protected settings.
+            assertFalse("notify-message-dev-secret".equals(
+                    environment.getProperty("chthonios.service.notify.clients.message.secret")));
+            assertFalse("user-notify-dev-secret".equals(
+                    environment.getProperty("chthonios.service.notify.clients.user.secret")));
         });
     }
 

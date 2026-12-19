@@ -41,6 +41,11 @@
         </dependency>
         <dependency>
             <groupId>org.chthonios</groupId>
+            <artifactId>api-notify</artifactId>
+            <version>${revision}${changelist}${sha1}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.chthonios</groupId>
             <artifactId>spi-user-directory-ldap</artifactId>
             <version>${revision}${changelist}${sha1}</version>
         </dependency>
