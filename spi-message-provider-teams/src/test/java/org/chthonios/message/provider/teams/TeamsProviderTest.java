@@ -1,0 +1,194 @@
+package org.chthonios.message.provider.teams;
+
+import com.github.tomakehurst.wiremock.WireMockServer;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import org.apache.camel.impl.DefaultCamelContext;
+import org.chthonios.core.conf.jackson.JacksonConf;
+import org.chthonios.core.lang.ThreadLocalState;
+import org.chthonios.core.sdk.HttpAddresses;
+import org.chthonios.core.sdk.HttpAdapters;
+import org.chthonios.http.bus.HttpAdapterRoutes;
+import org.chthonios.http.bus.HttpMetrics;
+import org.chthonios.http.conf.AdapterCatalog;
+import org.chthonios.message.spi.DeliveryOutcome;
+import org.chthonios.message.spi.MessageProvider;
+import org.chthonios.message.spi.ProviderConfiguration;
+import org.chthonios.message.spi.ProviderContext;
+import org.chthonios.message.transport.im.InstantMessage;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.mock.env.MockEnvironment;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+import static com.github.tomakehurst.wiremock.client.WireMock.*;
+import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options;
+import static org.junit.jupiter.api.Assertions.*;
+
+class TeamsProviderTest {
+    private static final String CHANNEL = "19:abc123@thread.tacv2";
+    private static final String OID = "11111111-2222-3333-4444-555555555555";
+    private static final String PATH = "/amer/v3/conversations/" + CHANNEL + "/activities";
+    private static final ProviderContext CONTEXT = new ProviderContext(Map.of(), "request-1");
+
+    private final WireMockServer connector = new WireMockServer(options().bindAddress("127.0.0.1").dynamicPort());
+    private final DefaultCamelContext camel = new DefaultCamelContext();
+    private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
+    private HttpAdapters adapters;
+    private MessageProvider<InstantMessage> provider;
+
+    @BeforeEach void start() throws Exception {
+        connector.start();
+        var env = environment(connector.baseUrl());
+        var addresses = new HttpAddresses(env);
+        camel.addRoutes(new HttpAdapterRoutes(new AdapterCatalog(env, addresses), new HttpMetrics(registry)));
+        camel.start();
+        adapters = new HttpAdapters(addresses);
+        adapters.setObjectMapper(new JacksonConf().objectMapper());
+        adapters.setProducer(camel.createProducerTemplate());
+        provider = new TeamsFactory(adapters).create(new ProviderConfiguration("teams", settings()));
+    }
+
+    @AfterEach void stop() throws Exception {
+        try {
+            ThreadLocalState.clear();
+            camel.close();
+            registry.close();
+        } finally {
+            connector.stop();
+        }
+    }
+
+    private static MockEnvironment environment(String baseUrl) {
+        String prefix = "chthonios.adapter.http.adapters.";
+        var env = new MockEnvironment()
+                .withProperty(prefix + "teams-connector.base-url", baseUrl)
+                .withProperty(prefix + "teams-connector.connect-timeout", "1s")
+                .withProperty(prefix + "teams-connector.response-timeout", "1s")
+                .withProperty(prefix + "teams-graph.base-url", baseUrl);
+        env.setActiveProfiles("standalone");
+        return env;
+    }
+
+    private static Map<String, String> settings() {
+        return Map.of("adapter", "teams-connector", "graph-adapter", "teams-graph",
+                "service-url", "https://smba.example.org/amer/", "bot-id", "28:" + OID,
+                "tenant-id", OID, "app-catalog-id", OID);
+    }
+
+    private DeliveryOutcome send(String to) {
+        return provider.prepare(new InstantMessage(List.of(to), "secret text"), CONTEXT).getFirst().execute();
+    }
+
+    @Test void channelOutcomes() {
+        connector.stubFor(post(PATH).willReturn(aResponse().withStatus(201)
+                .withHeader("Content-Type", "application/json").withBody("{\"id\":\"1700000000000\"}")));
+        assertEquals(new DeliveryOutcome("accepted", "1700000000000", null), send("channel:" + CHANNEL));
+        connector.verify(1, postRequestedFor(urlEqualTo(PATH))
+                .withHeader("Content-Type", containing("application/json"))
+                .withRequestBody(equalToJson("{\"type\":\"message\",\"text\":\"secret text\"}")));
+
+        var unknown = new DeliveryOutcome("unknown", null, "unconfirmed");
+        var failed = new DeliveryOutcome("failed", null, "rejected");
+        connector.stubFor(post(PATH).willReturn(aResponse().withStatus(201)
+                .withHeader("Content-Type", "application/json").withBody("{}")));
+        assertEquals(unknown, send("channel:" + CHANNEL));
+        for (int status : List.of(400, 403, 404)) {
+            connector.stubFor(post(PATH).willReturn(aResponse().withStatus(status)));
+            assertEquals(failed, send("channel:" + CHANNEL), "status " + status);
+        }
+        for (int status : List.of(500, 502)) {
+            connector.stubFor(post(PATH).willReturn(aResponse().withStatus(status)));
+            assertEquals(unknown, send("channel:" + CHANNEL), "status " + status);
+        }
+        // A reply that never comes after the request went out is unknown.
+        connector.stubFor(post(PATH).willReturn(aResponse().withStatus(201)
+                .withHeader("Content-Type", "application/json").withBody("{\"id\":\"1\"}").withFixedDelay(3000)));
+        assertEquals(unknown, send("channel:" + CHANNEL));
+    }
+
+    @Test void connectFailureBeforeSendingIsFailed() throws Exception {
+        var dead = new WireMockServer(options().bindAddress("127.0.0.1").dynamicPort());
+        dead.start();
+        var env = environment(dead.baseUrl());
+        dead.stop();
+        var addresses = new HttpAddresses(env);
+        var routes = new DefaultCamelContext();
+        var meters = new SimpleMeterRegistry();
+        try {
+            routes.addRoutes(new HttpAdapterRoutes(new AdapterCatalog(env, addresses), new HttpMetrics(meters)));
+            routes.start();
+            var other = new HttpAdapters(addresses);
+            other.setObjectMapper(new JacksonConf().objectMapper());
+            other.setProducer(routes.createProducerTemplate());
+            var offline = new TeamsFactory(other).create(new ProviderConfiguration("teams", settings()));
+            var outcome = offline.prepare(new InstantMessage(List.of("channel:" + CHANNEL), "x"), CONTEXT)
+                    .getFirst().execute();
+            assertEquals(new DeliveryOutcome("failed", null, "rejected"), outcome);
+        } finally {
+            ThreadLocalState.clear();
+            routes.close();
+            meters.close();
+        }
+    }
+
+    @Test void badTargetsFailPrepareWithoutAnyCall() {
+        for (String to : List.of("channel:", "channel:a b", "channel:../x", "channel:a/b", "channel:a?b", "user:",
+                "user:not-a-guid", "user:" + OID + "x", "chat:" + CHANNEL, CHANNEL, "channel", "CHANNEL:" + CHANNEL,
+                "channel:" + "a".repeat(300))) {
+            var e = assertThrows(IllegalArgumentException.class,
+                    () -> provider.prepare(new InstantMessage(List.of(to), "x"), CONTEXT), to);
+            assertEquals("Expected a Teams channel or user target", e.getMessage());
+        }
+        // A good user target prepares, still without any call.
+        assertEquals(1, provider.prepare(new InstantMessage(List.of("user:" + OID), "x"), CONTEXT).size());
+        assertEquals(1, provider.prepare(new InstantMessage(List.of("channel:" + CHANNEL), "x"), CONTEXT).size());
+        assertEquals(0, connector.getAllServeEvents().size());
+    }
+
+    @Test void targetsParse() {
+        assertEquals(new TeamsTarget.Channel(CHANNEL), TeamsTarget.parse("channel:" + CHANNEL));
+        assertEquals(new TeamsTarget.User(OID), TeamsTarget.parse("user:" + OID));
+    }
+
+    @Test void userTargetsAreNotDeliveredYet() {
+        assertEquals(new DeliveryOutcome("failed", null, "unsupported"), send("user:" + OID));
+        assertEquals(0, connector.getAllServeEvents().size());
+    }
+
+    @Test void settingsAreValidated() {
+        var factory = new TeamsFactory(adapters);
+        assertEquals("teams", factory.type());
+        assertEquals("im", factory.transport());
+        var bad = new java.util.ArrayList<Map<String, String>>();
+        bad.add(Map.of());
+        for (String key : settings().keySet()) {
+            var missing = new HashMap<>(settings());
+            missing.remove(key);
+            bad.add(missing);
+        }
+        var extra = new HashMap<>(settings());
+        extra.put("token", "private");
+        bad.add(extra);
+        for (var change : List.of(Map.of("service-url", "http://smba.example.org/amer/"),
+                Map.of("service-url", "https://user@smba.example.org/"),
+                Map.of("service-url", "https://smba.example.org/a?b=c"),
+                Map.of("service-url", "https://smba.example.org/../x"),
+                Map.of("service-url", "not a url"),
+                Map.of("tenant-id", "tenant"), Map.of("bot-id", " "), Map.of("bot-id", "a/b"),
+                Map.of("adapter", "http://example.org"), Map.of("graph-adapter", "http://example.org"))) {
+            var changed = new HashMap<>(settings());
+            changed.putAll(change);
+            bad.add(changed);
+        }
+        for (var settings : bad) {
+            var e = assertThrows(IllegalArgumentException.class,
+                    () -> factory.create(new ProviderConfiguration("teams", settings)));
+            assertFalse(e.getMessage().contains("private"));
+        }
+        assertNotNull(factory.create(new ProviderConfiguration("teams", settings())));
+    }
+}

@@ -1,0 +1,46 @@
+package org.chthonios.message.provider.teams;
+
+import org.chthonios.core.model.HttpRequestContext;
+import org.chthonios.core.model.HttpResponseContext;
+import org.chthonios.core.sdk.HttpAdapter;
+import org.chthonios.message.spi.DeliveryOutcome;
+import tools.jackson.databind.node.JsonNodeFactory;
+
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * Bot Framework connector, reached through a bus-http adapter whose origin is the service URL's origin. The adapter
+ * holds the OAuth client-credentials strategy; the path prefix is the service URL's own.
+ */
+record Connector(HttpAdapter adapter, String basePath) {
+    private static final Set<String> BEFORE_SUBMISSION = Set.of(
+            "INVALID_REQUEST", "REPRESENTATION", "SIZE", "CAPACITY", "AUTHENTICATION", "CONNECT");
+    private static final DeliveryOutcome FAILED = new DeliveryOutcome("failed", null, "rejected");
+    private static final DeliveryOutcome UNKNOWN = new DeliveryOutcome("unknown", null, "unconfirmed");
+
+    DeliveryOutcome post(String conversationId, String text, String correlationId) {
+        // The Bot Framework fills the sender from the bearer token, so only type and text are sent.
+        var body = JsonNodeFactory.instance.objectNode().put("type", "message").put("text", text);
+        var request = new HttpRequestContext(Map.of("Content-Type", "application/json"), null, "POST",
+                basePath + "/v3/conversations/" + conversationId + "/activities", null).withJson(body);
+        try {
+            return outcome(adapter.request(request, correlationId).getBody());
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            return UNKNOWN;
+        } catch (Exception lost) {
+            return UNKNOWN;
+        }
+    }
+
+    private static DeliveryOutcome outcome(HttpResponseContext reply) {
+        var status = reply.status();
+        if (status == null) return BEFORE_SUBMISSION.contains(reply.failure().code()) ? FAILED : UNKNOWN;
+        if (status >= 400 && status < 500) return FAILED;
+        if (reply.failure() != null || status < 200 || status >= 300) return UNKNOWN;
+        var id = reply.body() == null ? null : reply.body().path("id");
+        return id != null && id.isString() && !id.stringValue().isBlank()
+                ? new DeliveryOutcome("accepted", id.stringValue(), null) : UNKNOWN;
+    }
+}

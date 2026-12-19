@@ -1,0 +1,64 @@
+package org.chthonios.message.provider.teams;
+
+import org.chthonios.core.sdk.HttpAdapters;
+import org.chthonios.message.spi.Field;
+import org.chthonios.message.spi.MessageProvider;
+import org.chthonios.message.spi.MessageProviderFactory;
+import org.chthonios.message.spi.ProviderConfiguration;
+import org.chthonios.message.transport.im.InstantMessage;
+
+import java.net.URI;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Pattern;
+
+record TeamsFactory(HttpAdapters adapters) implements MessageProviderFactory<InstantMessage> {
+    private static final Set<String> SETTINGS = Set.of(
+            "adapter", "graph-adapter", "service-url", "bot-id", "tenant-id", "app-catalog-id");
+    private static final Pattern IDENTIFIER = Pattern.compile("[A-Za-z0-9:._-]{1,128}");
+    private static final Pattern SERVICE_PATH = Pattern.compile("(/[A-Za-z0-9._~-]+)*/?");
+
+    @Override public String type() { return "teams"; }
+    @Override public String transport() { return "im"; }
+    @Override public Class<InstantMessage> attributes() { return InstantMessage.class; }
+    @Override public List<Field> fields() { return List.of(); }
+
+    @Override public MessageProvider<InstantMessage> create(ProviderConfiguration config) {
+        var settings = config.settings();
+        if (!settings.keySet().equals(SETTINGS)) {
+            throw new IllegalArgumentException("Expected the Teams provider settings");
+        }
+        require(IDENTIFIER.matcher(settings.get("bot-id")).matches(), "bot ID");
+        require(TeamsTarget.GUID.matcher(settings.get("tenant-id")).matches(), "tenant ID");
+        require(IDENTIFIER.matcher(settings.get("app-catalog-id")).matches(), "app catalog ID");
+        var path = servicePath(settings.get("service-url"));
+        // Task 3 calls Graph through this adapter. Resolving it here only checks that the name is logical.
+        var graph = adapters.get(settings.get("graph-adapter"));
+        var connector = adapters.get(settings.get("adapter"));
+        return new TeamsProvider(new Connector(connector, path));
+    }
+
+    /** The tenant's connector base URL: https, no credentials, query or fragment. Returns its path prefix. */
+    private static String servicePath(String value) {
+        URI uri;
+        try {
+            uri = new URI(value);
+        } catch (Exception invalid) {
+            throw invalid("service URL");
+        }
+        require("https".equals(uri.getScheme()) && uri.getHost() != null && uri.getRawUserInfo() == null
+                && uri.getRawQuery() == null && uri.getRawFragment() == null && uri.getPort() != 0
+                && !uri.getRawAuthority().endsWith(":") && SERVICE_PATH.matcher(uri.getRawPath()).matches()
+                && !List.of(uri.getRawPath().split("/")).contains(".."), "service URL");
+        return uri.getRawPath().replaceFirst("/+$", "");
+    }
+
+    private static void require(boolean valid, String what) {
+        if (!valid) throw invalid(what);
+    }
+
+    private static IllegalArgumentException invalid(String what) {
+        return new IllegalArgumentException("Invalid Teams " + what);
+    }
+}
