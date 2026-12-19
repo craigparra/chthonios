@@ -68,7 +68,7 @@ and every push to `main` publishes an `unstable` Docker image.
   groups, and `ResourceIndexPolicy.spec.apiVersion` scopes indexing and reindexing to one version.
 - Compose includes Neo4j and Apache Jena Fuseki with persistent data volumes.
 - `.github/workflows/publish-unstable.yml`: on every push to `main` (or a manual run), builds and tests
-  the project, then pushes `deployment-all` to Docker Hub as `docker.io/craigparra/chthonios` for
+  the project, then pushes `deployment-all` to Docker Hub as `docker.io/chthonios/chthonios` for
   `linux/amd64` and `linux/arm64`, tagged `unstable`, `latest` and `sha-<commit>`. It needs the
   `DOCKERHUB_USERNAME` Actions variable and the `DOCKERHUB_TOKEN` secret.
 - `.docker/publish-unstable.sh` pushes the same image by hand (`--build` packages `deployment-all`

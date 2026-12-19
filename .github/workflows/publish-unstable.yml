@@ -1,9 +1,10 @@
 # Build and test the app, then publish deployment-all to Docker Hub as :unstable and :latest
 # (the same image .docker/publish-unstable.sh pushes by hand), plus an immutable :sha-<commit> tag.
 #
-# Needs, under Settings > Secrets and variables > Actions:
-#   Variables: DOCKERHUB_USERNAME  the Docker Hub account to push as (e.g. craigparra)
-#   Secrets:   DOCKERHUB_TOKEN     a Docker Hub personal access token with Read & Write scope
+# Configure GitHub Actions under Settings > Secrets and variables > Actions.
+#   Variable DOCKERHUB_USERNAME is the Docker ID for a personal token or
+#   chthonios for an organisation token.
+#   Secret DOCKERHUB_TOKEN must allow pulls and pushes to chthonios/chthonios.
 name: Publish unstable image
 
 on:
@@ -20,7 +21,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  IMAGE: docker.io/craigparra/chthonios
+  IMAGE: docker.io/chthonios/chthonios
 
 jobs:
   publish:

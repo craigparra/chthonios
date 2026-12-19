@@ -4,7 +4,7 @@ services:
   # IDE: docker compose up -d, then run Spring with the ide-to-compose profile.
   # Container: docker compose --profile compose up -d (also uses host port 8080).
   chthonios:
-    image: chthonios/chthonois:latest
+    image: chthonios/chthonios:latest
     profiles: [compose]
     restart: unless-stopped
     ports:

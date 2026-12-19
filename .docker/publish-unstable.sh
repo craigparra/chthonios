@@ -7,14 +7,14 @@
 #   --local  build for this machine's platform and load it into the local Docker only; don't push
 #
 # Environment:
-#   CHTHONIOS_IMAGE      image repository (default: craigparra/chthonios)
+#   CHTHONIOS_IMAGE      image repository (default: chthonios/chthonios)
 #   CHTHONIOS_PLATFORMS  platforms to push (default: linux/amd64,linux/arm64)
 #
 # Run it standalone (the default profile, everything in one JVM):
-#   docker run --rm -p 8080:8080 craigparra/chthonios
+#   docker run --rm -p 8080:8080 chthonios/chthonios
 set -euo pipefail
 
-REPO="${CHTHONIOS_IMAGE:-craigparra/chthonios}"
+REPO="${CHTHONIOS_IMAGE:-chthonios/chthonios}"
 TAGS=(-t "$REPO:unstable" -t "$REPO:latest")
 PLATFORMS="${CHTHONIOS_PLATFORMS:-linux/amd64,linux/arm64}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
