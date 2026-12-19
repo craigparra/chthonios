@@ -1,7 +1,9 @@
 package org.chthonios.cache;
 
+import org.chthonios.cache.sdk.Cache;
 import org.chthonios.cache.service.CacheService;
 import org.chthonios.core.lang.BadRequestException;
+import org.chthonios.core.lang.RemoteException;
 import org.chthonios.core.lang.ResourceNotFoundException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -32,6 +34,7 @@ import static org.springframework.boot.test.context.SpringBootTest.WebEnvironmen
 public class CacheStashTests {
 
     @Autowired private CacheService service;
+    @Autowired private Cache sdk;
 
     @Test
     void aKeyWorksOnce() throws Exception {
@@ -93,5 +96,25 @@ public class CacheStashTests {
         assertThrows(BadRequestException.class, () -> service.stash(null, null));
         assertThrows(BadRequestException.class, () -> service.unstash(""));
         assertThrows(BadRequestException.class, () -> service.unstash(null));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"one  two", "{\"a\": 1}", "null", "p\"a\\s\nwörd"})
+    void theSdkReturnsTheExactText(String value) throws Exception {
+        String key = sdk.stash(value, "60").getBody();
+        assertEquals(value, sdk.unstash(key).getBody());
+        var used = assertThrows(RemoteException.class, () -> sdk.unstash(key));
+        assertEquals(ResourceNotFoundException.class.getName(), used.getRemoteExceptionName());
+    }
+
+    @Test
+    void theSdkRefusesAMissingValue() {
+        var refused = assertThrows(RemoteException.class, () -> sdk.stash(null));
+        assertEquals(BadRequestException.class.getName(), refused.getRemoteExceptionName());
+    }
+
+    @Test
+    void theSdkAppliesTheDefaultTtl() throws Exception {
+        assertEquals("value", sdk.unstash(sdk.stash("value").getBody()).getBody());
     }
 }
