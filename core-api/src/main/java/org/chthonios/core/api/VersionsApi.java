@@ -1,5 +1,7 @@
 package org.chthonios.core.api;
 
+import io.swagger.v3.oas.annotations.media.ArraySchema;
+import io.swagger.v3.oas.annotations.security.SecurityRequirements;
 import org.chthonios.core.sdk.Versions;
 import org.chthonios.core.model.bom.Version;
 import io.swagger.v3.oas.annotations.*;
@@ -31,8 +33,9 @@ import static org.chthonios.core.conf.Properties.*;
 @Tag(name = "Versions API", description = "This API returns the version and bill of materials (software attestation) for this service audience (URI).",
         externalDocs = @ExternalDocumentation (
                 description = "Source Code Repository",
-                url= "https://github.com/craigparra/chthonios/blob/README.md"))
+                url = "https://github.com/craigparra/chthonios"))
 
+@SecurityRequirements
 @RestController()
 @RequestMapping(VERSIONS_API_PATH)
 @CrossOrigin
@@ -62,7 +65,7 @@ public class VersionsApi extends AbstractApi {
     @Operation(summary = "Get versions.",
             description= "Returns build and deployment versions, and bill of materials (software attestation) information for this service audience.")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Ok", content = { @Content(mediaType = "application/json", schema = @Schema(example = "{\"audience\":\"https://chthonios-service-versions-v1\"}")) }),
+            @ApiResponse(responseCode = "200", description = "Ok", content = { @Content(mediaType = "application/json", array = @ArraySchema(schema = @Schema(implementation = Version.class))) }),
     } )
 
 

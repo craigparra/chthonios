@@ -214,6 +214,10 @@ ends that branch because `boundedObject` is false.
 
 ### Changed
 
+- The OpenAPI description at `/v3/api-docs` now covers the user, message, inbox and notification services, resource scopes
+  and IAM application sessions. It gives the parameters, bodies, replies and refusals of every public operation, and leaves
+  out browser pages and the endpoints that only cluster peers use. Operations that shared a method name have new
+  `operationId` values, such as `cachePut` for `postPut`, so generated clients must be regenerated.
 - A failed `ctl` command on the terminal now returns an HTTP error, so `chth` exits with 1. Slack and the web console
   still show the message as an ordinary reply.
 - `--version` on any CLI command reports the running build, as the startup banner does, instead of a number per command.
@@ -394,6 +398,8 @@ ends that branch because `boundedObject` is false.
 
 ### Fixed
 
+- A cache list index outside the list, and an attachment or document upload without its file, now return 400 instead
+  of 500.
 - `api-encryption` encrypts and decrypts with the AES algorithms it lists (`PBEWITHHMACSHA…ANDAES_…`). Every call that
   named one used to fail. The default algorithm and values already encrypted are unchanged.
 - `pop`, `dequeue`, `first` and `last` on an empty cache list return an empty body instead of a 500.

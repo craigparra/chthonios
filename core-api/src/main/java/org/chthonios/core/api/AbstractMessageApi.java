@@ -1,5 +1,6 @@
 package org.chthonios.core.api;
 
+import io.swagger.v3.oas.annotations.Hidden;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.chthonios.core.sdk.AbstractClient;
@@ -54,6 +55,7 @@ public abstract class AbstractMessageApi extends AbstractApi {
      * @return the raw reply body, or null for an empty reply or rejected request
      * @throws Exception if the Camel exchange fails or the reply body cannot be read
      */
+    @Hidden // For cluster peers only: the published form of each operation is its own route.
     @PostMapping(value = {"", "/"}, produces = "application/json")
     public String post(HttpServletRequest request, HttpServletResponse response,
                        @RequestBody(required = false) String body) throws Exception {

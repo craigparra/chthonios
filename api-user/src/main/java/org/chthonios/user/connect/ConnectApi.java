@@ -1,5 +1,12 @@
 package org.chthonios.user.connect;
 
+import io.swagger.v3.oas.annotations.tags.Tag;
+import io.swagger.v3.oas.annotations.security.SecurityRequirements;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Hidden;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.chthonios.core.lang.InvalidCredentialException;
@@ -81,9 +88,18 @@ final class ConnectApi {
      * Starts a connect for the signed-in person, signing them in through IAM first if this browser has no session. The
      * realm is in the path, so that IAM can return the browser here without any query.
      */
+    @Operation(operationId = "connectAccount", summary = "Starts linking the signed-in person's account at a provider",
+            description = "Open this in a browser. It signs the person in through IAM first if needed, and takes no query")
+    @SecurityRequirements
+    @ApiResponse(responseCode = "303", description = "To the provider, or to IAM to sign in", content = @Content)
+    @ApiResponse(responseCode = "400", description = "Not a browser navigation, or the realm or instance is invalid", content = @Content)
+    @ApiResponse(responseCode = "403", description = "The person may not link accounts", content = @Content)
+    @ApiResponse(responseCode = "404", description = "The realm does not offer this instance", content = @Content)
+    @ApiResponse(responseCode = "503", description = "Linking is off, or something this depends on is unavailable", content = @Content)
+    @Tag(name = "User Service")
     @GetMapping("/user/connect/{realm}/{instance}")
-    void start(HttpServletRequest request, HttpServletResponse response, @PathVariable("realm") String realm,
-               @PathVariable("instance") String instance) throws IOException {
+    void start(HttpServletRequest request, HttpServletResponse response, @Parameter(description = "The realm's name") @PathVariable("realm") String realm,
+               @Parameter(description = "The link instance's name") @PathVariable("instance") String instance) throws IOException {
         protect(response);
         if (!browser(request) || !only(request) || !instance.matches(INSTANCE) || !realm.matches(REALM)
                 || !settings.realms().containsKey(realm)) {
@@ -178,6 +194,7 @@ final class ConnectApi {
     }
 
     /** IAM's return from the sign-in: opens this browser's session and goes back to the connect. */
+    @Hidden // Only IAM or the provider sends a browser here.
     @GetMapping(LOGIN_CALLBACK)
     void signedIn(HttpServletRequest request, HttpServletResponse response) throws IOException {
         protect(response);
@@ -235,6 +252,7 @@ final class ConnectApi {
      * started it. The binding cookie is cleared only when this browser's flow was spent, so that a cross-site request
      * with a made-up or another browser's state cannot cancel a pending connect.
      */
+    @Hidden // Only IAM or the provider sends a browser here.
     @GetMapping("/user/connect/{realm}/{instance}/callback")
     void callback(HttpServletRequest request, HttpServletResponse response, @PathVariable("realm") String realm,
                   @PathVariable("instance") String instance) throws IOException {

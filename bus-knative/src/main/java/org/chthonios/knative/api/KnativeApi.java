@@ -1,5 +1,6 @@
 package org.chthonios.knative.api;
 
+import io.swagger.v3.oas.annotations.Hidden;
 import jakarta.servlet.http.HttpServletRequest;
 import org.apache.camel.ProducerTemplate;
 import org.chthonios.knative.bus.BinaryCloudEvents;
@@ -22,6 +23,7 @@ import static org.chthonios.knative.conf.KnativeProperties.DEFAULT_PATH;
 import static org.chthonios.knative.conf.KnativeProperties.RECEIVER;
 
 /** Receives CloudEvents from Knative. */
+@Hidden
 @RestController
 @ConditionalOnProperty(prefix = RECEIVER, name = "enabled", havingValue = "true")
 public class KnativeApi {

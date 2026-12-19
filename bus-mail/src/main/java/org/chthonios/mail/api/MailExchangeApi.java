@@ -1,5 +1,6 @@
 package org.chthonios.mail.api;
 
+import io.swagger.v3.oas.annotations.Hidden;
 import jakarta.servlet.Filter;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -31,6 +32,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.chthonios.core.bus.Headers.*;
 
 /** Peer-only binding. Resolve a local Camel consumer without consulting any SDK client overrides. */
+@Hidden
 @RestController
 @Conditional(MailExchangeApi.Enabled.class)
 public final class MailExchangeApi {

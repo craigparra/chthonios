@@ -1,5 +1,6 @@
 package org.chthonios.iac.api;
 
+import io.swagger.v3.oas.annotations.Hidden;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -18,6 +19,7 @@ import static org.chthonios.core.conf.Properties.IAC_API_PATH;
 import static org.chthonios.iac.api.BrowserNavigation.*;
 
 /** Browser-only entry points. The application never accepts a caller-supplied issuer or redirect URL. */
+@Hidden
 @RestController
 @RequestMapping(IAC_API_PATH + "/login")
 final class BrowserCallback {

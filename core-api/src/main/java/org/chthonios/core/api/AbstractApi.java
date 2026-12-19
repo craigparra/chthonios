@@ -447,6 +447,8 @@ public abstract class AbstractApi {
             case "org.springframework.web.bind.MissingServletRequestParameterException":
             case "org.springframework.web.bind.MethodArgumentNotValidException":
             case "org.springframework.web.method.annotation.MethodArgumentTypeMismatchException":
+            case "org.springframework.web.multipart.MultipartException":
+            case "org.springframework.web.multipart.support.MissingServletRequestPartException":
             case "org.chthonios.adapter.slackbot.web.SlackVerificationException":
             case "org.apache.camel.BadRequestException":
             case "org.chthonios.core.lang.BadRequestException" :

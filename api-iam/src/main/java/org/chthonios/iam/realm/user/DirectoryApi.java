@@ -1,5 +1,9 @@
 package org.chthonios.iam.realm.user;
 
+import org.chthonios.iam.realm.web.Refusal;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.enums.ParameterIn;
@@ -24,6 +28,8 @@ import static org.chthonios.core.conf.Properties.IAM_API_PATH;
  * @since 1.0.0
  */
 @Tag(name = "IAM realms")
+@ApiResponse(responseCode = "401", description = "The token is missing, invalid, expired or from another realm", content = @Content(schema = @Schema(implementation = Refusal.class)))
+@ApiResponse(responseCode = "403", description = "The token is not for IAM or lacks the scope, or this kind of caller may not do this", content = @Content(schema = @Schema(implementation = Refusal.class)))
 @RestController
 @RequestMapping(IAM_API_PATH)
 public class DirectoryApi {
@@ -47,6 +53,7 @@ public class DirectoryApi {
      *
      * @return the realm's {@code file} and {@code db} users
      */
+    @ApiResponse(responseCode = "200", description = "Ok", useReturnTypeSchema = true)
     @Operation(summary = "The users a realm keeps itself", parameters = {
             @Parameter(name = "realm", in = ParameterIn.PATH, required = true, description = "The realm's name")})
     @GetMapping(value = "/realms/{realm}" + PATH, produces = MediaType.APPLICATION_JSON_VALUE)

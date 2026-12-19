@@ -1,5 +1,11 @@
 package org.chthonios.inbox.api;
 
+import io.swagger.v3.oas.annotations.tags.Tag;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.Operation;
 import jakarta.servlet.Filter;
 import jakarta.servlet.ServletOutputStream;
 import jakarta.servlet.http.HttpServletRequest;
@@ -37,6 +43,11 @@ import static org.chthonios.core.bus.Headers.IAM_TOKEN;
 import static org.chthonios.inbox.service.InboxService.Action.READ;
 
 /** Streams inbox changes as server-sent events. */
+@Tag(name = "Inbox Service")
+@ApiResponse(responseCode = "401", description = "The token is missing, invalid, expired or from a realm that is not trusted",
+        content = @Content)
+@ApiResponse(responseCode = "403", description = "The token is for another service, or lacks the scope that this needs",
+        content = @Content)
 @RestController
 @ConditionalOnWebApplication
 public final class InboxStreamApi {
@@ -60,9 +71,19 @@ public final class InboxStreamApi {
     }
 
     /** Opens a stream of an inbox's changes, after an optional snapshot or the last event received. */
+    @Operation(operationId = "streamMessages", summary = "Streams the changes to an inbox as server-sent events",
+            description = "With snapshot, sends the messages as snapshot.item events and then snapshot.complete. Save the ID "
+                    + "of each event after that to resume. A reset event means that the client must take a new snapshot")
+    @ApiResponse(responseCode = "200", description = "The stream", content = @Content(mediaType = "text/event-stream",
+            schema = @Schema(type = "string")))
+    @ApiResponse(responseCode = "400", description = "The request or Last-Event-ID is invalid", content = @Content)
+    @ApiResponse(responseCode = "410", description = "The history after Last-Event-ID is gone. Take a new snapshot", content = @Content)
+    @ApiResponse(responseCode = "503", description = "Streaming is off or the store is unavailable", content = @Content)
     @GetMapping(path = {"/inbox/me/stream", "/inbox/inboxes/{name}/stream"}, produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    public SseEmitter stream(@PathVariable(name = "name", required = false) String name,
+    public SseEmitter stream(@Parameter(description = "The inbox's name") @PathVariable(name = "name", required = false) String name,
+                             @Parameter(description = "Whether to send the current messages first")
                              @RequestParam(name = "snapshot", defaultValue = "false") boolean snapshot,
+                             @Parameter(description = "The ID of the last event applied, to resume after it. Takes precedence over snapshot")
                              @RequestHeader(name = "Last-Event-ID", required = false) String lastEventId)
             throws InvalidCredentialException, UnauthorisedAccessException {
         var caller = InboxApi.caller(SecurityContextHolder.getContext().getAuthentication());

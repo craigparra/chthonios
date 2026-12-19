@@ -1,5 +1,6 @@
 package org.chthonios.http.api;
 
+import io.swagger.v3.oas.annotations.Hidden;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.chthonios.core.api.AbstractMessageApi;
@@ -23,6 +24,7 @@ import static org.chthonios.core.bus.Headers.CORRELATION_ID;
 import static org.chthonios.core.bus.Headers.HTTP_ADAPTER;
 
 /** Authenticate and resolve the local consumer before buffering any of the peer's message. */
+@Hidden
 @RestController
 @Conditional(HttpRelayConfiguration.class)
 public final class HttpExchangeApi {

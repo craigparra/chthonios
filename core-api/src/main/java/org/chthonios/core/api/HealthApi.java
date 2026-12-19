@@ -1,5 +1,6 @@
 package org.chthonios.core.api;
 
+import io.swagger.v3.oas.annotations.security.SecurityRequirements;
 import org.chthonios.core.bus.Headers;
 import org.chthonios.core.lang.ServiceUnavailableException;
 import org.chthonios.core.model.RemoteExchange;
@@ -33,8 +34,9 @@ import static java.lang.String.format;
 @Tag(name = "Health API", description = "Legacy startup, readiness and liveness probes enabled by the health-api profile.",
         externalDocs = @ExternalDocumentation (
                 description = "Source Code Repository",
-                url= "https://github.com/craigparra/chthonios/blob/README.md"))
+                url = "https://github.com/craigparra/chthonios"))
 @Profile("health-api")
+@SecurityRequirements
 @RestController
 @RequestMapping(HEALTH_API_PATH)
 @CrossOrigin
@@ -75,7 +77,7 @@ public class HealthApi extends AbstractApi {
         this.ready = ready;
     }
     @GetMapping(value = "/startupz", produces = {"application/json", "text/plain"})
-    @Operation(summary = "Get health", description= "Returns 'Ok' when the service has started")
+    @Operation(summary = "Get startup", description= "Returns 'Ok' when the service has started")
     @ApiResponses(value = {
             @ApiResponse(
                     responseCode = "200",
@@ -83,10 +85,11 @@ public class HealthApi extends AbstractApi {
                     content = {@Content(
                             mediaType = "application/json",
                             schema = @Schema(
-                                    example = "{\"audience\":\"https://chthonios-service-versions-v1\"}"
+                                    type = "string", example = "Ok"
                             )
                     )}
             ),
+            @ApiResponse(responseCode = "503", description = "Not ready", content = @Content(mediaType = "application/json", schema = @Schema(type = "string"))),
     })
     private String startup(HttpServletRequest request, HttpServletResponse response) throws Exception {
         try {
@@ -112,7 +115,7 @@ public class HealthApi extends AbstractApi {
     }
 
     @GetMapping(value = "/readyz", produces = {"application/json", "text/plain"})
-    @Operation(summary = "Get health", description= "Returns 'Ok' when the service has started")
+    @Operation(summary = "Get readiness", description = "Returns 'Ok' when the service can take requests")
     @ApiResponses(value = {
             @ApiResponse(
                     responseCode = "200",
@@ -120,10 +123,11 @@ public class HealthApi extends AbstractApi {
                     content = {@Content(
                             mediaType = "application/json",
                             schema = @Schema(
-                                    example = "{\"audience\":\"https://chthonios-service-versions-v1\"}"
+                                    type = "string", example = "Ok"
                             )
                     )}
             ),
+            @ApiResponse(responseCode = "503", description = "Not ready", content = @Content(mediaType = "application/json", schema = @Schema(type = "string"))),
     })
     private String ready (HttpServletRequest request, HttpServletResponse response) throws Exception {
         ready.check();

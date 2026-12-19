@@ -1,5 +1,7 @@
 package org.chthonios.iac.api;
 
+import org.chthonios.iac.model.core.ResourceList;
+import io.swagger.v3.oas.annotations.parameters.RequestBody;
 import org.chthonios.core.lang.MimeUtils;
 import org.chthonios.core.lang.ResourceNotFoundException;
 import org.chthonios.iac.model.core.Document;
@@ -34,6 +36,11 @@ import static org.chthonios.core.conf.Properties.IAC_API_PATH;
  * @since 1.0.0
  * */
 @Tag(name = "IAC Service")
+@ApiResponses({
+        @ApiResponse(responseCode = "401", description = "The token is missing, invalid or expired",
+                content = {@Content(mediaType = "application/json", schema = @Schema(type = "string")), @Content(mediaType = "text/plain", schema = @Schema(type = "string"))}),
+        @ApiResponse(responseCode = "403", description = "The token is for another service, or lacks the scope or role that this needs",
+                content = {@Content(mediaType = "application/json", schema = @Schema(type = "string")), @Content(mediaType = "text/plain", schema = @Schema(type = "string"))})})
 @RestController()
 @RequestMapping(IAC_API_PATH)
 @CrossOrigin
@@ -72,14 +79,12 @@ public class DocumentsApi extends AbstractResourceApi {
     }
 
     @PostMapping(value = {"/documents"}, produces = {"application/json", "text/plain"})
-    @Operation(summary = "Upload a document (file)",
-            description = "Uploads document (file)")
-    @Parameters({
-            @Parameter(name = "id", description = "The unique id to use for the attachment(s)", in = ParameterIn.PATH, schema = @Schema(type = "string", example = "uuid")),
-            @Parameter(name = ATTACHMENTS_ID, description = "The unique id for the attachment(s)", in = ParameterIn.HEADER, schema = @Schema(type = "string", example = "uuid")),
-    })
+    @Operation(summary = "Uploads a document to a namespace named in the form or query, or to the default one",
+            description = "Stores the file and creates or replaces the Document resource with the file's name",
+            requestBody = @RequestBody(required = true, content = @Content(mediaType = "multipart/form-data")))
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Ok", content = {@Content(mediaType = "application/json", schema = @Schema(example = "attachment.txt"))}),
+            @ApiResponse(responseCode = "200", description = "Ok", content = {@Content(mediaType = "application/json", schema = @Schema(implementation = ResourceList.class))}),
+            @ApiResponse(responseCode = "400", description = "The request is not a form, or the file is missing", content = @Content(mediaType = "application/json", schema = @Schema(type = "string"))),
     })
     /**
      * Stores the uploaded document and creates a {@code Document} resource in the default namespace.
@@ -95,22 +100,20 @@ public class DocumentsApi extends AbstractResourceApi {
      */
     public String handleDocumentUpload(HttpServletRequest request, HttpServletResponse response,
                                        @RequestParam("document") MultipartFile document,
-                                       @RequestParam(name = "namespace", required = false) String namespace,
-                                       @RequestParam(name = "encoding", required = false) String encoding,
-                                       @RequestParam(name = "content-type", required = false) String contentType
+                                       @Parameter(description = "The document's namespace") @RequestParam(name = "namespace", required = false) String namespace,
+                                       @Parameter(description = "How to keep a file that is stored in the resource: base64 or UTF-8") @RequestParam(name = "encoding", required = false) String encoding,
+                                       @Parameter(description = "The document's media type. Taken from the file when left out") @RequestParam(name = "content-type", required = false) String contentType
     ) throws Exception {
         return formatResponseContent(request, response, this.create(request, response, namespace, encoding, contentType, document));
     }
 
     @PostMapping(value = {"/documents/{namespace}"}, produces = {"application/json", "text/plain"})
-    @Operation(summary = "Upload a document (file)",
-            description = "Uploads document (file)")
-    @Parameters({
-            @Parameter(name = "id", description = "The unique id to use for the attachment(s)", in = ParameterIn.PATH, schema = @Schema(type = "string", example = "uuid")),
-            @Parameter(name = ATTACHMENTS_ID, description = "The unique id for the attachment(s)", in = ParameterIn.HEADER, schema = @Schema(type = "string", example = "uuid")),
-    })
+    @Operation(summary = "Uploads a document to a namespace",
+            description = "Stores the file and creates or replaces the Document resource with the file's name",
+            requestBody = @RequestBody(required = true, content = @Content(mediaType = "multipart/form-data")))
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Ok", content = {@Content(mediaType = "application/json", schema = @Schema(example = "attachment.txt"))}),
+            @ApiResponse(responseCode = "200", description = "Ok", content = {@Content(mediaType = "application/json", schema = @Schema(implementation = ResourceList.class))}),
+            @ApiResponse(responseCode = "400", description = "The request is not a form, or the file is missing", content = @Content(mediaType = "application/json", schema = @Schema(type = "string"))),
     })
     /**
      * Stores the uploaded document and creates a {@code Document} resource in the specified namespace.
@@ -126,22 +129,20 @@ public class DocumentsApi extends AbstractResourceApi {
      */
     public String handleDocumentUploadAlt(HttpServletRequest request, HttpServletResponse response,
                                           @RequestParam("document") MultipartFile document,
-                                          @PathVariable(name = "namespace") String namespace,
-                                          @RequestParam(name = "encoding", required = false) String encoding,
-                                          @RequestParam(name = "content-type", required = false) String contentType
+                                          @Parameter(description = "The document's namespace") @PathVariable(name = "namespace") String namespace,
+                                          @Parameter(description = "How to keep a file that is stored in the resource: base64 or UTF-8") @RequestParam(name = "encoding", required = false) String encoding,
+                                          @Parameter(description = "The document's media type. Taken from the file when left out") @RequestParam(name = "content-type", required = false) String contentType
     ) throws Exception {
         return formatResponseContent(request, response, this.create(request, response, namespace, encoding, contentType, document));
     }
 
     @PostMapping(value = {"/documents/{namespace}/{kind}/{name}"}, produces = {"application/json", "text/plain"})
-    @Operation(summary = "Upload a document (file)",
-            description = "Uploads document (file)")
-    @Parameters({
-            @Parameter(name = "id", description = "The unique id to use for the attachment(s)", in = ParameterIn.PATH, schema = @Schema(type = "string", example = "uuid")),
-            @Parameter(name = ATTACHMENTS_ID, description = "The unique id for the attachment(s)", in = ParameterIn.HEADER, schema = @Schema(type = "string", example = "uuid")),
-    })
+    @Operation(summary = "Uploads a document as a child of a resource",
+            description = "Stores the file and creates or replaces the Document resource with the file's name",
+            requestBody = @RequestBody(required = true, content = @Content(mediaType = "multipart/form-data")))
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Ok", content = {@Content(mediaType = "application/json", schema = @Schema(example = "attachment.txt"))}),
+            @ApiResponse(responseCode = "200", description = "Ok", content = {@Content(mediaType = "application/json", schema = @Schema(implementation = ResourceList.class))}),
+            @ApiResponse(responseCode = "400", description = "The request is not a form, or the file is missing", content = @Content(mediaType = "application/json", schema = @Schema(type = "string"))),
     })
     /**
      * Stores the uploaded document, creates a {@code Document} resource, and links it as a child
@@ -160,24 +161,25 @@ public class DocumentsApi extends AbstractResourceApi {
      */
     public String handleDocumentUploadParent(HttpServletRequest request, HttpServletResponse response,
                                           @RequestParam("document") MultipartFile document,
-                                          @PathVariable(name = "namespace") String namespace,
-                                          @PathVariable(name = "kind") String kind,
-                                          @PathVariable(name = "name") String name,
-                                          @RequestParam(name = "encoding", required = false) String encoding,
-                                          @RequestParam(name = "content-type", required = false) String contentType
+                                          @Parameter(description = "The document's namespace") @PathVariable(name = "namespace") String namespace,
+                                          @Parameter(description = "The parent resource's kind") @PathVariable(name = "kind") String kind,
+                                          @Parameter(description = "The parent resource's name") @PathVariable(name = "name") String name,
+                                          @Parameter(description = "How to keep a file that is stored in the resource: base64 or UTF-8") @RequestParam(name = "encoding", required = false) String encoding,
+                                          @Parameter(description = "The document's media type. Taken from the file when left out") @RequestParam(name = "content-type", required = false) String contentType
     ) throws Exception {
         return formatResponseContent(request, response, this.create(request, response, namespace, kind, name, "parent", encoding, contentType, document));
     }
 
     @GetMapping(value = {"/documents/{namespace}/{name}"}, produces = {"*/*"})
-    @Operation(summary = "Get a document (file)",
-            description = "Get a document (file)")
+    @Operation(summary = "Gets a document's file",
+            description = "Returns the file. The Document resource itself is under /namespaces")
     @Parameters({
-            @Parameter(name = "namespace", description = "The namespace of the document (default for none) ", in = ParameterIn.PATH, schema = @Schema(type = "string", example = "my-ns")),
-            @Parameter(name = "name", description = "The name of the document", in = ParameterIn.HEADER, schema = @Schema(type = "string", example = "my.pdf")),
+            @Parameter(name = "namespace", description = "The namespace of the document (default for none)", in = ParameterIn.PATH, schema = @Schema(type = "string", example = "my-ns")),
+            @Parameter(name = "name", description = "The name of the document", in = ParameterIn.PATH, schema = @Schema(type = "string", example = "my.pdf")),
     })
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Ok", content = {@Content(mediaType = "*/*")}),
+            @ApiResponse(responseCode = "200", description = "The file, with its own content type", content = @Content(mediaType = "*/*", schema = @Schema(type = "string", format = "binary"))),
+            @ApiResponse(responseCode = "404", description = "There is no such resource", content = {@Content(mediaType = "application/json", schema = @Schema(type = "string")), @Content(mediaType = "text/plain", schema = @Schema(type = "string"))}),
     })
 
     /**
@@ -194,9 +196,9 @@ public class DocumentsApi extends AbstractResourceApi {
      * @throws Exception                 if the document cannot be found or streamed
      */
     public ResponseEntity<InputStreamResource> getDocument(HttpServletRequest request, HttpServletResponse response,
-                                              @PathVariable(name = "namespace") String namespace,
-                                              @PathVariable(name = "name") String name,
-                                              @RequestParam(name = "download", required = false) String download
+                                              @Parameter(description = "The document's namespace") @PathVariable(name = "namespace") String namespace,
+                                              @Parameter(description = "The document's name") @PathVariable(name = "name") String name,
+                                              @Parameter(description = "Any value asks the browser to save the file rather than show it") @RequestParam(name = "download", required = false) String download
     ) throws Exception {
         try {
             return formatResponseDocumentContent(request, response, this.getResource(request, response, "iac.chthonios.org/v1", namespace, "document", name), download);

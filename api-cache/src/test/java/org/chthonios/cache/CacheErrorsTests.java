@@ -3,10 +3,12 @@ package org.chthonios.cache;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.HttpMethod;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
@@ -14,6 +16,7 @@ import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 import static org.chthonios.core.bus.Headers.CORRELATION_ID;
 import static org.chthonios.core.bus.Headers.ENCRYPTION_PASSPHRASE;
 import static org.chthonios.core.conf.Properties.PROFILE_IN_MEMORY;
+import static org.hamcrest.Matchers.containsString;
 import static org.springframework.boot.test.context.SpringBootTest.WebEnvironment.MOCK;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -71,13 +74,15 @@ public class CacheErrorsTests {
                 .andExpect(content().string(""));
     }
 
-    @Test
-    public void badIndexGetFromList () throws Exception {
-        mvc.perform(MockMvcRequestBuilders.get("/get/ns/index/0")
-                        .contentType("application/json"))
-                .andExpect(status().is5xxServerError())
-                .andExpect(content().string("\"Index 0 out of bounds for length 0\""));
-
+    /** An index that the list does not have is the caller's mistake. */
+    @ParameterizedTest
+    @CsvSource({"GET, /get/ns/index/0", "GET, /get/ns/index/-1", "GET, /remove/ns/index/0", "GET, /remove/ns/index/-1",
+            "POST, /add/ns/index/1", "POST, /add/ns/index/-1"})
+    public void anIndexOutsideTheListIsABadRequest(String method, String path) throws Exception {
+        mvc.perform(MockMvcRequestBuilders.request(HttpMethod.valueOf(method), path)
+                        .contentType("text/plain").content("value"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().string(containsString("ndex")));
     }
 
 }

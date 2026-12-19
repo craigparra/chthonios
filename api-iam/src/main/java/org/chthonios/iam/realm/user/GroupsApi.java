@@ -1,5 +1,9 @@
 package org.chthonios.iam.realm.user;
 
+import org.chthonios.iam.realm.web.Refusal;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.media.Content;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import io.swagger.v3.oas.annotations.Operation;
@@ -32,6 +36,9 @@ import static org.chthonios.core.conf.Properties.IAM_API_PATH;
  * @since 1.0.0
  */
 @Tag(name = "IAM realms")
+@ApiResponse(responseCode = "400", description = "The request is malformed or asks for something that is not offered", content = @Content(schema = @Schema(implementation = Refusal.class)))
+@ApiResponse(responseCode = "401", description = "The token is missing, invalid, expired or from another realm", content = @Content(schema = @Schema(implementation = Refusal.class)))
+@ApiResponse(responseCode = "403", description = "The token is not for IAM or lacks the scope, or this kind of caller may not do this", content = @Content(schema = @Schema(implementation = Refusal.class)))
 @RestController
 @RequestMapping(IAM_API_PATH)
 public class GroupsApi {
@@ -62,6 +69,8 @@ public class GroupsApi {
      * @param query the query parameters: {@code subject} is whose groups to list, the caller's when it is left out
      * @return the subject, as their source spells the name, and their groups in order
      */
+    @ApiResponse(responseCode = "404", description = "The realm has no such user", content = @Content(schema = @Schema(implementation = Refusal.class)))
+    @ApiResponse(responseCode = "200", description = "Ok", useReturnTypeSchema = true)
     @Operation(summary = "Groups of the caller or of a user", parameters = {
             @Parameter(name = "realm", in = ParameterIn.PATH, required = true, description = "The realm's name"),
             @Parameter(name = EVIDENCE, in = ParameterIn.QUERY, description = "Verified sign-in reference for a service lookup"),

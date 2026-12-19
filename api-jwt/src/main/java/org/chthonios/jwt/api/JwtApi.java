@@ -1,5 +1,6 @@
 package org.chthonios.jwt.api;
 
+import io.swagger.v3.oas.annotations.security.SecurityRequirements;
 import org.chthonios.jwt.model.IssueRequest;
 import org.chthonios.jwt.model.KeysRequest;
 import org.chthonios.jwt.model.VerifyRequest;
@@ -10,12 +11,10 @@ import io.jsonwebtoken.JwtBuilder;
 import org.apache.commons.lang3.StringUtils;
 import tools.jackson.core.type.TypeReference;
 import io.swagger.v3.oas.annotations.ExternalDocumentation;
-import io.swagger.v3.oas.annotations.OpenAPIDefinition;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.Parameters;
 import io.swagger.v3.oas.annotations.enums.ParameterIn;
-import io.swagger.v3.oas.annotations.info.Info;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -46,8 +45,8 @@ import static org.chthonios.core.conf.Properties.*;
  *
  * @since 1.0.0
  */
-@OpenAPIDefinition(info = @Info (title = "Chthonios"))
-@Tag(name = "JSON Web Token (JWT) Service", description = "This API contains a simple JWT service, to issue and verify (parse) tokens.  Keys can be exported for validation in other services.", externalDocs = @ExternalDocumentation ( description = "Source Code Repository", url= "https://github.com/craigparra/chthonios"))
+@Tag(name = "JSON Web Token (JWT) Service", description = "This API contains a simple JWT service, to issue and verify (parse) tokens.  Keys can be exported for validation in other services.", externalDocs = @ExternalDocumentation ( description = "Source Code Repository", url = "https://github.com/craigparra/chthonios"))
+@SecurityRequirements
 @RestController()
 @RequestMapping(JWT_API_PATH)
 @CrossOrigin()
@@ -103,12 +102,12 @@ public class JwtApi extends AbstractMessageApi {
      * @return the compact JWT, formatted for the response content type
      * @throws Exception if the issuer's passphrase is wrong or the token cannot be issued
      */
-    @Operation(summary = "Issue a JSON Web Token",
+    @Operation(operationId = "issueJwt", summary = "Issue a JSON Web Token",
             description = "Issues a token for an issuer with the given claims. Ask for the none algorithm to get an unsigned token.")
     @ApiResponses({
-            @ApiResponse(responseCode = "200", description = "The compact token"),
-            @ApiResponse(responseCode = "400", description = "The algorithm is unknown or the request is malformed", content = {@Content(mediaType = "text/plain", schema = @Schema(type = "string"))}),
-            @ApiResponse(responseCode = "401", description = "The issuer passphrase is invalid", content = {@Content(mediaType = "text/plain", schema = @Schema(type = "string"))})})
+            @ApiResponse(responseCode = "200", description = "The compact token", content = {@Content(mediaType = "application/json", schema = @Schema(type = "string")), @Content(mediaType = "text/plain", schema = @Schema(type = "string"))}),
+            @ApiResponse(responseCode = "400", description = "The algorithm is unknown or the request is malformed", content = {@Content(mediaType = "application/json", schema = @Schema(type = "string")), @Content(mediaType = "text/plain", schema = @Schema(type = "string"))}),
+            @ApiResponse(responseCode = "401", description = "The issuer passphrase is invalid", content = {@Content(mediaType = "application/json", schema = @Schema(type = "string")), @Content(mediaType = "text/plain", schema = @Schema(type = "string"))})})
     @Parameters({
             @Parameter(name = JWT_ISSUER, description = "Issuer name. Overrides the body", in = ParameterIn.HEADER, schema = @Schema(type = "string", example = "Some Issuer Pty Ltd")),
             @Parameter(name = JWT_ISSUER_PASSPHRASE, description = "Issuer passphrase. Overrides the body", in = ParameterIn.HEADER, schema = @Schema(type = "string", example = "passphrase")),
@@ -166,10 +165,10 @@ public class JwtApi extends AbstractMessageApi {
     @Operation(summary = "Verify a JSON Web Token",
             description = "Verifies a token with the named algorithm and returns its header, claims and digest.")
     @ApiResponses({
-            @ApiResponse(responseCode = "200", description = "The verified header, claims and digest"),
-            @ApiResponse(responseCode = "400", description = "The algorithm is unknown, or the token is malformed or has no claims", content = {@Content(mediaType = "text/plain", schema = @Schema(type = "string"))}),
-            @ApiResponse(responseCode = "401", description = "The issuer passphrase or signature is invalid, or the token uses another algorithm", content = {@Content(mediaType = "text/plain", schema = @Schema(type = "string"))}),
-            @ApiResponse(responseCode = "403", description = "The token has expired or is not yet valid", content = {@Content(mediaType = "text/plain", schema = @Schema(type = "string"))})})
+            @ApiResponse(responseCode = "200", description = "The verified header, claims and digest", content = @Content(mediaType = "application/json", schema = @Schema(type = "object", example = "{\"header\":{\"alg\":\"HS256\"},\"payload\":{\"iss\":\"issuer\",\"sub\":\"user\"},\"digest\":\"wOyEHasFHo2a\"}"))),
+            @ApiResponse(responseCode = "400", description = "The algorithm is unknown, or the token is malformed or has no claims", content = {@Content(mediaType = "application/json", schema = @Schema(type = "string")), @Content(mediaType = "text/plain", schema = @Schema(type = "string"))}),
+            @ApiResponse(responseCode = "401", description = "The issuer passphrase or signature is invalid, or the token uses another algorithm", content = {@Content(mediaType = "application/json", schema = @Schema(type = "string")), @Content(mediaType = "text/plain", schema = @Schema(type = "string"))}),
+            @ApiResponse(responseCode = "403", description = "The token has expired or is not yet valid", content = {@Content(mediaType = "application/json", schema = @Schema(type = "string")), @Content(mediaType = "text/plain", schema = @Schema(type = "string"))})})
     @Parameters({
             @Parameter(name = JWT_ISSUER, description = "Issuer name. Overrides the body", in = ParameterIn.HEADER, schema = @Schema(type = "string", example = "Some Issuer Pty Ltd")),
             @Parameter(name = JWT_ISSUER_PASSPHRASE, description = "Issuer passphrase. Overrides the body", in = ParameterIn.HEADER, schema = @Schema(type = "string", example = "passphrase")),
@@ -203,9 +202,9 @@ public class JwtApi extends AbstractMessageApi {
     @Operation(summary = "Export an issuer's keys",
             description = "Exports the issuer's public key as PEM. The private key, or an HMAC secret, is included only when asked for.")
     @ApiResponses({
-            @ApiResponse(responseCode = "200", description = "The PEM-encoded keys"),
-            @ApiResponse(responseCode = "400", description = "The algorithm is unknown or has no public key", content = {@Content(mediaType = "text/plain", schema = @Schema(type = "string"))}),
-            @ApiResponse(responseCode = "401", description = "The issuer passphrase is invalid", content = {@Content(mediaType = "text/plain", schema = @Schema(type = "string"))})})
+            @ApiResponse(responseCode = "200", description = "The PEM-encoded keys", content = {@Content(mediaType = "application/json", schema = @Schema(type = "string")), @Content(mediaType = "text/plain", schema = @Schema(type = "string")), @Content(mediaType = "application/x-pem-file", schema = @Schema(type = "string"))}),
+            @ApiResponse(responseCode = "400", description = "The algorithm is unknown or has no public key", content = {@Content(mediaType = "application/json", schema = @Schema(type = "string")), @Content(mediaType = "text/plain", schema = @Schema(type = "string"))}),
+            @ApiResponse(responseCode = "401", description = "The issuer passphrase is invalid", content = {@Content(mediaType = "application/json", schema = @Schema(type = "string")), @Content(mediaType = "text/plain", schema = @Schema(type = "string"))})})
     @Parameters({
             @Parameter(name = JWT_ISSUER, description = "Issuer name. Overrides the body", in = ParameterIn.HEADER, schema = @Schema(type = "string", example = "Some Issuer Pty Ltd")),
             @Parameter(name = JWT_ISSUER_PASSPHRASE, description = "Issuer passphrase. Overrides the body", in = ParameterIn.HEADER, schema = @Schema(type = "string", example = "passphrase")),

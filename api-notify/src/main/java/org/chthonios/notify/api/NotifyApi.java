@@ -1,5 +1,15 @@
 package org.chthonios.notify.api;
 
+import org.chthonios.core.model.notify.TypeDefinition;
+import org.chthonios.core.model.notify.NotifyRequest;
+import org.chthonios.core.model.notify.NotifyReport;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Hidden;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.apache.camel.ProducerTemplate;
@@ -26,6 +36,11 @@ import static org.chthonios.core.bus.Headers.*;
  * HTTP entry to notifications and type administration. Each route hands the checked caller and the request's
  * correlation ID to {@link NotifyRoutes}; the peer exchange relays a cluster peer's bus request to the local consumer.
  */
+@Tag(name = "Notification Service", description = "Sends typed notifications to people and groups over the channels they prefer.")
+@ApiResponse(responseCode = "401", description = "The token is missing, invalid, expired or from a realm that is not trusted",
+        content = @Content)
+@ApiResponse(responseCode = "403", description = "The token is for another service, or lacks the scope that this needs",
+        content = @Content)
 @RestController
 public final class NotifyApi {
     private static final JsonMapper JSON = JsonMapper.shared();
@@ -53,6 +68,16 @@ public final class NotifyApi {
     }
 
     /** Sends a notification. Needs {@code user:notify}; the body may be up to 256 KiB and is never echoed. */
+    @Operation(summary = "Sends a notification",
+            description = "Needs the scope user:notify. The type, severity (info, warning or critical), content and at least one user or group are required",
+            requestBody = @io.swagger.v3.oas.annotations.parameters.RequestBody(required = true, description = "Up to 256 KiB, for at most 2000 users and groups",
+            content = @Content(mediaType = "application/json", schema = @Schema(implementation = NotifyRequest.class))))
+    @ApiResponse(responseCode = "200", description = "What happened for each recipient. Check successful", content = @Content(mediaType = "application/json",
+            schema = @Schema(implementation = NotifyReport.class)))
+    @ApiResponse(responseCode = "400", description = "The request is invalid. Nothing was sent", content = @Content)
+    @ApiResponse(responseCode = "415", description = "The body is a form", content = @Content)
+    @ApiResponse(responseCode = "500", description = "An unexpected failure. The notification may have been sent", content = @Content)
+    @ApiResponse(responseCode = "503", description = "The recipients could not be resolved. Nothing was sent", content = @Content)
     @PostMapping("/notify")
     public void notify(HttpServletRequest request, HttpServletResponse response, Authentication principal)
             throws IOException {
@@ -66,6 +91,10 @@ public final class NotifyApi {
     }
 
     /** The caller's realm's effective types. Needs {@code user:notify:admin}. */
+    @Operation(summary = "Lists the realm's notification types",
+            description = "Needs the scope user:notify:admin")
+    @ApiResponse(responseCode = "200", description = "The types by name", content = @Content(mediaType = "application/json",
+            schema = @Schema(type = "object"), additionalPropertiesSchema = @Schema(implementation = TypeDefinition.class)))
     @GetMapping("/notify/types")
     public void types(HttpServletRequest request, HttpServletResponse response, Authentication principal)
             throws IOException {
@@ -74,9 +103,16 @@ public final class NotifyApi {
     }
 
     /** Replaces {@code <service>/<event>} for the caller's realm. The body is a type definition and nothing else. */
+    @Operation(summary = "Defines a notification type for the realm",
+            description = "Needs the scope user:notify:admin. Replaces the whole definition",
+            requestBody = @io.swagger.v3.oas.annotations.parameters.RequestBody(required = true, description = "The default channels and the required transports for each severity. Up to 64 KiB",
+            content = @Content(mediaType = "application/json", schema = @Schema(implementation = TypeDefinition.class))))
+    @ApiResponse(responseCode = "200", description = "The realm's types after the change, by name", content = @Content(mediaType = "application/json",
+            schema = @Schema(type = "object"), additionalPropertiesSchema = @Schema(implementation = TypeDefinition.class)))
+    @ApiResponse(responseCode = "400", description = "The definition or the name is invalid", content = @Content)
     @PutMapping("/notify/types/{service}/{event}")
     public void overrideType(HttpServletRequest request, HttpServletResponse response, Authentication principal,
-                             @PathVariable("service") String service, @PathVariable("event") String event)
+                             @Parameter(description = "The first part of the type name") @PathVariable("service") String service, @Parameter(description = "The second part of the type name") @PathVariable("event") String event)
             throws IOException {
         var caller = caller(principal);
         if (caller == null) {
@@ -99,9 +135,14 @@ public final class NotifyApi {
     }
 
     /** Returns {@code <service>/<event>} to configuration for the caller's realm; 404 when it had no override. */
+    @Operation(summary = "Returns a notification type to its configuration",
+            description = "Needs the scope user:notify:admin")
+    @ApiResponse(responseCode = "200", description = "The realm's types after the change, by name", content = @Content(mediaType = "application/json",
+            schema = @Schema(type = "object"), additionalPropertiesSchema = @Schema(implementation = TypeDefinition.class)))
+    @ApiResponse(responseCode = "404", description = "The realm has not changed this type", content = @Content)
     @DeleteMapping("/notify/types/{service}/{event}")
     public void clearType(HttpServletRequest request, HttpServletResponse response, Authentication principal,
-                          @PathVariable("service") String service, @PathVariable("event") String event)
+                          @Parameter(description = "The first part of the type name") @PathVariable("service") String service, @Parameter(description = "The second part of the type name") @PathVariable("event") String event)
             throws IOException {
         var command = JSON.createObjectNode().put("type", service + "/" + event);
         write(response, routes.execute(caller(principal), "clearType", JSON.writeValueAsBytes(command),
@@ -114,6 +155,7 @@ public final class NotifyApi {
     }
 
     /** Accepts a queue request over HTTP from another service in the cluster. */
+    @Hidden // For cluster peers only.
     @PostMapping("/notify/exchange/notify")
     public void exchange(HttpServletRequest request, HttpServletResponse response, @RequestHeader HttpHeaders headers)
             throws IOException {

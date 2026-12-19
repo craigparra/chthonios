@@ -1,5 +1,7 @@
 package org.chthonios.core.attachments;
 
+import io.swagger.v3.oas.annotations.parameters.RequestBody;
+import io.swagger.v3.oas.annotations.security.SecurityRequirements;
 import org.chthonios.core.api.AbstractApi;
 import org.chthonios.core.sdk.Attachments;
 import io.swagger.v3.oas.annotations.ExternalDocumentation;
@@ -31,7 +33,8 @@ import static org.chthonios.core.conf.Properties.*;
  *
  * @since 1.0.0
  */
-@Tag(name = "Attachment Service", description = "This API returns the version and software attestation for this service audience (URI).", externalDocs = @ExternalDocumentation ( description = "Source Code Repository", url= "https://github.com/craigparra/chthonios/blob/README.md"))
+@Tag(name = "Attachment Service", description = "Holds file attachments for a while so that a later request, such as a message, can refer to them.", externalDocs = @ExternalDocumentation ( description = "Source Code Repository", url = "https://github.com/craigparra/chthonios"))
+@SecurityRequirements
 @RestController()
 @RequestMapping(ATTACHMENTS_API_PATH)
 @CrossOrigin
@@ -50,9 +53,10 @@ public class AttachmentsApi extends AbstractApi {
 
     @PostMapping(value = ATTACHMENTS_API_OPERATION_PATH, produces = {"application/json","text/plain"})
     @Operation(summary = "Add a file attachment",
+            requestBody = @RequestBody(required = true, content = @Content(mediaType = "multipart/form-data")),
             description= "Uploads and caches a file attachment for later processing")
 	@Parameters({
-			@Parameter(name = "id", description = "The unique id to use for the attachment(s)", in = ParameterIn.PATH, schema = @Schema(type = "string", example ="uuid")),
+			@Parameter(name = "id", description = "The unique id to use for the attachment(s)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example ="uuid")),
 			@Parameter(name = "ttl", description = "The time-to-live of the cache value (in seconds)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example ="3600")),
 			@Parameter(name = "idle", description = "The max idle of the cache value (in seconds)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example ="3600")),
 	  	    @Parameter(name = ATTACHMENTS_ID, description = "The unique id for the attachment(s)", in = ParameterIn.HEADER, schema = @Schema(type = "string", example ="uuid")),
@@ -62,6 +66,7 @@ public class AttachmentsApi extends AbstractApi {
 
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "Ok", content = { @Content(mediaType = "application/json", schema = @Schema(example = "attachment.txt")) }),
+            @ApiResponse(responseCode = "400", description = "The request is not a form, or the file is missing", content = @Content(mediaType = "application/json", schema = @Schema(type = "string"))),
     } )
 
     /**
@@ -86,10 +91,10 @@ public class AttachmentsApi extends AbstractApi {
 	}
 
 	@GetMapping(value = ATTACHMENTS_API_OPERATION_PATH, produces = {"application/json","text/plain"})
-	@Operation(summary = "List file attachments",
+	@Operation(operationId = "listAttachments", summary = "List file attachments",
 			description= "Lists attachments cached for later processing")
 	@Parameters({
-			@Parameter(name = "id", description = "The unique id to use for the attachment(s)", in = ParameterIn.PATH, schema = @Schema(type = "string", example ="uuid")),
+			@Parameter(name = "id", description = "The unique id to use for the attachment(s)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example ="uuid")),
 			@Parameter(name = ATTACHMENTS_ID, description = "The unique id for the attachment(s)", in = ParameterIn.HEADER, schema = @Schema(type = "string", example ="uuid")),
 	})
 
@@ -115,12 +120,14 @@ public class AttachmentsApi extends AbstractApi {
 	@Operation(summary = "Removes a file attachment",
 			description= "Removes a file attachment from later processing")
 	@Parameters({
-			@Parameter(name = "id", description = "The unique id to use for the attachment(s)", in = ParameterIn.PATH, schema = @Schema(type = "string", example ="uuid")),
+			@Parameter(name = "id", description = "The unique id to use for the attachment(s)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example ="uuid")),
+			@Parameter(name = CACHE_KEY, description = "The name of the file to remove", in = ParameterIn.HEADER, schema = @Schema(type = "string", example = "attachment.txt")),
 			@Parameter(name = ATTACHMENTS_ID, description = "The unique id for the attachment(s)", in = ParameterIn.HEADER, schema = @Schema(type = "string", example ="uuid")),
 	})
 
 	@ApiResponses(value = {
-			@ApiResponse(responseCode = "200", description = "Ok", content = { @Content(mediaType = "application/json", schema = @Schema(example = "[\"attachment.txt\"]")) }),
+			@ApiResponse(responseCode = "200", description = "Ok", content = { @Content(mediaType = "application/json", schema = @Schema(type = "string", example = "attachment.txt")) }),
+			@ApiResponse(responseCode = "400", description = "The id is missing", content = @Content(mediaType = "application/json", schema = @Schema(type = "string"))),
 	} )
 
     /**
@@ -135,7 +142,7 @@ public class AttachmentsApi extends AbstractApi {
      */
 	public String delete(HttpServletRequest request, HttpServletResponse response,
 						  @RequestParam(required = false, name = "id") String id,
-						 @RequestParam(required = false, name = "filename") String filename) throws Exception {
+						 @Parameter(description = "The name of the file to remove") @RequestParam(required = false, name = "filename") String filename) throws Exception {
 		return formatResponseContent(request,response,this.remove(request, response, id, filename));
 	}
 

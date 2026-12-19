@@ -1,5 +1,12 @@
 package org.chthonios.iac.api;
 
+import io.swagger.v3.oas.annotations.tags.Tag;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.enums.ParameterIn;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.Operation;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.chthonios.core.lang.BadRequestException;
@@ -22,6 +29,13 @@ import static org.chthonios.core.conf.Properties.IAC_API_PATH;
 import static org.chthonios.iac.service.scope.ScopeTransport.*;
 
 /** Private inputs never enter the ordinary IAC message header or response map. */
+@Tag(name = "IAC Service")
+@ApiResponse(responseCode = "400", description = "The request is malformed or ambiguous",
+        content = @Content(mediaType = "application/json", schema = @Schema(type = "object", example = "{\"error\":\"InvalidRequest\"}")))
+@ApiResponse(responseCode = "401", description = "The token is missing, invalid or expired",
+        content = @Content(mediaType = "application/json", schema = @Schema(type = "object", example = "{\"error\":\"Unauthorized\"}")))
+@ApiResponse(responseCode = "403", description = "The token lacks the scope or role that this needs",
+        content = @Content(mediaType = "application/json", schema = @Schema(type = "object", example = "{\"error\":\"Forbidden\"}")))
 @RestController
 @RequestMapping(IAC_API_PATH)
 @CrossOrigin
@@ -33,6 +47,11 @@ public class ScopeApi extends AbstractResourceApi implements WebMvcConfigurer, H
 
     /** Marks an endpoint that changes resources, naming the verb it performs. */
     @Target(ElementType.METHOD) @Retention(RetentionPolicy.RUNTIME)
+    @Parameter(name = BASIS, in = ParameterIn.HEADER, description = "Makes the write conditional on observed resource scopes. "
+            + "Needs an operation ID, and the reply is a receipt")
+    @Parameter(name = ID, in = ParameterIn.HEADER, description = "The unique ID of a conditional write. Repeat it to retry safely")
+    @ApiResponse(responseCode = "409", description = "The basis is no longer valid, or the operation ID was used for something else",
+            content = @Content(mediaType = "application/json", schema = @Schema(type = "object", example = "{\"error\":\"InvalidBasis\"}")))
     @interface Mutation { String value(); }
 
     @Override public void addInterceptors(InterceptorRegistry registry) { registry.addInterceptor(this); }
@@ -63,16 +82,41 @@ public class ScopeApi extends AbstractResourceApi implements WebMvcConfigurer, H
     }
 
     /** Observes a set of scopes and returns the basis that a later conditional change must present. */
+    @Operation(summary = "Observes a set of resource scopes",
+            description = "Returns one snapshot of the scopes and the basis that later pages and conditional writes must present")
+    @Parameter(name = "apiVersion", in = ParameterIn.QUERY, description = "The API version of ResourceScope",
+            schema = @Schema(type = "string", example = "iac.chthonios.org/v1"))
+    @io.swagger.v3.oas.annotations.parameters.RequestBody(required = true, description = "The scopes to observe",
+            content = @Content(mediaType = "application/json", schema = @Schema(type = "object",
+                    example = "{\"scopes\":[{\"apiVersion\":\"iac.chthonios.org/v1\",\"kind\":\"ResourceScope\",\"namespace\":\"one\",\"name\":\"ledger\"}]}")))
+    @ApiResponse(responseCode = "200", description = "The basis, when it expires, and an entry for each scope",
+            content = @Content(mediaType = "application/json", schema = @Schema(type = "object",
+                    example = "{\"context\":{\"issuer\":\"service\",\"domain\":\"tenant\",\"version\":1},\"token\":\"basis\",\"expiresAt\":\"2026-12-16T10:15:00Z\",\"entries\":[]}")))
+    @ApiResponse(responseCode = "409", description = "A scope is missing, not ready or hidden",
+            content = @Content(mediaType = "application/json", schema = @Schema(type = "object", example = "{\"error\":\"InvalidBasis\"}")))
     @PostMapping(value = "/kinds/ResourceScope/-/observe", consumes = "application/json", produces = "application/json")
     public Object observe(HttpServletRequest request, HttpServletResponse response, @RequestBody String body) throws Exception {
         return observe(request,response,body,null,null);
     }
 
     /** Lists one page of a scope's members under an observed basis. */
+    @Operation(summary = "Lists a page of a resource scope's members",
+            description = "Lists the members that the caller may see. Repeat with the cursor until none is returned")
+    @Parameter(name = "apiVersion", in = ParameterIn.QUERY, description = "The API version of ResourceScope",
+            schema = @Schema(type = "string", example = "iac.chthonios.org/v1"))
+    @Parameter(name = BASIS, in = ParameterIn.HEADER, required = true, description = "The token from observe")
+    @io.swagger.v3.oas.annotations.parameters.RequestBody(required = true, description = "The page size, and the cursor of the previous page",
+            content = @Content(mediaType = "application/json", schema = @Schema(type = "object",
+                    example = "{\"limit\":100,\"cursor\":\"continuation\"}")))
+    @ApiResponse(responseCode = "200", description = "The members, how complete the listing is and the next cursor",
+            content = @Content(mediaType = "application/json", schema = @Schema(type = "object",
+                    example = "{\"members\":[],\"coverage\":\"unknown\",\"cursor\":\"continuation\"}")))
+    @ApiResponse(responseCode = "409", description = "The listing must start again, or the basis is no longer valid",
+            content = @Content(mediaType = "application/json", schema = @Schema(type = "object", example = "{\"error\":\"RestartTraversal\"}")))
     @PostMapping(value = "/namespaces/{namespace}/ResourceScope/{name}/-/enumerate",
             consumes = "application/json", produces = "application/json")
     public Object enumerate(HttpServletRequest request, HttpServletResponse response, @RequestBody String body,
-                            @PathVariable("namespace") String namespace, @PathVariable("name") String name) throws Exception {
+                            @Parameter(description = "The scope's namespace") @PathVariable("namespace") String namespace, @Parameter(description = "The scope's name") @PathVariable("name") String name) throws Exception {
         return observe(request,response,body,namespace,name);
     }
 

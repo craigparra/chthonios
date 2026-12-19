@@ -1,5 +1,6 @@
 package org.chthonios.iam.realm.browser;
 
+import io.swagger.v3.oas.annotations.Hidden;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.chthonios.iam.realm.RealmContext;
@@ -23,6 +24,7 @@ import java.util.TreeSet;
 import static org.chthonios.core.conf.Properties.IAM_API_PATH;
 
 /** Sign in first, enter a code, then explicitly approve or deny it on a separately bound form. */
+@Hidden
 @Controller
 @RequestMapping(IAM_API_PATH + "/realms/{realm}")
 class DevicePages {

@@ -509,6 +509,7 @@ public class CacheService {
      * @param index      the zero-based position at which to insert the value
      * @return the plaintext value that was inserted
      * @throws IllegalStateException if the value is empty or null
+     * @throws BadRequestException   if the index is outside the list
      * @throws Exception             if namespace leasing, encryption, or Hazelcast access fails
      */
     public String add(String namespace, String passphrase, String salt, String iterations, String value, int index) throws Exception {
@@ -519,8 +520,10 @@ public class CacheService {
         String encryptedValue = this.encryptionService.encrypt(lease.passphrase(), value);
 
         List<String> list = hazelcastInstance.getList(lease.digest());
-        list.add(index, encryptedValue);
-        return value;
+        return checkIndex(() -> {
+            list.add(index, encryptedValue);
+            return value;
+        });
     }
 
     /**
@@ -532,12 +535,11 @@ public class CacheService {
      * @param iterations the number of digest iterations as a string
      * @param index      the zero-based position of the value to remove
      * @return the decrypted plaintext value that was removed
+     * @throws BadRequestException if the index is outside the list
      * @throws Exception if namespace leasing, decryption, or Hazelcast access fails
      */
     public String remove(String namespace, String passphrase, String salt, String iterations, int index) throws Exception {
-        var lease = leaseNamespace(namespace, passphrase, salt, iterations);
-        List<String> list = hazelcastInstance.getList(lease.digest());
-        return this.encryptionService.decrypt(lease.passphrase(), list.remove(index));
+        return checkIndex(() -> removeAt(namespace, passphrase, salt, iterations, index));
     }
 
     /**
@@ -549,12 +551,11 @@ public class CacheService {
      * @param iterations the number of digest iterations as a string
      * @param index      the zero-based position of the value to retrieve
      * @return the decrypted plaintext value at the given index
+     * @throws BadRequestException if the index is outside the list
      * @throws Exception if namespace leasing, decryption, or Hazelcast access fails
      */
     public String get(String namespace, String passphrase, String salt, String iterations, int index) throws Exception {
-        var lease = leaseNamespace(namespace, passphrase, salt, iterations);
-        List<String> list = hazelcastInstance.getList(lease.digest());
-        return this.encryptionService.decrypt(lease.passphrase(), list.get(index));
+        return checkIndex(() -> getAt(namespace, passphrase, salt, iterations, index));
     }
 
     /**
@@ -584,7 +585,7 @@ public class CacheService {
      * @throws Exception if namespace leasing, decryption, or Hazelcast access fails
      */
     public String first(String namespace, String passphrase, String salt, String iterations) throws Exception {
-        return emptyIfNone(() -> this.get(namespace, passphrase, salt, iterations, 0));
+        return emptyIfNone(() -> getAt(namespace, passphrase, salt, iterations, 0));
     }
 
     /**
@@ -599,7 +600,7 @@ public class CacheService {
      */
     public String last(String namespace, String passphrase, String salt, String iterations) throws Exception {
         int size = this.size(namespace, passphrase, salt, iterations);
-        return emptyIfNone(() -> this.get(namespace, passphrase, salt, iterations, size - 1));
+        return emptyIfNone(() -> getAt(namespace, passphrase, salt, iterations, size - 1));
     }
 
     /**
@@ -632,7 +633,7 @@ public class CacheService {
      */
     public String pop(String namespace, String passphrase, String salt, String iterations) throws Exception {
         int size = this.size(namespace, passphrase, salt, iterations);
-        return emptyIfNone(() -> this.remove(namespace, passphrase, salt, iterations, size - 1));
+        return emptyIfNone(() -> removeAt(namespace, passphrase, salt, iterations, size - 1));
     }
 
     /**
@@ -665,7 +666,30 @@ public class CacheService {
      * @throws Exception if namespace leasing, decryption, or Hazelcast access fails
      */
     public String dequeue(String namespace, String passphrase, String salt, String iterations) throws Exception {
-        return emptyIfNone(() -> this.remove(namespace, passphrase, salt, iterations, 0));
+        return emptyIfNone(() -> removeAt(namespace, passphrase, salt, iterations, 0));
+    }
+
+    /** Removes an entry, failing with {@link IndexOutOfBoundsException} when there is none. */
+    private String removeAt(String namespace, String passphrase, String salt, String iterations, int index) throws Exception {
+        var lease = leaseNamespace(namespace, passphrase, salt, iterations);
+        List<String> list = hazelcastInstance.getList(lease.digest());
+        return this.encryptionService.decrypt(lease.passphrase(), list.remove(index));
+    }
+
+    /** Reads an entry, failing with {@link IndexOutOfBoundsException} when there is none. */
+    private String getAt(String namespace, String passphrase, String salt, String iterations, int index) throws Exception {
+        var lease = leaseNamespace(namespace, passphrase, salt, iterations);
+        List<String> list = hazelcastInstance.getList(lease.digest());
+        return this.encryptionService.decrypt(lease.passphrase(), list.get(index));
+    }
+
+    /** Reports an index that the list does not have as the caller's mistake. */
+    private static String checkIndex(Callable<String> operation) throws Exception {
+        try {
+            return operation.call();
+        } catch (IndexOutOfBoundsException e) {
+            throw new BadRequestException(e.getMessage());
+        }
     }
 
     /** Gives an empty value when the list has no entry, including when another caller takes the last one first. */

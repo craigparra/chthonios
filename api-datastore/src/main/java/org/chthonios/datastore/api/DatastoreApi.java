@@ -1,11 +1,11 @@
 package org.chthonios.datastore.api;
 
+import io.swagger.v3.oas.annotations.security.SecurityRequirements;
 import org.chthonios.datastore.sdk.Datastore;
 import org.chthonios.core.api.AbstractMessageApi;
 import org.chthonios.datastore.service.DatastoreService;
 import io.swagger.v3.oas.annotations.*;
 import io.swagger.v3.oas.annotations.enums.ParameterIn;
-import io.swagger.v3.oas.annotations.info.Info;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -29,8 +29,8 @@ import static org.chthonios.core.conf.Properties.DATASTORE_API_PATH;
  * @since 1.0.0
  */
 
-@OpenAPIDefinition(info = @Info (title = "Chthonios"))
-@Tag(name = "Datastore Service", description = "This project contains a simple key-value datastore service.", externalDocs = @ExternalDocumentation ( description = "Source Code Repository", url= "https://github.com/craigparra/chthonios"))
+@Tag(name = "Datastore Service", description = "This project contains a simple key-value datastore service.", externalDocs = @ExternalDocumentation ( description = "Source Code Repository", url = "https://github.com/craigparra/chthonios"))
+@SecurityRequirements
 @RestController()
 @RequestMapping(DATASTORE_API_PATH)
 
@@ -76,15 +76,15 @@ public class DatastoreApi extends AbstractMessageApi {
     }
 
     @PostMapping(value = "/put/{namespace}/{key}", consumes = {"text/plain", "text/plain;charset=UTF-8", "application/json"}, produces = {"application/json","text/plain"})
-    @Operation(summary = "Puts a key value pair in a namespace",
+    @Operation(operationId = "datastorePut", summary = "Puts a key value pair in a namespace",
             description= "Stores a key value pair for a namespace (optionally secured with a secret), for a given time-to-live (ttl)")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Ok", content = {@Content(mediaType = "text/plain,text/plain;charset=UTF-8", schema = @Schema(example = "value"))}),
-            @ApiResponse(responseCode = "400", description = "Cache key is empty or null.", content = {@Content(mediaType = "text/plain", schema = @Schema(example = "Cache key is empty or null."))}),
-            @ApiResponse(responseCode = "401", description = "Cache namespace secret is invalid.", content = {@Content(mediaType = "text/plain", schema = @Schema(example = "Cache namespace secret is invalid."))}),
+            @ApiResponse(responseCode = "200", description = "Ok", content = {@Content(mediaType = "application/json", schema = @Schema(example = "value")), @Content(mediaType = "text/plain", schema = @Schema(example = "value"))}),
+            @ApiResponse(responseCode = "400", description = "Cache key is empty or null.", content = {@Content(mediaType = "application/json", schema = @Schema(example = "Cache key is empty or null.")), @Content(mediaType = "text/plain", schema = @Schema(example = "Cache key is empty or null."))}),
+            @ApiResponse(responseCode = "401", description = "Cache namespace secret is invalid.", content = {@Content(mediaType = "application/json", schema = @Schema(example = "Cache namespace secret is invalid.")), @Content(mediaType = "text/plain", schema = @Schema(example = "Cache namespace secret is invalid."))}),
     } )
     @Parameters({
-            @Parameter(name = "namespace", description = "The namespace to reserve", in = ParameterIn.PATH, schema = @Schema(type = "string", example = "secret")),
+            @Parameter(name = "namespace", description = "The namespace", in = ParameterIn.PATH, schema = @Schema(type = "string", example = "my-namespace")),
             @Parameter(name = "key", description = "The key of the value to put", in = ParameterIn.PATH, schema = @Schema(type = "string", example = "key")),
             @Parameter(name = "passphrase", description = "The passphrase to secure namespace content (unsecure)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example = "secret")),
             @Parameter(name = "salt", description = "The salt to secure reserved namespace (unsecure)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example = "secret")),
@@ -122,15 +122,15 @@ public class DatastoreApi extends AbstractMessageApi {
     }
 
     @GetMapping(value = "/get/{namespace}/{key}", produces = {"application/json","text/plain"})
-    @Operation(summary = "Gets a key value pair from a namespace",
-            description= "Gets a key value pair for a namespace (optionally secured with a secret)")
+    @Operation(operationId = "datastoreGet", summary = "Gets a key value pair from a namespace",
+            description= "Gets a key value pair for a namespace (optionally secured with a passphrase)")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Ok", content = {@Content(mediaType = "text/plain,text/plain;charset=UTF-8", schema = @Schema(example = "value"))}),
-            @ApiResponse(responseCode = "400", description = "Cache key is empty or null.", content = {@Content(mediaType = "text/plain", schema = @Schema(example = "Cache key is empty or null."))}),
-            @ApiResponse(responseCode = "401", description = "Cache namespace secret is invalid.", content = {@Content(mediaType = "text/plain", schema = @Schema(example = "Cache namespace secret is invalid."))}),
+            @ApiResponse(responseCode = "200", description = "Ok", content = {@Content(mediaType = "application/json", schema = @Schema(example = "value")), @Content(mediaType = "text/plain", schema = @Schema(example = "value"))}),
+            @ApiResponse(responseCode = "400", description = "Cache key is empty or null.", content = {@Content(mediaType = "application/json", schema = @Schema(example = "Cache key is empty or null.")), @Content(mediaType = "text/plain", schema = @Schema(example = "Cache key is empty or null."))}),
+            @ApiResponse(responseCode = "401", description = "Cache namespace secret is invalid.", content = {@Content(mediaType = "application/json", schema = @Schema(example = "Cache namespace secret is invalid.")), @Content(mediaType = "text/plain", schema = @Schema(example = "Cache namespace secret is invalid."))}),
     } )
     @Parameters({
-            @Parameter(name = "namespace", description = "The namespace to reserve", in = ParameterIn.PATH, schema = @Schema(type = "string", example = "secret")),
+            @Parameter(name = "namespace", description = "The namespace", in = ParameterIn.PATH, schema = @Schema(type = "string", example = "my-namespace")),
             @Parameter(name = "key", description = "The key of the value to get", in = ParameterIn.PATH, schema = @Schema(type = "string", example = "key")),
             @Parameter(name = "passphrase", description = "The passphrase to secure namespace content (unsecure)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example = "secret")),
             @Parameter(name = "salt", description = "The salt to secure reserved namespace (unsecure)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example = "secret")),
@@ -165,15 +165,15 @@ public class DatastoreApi extends AbstractMessageApi {
     }
 
     @GetMapping(value = "/remove/{namespace}/{key}", produces = {"application/json","text/plain"})
-    @Operation(summary = "Removes (and returns) a key value pair from a namespace",
-            description= "Removes (and returns) a key value pair for a namespace (optionally secured with a secret)")
+    @Operation(operationId = "datastoreRemove", summary = "Removes (and returns) a key value pair from a namespace",
+            description= "Removes (and returns) a key value pair for a namespace (optionally secured with a passphrase)")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Ok", content = {@Content(mediaType = "text/plain,text/plain;charset=UTF-8", schema = @Schema(example = "value"))}),
-            @ApiResponse(responseCode = "400", description = "Cache key is empty or null.", content = {@Content(mediaType = "text/plain", schema = @Schema(example = "Cache key is empty or null."))}),
-            @ApiResponse(responseCode = "401", description = "Cache namespace secret is invalid.", content = {@Content(mediaType = "text/plain", schema = @Schema(example = "Cache namespace secret is invalid."))}),
+            @ApiResponse(responseCode = "200", description = "Ok", content = {@Content(mediaType = "application/json", schema = @Schema(example = "value")), @Content(mediaType = "text/plain", schema = @Schema(example = "value"))}),
+            @ApiResponse(responseCode = "400", description = "Cache key is empty or null.", content = {@Content(mediaType = "application/json", schema = @Schema(example = "Cache key is empty or null.")), @Content(mediaType = "text/plain", schema = @Schema(example = "Cache key is empty or null."))}),
+            @ApiResponse(responseCode = "401", description = "Cache namespace secret is invalid.", content = {@Content(mediaType = "application/json", schema = @Schema(example = "Cache namespace secret is invalid.")), @Content(mediaType = "text/plain", schema = @Schema(example = "Cache namespace secret is invalid."))}),
     } )
     @Parameters({
-            @Parameter(name = "namespace", description = "The namespace to reserve", in = ParameterIn.PATH, schema = @Schema(type = "string", example = "secret")),
+            @Parameter(name = "namespace", description = "The namespace", in = ParameterIn.PATH, schema = @Schema(type = "string", example = "my-namespace")),
             @Parameter(name = "key", description = "The key of the value to remove", in = ParameterIn.PATH, schema = @Schema(type = "string", example = "key")),
             @Parameter(name = "passphrase", description = "The passphrase to secure namespace content (unsecure)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example = "secret")),
             @Parameter(name = "salt", description = "The salt to secure reserved namespace (unsecure)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example = "secret")),
@@ -207,14 +207,14 @@ public class DatastoreApi extends AbstractMessageApi {
     }
 
     @GetMapping(value = "/clear/{namespace}", produces = {"application/json","text/plain"})
-    @Operation(summary = "Clears all key value pairs from a namespace",
-            description= "Clears all key value pairs for a namespace (optionally secured with a secret)")
+    @Operation(operationId = "datastoreClear", summary = "Clears all key value pairs from a namespace",
+            description= "Clears all key value pairs for a namespace (optionally secured with a passphrase)")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Ok", content = {@Content(mediaType = "text/plain,text/plain;charset=UTF-8", schema = @Schema(example = "value"))}),
-            @ApiResponse(responseCode = "401", description = "Cache namespace secret is invalid.", content = {@Content(mediaType = "text/plain", schema = @Schema(example = "Cache namespace secret is invalid."))}),
+            @ApiResponse(responseCode = "200", description = "The namespace is empty", content = @Content),
+            @ApiResponse(responseCode = "401", description = "Cache namespace secret is invalid.", content = {@Content(mediaType = "application/json", schema = @Schema(example = "Cache namespace secret is invalid.")), @Content(mediaType = "text/plain", schema = @Schema(example = "Cache namespace secret is invalid."))}),
     } )
     @Parameters({
-            @Parameter(name = "namespace", description = "The namespace to clear", in = ParameterIn.PATH, schema = @Schema(type = "string", example = "secret")),
+            @Parameter(name = "namespace", description = "The namespace", in = ParameterIn.PATH, schema = @Schema(type = "string", example = "my-namespace")),
             @Parameter(name = "passphrase", description = "The passphrase to secure namespace content (unsecure)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example = "secret")),
             @Parameter(name = "salt", description = "The salt to secure reserved namespace (unsecure)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example = "secret")),
             @Parameter(name = "iterations", description = "The iterations to secure reserved namespace (unsecure)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example = "3")),
@@ -244,14 +244,14 @@ public class DatastoreApi extends AbstractMessageApi {
     }
 
     @GetMapping(value = "/map/{namespace}", produces = {"application/json", "text/plain"})
-    @Operation(summary = "Returns the full map from a namespace",
-            description= "Returns the full map from a namespace (optionally secured with a secret)")
+    @Operation(operationId = "datastoreMap", summary = "Returns the full map from a namespace",
+            description= "Returns the full map from a namespace (optionally secured with a passphrase)")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "Ok", content = {@Content(mediaType = "application/json", schema = @Schema(example = "{\"key\":\"value\"}"))}),
-            @ApiResponse(responseCode = "401", description = "Cache namespace secret is invalid.", content = {@Content(mediaType = "text/plain", schema = @Schema(example = "Cache namespace secret is invalid."))}),
+            @ApiResponse(responseCode = "401", description = "Cache namespace secret is invalid.", content = {@Content(mediaType = "application/json", schema = @Schema(example = "Cache namespace secret is invalid.")), @Content(mediaType = "text/plain", schema = @Schema(example = "Cache namespace secret is invalid."))}),
     } )
     @Parameters({
-            @Parameter(name = "namespace", description = "The namespace to reserve", in = ParameterIn.PATH, schema = @Schema(type = "string", example = "secret")),
+            @Parameter(name = "namespace", description = "The namespace", in = ParameterIn.PATH, schema = @Schema(type = "string", example = "my-namespace")),
             @Parameter(name = "passphrase", description = "The passphrase to secure namespace content (unsecure)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example = "secret")),
             @Parameter(name = "salt", description = "The salt to secure reserved namespace (unsecure)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example = "secret")),
             @Parameter(name = "iterations", description = "The iterations to secure reserved namespace (unsecure)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example = "3")),
@@ -282,14 +282,15 @@ public class DatastoreApi extends AbstractMessageApi {
 
     @GetMapping(value = "/sequence/{namespace}/{type}", produces = {"application/json","text/plain"})
     @Operation(summary = "Returns the next value in a sequence from a namespace",
-            description= "Returns the next value in a sequence from a namespace (optionally secured with a secret)")
+            description= "Returns the next value in a sequence from a namespace (optionally secured with a passphrase)")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Ok", content = {@Content(mediaType = "application/json", schema = @Schema(example = "{\"key\":\"value\"}"))}),
-            @ApiResponse(responseCode = "401", description = "Cache namespace secret is invalid.", content = {@Content(mediaType = "text/plain", schema = @Schema(example = "Cache namespace secret is invalid."))}),
+            @ApiResponse(responseCode = "200", description = "Ok", content = {@Content(mediaType = "application/json", schema = @Schema(type = "string", example = "timeless-impressionism-0")), @Content(mediaType = "text/plain", schema = @Schema(type = "string", example = "timeless-impressionism-0"))}),
+            @ApiResponse(responseCode = "400", description = "The sequence type is unknown.", content = {@Content(mediaType = "application/json", schema = @Schema(type = "string")), @Content(mediaType = "text/plain", schema = @Schema(type = "string"))}),
+            @ApiResponse(responseCode = "401", description = "Cache namespace secret is invalid.", content = {@Content(mediaType = "application/json", schema = @Schema(example = "Cache namespace secret is invalid.")), @Content(mediaType = "text/plain", schema = @Schema(example = "Cache namespace secret is invalid."))}),
     } )
     @Parameters({
-            @Parameter(name = "namespace", description = "The namespace to reserve", in = ParameterIn.PATH, schema = @Schema(type = "string", example = "secret")),
-            @Parameter(name = "type", description = "The type of sequence", in = ParameterIn.PATH, schema = @Schema(type = "string", allowableValues = {"numeric", "base64", "base54"}, defaultValue = "numeric")),
+            @Parameter(name = "namespace", description = "The namespace", in = ParameterIn.PATH, schema = @Schema(type = "string", example = "my-namespace")),
+            @Parameter(name = "type", description = "The type of sequence", in = ParameterIn.PATH, schema = @Schema(type = "string", allowableValues = {"numeric", "base64", "base48"}, defaultValue = "numeric")),
             @Parameter(name = "passphrase", description = "The passphrase to secure namespace content (unsecure)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example = "secret")),
             @Parameter(name = "salt", description = "The salt to secure reserved namespace (unsecure)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example = "secret")),
             @Parameter(name = "iterations", description = "The iterations to secure reserved namespace (unsecure)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example = "3")),
@@ -320,8 +321,8 @@ public class DatastoreApi extends AbstractMessageApi {
                     @RequestParam(required = false, name = "passphrase") String passphrase,
                     @RequestParam(required = false, name = "salt") String salt,
                     @RequestParam(required = false, name = "iterations") String iterations,
-                    @RequestParam(required = false, name = "mnemonic") String mnemonic,
-                    @RequestParam(required = false, name = "randomise") String randomise,
+                    @Parameter(description = "Add a mnemonic word-pair as sequence prefix") @RequestParam(required = false, name = "mnemonic") String mnemonic,
+                    @Parameter(description = "Randomise the mnemonic word-pair") @RequestParam(required = false, name = "randomise") String randomise,
                     @PathVariable(name = "type") String type) throws Exception {
         return formatResponseContent(request, response, sequence (request, response, namespace, passphrase, salt, iterations, type, mnemonic, randomise));
     }
@@ -331,7 +332,7 @@ public class DatastoreApi extends AbstractMessageApi {
             description= "Returns a random two-word mnemonic.")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "Ok", content = {@Content(mediaType = "application/json", schema = @Schema(example = "{\"key\":\"value\"}"))}),
-            @ApiResponse(responseCode = "401", description = "Cache namespace secret is invalid.", content = {@Content(mediaType = "text/plain", schema = @Schema(example = "Cache namespace secret is invalid."))}),
+            @ApiResponse(responseCode = "401", description = "Cache namespace secret is invalid.", content = {@Content(mediaType = "application/json", schema = @Schema(example = "Cache namespace secret is invalid.")), @Content(mediaType = "text/plain", schema = @Schema(example = "Cache namespace secret is invalid."))}),
     } )
 
     @Parameters({
@@ -348,7 +349,7 @@ public class DatastoreApi extends AbstractMessageApi {
      * @return a two-word hyphen-separated mnemonic string (e.g. {@code happy-tiger})
      * @throws Exception if the datastore operation fails
      */
-    public String getMnemonic(HttpServletRequest request, HttpServletResponse response, @RequestParam(required = false, name = "salt") String salt) throws Exception {
+    public String getMnemonic(HttpServletRequest request, HttpServletResponse response, @Parameter(description = "Makes the same salt return the same mnemonic") @RequestParam(required = false, name = "salt") String salt) throws Exception {
         return formatResponseContent(request, response, mnemonic (request, response,salt));
     }
 

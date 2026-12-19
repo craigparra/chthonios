@@ -1,5 +1,7 @@
 package org.chthonios.iam.realm.pat;
 
+import org.chthonios.iam.realm.web.Refusal;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.enums.ParameterIn;
@@ -33,6 +35,8 @@ import static org.chthonios.core.conf.Properties.IAM_API_PATH;
  * @since 1.0.0
  */
 @Tag(name = "IAM realms")
+@ApiResponse(responseCode = "401", description = "The token is missing, invalid, expired or from another realm", content = @Content(schema = @Schema(implementation = Refusal.class)))
+@ApiResponse(responseCode = "403", description = "The token is not for IAM or lacks the scope, or this kind of caller may not do this", content = @Content(schema = @Schema(implementation = Refusal.class)))
 @RestController
 @RequestMapping(IAM_API_PATH)
 public class PatApi {
@@ -57,7 +61,8 @@ public class PatApi {
     /**
      * @return the caller's tokens that are not revoked, without the tokens themselves
      */
-    @Operation(summary = "The caller's personal access tokens", parameters =
+    @ApiResponse(responseCode = "200", description = "Ok", useReturnTypeSchema = true)
+    @Operation(operationId = "listOwnTokens", summary = "The caller's personal access tokens", parameters =
             @Parameter(name = "realm", in = ParameterIn.PATH, required = true, description = "The realm's name"))
     @GetMapping(value = REALM_PATH, produces = MediaType.APPLICATION_JSON_VALUE)
     public List<Pat> list() {
@@ -70,7 +75,8 @@ public class PatApi {
      * @param body a {@link PatRequest} as JSON
      * @return the new token with its effective expiry, including any provider evidence deadline
      */
-    @Operation(summary = "Issue a personal access token", parameters =
+    @ApiResponse(responseCode = "400", description = "The request is malformed, or a value is missing or not allowed", content = @Content(schema = @Schema(implementation = Refusal.class)))
+    @Operation(operationId = "issueToken", summary = "Issue a personal access token. The token is shown only here", parameters =
             @Parameter(name = "realm", in = ParameterIn.PATH, required = true, description = "The realm's name"),
             requestBody = @io.swagger.v3.oas.annotations.parameters.RequestBody(required = true,
                     content = @Content(schema = @Schema(implementation = PatRequest.class))))
@@ -86,11 +92,12 @@ public class PatApi {
      *
      * @param id the token's ID
      */
-    @Operation(summary = "Revoke a personal access token", parameters =
+    @ApiResponse(responseCode = "404", description = "The caller has no such token", content = @Content(schema = @Schema(implementation = Refusal.class)))
+    @Operation(operationId = "revokeOwnToken", summary = "Revoke a personal access token", parameters =
             @Parameter(name = "realm", in = ParameterIn.PATH, required = true, description = "The realm's name"))
     @DeleteMapping(REALM_PATH + "/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void revoke(@PathVariable("id") String id) {
+    public void revoke(@Parameter(description = "The token's ID, not the token") @PathVariable("id") String id) {
         if (!pats.revoke(owner(), id)) {
             throw OAuthErrors.refused(OAuthErrors.NOT_FOUND);
         }

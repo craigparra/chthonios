@@ -1,5 +1,12 @@
 package org.chthonios.cli.api;
 
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.enums.ParameterIn;
+import io.swagger.v3.oas.annotations.Parameter;
 import org.chthonios.cli.CliUtils;
 import org.chthonios.cli.model.CliRequest;
 import org.chthonios.cli.sdk.Cli;
@@ -9,9 +16,7 @@ import org.chthonios.core.lang.InvalidCredentialException;
 import org.chthonios.core.lang.ThreadLocalState;
 import org.chthonios.core.sdk.Iam;
 import io.swagger.v3.oas.annotations.ExternalDocumentation;
-import io.swagger.v3.oas.annotations.OpenAPIDefinition;
 import io.swagger.v3.oas.annotations.Operation;
-import io.swagger.v3.oas.annotations.info.Info;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -33,7 +38,6 @@ import static org.chthonios.core.bus.Headers.CORRELATION_ID;
 import static org.chthonios.core.bus.Headers.IAM_TOKEN;
 import static org.chthonios.core.conf.Properties.*;
 
-@OpenAPIDefinition(info = @Info(title = "Chthonios"))
 @Tag(name = "CLI Service", description = "CLI service interface.", externalDocs = @ExternalDocumentation(description = "Source Code Repository", url = "https://github.com/craigparra/chthonios"))
 /**
  * REST controller exposing the Chthonios CLI service over HTTP.
@@ -45,6 +49,13 @@ import static org.chthonios.core.conf.Properties.*;
  * @author Chthonios
  * @since 1.0.0
  */
+@SecurityRequirement(name = "bearerAuth")
+@SecurityRequirement(name = "basicAuth")
+@ApiResponses({
+        @ApiResponse(responseCode = "401", description = "The token is missing, invalid or expired",
+                content = {@Content(mediaType = "application/json", schema = @Schema(type = "string")), @Content(mediaType = "text/plain", schema = @Schema(type = "string"))}),
+        @ApiResponse(responseCode = "403", description = "The token is for another service, or lacks the scope or role that this needs",
+                content = {@Content(mediaType = "application/json", schema = @Schema(type = "string")), @Content(mediaType = "text/plain", schema = @Schema(type = "string"))})})
 @RestController()
 @RequestMapping(CLI_API_PATH)
 @CrossOrigin
@@ -84,8 +95,18 @@ public class CliController extends AbstractApi {
     }
 
     @GetMapping(value = "/", produces = {"text/plain", "text/html", "application/json", "application/yaml"})
-    @Operation(summary = "Executes a command on Chthonios",
-            description = "Executes a command on Chthonios")
+    @Operation(summary = "Executes a command", description = "Executes the command that the headers and query name")
+    @Parameter(name = CLI_ARGS + "1", in = ParameterIn.HEADER, description = "The first word of the command. Send the "
+            + "rest in headers that end in 2, 3 and so on. Any query parameter is added to the command too, as name or name=value",
+            schema = @Schema(type = "string", example = "ctl"))
+    @Parameter(name = CLI_CHANNEL, in = ParameterIn.HEADER, description = "How to render the output. The web console when left out",
+            schema = @Schema(type = "string", allowableValues = {"web", "console", "slack"}))
+    @ApiResponse(responseCode = "200", description = "The command's output, as text or as a structured result", content = {
+            @Content(mediaType = "text/plain", schema = @Schema(type = "string")),
+            @Content(mediaType = "text/html", schema = @Schema(type = "string")),
+            @Content(mediaType = "application/json"), @Content(mediaType = "application/yaml")})
+    @ApiResponse(responseCode = "400", description = "The command is unknown or its arguments are invalid",
+            content = {@Content(mediaType = "application/json", schema = @Schema(type = "string")), @Content(mediaType = "text/plain", schema = @Schema(type = "string"))})
 
     /**
      * Handles HTTP GET requests by parsing CLI arguments from query parameters.
@@ -100,8 +121,19 @@ public class CliController extends AbstractApi {
     }
 
     @PostMapping(value = "/", consumes = {MediaType.APPLICATION_FORM_URLENCODED_VALUE, "text/plain", "text/html", "application/json", "application/yaml"}, produces = {"text/html", "text/plain", "application/json", "application/yaml"})
-    @Operation(summary = "Executes a command on Chthonios",
-            description = "Executes a command on Chthonios")
+    @Operation(summary = "Executes a command with input",
+            description = "Executes the command that the headers and query name, with the body as its input")
+    @Parameter(name = CLI_ARGS + "1", in = ParameterIn.HEADER, description = "The first word of the command. Send the "
+            + "rest in headers that end in 2, 3 and so on. Any query parameter is added to the command too, as name or name=value",
+            schema = @Schema(type = "string", example = "ctl"))
+    @Parameter(name = CLI_CHANNEL, in = ParameterIn.HEADER, description = "How to render the output. The web console when left out",
+            schema = @Schema(type = "string", allowableValues = {"web", "console", "slack"}))
+    @ApiResponse(responseCode = "200", description = "The command's output, as text or as a structured result", content = {
+            @Content(mediaType = "text/plain", schema = @Schema(type = "string")),
+            @Content(mediaType = "text/html", schema = @Schema(type = "string")),
+            @Content(mediaType = "application/json"), @Content(mediaType = "application/yaml")})
+    @ApiResponse(responseCode = "400", description = "The command is unknown or its arguments are invalid",
+            content = {@Content(mediaType = "application/json", schema = @Schema(type = "string")), @Content(mediaType = "text/plain", schema = @Schema(type = "string"))})
 
     /**
      * Handles HTTP POST requests with an optional request body payload.
@@ -126,7 +158,14 @@ public class CliController extends AbstractApi {
      * @throws Exception if execution fails
      */
     @PostMapping(value = "/parse", consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE, produces = {"text/html", "text/plain"})
-    @Operation(summary = "Parses and executes a command line")
+    @Operation(summary = "Parses and executes a command line",
+            description = "Executes the command line in the form field args, and renders the output for the web console")
+    @ApiResponse(responseCode = "200", description = "The command's output, as text or as a structured result", content = {
+            @Content(mediaType = "text/plain", schema = @Schema(type = "string")),
+            @Content(mediaType = "text/html", schema = @Schema(type = "string")),
+            @Content(mediaType = "application/json"), @Content(mediaType = "application/yaml")})
+    @ApiResponse(responseCode = "400", description = "The command is unknown or its arguments are invalid",
+            content = {@Content(mediaType = "application/json", schema = @Schema(type = "string")), @Content(mediaType = "text/plain", schema = @Schema(type = "string"))})
     public Object postParse(HttpServletRequest request, HttpServletResponse response,
                             @RequestParam("args") String args) throws Exception {
         var result = execute(request, response, null, CliUtils.parseCommandLine(args));

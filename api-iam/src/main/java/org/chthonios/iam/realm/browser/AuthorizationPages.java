@@ -1,5 +1,6 @@
 package org.chthonios.iam.realm.browser;
 
+import io.swagger.v3.oas.annotations.Hidden;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.chthonios.iam.realm.RealmContext;
@@ -26,6 +27,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.chthonios.core.conf.Properties.IAM_API_PATH;
 
 /** Browser-only authorization. The entered password and the consent decision never share a form. */
+@Hidden
 @Controller
 @RequestMapping(IAM_API_PATH + "/realms/{realm}")
 class AuthorizationPages {

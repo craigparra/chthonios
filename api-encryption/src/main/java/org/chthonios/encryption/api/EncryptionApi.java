@@ -1,5 +1,6 @@
 package org.chthonios.encryption.api;
 
+import io.swagger.v3.oas.annotations.security.SecurityRequirements;
 import org.springframework.beans.factory.annotation.Value;
 import org.chthonios.core.api.AbstractMessageApi;
 import org.chthonios.core.lang.InvalidCredentialException;
@@ -8,7 +9,6 @@ import org.chthonios.encryption.service.EncryptionService;
 import org.jasypt.exceptions.EncryptionOperationNotPossibleException;
 import io.swagger.v3.oas.annotations.*;
 import io.swagger.v3.oas.annotations.enums.ParameterIn;
-import io.swagger.v3.oas.annotations.info.Info;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -30,8 +30,8 @@ import static org.chthonios.core.conf.Properties.ENCRYPTION_API_PATH;
  *
  * @since 1.0.0
  */
-@OpenAPIDefinition(info = @Info(title = "Chthonios"))
-@Tag(name = "Encryption Service", description = "This API contains a simple encryption (encrypt, decrypt and digest) service.", externalDocs = @ExternalDocumentation( description = "Source Code Repository", url= "https://github.com/craigparra/cthoniosservice-encryption/-/blob/main/README.md"))
+@Tag(name = "Encryption Service", description = "This API contains a simple encryption (encrypt, decrypt and digest) service.", externalDocs = @ExternalDocumentation( description = "Source Code Repository", url = "https://github.com/craigparra/chthonios"))
+@SecurityRequirements
 @RestController()
 @RequestMapping(ENCRYPTION_API_PATH)
 @CrossOrigin
@@ -76,14 +76,15 @@ public class EncryptionApi extends AbstractMessageApi {
     @Operation(summary = "Encrypt content",
             description= "Encrypts content using a secret passphrase")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Ok", content = { @Content(mediaType = "application/json", schema = @Schema(example = "j3oRi5U/VPGqSa8e6SsncGtFhrnT55Dja7HOcysg6cZMu+Et9aCUu6OesGe1AxvKW5Z7ZMnVwQBQ/CwcKRptXA==")) }),
+            @ApiResponse(responseCode = "200", description = "Ok", content = {@Content(mediaType = "application/json", schema = @Schema(type = "string", example = "j3oRi5U/VPGqSa8e6SsncGtFhrnT55Dja7HOcysg6cZMu+Et9aCUu6OesGe1AxvKW5Z7ZMnVwQBQ/CwcKRptXA==")), @Content(mediaType = "text/plain", schema = @Schema(type = "string", example = "j3oRi5U/VPGqSa8e6SsncGtFhrnT55Dja7HOcysg6cZMu+Et9aCUu6OesGe1AxvKW5Z7ZMnVwQBQ/CwcKRptXA=="))}),
+            @ApiResponse(responseCode = "400", description = "The algorithm is unknown.", content = {@Content(mediaType = "application/json", schema = @Schema(type = "string")), @Content(mediaType = "text/plain", schema = @Schema(type = "string"))}),
     } )
     @Parameters({
             @Parameter(name = "passphrase", description = "The passphrase to use to encrypt the content (unsecure)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example ="secret")),
             @Parameter(name = ENCRYPTION_PASSPHRASE, description = "The passphrase to use to encrypt the content", in = ParameterIn.HEADER, schema = @Schema(type = "string", example ="secret")),
             @Parameter(name = ENCRYPTION_ALGORITHM, description = "The algorithm to use for the encrypt", in = ParameterIn.HEADER, schema = @Schema(type = "string", example ="PBEWITHHMACSHA1ANDAES_128"))
     })
-    @io.swagger.v3.oas.annotations.parameters.RequestBody (description = "content to encrypt",content = @Content( schema = @Schema(type = "EncryptRequest", example ="Encrypt This!")))
+    @io.swagger.v3.oas.annotations.parameters.RequestBody (description = "content to encrypt",content = @Content( schema = @Schema(type = "string", example ="Encrypt This!")))
 
     /**
      * HTTP endpoint that encrypts the request body using the supplied passphrase.
@@ -97,7 +98,7 @@ public class EncryptionApi extends AbstractMessageApi {
      * @return the Base64-encoded encrypted value
      * @throws Exception if encryption fails or an unsupported algorithm is requested
      */
-    public String postEncrypt(HttpServletRequest request, HttpServletResponse response, @RequestBody String content, @RequestParam(required = false, name = "passphrase") String passphrase, @RequestParam(required = false, name = "algorithm") String algorithm) throws Exception {
+    public String postEncrypt(HttpServletRequest request, HttpServletResponse response, @RequestBody String content, @RequestParam(required = false, name = "passphrase") String passphrase, @Parameter(description = "The algorithm to use") @RequestParam(required = false, name = "algorithm") String algorithm) throws Exception {
         return formatResponseContent(request, response, this.encrypt(request, response, formatRequestContent(request, content), passphrase, algorithm));
     }
 
@@ -106,14 +107,16 @@ public class EncryptionApi extends AbstractMessageApi {
     @Operation(summary = "Decrypt content",
             description= "Decrypts content using a secret passphrase")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Ok", content = { @Content(mediaType = "application/json", schema = @Schema(example = "Decrypt This!")) }),
+            @ApiResponse(responseCode = "200", description = "Ok", content = {@Content(mediaType = "application/json", schema = @Schema(type = "string", example = "Decrypt This!")), @Content(mediaType = "text/plain", schema = @Schema(type = "string", example = "Decrypt This!"))}),
+            @ApiResponse(responseCode = "400", description = "The algorithm is unknown.", content = {@Content(mediaType = "application/json", schema = @Schema(type = "string")), @Content(mediaType = "text/plain", schema = @Schema(type = "string"))}),
+            @ApiResponse(responseCode = "401", description = "The passphrase, algorithm or content is wrong.", content = {@Content(mediaType = "application/json", schema = @Schema(type = "string")), @Content(mediaType = "text/plain", schema = @Schema(type = "string"))}),
     } )
     @Parameters({
-            @Parameter(name = "passphrase", description = "The passphrase to use to encrypt the content (unsecure)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example ="secret")),
+            @Parameter(name = "passphrase", description = "The passphrase to use to decrypt the content (unsecure)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example ="secret")),
             @Parameter(name = ENCRYPTION_PASSPHRASE, description = "The passphrase to use to decrypt the content", in = ParameterIn.HEADER, schema = @Schema(type = "string", example ="secret")),
             @Parameter(name = ENCRYPTION_ALGORITHM, description = "The algorithm to use for the decrypt", in = ParameterIn.HEADER, schema = @Schema(type = "string", example ="PBEWITHHMACSHA1ANDAES_128"))
     })
-    @io.swagger.v3.oas.annotations.parameters.RequestBody (description = "content to encrypt",content = @Content( schema = @Schema(type = "DecryptRequest", example ="Encrypt This!")))
+    @io.swagger.v3.oas.annotations.parameters.RequestBody (description = "content to decrypt",content = @Content( schema = @Schema(type = "string", example = "j3oRi5U/VPGqSa8e6SsncGtFhrnT55Dja7HOcysg6cZMu+Et9aCUu6OesGe1AxvKW5Z7ZMnVwQBQ/CwcKRptXA==")))
 
     /**
      * HTTP endpoint that decrypts the request body using the supplied passphrase.
@@ -127,7 +130,7 @@ public class EncryptionApi extends AbstractMessageApi {
      * @return the decrypted plain-text value
      * @throws Exception if decryption fails (e.g. incorrect passphrase) or an unsupported algorithm is requested
      */
-    public String  postDecrypt(HttpServletRequest request, HttpServletResponse response, @RequestBody String content, @RequestParam(required = false, name = "passphrase") String passphrase, @RequestParam(required = false, name = "algorithm") String algorithm) throws Exception{
+    public String  postDecrypt(HttpServletRequest request, HttpServletResponse response, @RequestBody String content, @RequestParam(required = false, name = "passphrase") String passphrase, @Parameter(description = "The algorithm to use") @RequestParam(required = false, name = "algorithm") String algorithm) throws Exception{
         return formatResponseContent(request, response, this.decrypt(request, response, formatRequestContent(request, content), passphrase, algorithm));
     }
 
@@ -135,16 +138,17 @@ public class EncryptionApi extends AbstractMessageApi {
     @Operation(summary = "Digest content",
             description= "Digests content using a salt and number of iterations")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Ok", content = { @Content(mediaType = "application/json", schema = @Schema(example = "j3oRi5U/VPGqSa8e6SsncGtFhrnT55Dja7HOcysg6cZMu+Et9aCUu6OesGe1AxvKW5Z7ZMnVwQBQ/CwcKRptXA==")) }),
+            @ApiResponse(responseCode = "200", description = "Ok", content = {@Content(mediaType = "application/json", schema = @Schema(type = "string", example = "j3oRi5U/VPGqSa8e6SsncGtFhrnT55Dja7HOcysg6cZMu+Et9aCUu6OesGe1AxvKW5Z7ZMnVwQBQ/CwcKRptXA==")), @Content(mediaType = "text/plain", schema = @Schema(type = "string", example = "j3oRi5U/VPGqSa8e6SsncGtFhrnT55Dja7HOcysg6cZMu+Et9aCUu6OesGe1AxvKW5Z7ZMnVwQBQ/CwcKRptXA=="))}),
+            @ApiResponse(responseCode = "400", description = "The algorithm or number of iterations is invalid.", content = {@Content(mediaType = "application/json", schema = @Schema(type = "string")), @Content(mediaType = "text/plain", schema = @Schema(type = "string"))}),
     } )
     @Parameters({
             @Parameter(name = "salt", description = "The salt to use to digest the content (unsecure)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example ="secret")),
-            @Parameter(name = "iterations", description = "The number of iterations to use to encrypt the content (unsecure)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example ="5")),
+            @Parameter(name = "iterations", description = "The number of iterations to use to digest the content (unsecure)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example ="5")),
             @Parameter(name = ENCRYPTION_SALT, description = "The salt to use to digest the content", in = ParameterIn.HEADER, schema = @Schema(type = "string", example ="secret")),
-            @Parameter(name = ENCRYPTION_ITERATIONS, description = "The number of iterations to use to encrypt the content", in = ParameterIn.HEADER, schema = @Schema(type = "string", example ="5")),
+            @Parameter(name = ENCRYPTION_ITERATIONS, description = "The number of iterations to use to digest the content", in = ParameterIn.HEADER, schema = @Schema(type = "string", example ="5")),
             @Parameter(name = ENCRYPTION_ALGORITHM, description = "The algorithm to use for the digest", in = ParameterIn.HEADER, schema = @Schema(type = "string", example ="MD5"))
     })
-    @io.swagger.v3.oas.annotations.parameters.RequestBody (description = "content to encrypt",content = @Content( schema = @Schema(type = "EncryptRequest", example ="Encrypt This!")))
+    @io.swagger.v3.oas.annotations.parameters.RequestBody (description = "content to digest",content = @Content( schema = @Schema(type = "string", example ="Encrypt This!")))
 
     /**
      * HTTP endpoint that produces a one-way digest of the request body using the supplied salt and iterations.
@@ -161,16 +165,16 @@ public class EncryptionApi extends AbstractMessageApi {
      */
     public String postDigest(HttpServletRequest request, HttpServletResponse response, @RequestBody String content,
                              @RequestParam(required = false, name = "iterations") String iterations,
-                             @RequestParam(required = false, name = "salt") String salt, @RequestParam(required = false, name = "algorithm") String algorithm) throws Exception {
+                             @RequestParam(required = false, name = "salt") String salt, @Parameter(description = "The algorithm to use") @RequestParam(required = false, name = "algorithm") String algorithm) throws Exception {
         return formatResponseContent(request, response, this.digest(request, response, formatRequestContent(request, content), salt, iterations, algorithm));
     }
 
 
     @GetMapping(value = {"/algorithms","/algorithms/"}, produces = {"application/json","text/plain"})
-    @Operation(summary = "Returns supported algorithms for encryption and digests.",
+    @Operation(operationId = "listAlgorithms", summary = "Returns supported algorithms for encryption and digests.",
             description= "Returns supported algorithms for encryption and digests.")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Ok", content = { @Content(mediaType = "application/json") }),
+            @ApiResponse(responseCode = "200", description = "Ok", content = {@Content(mediaType = "application/json", schema = @Schema(type = "object", example = "{\"encrypt\":[\"PBEWITHHMACSHA256ANDAES_256\"],\"digest\":[\"SHA-256\"]}"))}),
     } )
 
 

@@ -1,5 +1,9 @@
 package org.chthonios.iam.realm.user;
 
+import org.chthonios.iam.realm.web.Refusal;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.enums.ParameterIn;
@@ -28,6 +32,9 @@ import static org.chthonios.core.conf.Properties.IAM_API_PATH;
  * @since 1.0.0
  */
 @Tag(name = "IAM realms")
+@ApiResponse(responseCode = "400", description = "The request is malformed or asks for something that is not offered", content = @Content(schema = @Schema(implementation = Refusal.class)))
+@ApiResponse(responseCode = "401", description = "The token is missing, invalid, expired or from another realm", content = @Content(schema = @Schema(implementation = Refusal.class)))
+@ApiResponse(responseCode = "403", description = "The token is not for IAM or lacks the scope, or this kind of caller may not do this", content = @Content(schema = @Schema(implementation = Refusal.class)))
 @RestController
 @RequestMapping(IAM_API_PATH)
 public class IdentitiesApi {
@@ -56,6 +63,7 @@ public class IdentitiesApi {
      * @param query the query parameters: {@code subject}, once, is whose links to list
      * @return the subject's links through Entra providers that have an object ID, empty when there are none
      */
+    @ApiResponse(responseCode = "200", description = "Ok", useReturnTypeSchema = true)
     @Operation(summary = "Entra object IDs of a user", parameters = {
             @Parameter(name = "realm", in = ParameterIn.PATH, required = true, description = "The realm's name"),
             @Parameter(name = SUBJECT, in = ParameterIn.QUERY, required = true,

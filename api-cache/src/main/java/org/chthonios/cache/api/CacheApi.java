@@ -1,16 +1,15 @@
 package org.chthonios.cache.api;
 
+import io.swagger.v3.oas.annotations.security.SecurityRequirements;
 import org.springframework.beans.factory.annotation.Value;
 import org.chthonios.cache.sdk.Cache;
 import org.chthonios.core.api.AbstractMessageApi;
 import org.chthonios.cache.service.CacheService;
 import io.swagger.v3.oas.annotations.ExternalDocumentation;
-import io.swagger.v3.oas.annotations.OpenAPIDefinition;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.Parameters;
 import io.swagger.v3.oas.annotations.enums.ParameterIn;
-import io.swagger.v3.oas.annotations.info.Info;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -39,8 +38,8 @@ import static org.chthonios.core.conf.Properties.CACHE_API_PATH;
  *
  * @since 1.0.0
  */
-@OpenAPIDefinition(info = @Info (title = "Chthonios"))
-@Tag(name = "Cache Service", description = "This project contains a simple distributed cache service, with both map and list (queue & stack) sematics.", externalDocs = @ExternalDocumentation ( description = "Source Code Repository", url= "https://github.com/craigparra/cthoniosservice-cache/-/blob/main/README.md"))
+@Tag(name = "Cache Service", description = "This project contains a simple distributed cache service, with both map and list (queue & stack) semantics.", externalDocs = @ExternalDocumentation ( description = "Source Code Repository", url = "https://github.com/craigparra/chthonios"))
+@SecurityRequirements
 @RestController()
 @RequestMapping(CACHE_API_PATH)
 public class CacheApi extends AbstractMessageApi {
@@ -102,15 +101,15 @@ public class CacheApi extends AbstractMessageApi {
      * @throws Exception if the cache put fails or the namespace secret is invalid
      */
     @PostMapping(value = "/put/{namespace}/{key}", consumes = {"text/plain", "text/plain;charset=UTF-8","application/json"}, produces = {"application/json","text/plain"})
-    @Operation(summary = "Puts a key value pair in a namespace",
+    @Operation(operationId = "cachePut", summary = "Puts a key value pair in a namespace",
             description= "Stores a key value pair for a namespace (optionally secured with a secret), for a given time-to-live (ttl)")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Ok", content ={@Content(mediaType = "text/plain,text/plain;charset=UTF-8", schema = @Schema(example = "value"))}),
-            @ApiResponse(responseCode = "400", description = "Cache key is empty or null.", content ={@Content(mediaType = "text/plain", schema = @Schema(example = "Cache key is empty or null."))}),
-            @ApiResponse(responseCode = "401", description = "Cache namespace secret is invalid.", content ={@Content(mediaType = "text/plain", schema = @Schema(example = "Cache namespace secret is invalid."))}),
+            @ApiResponse(responseCode = "200", description = "Ok", content = {@Content(mediaType = "application/json", schema = @Schema(example = "value")), @Content(mediaType = "text/plain", schema = @Schema(example = "value"))}),
+            @ApiResponse(responseCode = "400", description = "Cache key is empty or null.", content = {@Content(mediaType = "application/json", schema = @Schema(example = "Cache key is empty or null.")), @Content(mediaType = "text/plain", schema = @Schema(example = "Cache key is empty or null."))}),
+            @ApiResponse(responseCode = "401", description = "Cache namespace secret is invalid.", content = {@Content(mediaType = "application/json", schema = @Schema(example = "Cache namespace secret is invalid.")), @Content(mediaType = "text/plain", schema = @Schema(example = "Cache namespace secret is invalid."))}),
     } )
     @Parameters({
-            @Parameter(name = "namespace", description = "The namespace to reserve", in = ParameterIn.PATH, schema = @Schema(type = "string", example ="secret")),
+            @Parameter(name = "namespace", description = "The namespace", in = ParameterIn.PATH, schema = @Schema(type = "string", example ="my-namespace")),
             @Parameter(name = "key", description = "The key of the value to put", in = ParameterIn.PATH, schema = @Schema(type = "string", example ="key")),
             @Parameter(name = "passphrase", description = "The passphrase to secure namespace content (unsecure)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example ="secret")),
             @Parameter(name = "salt", description = "The salt to secure reserved namespace (unsecure)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example ="secret")),
@@ -154,8 +153,8 @@ public class CacheApi extends AbstractMessageApi {
     @Operation(summary = "Stashes a value for a one-time key",
             description= "Stores a text value for a given time-to-live (ttl) and returns a generated key. The first unstash with that key removes and returns the value")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Ok", content ={@Content(mediaType = "text/plain", schema = @Schema(example = "Zk3vT0c5m1QwX8yRb2LhN7dGf4sJpA9uEi6oKtVxC-_"))}),
-            @ApiResponse(responseCode = "400", description = "The value is empty or the time-to-live is not positive.", content ={@Content(mediaType = "text/plain", schema = @Schema(example = "Stash value is empty or null."))}),
+            @ApiResponse(responseCode = "200", description = "Ok", content = {@Content(mediaType = "application/json", schema = @Schema(example = "Zk3vT0c5m1QwX8yRb2LhN7dGf4sJpA9uEi6oKtVxC-_")), @Content(mediaType = "text/plain", schema = @Schema(example = "Zk3vT0c5m1QwX8yRb2LhN7dGf4sJpA9uEi6oKtVxC-_"))}),
+            @ApiResponse(responseCode = "400", description = "The value is empty or the time-to-live is not positive.", content = {@Content(mediaType = "application/json", schema = @Schema(example = "Stash value is empty or null.")), @Content(mediaType = "text/plain", schema = @Schema(example = "Stash value is empty or null."))}),
     } )
     @Parameters({
             @Parameter(name = "ttl", description = "The time-to-live of the stashed value (in seconds)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example ="3600")),
@@ -186,9 +185,9 @@ public class CacheApi extends AbstractMessageApi {
     @Operation(summary = "Removes (and returns) a stashed value",
             description= "Removes (and returns) the value stashed under a key. A key works once")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Ok", content ={@Content(mediaType = "text/plain", schema = @Schema(example = "value"))}),
-            @ApiResponse(responseCode = "400", description = "The key is empty.", content ={@Content(mediaType = "text/plain", schema = @Schema(example = "Stash key is empty or null."))}),
-            @ApiResponse(responseCode = "404", description = "The key is unknown, expired or already used.", content ={@Content(mediaType = "text/plain", schema = @Schema(example = "Stash key is unknown, expired or already used."))}),
+            @ApiResponse(responseCode = "200", description = "Ok", content = {@Content(mediaType = "application/json", schema = @Schema(example = "value")), @Content(mediaType = "text/plain", schema = @Schema(example = "value"))}),
+            @ApiResponse(responseCode = "400", description = "The key is empty.", content = {@Content(mediaType = "application/json", schema = @Schema(example = "Stash key is empty or null.")), @Content(mediaType = "text/plain", schema = @Schema(example = "Stash key is empty or null."))}),
+            @ApiResponse(responseCode = "404", description = "The key is unknown, expired or already used.", content = {@Content(mediaType = "application/json", schema = @Schema(example = "Stash key is unknown, expired or already used.")), @Content(mediaType = "text/plain", schema = @Schema(example = "Stash key is unknown, expired or already used."))}),
     } )
     @io.swagger.v3.oas.annotations.parameters.RequestBody (description = "key of the stashed value",content = @Content(mediaType = "text/plain", schema = @Schema(type = "string", example ="Zk3vT0c5m1QwX8yRb2LhN7dGf4sJpA9uEi6oKtVxC-_")))
     public String postUnstash(HttpServletRequest request, HttpServletResponse response,
@@ -220,15 +219,15 @@ public class CacheApi extends AbstractMessageApi {
      * @throws Exception if the cache get fails or the namespace secret is invalid
      */
     @GetMapping(value = "/get/{namespace}/{key}", produces = {"application/json","text/plain"})
-    @Operation(summary = "Gets a key value pair from a namespace",
-            description= "Gets a key value pair for a namespace (optionally secured with a secret)")
+    @Operation(operationId = "cacheGet", summary = "Gets a key value pair from a namespace",
+            description= "Gets a key value pair for a namespace (optionally secured with a passphrase)")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Ok", content = { @Content(mediaType = "text/plain,text/plain;charset=UTF-8", schema = @Schema(example = "value")) }),
-            @ApiResponse(responseCode = "400", description = "Cache key is empty or null.", content = { @Content(mediaType = "text/plain", schema = @Schema(example = "Cache key is empty or null.")) }),
-            @ApiResponse(responseCode = "401", description = "Cache namespace secret is invalid.", content = { @Content(mediaType = "text/plain", schema = @Schema(example = "Cache namespace secret is invalid.")) }),
+            @ApiResponse(responseCode = "200", description = "Ok", content = {@Content(mediaType = "application/json", schema = @Schema(example = "value")), @Content(mediaType = "text/plain", schema = @Schema(example = "value"))}),
+            @ApiResponse(responseCode = "400", description = "Cache key is empty or null.", content = {@Content(mediaType = "application/json", schema = @Schema(example = "Cache key is empty or null.")), @Content(mediaType = "text/plain", schema = @Schema(example = "Cache key is empty or null."))}),
+            @ApiResponse(responseCode = "401", description = "Cache namespace secret is invalid.", content = {@Content(mediaType = "application/json", schema = @Schema(example = "Cache namespace secret is invalid.")), @Content(mediaType = "text/plain", schema = @Schema(example = "Cache namespace secret is invalid."))}),
             } )
     @Parameters({
-            @Parameter(name = "namespace", description = "The namespace to reserve", in = ParameterIn.PATH, schema = @Schema(type = "string", example ="secret")),
+            @Parameter(name = "namespace", description = "The namespace", in = ParameterIn.PATH, schema = @Schema(type = "string", example ="my-namespace")),
             @Parameter(name = "key", description = "The key of the value to get", in = ParameterIn.PATH, schema = @Schema(type = "string", example ="key")),
             @Parameter(name = "passphrase", description = "The passphrase to secure namespace content (unsecure)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example ="secret")),
             @Parameter(name = "salt", description = "The salt to secure reserved namespace (unsecure)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example ="secret")),
@@ -261,15 +260,15 @@ public class CacheApi extends AbstractMessageApi {
      * @throws Exception if the cache remove fails or the namespace secret is invalid
      */
     @GetMapping(value = "/remove/{namespace}/{key}", produces = {"application/json","text/plain"})
-    @Operation(summary = "Removes (and returns) a key value pair from a namespace",
-            description= "Removes (and returns) a key value pair for a namespace (optionally secured with a secret)")
+    @Operation(operationId = "cacheRemove", summary = "Removes (and returns) a key value pair from a namespace",
+            description= "Removes (and returns) a key value pair for a namespace (optionally secured with a passphrase)")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Ok", content = { @Content(mediaType = "text/plain,text/plain;charset=UTF-8", schema = @Schema(example = "value")) }),
-            @ApiResponse(responseCode = "400", description = "Cache key is empty or null.", content = { @Content(mediaType = "text/plain", schema = @Schema(example = "Cache key is empty or null.")) }),
-            @ApiResponse(responseCode = "401", description = "Cache namespace secret is invalid.", content = { @Content(mediaType = "text/plain", schema = @Schema(example = "Cache namespace secret is invalid.")) }),
+            @ApiResponse(responseCode = "200", description = "Ok", content = {@Content(mediaType = "application/json", schema = @Schema(example = "value")), @Content(mediaType = "text/plain", schema = @Schema(example = "value"))}),
+            @ApiResponse(responseCode = "400", description = "Cache key is empty or null.", content = {@Content(mediaType = "application/json", schema = @Schema(example = "Cache key is empty or null.")), @Content(mediaType = "text/plain", schema = @Schema(example = "Cache key is empty or null."))}),
+            @ApiResponse(responseCode = "401", description = "Cache namespace secret is invalid.", content = {@Content(mediaType = "application/json", schema = @Schema(example = "Cache namespace secret is invalid.")), @Content(mediaType = "text/plain", schema = @Schema(example = "Cache namespace secret is invalid."))}),
             } )
     @Parameters({
-            @Parameter(name = "namespace", description = "The namespace to reserve", in = ParameterIn.PATH, schema = @Schema(type = "string", example ="secret")),
+            @Parameter(name = "namespace", description = "The namespace", in = ParameterIn.PATH, schema = @Schema(type = "string", example ="my-namespace")),
             @Parameter(name = "key", description = "The key of the value to remove", in = ParameterIn.PATH, schema = @Schema(type = "string", example ="key")),
             @Parameter(name = "passphrase", description = "The passphrase to secure namespace content (unsecure)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example ="secret")),
             @Parameter(name = "salt", description = "The salt to secure reserved namespace (unsecure)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example ="secret")),
@@ -306,14 +305,14 @@ public class CacheApi extends AbstractMessageApi {
      */
     @GetMapping(value = "/evict/{namespace}/{key}", produces = {"application/json","text/plain"})
     @Operation(summary = "Evicts (and returns) a key value pair from a namespace",
-            description= "Evicts (and returns) a key value pair for a namespace (optionally secured with a secret)")
+            description= "Evicts (and returns) a key value pair for a namespace (optionally secured with a passphrase)")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Ok", content = { @Content(mediaType = "text/plain,text/plain;charset=UTF-8", schema = @Schema(example = "value")) }),
-            @ApiResponse(responseCode = "400", description = "Cache key is empty or null.", content = { @Content(mediaType = "text/plain", schema = @Schema(example = "Cache key is empty or null.")) }),
-            @ApiResponse(responseCode = "401", description = "Cache namespace secret is invalid.", content = { @Content(mediaType = "text/plain", schema = @Schema(example = "Cache namespace secret is invalid.")) }),
+            @ApiResponse(responseCode = "200", description = "Ok", content = {@Content(mediaType = "application/json", schema = @Schema(example = "value")), @Content(mediaType = "text/plain", schema = @Schema(example = "value"))}),
+            @ApiResponse(responseCode = "400", description = "Cache key is empty or null.", content = {@Content(mediaType = "application/json", schema = @Schema(example = "Cache key is empty or null.")), @Content(mediaType = "text/plain", schema = @Schema(example = "Cache key is empty or null."))}),
+            @ApiResponse(responseCode = "401", description = "Cache namespace secret is invalid.", content = {@Content(mediaType = "application/json", schema = @Schema(example = "Cache namespace secret is invalid.")), @Content(mediaType = "text/plain", schema = @Schema(example = "Cache namespace secret is invalid."))}),
             } )
     @Parameters({
-            @Parameter(name = "namespace", description = "The namespace to reserve", in = ParameterIn.PATH, schema = @Schema(type = "string", example ="secret")),
+            @Parameter(name = "namespace", description = "The namespace", in = ParameterIn.PATH, schema = @Schema(type = "string", example ="my-namespace")),
             @Parameter(name = "key", description = "The key of the value to evict", in = ParameterIn.PATH, schema = @Schema(type = "string", example ="key")),
             @Parameter(name = "passphrase", description = "The passphrase to secure namespace content (unsecure)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example ="secret")),
             @Parameter(name = "salt", description = "The salt to secure reserved namespace (unsecure)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example ="secret")),
@@ -344,14 +343,14 @@ public class CacheApi extends AbstractMessageApi {
      * @throws Exception if the cache clear fails or the namespace secret is invalid
      */
     @GetMapping(value = "/clear/{namespace}", produces = {"application/json","text/plain"})
-    @Operation(summary = "Clears all key value pairs from a namespace",
-            description= "Clears all key value pairs for a namespace (optionally secured with a secret)")
+    @Operation(operationId = "cacheClear", summary = "Clears all key value pairs from a namespace",
+            description= "Clears all key value pairs for a namespace (optionally secured with a passphrase)")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Ok", content = { @Content(mediaType = "text/plain,text/plain;charset=UTF-8", schema = @Schema(example = "value")) }),
-            @ApiResponse(responseCode = "401", description = "Cache namespace secret is invalid.", content = { @Content(mediaType = "text/plain", schema = @Schema(example = "Cache namespace secret is invalid.")) }),
+            @ApiResponse(responseCode = "200", description = "The namespace is empty", content = @Content),
+            @ApiResponse(responseCode = "401", description = "Cache namespace secret is invalid.", content = {@Content(mediaType = "application/json", schema = @Schema(example = "Cache namespace secret is invalid.")), @Content(mediaType = "text/plain", schema = @Schema(example = "Cache namespace secret is invalid."))}),
             } )
     @Parameters({
-            @Parameter(name = "namespace", description = "The namespace to clear", in = ParameterIn.PATH, schema = @Schema(type = "string", example ="secret")),
+            @Parameter(name = "namespace", description = "The namespace", in = ParameterIn.PATH, schema = @Schema(type = "string", example ="my-namespace")),
             @Parameter(name = "passphrase", description = "The passphrase to secure namespace content (unsecure)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example ="secret")),
             @Parameter(name = "salt", description = "The salt to secure reserved namespace (unsecure)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example ="secret")),
             @Parameter(name = "iterations", description = "The iterations to secure reserved namespace (unsecure)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example ="3")),
@@ -383,20 +382,20 @@ public class CacheApi extends AbstractMessageApi {
      * @throws Exception if the cache add fails or the namespace secret is invalid
      */
     @PostMapping(value = "/add/{namespace}/index/{index}", consumes = {"text/plain", "text/plain;charset=UTF-8","application/json"}, produces = {"application/json","text/plain"})
-    @Operation(summary = "Adds a value by index to a namespace",
-            description= "Adds a value by index to a namespace (optionally secured with a secret)")
+    @Operation(summary = "Adds a value at an index in a namespace",
+            description= "Adds a value at an index in a namespace (optionally secured with a passphrase)")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Ok", content = { @Content(mediaType = "text/plain,text/plain;charset=UTF-8", schema = @Schema(example = "value")) }),
-            @ApiResponse(responseCode = "400", description = "List value is empty or null.", content = { @Content(mediaType = "text/plain", schema = @Schema(example = "Cache key is empty or null.")) }),
-            @ApiResponse(responseCode = "401", description = "Cache namespace secret is invalid.", content = { @Content(mediaType = "text/plain", schema = @Schema(example = "Cache namespace secret is invalid.")) }),
+            @ApiResponse(responseCode = "200", description = "Ok", content = {@Content(mediaType = "application/json", schema = @Schema(example = "value")), @Content(mediaType = "text/plain", schema = @Schema(example = "value"))}),
+            @ApiResponse(responseCode = "400", description = "List value is empty or null, or the index is outside the list.", content = {@Content(mediaType = "application/json", schema = @Schema(example = "List value is empty or null.")), @Content(mediaType = "text/plain", schema = @Schema(example = "List value is empty or null."))}),
+            @ApiResponse(responseCode = "401", description = "Cache namespace secret is invalid.", content = {@Content(mediaType = "application/json", schema = @Schema(example = "Cache namespace secret is invalid.")), @Content(mediaType = "text/plain", schema = @Schema(example = "Cache namespace secret is invalid."))}),
             } )
     @Parameters({
-            @Parameter(name = "namespace", description = "The namespace to reserve", in = ParameterIn.PATH, schema = @Schema(type = "string", example ="secret")),
-            @Parameter(name = "index", description = "The index of the value to add", in = ParameterIn.PATH, schema = @Schema(type = "int", example ="10")),
+            @Parameter(name = "namespace", description = "The namespace", in = ParameterIn.PATH, schema = @Schema(type = "string", example ="my-namespace")),
+            @Parameter(name = "index", description = "The index of the value to add", in = ParameterIn.PATH, schema = @Schema(type = "integer", example ="10")),
             @Parameter(name = "passphrase", description = "The passphrase to secure namespace content (unsecure)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example ="secret")),
             @Parameter(name = "salt", description = "The salt to secure reserved namespace (unsecure)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example ="secret")),
             @Parameter(name = "iterations", description = "The iterations to secure reserved namespace (unsecure)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example ="3")),
-            @Parameter(name = CACHE_INDEX, description = "The index of the value to add", in = ParameterIn.HEADER, schema = @Schema(type = "int", example ="10")),
+            @Parameter(name = CACHE_INDEX, description = "The index of the value to add", in = ParameterIn.HEADER, schema = @Schema(type = "integer", example ="10")),
             @Parameter(name = ENCRYPTION_PASSPHRASE, description = "The passphrase to secure namespace content (secure)", in = ParameterIn.HEADER, schema = @Schema(type = "string", example ="secret")),
             @Parameter(name = ENCRYPTION_SALT, description = "The salt to secure reserved namespace (secure)", in = ParameterIn.HEADER, schema = @Schema(type = "string", example ="secret")),
             @Parameter(name = ENCRYPTION_ITERATIONS, description = "The iterations to secure reserved namespace (secure)", in = ParameterIn.HEADER, schema = @Schema(type = "string", example ="5")),
@@ -427,19 +426,20 @@ public class CacheApi extends AbstractMessageApi {
      * @throws Exception if the cache get fails or the namespace secret is invalid
      */
     @GetMapping(value = "/get/{namespace}/index/{index}", produces = {"application/json","text/plain"})
-    @Operation(summary = "Gets a value by index to a namespace",
-            description= "Gets a value by index to a namespace (optionally secured with a secret)")
+    @Operation(summary = "Gets a value by index from a namespace",
+            description= "Gets a value by index from a namespace (optionally secured with a passphrase)")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Ok", content = { @Content(mediaType = "text/plain,text/plain;charset=UTF-8", schema = @Schema(example = "value")) }),
-            @ApiResponse(responseCode = "401", description = "Cache namespace secret is invalid.", content = { @Content(mediaType = "text/plain", schema = @Schema(example = "Cache namespace secret is invalid.")) }),
+            @ApiResponse(responseCode = "200", description = "Ok", content = {@Content(mediaType = "application/json", schema = @Schema(example = "value")), @Content(mediaType = "text/plain", schema = @Schema(example = "value"))}),
+            @ApiResponse(responseCode = "400", description = "The list has no such index.", content = {@Content(mediaType = "application/json", schema = @Schema(type = "string")), @Content(mediaType = "text/plain", schema = @Schema(type = "string"))}),
+            @ApiResponse(responseCode = "401", description = "Cache namespace secret is invalid.", content = {@Content(mediaType = "application/json", schema = @Schema(example = "Cache namespace secret is invalid.")), @Content(mediaType = "text/plain", schema = @Schema(example = "Cache namespace secret is invalid."))}),
             } )
     @Parameters({
-            @Parameter(name = "namespace", description = "The namespace to reserve", in = ParameterIn.PATH, schema = @Schema(type = "string", example ="secret")),
-            @Parameter(name = "index", description = "The index of the value to get", in = ParameterIn.PATH, schema = @Schema(type = "int", example ="10")),
+            @Parameter(name = "namespace", description = "The namespace", in = ParameterIn.PATH, schema = @Schema(type = "string", example ="my-namespace")),
+            @Parameter(name = "index", description = "The index of the value to get", in = ParameterIn.PATH, schema = @Schema(type = "integer", example ="10")),
             @Parameter(name = "passphrase", description = "The passphrase to secure namespace content (unsecure)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example ="secret")),
             @Parameter(name = "salt", description = "The salt to secure reserved namespace (unsecure)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example ="secret")),
             @Parameter(name = "iterations", description = "The iterations to secure reserved namespace (unsecure)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example ="3")),
-            @Parameter(name = CACHE_INDEX, description = "The index of the value to get", in = ParameterIn.HEADER, schema = @Schema(type = "int", example ="10")),
+            @Parameter(name = CACHE_INDEX, description = "The index of the value to get", in = ParameterIn.HEADER, schema = @Schema(type = "integer", example ="10")),
             @Parameter(name = ENCRYPTION_PASSPHRASE, description = "The passphrase to secure namespace content (secure)", in = ParameterIn.HEADER, schema = @Schema(type = "string", example ="secret")),
             @Parameter(name = ENCRYPTION_SALT, description = "The salt to secure reserved namespace (secure)", in = ParameterIn.HEADER, schema = @Schema(type = "string", example ="secret")),
             @Parameter(name = ENCRYPTION_ITERATIONS, description = "The iterations to secure reserved namespace (secure)", in = ParameterIn.HEADER, schema = @Schema(type = "string", example ="5")),
@@ -467,19 +467,20 @@ public class CacheApi extends AbstractMessageApi {
      * @throws Exception if the cache remove fails or the namespace secret is invalid
      */
     @GetMapping(value = "/remove/{namespace}/index/{index}", produces = {"application/json","text/plain"})
-    @Operation(summary = "Removes a value by index to a namespace",
-            description= "Removes a value by index to a namespace (optionally secured with a secret)")
+    @Operation(operationId = "cacheRemoveAt", summary = "Removes (and returns) a value by index from a namespace",
+            description= "Removes (and returns) a value by index from a namespace (optionally secured with a passphrase)")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Ok", content = { @Content(mediaType = "text/plain,text/plain;charset=UTF-8", schema = @Schema(example = "value")) }),
-            @ApiResponse(responseCode = "401", description = "Cache namespace secret is invalid.", content = { @Content(mediaType = "text/plain", schema = @Schema(example = "Cache namespace secret is invalid.")) }),
+            @ApiResponse(responseCode = "200", description = "Ok", content = {@Content(mediaType = "application/json", schema = @Schema(example = "value")), @Content(mediaType = "text/plain", schema = @Schema(example = "value"))}),
+            @ApiResponse(responseCode = "400", description = "The list has no such index.", content = {@Content(mediaType = "application/json", schema = @Schema(type = "string")), @Content(mediaType = "text/plain", schema = @Schema(type = "string"))}),
+            @ApiResponse(responseCode = "401", description = "Cache namespace secret is invalid.", content = {@Content(mediaType = "application/json", schema = @Schema(example = "Cache namespace secret is invalid.")), @Content(mediaType = "text/plain", schema = @Schema(example = "Cache namespace secret is invalid."))}),
             } )
     @Parameters({
-            @Parameter(name = "namespace", description = "The namespace to reserve", in = ParameterIn.PATH, schema = @Schema(type = "string", example ="secret")),
-            @Parameter(name = "index", description = "The index of the value to remove", in = ParameterIn.PATH, schema = @Schema(type = "int", example ="10")),
+            @Parameter(name = "namespace", description = "The namespace", in = ParameterIn.PATH, schema = @Schema(type = "string", example ="my-namespace")),
+            @Parameter(name = "index", description = "The index of the value to remove", in = ParameterIn.PATH, schema = @Schema(type = "integer", example ="10")),
             @Parameter(name = "passphrase", description = "The passphrase to secure namespace content (unsecure)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example ="secret")),
             @Parameter(name = "salt", description = "The salt to secure reserved namespace (unsecure)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example ="secret")),
             @Parameter(name = "iterations", description = "The iterations to secure reserved namespace (unsecure)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example ="3")),
-            @Parameter(name = CACHE_INDEX, description = "The index of the value to remove", in = ParameterIn.HEADER, schema = @Schema(type = "int", example ="10")),
+            @Parameter(name = CACHE_INDEX, description = "The index of the value to remove", in = ParameterIn.HEADER, schema = @Schema(type = "integer", example ="10")),
             @Parameter(name = ENCRYPTION_PASSPHRASE, description = "The passphrase to secure namespace content (secure)", in = ParameterIn.HEADER, schema = @Schema(type = "string", example ="secret")),
             @Parameter(name = ENCRYPTION_SALT, description = "The salt to secure reserved namespace (secure)", in = ParameterIn.HEADER, schema = @Schema(type = "string", example ="secret")),
             @Parameter(name = ENCRYPTION_ITERATIONS, description = "The iterations to secure reserved namespace (secure)", in = ParameterIn.HEADER, schema = @Schema(type = "string", example ="5")),
@@ -508,14 +509,14 @@ public class CacheApi extends AbstractMessageApi {
      */
     @PostMapping(value = "/push/{namespace}", consumes = {"text/plain", "text/plain;charset=UTF-8","application/json"}, produces = {"application/json","text/plain"})
     @Operation(summary = "Pushes a value to the top (FILO) of a namespace",
-            description= "Pushes a value to the top (FILO) of a namespace (optionally secured with a secret)")
+            description= "Pushes a value to the top (FILO) of a namespace (optionally secured with a passphrase)")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Ok", content = { @Content(mediaType = "text/plain,text/plain;charset=UTF-8", schema = @Schema(example = "value")) }),
-            @ApiResponse(responseCode = "400", description = "List value is empty or null.", content = { @Content(mediaType = "text/plain", schema = @Schema(example = "Cache key is empty or null.")) }),
-            @ApiResponse(responseCode = "401", description = "Cache namespace secret is invalid.", content = { @Content(mediaType = "text/plain", schema = @Schema(example = "Cache namespace secret is invalid.")) }),
+            @ApiResponse(responseCode = "200", description = "Ok", content = {@Content(mediaType = "application/json", schema = @Schema(example = "value")), @Content(mediaType = "text/plain", schema = @Schema(example = "value"))}),
+            @ApiResponse(responseCode = "400", description = "List value is empty or null.", content = {@Content(mediaType = "application/json", schema = @Schema(example = "List value is empty or null.")), @Content(mediaType = "text/plain", schema = @Schema(example = "List value is empty or null."))}),
+            @ApiResponse(responseCode = "401", description = "Cache namespace secret is invalid.", content = {@Content(mediaType = "application/json", schema = @Schema(example = "Cache namespace secret is invalid.")), @Content(mediaType = "text/plain", schema = @Schema(example = "Cache namespace secret is invalid."))}),
             } )
     @Parameters({
-            @Parameter(name = "namespace", description = "The namespace to reserve", in = ParameterIn.PATH, schema = @Schema(type = "string", example ="secret")),
+            @Parameter(name = "namespace", description = "The namespace", in = ParameterIn.PATH, schema = @Schema(type = "string", example ="my-namespace")),
             @Parameter(name = "passphrase", description = "The passphrase to secure namespace content (unsecure)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example ="secret")),
             @Parameter(name = "salt", description = "The salt to secure reserved namespace (unsecure)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example ="secret")),
             @Parameter(name = "iterations", description = "The iterations to secure reserved namespace (unsecure)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example ="3")),
@@ -549,13 +550,13 @@ public class CacheApi extends AbstractMessageApi {
      */
     @GetMapping(value = "/pop/{namespace}", produces = {"application/json","text/plain"})
     @Operation(summary = "Pops and returns a value from the top (FILO) of a namespace",
-            description= "Pops and returns a value from the top (FILO) of a namespace (optionally secured with a secret)")
+            description= "Pops and returns a value from the top (FILO) of a namespace (optionally secured with a passphrase)")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Ok", content = { @Content(mediaType = "text/plain,text/plain;charset=UTF-8", schema = @Schema(example = "value")) }),
-            @ApiResponse(responseCode = "401", description = "Cache namespace secret is invalid.", content = { @Content(mediaType = "text/plain", schema = @Schema(example = "Cache namespace secret is invalid.")) }),
+            @ApiResponse(responseCode = "200", description = "Ok", content = {@Content(mediaType = "application/json", schema = @Schema(example = "value")), @Content(mediaType = "text/plain", schema = @Schema(example = "value"))}),
+            @ApiResponse(responseCode = "401", description = "Cache namespace secret is invalid.", content = {@Content(mediaType = "application/json", schema = @Schema(example = "Cache namespace secret is invalid.")), @Content(mediaType = "text/plain", schema = @Schema(example = "Cache namespace secret is invalid."))}),
             } )
     @Parameters({
-            @Parameter(name = "namespace", description = "The namespace to reserve", in = ParameterIn.PATH, schema = @Schema(type = "string", example ="secret")),
+            @Parameter(name = "namespace", description = "The namespace", in = ParameterIn.PATH, schema = @Schema(type = "string", example ="my-namespace")),
             @Parameter(name = "passphrase", description = "The passphrase to secure namespace content (unsecure)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example ="secret")),
             @Parameter(name = "salt", description = "The salt to secure reserved namespace (unsecure)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example ="secret")),
             @Parameter(name = "iterations", description = "The iterations to secure reserved namespace (unsecure)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example ="3")),
@@ -587,14 +588,14 @@ public class CacheApi extends AbstractMessageApi {
      */
     @PostMapping(value = "/enqueue/{namespace}", consumes = {"text/plain", "text/plain;charset=UTF-8","application/json"}, produces = {"application/json","text/plain"})
     @Operation(summary = "Enqueues a value to the start (FIFO) of a namespace",
-            description= "Enqueues a value to the start (FIFO) of a namespace (optionally secured with a secret)")
+            description= "Enqueues a value to the start (FIFO) of a namespace (optionally secured with a passphrase)")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Ok", content = { @Content(mediaType = "text/plain,text/plain;charset=UTF-8", schema = @Schema(example = "value")) }),
-            @ApiResponse(responseCode = "400", description = "List value is empty or null.", content = { @Content(mediaType = "text/plain", schema = @Schema(example = "Cache key is empty or null.")) }),
-            @ApiResponse(responseCode = "401", description = "Cache namespace secret is invalid.", content = { @Content(mediaType = "text/plain", schema = @Schema(example = "Cache namespace secret is invalid.")) }),
+            @ApiResponse(responseCode = "200", description = "Ok", content = {@Content(mediaType = "application/json", schema = @Schema(example = "value")), @Content(mediaType = "text/plain", schema = @Schema(example = "value"))}),
+            @ApiResponse(responseCode = "400", description = "List value is empty or null.", content = {@Content(mediaType = "application/json", schema = @Schema(example = "List value is empty or null.")), @Content(mediaType = "text/plain", schema = @Schema(example = "List value is empty or null."))}),
+            @ApiResponse(responseCode = "401", description = "Cache namespace secret is invalid.", content = {@Content(mediaType = "application/json", schema = @Schema(example = "Cache namespace secret is invalid.")), @Content(mediaType = "text/plain", schema = @Schema(example = "Cache namespace secret is invalid."))}),
             } )
     @Parameters({
-            @Parameter(name = "namespace", description = "The namespace to reserve", in = ParameterIn.PATH, schema = @Schema(type = "string", example ="secret")),
+            @Parameter(name = "namespace", description = "The namespace", in = ParameterIn.PATH, schema = @Schema(type = "string", example ="my-namespace")),
             @Parameter(name = "passphrase", description = "The passphrase to secure namespace content (unsecure)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example ="secret")),
             @Parameter(name = "salt", description = "The salt to secure reserved namespace (unsecure)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example ="secret")),
             @Parameter(name = "iterations", description = "The iterations to secure reserved namespace (unsecure)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example ="3")),
@@ -628,13 +629,13 @@ public class CacheApi extends AbstractMessageApi {
      */
     @GetMapping(value = "/dequeue/{namespace}", produces = {"application/json","text/plain"})
     @Operation(summary = "Dequeues and returns a value from the end (FIFO) of a namespace",
-            description= "Dequeues and returns a value from the end (FIFO) of a namespace (optionally secured with a secret)")
+            description= "Dequeues and returns a value from the end (FIFO) of a namespace (optionally secured with a passphrase)")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Ok", content = { @Content(mediaType = "text/plain,text/plain;charset=UTF-8", schema = @Schema(example = "value")) }),
-            @ApiResponse(responseCode = "401", description = "Cache namespace secret is invalid.", content = { @Content(mediaType = "text/plain", schema = @Schema(example = "Cache namespace secret is invalid.")) }),
+            @ApiResponse(responseCode = "200", description = "Ok", content = {@Content(mediaType = "application/json", schema = @Schema(example = "value")), @Content(mediaType = "text/plain", schema = @Schema(example = "value"))}),
+            @ApiResponse(responseCode = "401", description = "Cache namespace secret is invalid.", content = {@Content(mediaType = "application/json", schema = @Schema(example = "Cache namespace secret is invalid.")), @Content(mediaType = "text/plain", schema = @Schema(example = "Cache namespace secret is invalid."))}),
             } )
     @Parameters({
-            @Parameter(name = "namespace", description = "The namespace to reserve", in = ParameterIn.PATH, schema = @Schema(type = "string", example ="secret")),
+            @Parameter(name = "namespace", description = "The namespace", in = ParameterIn.PATH, schema = @Schema(type = "string", example ="my-namespace")),
             @Parameter(name = "passphrase", description = "The passphrase to secure namespace content (unsecure)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example ="secret")),
             @Parameter(name = "salt", description = "The salt to secure reserved namespace (unsecure)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example ="secret")),
             @Parameter(name = "iterations", description = "The iterations to secure reserved namespace (unsecure)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example ="3")),
@@ -664,13 +665,13 @@ public class CacheApi extends AbstractMessageApi {
      */
     @GetMapping(value = "/first/{namespace}", produces = {"application/json","text/plain"})
     @Operation(summary = "Returns the first value from a namespace",
-            description= "Returns the first value from a namespace (optionally secured with a secret)")
+            description= "Returns the first value from a namespace (optionally secured with a passphrase)")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Ok", content = { @Content(mediaType = "text/plain,text/plain;charset=UTF-8", schema = @Schema(example = "value")) }),
-            @ApiResponse(responseCode = "401", description = "Cache namespace secret is invalid.", content = { @Content(mediaType = "text/plain", schema = @Schema(example = "Cache namespace secret is invalid.")) }),
+            @ApiResponse(responseCode = "200", description = "Ok", content = {@Content(mediaType = "application/json", schema = @Schema(example = "value")), @Content(mediaType = "text/plain", schema = @Schema(example = "value"))}),
+            @ApiResponse(responseCode = "401", description = "Cache namespace secret is invalid.", content = {@Content(mediaType = "application/json", schema = @Schema(example = "Cache namespace secret is invalid.")), @Content(mediaType = "text/plain", schema = @Schema(example = "Cache namespace secret is invalid."))}),
             } )
     @Parameters({
-            @Parameter(name = "namespace", description = "The namespace to reserve", in = ParameterIn.PATH, schema = @Schema(type = "string", example ="secret")),
+            @Parameter(name = "namespace", description = "The namespace", in = ParameterIn.PATH, schema = @Schema(type = "string", example ="my-namespace")),
             @Parameter(name = "passphrase", description = "The passphrase to secure namespace content (unsecure)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example ="secret")),
             @Parameter(name = "salt", description = "The salt to secure reserved namespace (unsecure)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example ="secret")),
             @Parameter(name = "iterations", description = "The iterations to secure reserved namespace (unsecure)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example ="3")),
@@ -700,13 +701,13 @@ public class CacheApi extends AbstractMessageApi {
      */
     @GetMapping(value = "/last/{namespace}", produces = {"application/json","text/plain"})
     @Operation(summary = "Returns the last value from a namespace",
-            description= "Returns the last value from a namespace (optionally secured with a secret)")
+            description= "Returns the last value from a namespace (optionally secured with a passphrase)")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Ok", content = { @Content(mediaType = "text/plain,text/plain;charset=UTF-8", schema = @Schema(example = "value")) }),
-            @ApiResponse(responseCode = "401", description = "Cache namespace secret is invalid.", content = { @Content(mediaType = "text/plain", schema = @Schema(example = "Cache namespace secret is invalid.")) }),
+            @ApiResponse(responseCode = "200", description = "Ok", content = {@Content(mediaType = "application/json", schema = @Schema(example = "value")), @Content(mediaType = "text/plain", schema = @Schema(example = "value"))}),
+            @ApiResponse(responseCode = "401", description = "Cache namespace secret is invalid.", content = {@Content(mediaType = "application/json", schema = @Schema(example = "Cache namespace secret is invalid.")), @Content(mediaType = "text/plain", schema = @Schema(example = "Cache namespace secret is invalid."))}),
             } )
     @Parameters({
-            @Parameter(name = "namespace", description = "The namespace to reserve", in = ParameterIn.PATH, schema = @Schema(type = "string", example ="secret")),
+            @Parameter(name = "namespace", description = "The namespace", in = ParameterIn.PATH, schema = @Schema(type = "string", example ="my-namespace")),
             @Parameter(name = "passphrase", description = "The passphrase to secure namespace content (unsecure)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example ="secret")),
             @Parameter(name = "salt", description = "The salt to secure reserved namespace (unsecure)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example ="secret")),
             @Parameter(name = "iterations", description = "The iterations to secure reserved namespace (unsecure)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example ="3")),
@@ -736,13 +737,13 @@ public class CacheApi extends AbstractMessageApi {
      */
     @GetMapping(value = "/size/{namespace}", produces = {"application/json","text/plain"})
     @Operation(summary = "Returns the size from a namespace",
-            description= "Returns the size from a namespace (optionally secured with a secret)")
+            description= "Returns the size from a namespace (optionally secured with a passphrase)")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Ok", content = { @Content(mediaType = "text/plain,text/plain;charset=UTF-8", schema = @Schema(example = "10")) }),
-            @ApiResponse(responseCode = "401", description = "Cache namespace secret is invalid.", content = { @Content(mediaType = "text/plain", schema = @Schema(example = "Cache namespace secret is invalid.")) }),
+            @ApiResponse(responseCode = "200", description = "Ok", content = {@Content(mediaType = "application/json", schema = @Schema(type = "integer", example = "10")), @Content(mediaType = "text/plain", schema = @Schema(type = "integer", example = "10"))}),
+            @ApiResponse(responseCode = "401", description = "Cache namespace secret is invalid.", content = {@Content(mediaType = "application/json", schema = @Schema(example = "Cache namespace secret is invalid.")), @Content(mediaType = "text/plain", schema = @Schema(example = "Cache namespace secret is invalid."))}),
             } )
     @Parameters({
-            @Parameter(name = "namespace", description = "The namespace to reserve", in = ParameterIn.PATH, schema = @Schema(type = "string", example ="secret")),
+            @Parameter(name = "namespace", description = "The namespace", in = ParameterIn.PATH, schema = @Schema(type = "string", example ="my-namespace")),
             @Parameter(name = "passphrase", description = "The passphrase to secure namespace content (unsecure)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example ="secret")),
             @Parameter(name = "salt", description = "The salt to secure reserved namespace (unsecure)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example ="secret")),
             @Parameter(name = "iterations", description = "The iterations to secure reserved namespace (unsecure)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example ="3")),
@@ -772,14 +773,14 @@ public class CacheApi extends AbstractMessageApi {
      * @throws Exception if the cache map call fails or the namespace secret is invalid
      */
     @GetMapping(value = "/map/{namespace}", produces = {"application/json"})
-    @Operation(summary = "Returns the full map from a namespace",
-            description= "Returns the full map from a namespace (optionally secured with a secret)")
+    @Operation(operationId = "cacheMap", summary = "Returns the full map from a namespace",
+            description= "Returns the full map from a namespace (optionally secured with a passphrase)")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "Ok", content = { @Content(mediaType = "application/json", schema = @Schema(example = "{\"key\":\"value\"}")) }),
-            @ApiResponse(responseCode = "401", description = "Cache namespace secret is invalid.", content = { @Content(mediaType = "text/plain", schema = @Schema(example = "Cache namespace secret is invalid.")) }),
+            @ApiResponse(responseCode = "401", description = "Cache namespace secret is invalid.", content = {@Content(mediaType = "application/json", schema = @Schema(example = "Cache namespace secret is invalid.")), @Content(mediaType = "text/plain", schema = @Schema(example = "Cache namespace secret is invalid."))}),
             } )
     @Parameters({
-            @Parameter(name = "namespace", description = "The namespace to reserve", in = ParameterIn.PATH, schema = @Schema(type = "string", example ="secret")),
+            @Parameter(name = "namespace", description = "The namespace", in = ParameterIn.PATH, schema = @Schema(type = "string", example ="my-namespace")),
             @Parameter(name = "passphrase", description = "The passphrase to secure namespace content (unsecure)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example ="secret")),
             @Parameter(name = "salt", description = "The salt to secure reserved namespace (unsecure)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example ="secret")),
             @Parameter(name = "iterations", description = "The iterations to secure reserved namespace (unsecure)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example ="3")),
@@ -808,14 +809,14 @@ public class CacheApi extends AbstractMessageApi {
      * @throws Exception if the cache list call fails or the namespace secret is invalid
      */
     @GetMapping(value = "/list/{namespace}", produces = { "application/json"})
-    @Operation(summary = "Returns the full list from a namespace",
-            description= "Returns the full list from a namespace (optionally secured with a secret)")
+    @Operation(operationId = "cacheList", summary = "Returns the full list from a namespace",
+            description= "Returns the full list from a namespace (optionally secured with a passphrase)")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Ok", content = { @Content(mediaType = "application/json", schema = @Schema(example = "{\"value\"}")) }),
-            @ApiResponse(responseCode = "401", description = "Cache namespace secret is invalid.", content = { @Content(mediaType = "text/plain", schema = @Schema(example = "Cache namespace secret is invalid.")) }),
+            @ApiResponse(responseCode = "200", description = "Ok", content = { @Content(mediaType = "application/json", schema = @Schema(example = "[\"value\"]")) }),
+            @ApiResponse(responseCode = "401", description = "Cache namespace secret is invalid.", content = {@Content(mediaType = "application/json", schema = @Schema(example = "Cache namespace secret is invalid.")), @Content(mediaType = "text/plain", schema = @Schema(example = "Cache namespace secret is invalid."))}),
             } )
     @Parameters({
-            @Parameter(name = "namespace", description = "The namespace to reserve", in = ParameterIn.PATH, schema = @Schema(type = "string", example ="secret")),
+            @Parameter(name = "namespace", description = "The namespace", in = ParameterIn.PATH, schema = @Schema(type = "string", example ="my-namespace")),
             @Parameter(name = "passphrase", description = "The passphrase to secure namespace content (unsecure)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example ="secret")),
             @Parameter(name = "salt", description = "The salt to secure reserved namespace (unsecure)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example ="secret")),
             @Parameter(name = "iterations", description = "The iterations to secure reserved namespace (unsecure)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example ="3")),
