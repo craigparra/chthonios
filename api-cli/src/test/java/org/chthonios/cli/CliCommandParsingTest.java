@@ -306,4 +306,17 @@ class CliCommandParsingTest {
         }
         assertFalse(help.toLowerCase().contains("apply"));
     }
+
+    @Test
+    void everyCommandAChannelSupportsIsInItsHelp() {
+        for (Object cli : new Object[]{new ConsoleCli(), new SlackCli(), new WebCli()}) {
+            var root = new CommandLine(cli);
+            for (var command : root.getSubcommands().values()) {
+                assertFalse(command.getCommandSpec().usageMessage().hidden(), command.getCommandName());
+                for (var nested : command.getSubcommands().values()) {
+                    assertFalse(nested.getCommandSpec().usageMessage().hidden(), nested.getCommandName());
+                }
+            }
+        }
+    }
 }

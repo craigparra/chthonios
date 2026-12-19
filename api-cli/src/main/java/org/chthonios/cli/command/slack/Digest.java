@@ -8,8 +8,7 @@ import picocli.CommandLine.Parameters;
         sortOptions = false,
         mixinStandardHelpOptions = true,
         usageHelpWidth = 256,
-        usageHelpAutoWidth = false,
-        hidden = true)
+        usageHelpAutoWidth = false)
 
 /**
  * Slack-channel variant of the {@code digest} command.

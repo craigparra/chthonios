@@ -34,8 +34,7 @@ import picocli.CommandLine.Command;
         mixinStandardHelpOptions = true,
         usageHelpWidth = 256,
         usageHelpAutoWidth = false,
-        scope = CommandLine.ScopeType.INHERIT,
-        hidden = true)
+        scope = CommandLine.ScopeType.INHERIT)
 
 /**
  * Console-channel variant of the {@code control} (ctl) command.
