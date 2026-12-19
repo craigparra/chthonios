@@ -37,6 +37,8 @@ record Connector(HttpAdapter adapter, String basePath) {
     private static DeliveryOutcome outcome(HttpResponseContext reply) {
         var status = reply.status();
         if (status == null) return BEFORE_SUBMISSION.contains(reply.failure().code()) ? FAILED : UNKNOWN;
+        // A 408 says the connector gave up waiting for the request, so it may still have been processed.
+        if (status == 408) return UNKNOWN;
         if (status >= 400 && status < 500) return FAILED;
         if (reply.failure() != null || status < 200 || status >= 300) return UNKNOWN;
         var id = reply.body() == null ? null : reply.body().path("id");

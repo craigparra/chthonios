@@ -1,5 +1,6 @@
 package org.chthonios.message.provider.teams;
 
+import org.chthonios.core.sdk.HttpAdapter;
 import org.chthonios.core.sdk.HttpAdapters;
 import org.chthonios.message.spi.Field;
 import org.chthonios.message.spi.MessageProvider;
@@ -34,9 +35,8 @@ record TeamsFactory(HttpAdapters adapters) implements MessageProviderFactory<Ins
         require(IDENTIFIER.matcher(settings.get("app-catalog-id")).matches(), "app catalog ID");
         var path = servicePath(settings.get("service-url"));
         // Task 3 calls Graph through this adapter. Resolving it here only checks that the name is logical.
-        var graph = adapters.get(settings.get("graph-adapter"));
-        var connector = adapters.get(settings.get("adapter"));
-        return new TeamsProvider(new Connector(connector, path));
+        adapter(settings.get("graph-adapter"));
+        return new TeamsProvider(new Connector(adapter(settings.get("adapter")), path));
     }
 
     /** The tenant's connector base URL: https, no credentials, query or fragment. Returns its path prefix. */
@@ -52,6 +52,15 @@ record TeamsFactory(HttpAdapters adapters) implements MessageProviderFactory<Ins
                 && !uri.getRawAuthority().endsWith(":") && SERVICE_PATH.matcher(uri.getRawPath()).matches()
                 && !List.of(uri.getRawPath().split("/")).contains(".."), "service URL");
         return uri.getRawPath().replaceFirst("/+$", "");
+    }
+
+    private HttpAdapter adapter(String name) {
+        try {
+            return adapters.get(name);
+        } catch (RuntimeException invalid) {
+            // The resolver's own message may echo the configured name.
+            throw invalid("adapter name");
+        }
     }
 
     private static void require(boolean valid, String what) {

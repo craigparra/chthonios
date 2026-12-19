@@ -10,6 +10,9 @@ import org.chthonios.core.sdk.HttpAdapters;
 import org.chthonios.http.bus.HttpAdapterRoutes;
 import org.chthonios.http.bus.HttpMetrics;
 import org.chthonios.http.conf.AdapterCatalog;
+import com.github.tomakehurst.wiremock.http.Fault;
+import org.chthonios.http.auth.AuthenticationFactory;
+import org.chthonios.http.auth.TlsClientCredentials;
 import org.chthonios.message.spi.DeliveryOutcome;
 import org.chthonios.message.spi.MessageProvider;
 import org.chthonios.message.spi.ProviderConfiguration;
@@ -35,27 +38,39 @@ class TeamsProviderTest {
     private static final ProviderContext CONTEXT = new ProviderContext(Map.of(), "request-1");
 
     private final WireMockServer connector = new WireMockServer(options().bindAddress("127.0.0.1").dynamicPort());
-    private final DefaultCamelContext camel = new DefaultCamelContext();
+    private final List<DefaultCamelContext> contexts = new java.util.ArrayList<>();
     private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
     private HttpAdapters adapters;
     private MessageProvider<InstantMessage> provider;
 
     @BeforeEach void start() throws Exception {
         connector.start();
-        var env = environment(connector.baseUrl());
+        provider = build(environment(connector.baseUrl()), null);
+        adapters = lastAdapters;
+    }
+
+    private HttpAdapters lastAdapters;
+
+    /** A provider over its own Camel context and adapters, closed after the test. */
+    private MessageProvider<InstantMessage> build(MockEnvironment env, AuthenticationFactory credentials)
+            throws Exception {
         var addresses = new HttpAddresses(env);
-        camel.addRoutes(new HttpAdapterRoutes(new AdapterCatalog(env, addresses), new HttpMetrics(registry)));
-        camel.start();
-        adapters = new HttpAdapters(addresses);
-        adapters.setObjectMapper(new JacksonConf().objectMapper());
-        adapters.setProducer(camel.createProducerTemplate());
-        provider = new TeamsFactory(adapters).create(new ProviderConfiguration("teams", settings()));
+        var context = new DefaultCamelContext();
+        contexts.add(context);
+        var catalog = credentials == null ? new AdapterCatalog(env, addresses)
+                : new AdapterCatalog(env, addresses, List.of(credentials));
+        context.addRoutes(new HttpAdapterRoutes(catalog, new HttpMetrics(registry)));
+        context.start();
+        lastAdapters = new HttpAdapters(addresses);
+        lastAdapters.setObjectMapper(new JacksonConf().objectMapper());
+        lastAdapters.setProducer(context.createProducerTemplate());
+        return new TeamsFactory(lastAdapters).create(new ProviderConfiguration("teams", settings()));
     }
 
     @AfterEach void stop() throws Exception {
         try {
             ThreadLocalState.clear();
-            camel.close();
+            for (var context : contexts) context.close();
             registry.close();
         } finally {
             connector.stop();
@@ -63,11 +78,15 @@ class TeamsProviderTest {
     }
 
     private static MockEnvironment environment(String baseUrl) {
+        return environment(baseUrl, "1s");
+    }
+
+    private static MockEnvironment environment(String baseUrl, String responseTimeout) {
         String prefix = "chthonios.adapter.http.adapters.";
         var env = new MockEnvironment()
                 .withProperty(prefix + "teams-connector.base-url", baseUrl)
                 .withProperty(prefix + "teams-connector.connect-timeout", "1s")
-                .withProperty(prefix + "teams-connector.response-timeout", "1s")
+                .withProperty(prefix + "teams-connector.response-timeout", responseTimeout)
                 .withProperty(prefix + "teams-graph.base-url", baseUrl);
         env.setActiveProfiles("standalone");
         return env;
@@ -80,6 +99,10 @@ class TeamsProviderTest {
     }
 
     private DeliveryOutcome send(String to) {
+        return send(provider, to);
+    }
+
+    private static DeliveryOutcome send(MessageProvider<InstantMessage> provider, String to) {
         return provider.prepare(new InstantMessage(List.of(to), "secret text"), CONTEXT).getFirst().execute();
     }
 
@@ -105,9 +128,70 @@ class TeamsProviderTest {
             assertEquals(unknown, send("channel:" + CHANNEL), "status " + status);
         }
         // A reply that never comes after the request went out is unknown.
-        connector.stubFor(post(PATH).willReturn(aResponse().withStatus(201)
-                .withHeader("Content-Type", "application/json").withBody("{\"id\":\"1\"}").withFixedDelay(3000)));
+        // 401 and 429 are definite refusals; 408 means the request may have been processed.
+        for (int status : List.of(401, 429)) {
+            connector.stubFor(post(PATH).willReturn(aResponse().withStatus(status)));
+            assertEquals(failed, send("channel:" + CHANNEL), "status " + status);
+        }
+        connector.stubFor(post(PATH).willReturn(aResponse().withStatus(408)));
         assertEquals(unknown, send("channel:" + CHANNEL));
+    }
+
+    @Test void aReplyThatNeverComesAfterSendingIsUnknown() throws Exception {
+        connector.stubFor(post(PATH).willReturn(aResponse().withStatus(201)
+                .withHeader("Content-Type", "application/json").withBody("{\"id\":\"1\"}").withFixedDelay(2000)));
+        var env = environment(connector.baseUrl(), "100ms");
+        var slow = build(env, null);
+        assertEquals(new DeliveryOutcome("unknown", null, "unconfirmed"), send(slow, "channel:" + CHANNEL));
+        assertEquals(1, connector.getAllServeEvents().size());
+    }
+
+    @Test void aConnectionResetAfterSendingIsUnknown() {
+        connector.stubFor(post(PATH).willReturn(aResponse().withFault(Fault.CONNECTION_RESET_BY_PEER)));
+        assertEquals(new DeliveryOutcome("unknown", null, "unconfirmed"), send("channel:" + CHANNEL));
+        assertEquals(1, connector.getAllServeEvents().size());
+    }
+
+    /** A throwaway certificate for localhost: the token client checks host names, WireMock's own certificate fails. */
+    private static String keystore(java.nio.file.Path dir) throws Exception {
+        var file = dir.resolve("tokens.p12");
+        var keytool = java.nio.file.Path.of(System.getProperty("java.home"), "bin", "keytool").toString();
+        var process = new ProcessBuilder(keytool, "-genkeypair", "-alias", "tokens", "-keyalg", "RSA", "-keysize", "2048",
+                "-dname", "CN=localhost", "-ext", "san=dns:localhost,ip:127.0.0.1", "-validity", "2",
+                "-storetype", "PKCS12", "-keystore", file.toString(), "-storepass", "password")
+                .redirectErrorStream(true).start();
+        process.getInputStream().readAllBytes();
+        assertEquals(0, process.waitFor());
+        return file.toString();
+    }
+
+    @Test void aRefusedTokenFailsBeforeAnythingIsSent(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir)
+            throws Exception {
+        var tokens = new WireMockServer(options().bindAddress("127.0.0.1").httpDisabled(true).dynamicHttpsPort()
+                .keystorePath(keystore(dir)).keystorePassword("password").keyManagerPassword("password")
+                .keystoreType("PKCS12"));
+        tokens.start();
+        try {
+            for (int status : List.of(400, 401)) {
+                tokens.stubFor(post("/token").willReturn(aResponse().withStatus(status)
+                        .withHeader("Content-Type", "application/json").withBody("{\"error\":\"invalid_client\"}")));
+                String prefix = "chthonios.adapter.http.adapters.teams-connector.";
+                // The origin must be https for client credentials; the connector itself is never reached.
+                var env = environment("https://127.0.0.1:" + connector.port(), "1s")
+                        .withProperty(prefix + "authentication.type", "oauth2-client-credentials")
+                        .withProperty(prefix + "authentication.token-url", "https://localhost:" + tokens.httpsPort() + "/token")
+                        .withProperty(prefix + "authentication.client-id", "bot")
+                        .withProperty(prefix + "authentication.client-secret", "private-secret")
+                        .withProperty(prefix + "authentication.scope", "https://api.botframework.com/.default");
+                var authenticated = build(env, TlsClientCredentials.trusting());
+                assertEquals(new DeliveryOutcome("failed", null, "rejected"),
+                        send(authenticated, "channel:" + CHANNEL), "token status " + status);
+            }
+            tokens.verify(moreThanOrExactly(1), postRequestedFor(urlEqualTo("/token")));
+            assertEquals(0, connector.getAllServeEvents().size(), "the connector is never called");
+        } finally {
+            tokens.stop();
+        }
     }
 
     @Test void connectFailureBeforeSendingIsFailed() throws Exception {
@@ -115,24 +199,7 @@ class TeamsProviderTest {
         dead.start();
         var env = environment(dead.baseUrl());
         dead.stop();
-        var addresses = new HttpAddresses(env);
-        var routes = new DefaultCamelContext();
-        var meters = new SimpleMeterRegistry();
-        try {
-            routes.addRoutes(new HttpAdapterRoutes(new AdapterCatalog(env, addresses), new HttpMetrics(meters)));
-            routes.start();
-            var other = new HttpAdapters(addresses);
-            other.setObjectMapper(new JacksonConf().objectMapper());
-            other.setProducer(routes.createProducerTemplate());
-            var offline = new TeamsFactory(other).create(new ProviderConfiguration("teams", settings()));
-            var outcome = offline.prepare(new InstantMessage(List.of("channel:" + CHANNEL), "x"), CONTEXT)
-                    .getFirst().execute();
-            assertEquals(new DeliveryOutcome("failed", null, "rejected"), outcome);
-        } finally {
-            ThreadLocalState.clear();
-            routes.close();
-            meters.close();
-        }
+        assertEquals(new DeliveryOutcome("failed", null, "rejected"), send(build(env, null), "channel:" + CHANNEL));
     }
 
     @Test void badTargetsFailPrepareWithoutAnyCall() {
@@ -157,6 +224,17 @@ class TeamsProviderTest {
     @Test void userTargetsAreNotDeliveredYet() {
         assertEquals(new DeliveryOutcome("failed", null, "unsupported"), send("user:" + OID));
         assertEquals(0, connector.getAllServeEvents().size());
+    }
+
+    @Test void malformedAdapterNamesFailCreationWithoutEchoingTheName() {
+        var factory = new TeamsFactory(adapters);
+        for (String key : List.of("adapter", "graph-adapter")) {
+            var changed = new HashMap<>(settings());
+            changed.put(key, "Private Missing Adapter");
+            var e = assertThrows(IllegalArgumentException.class,
+                    () -> factory.create(new ProviderConfiguration("teams", changed)), key);
+            assertEquals("Invalid Teams adapter name", e.getMessage());
+        }
     }
 
     @Test void settingsAreValidated() {
