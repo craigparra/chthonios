@@ -22,6 +22,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
+import javax.net.ssl.TrustManagerFactory;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.file.Path;
@@ -64,6 +65,8 @@ class TelstraDeliveryTest {
         try (var smtp = new SmtpCapture(SmtpCapture.Mode.ACCEPT)) {
             System.setProperty("javax.net.ssl.trustStore", store.toString());
             System.setProperty("javax.net.ssl.trustStorePassword", "fixture");
+            // Load the new store on this thread: a reload that races another client can hand it the old certificates.
+            TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).init((KeyStore) null);
             backend.start();
             try (var app = start(backend.getAddress().getPort(), smtp.port(), home)) {
                 assertThrows(DeliveryPlanner.Invalid.class, () -> send(app, Map.of("x-chth-message-sms-from", "Bad!")));

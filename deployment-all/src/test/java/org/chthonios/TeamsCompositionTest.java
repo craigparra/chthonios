@@ -426,6 +426,8 @@ class TeamsCompositionTest {
             // bus-http's clients read the properties; IAM's client takes the default context.
             System.setProperty("javax.net.ssl.trustStore", trusted.toString());
             System.setProperty("javax.net.ssl.trustStorePassword", "fixture");
+            // Load the new store on this thread: a reload that races another client can hand it the old certificates.
+            TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).init((KeyStore) null);
             SSLContext.setDefault(tls);
             var tunnel = new Proxy(Proxy.Type.HTTP, new InetSocketAddress("127.0.0.1", proxy.getLocalPort()));
             ProxySelector.setDefault(new ProxySelector() {
