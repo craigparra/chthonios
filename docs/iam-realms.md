@@ -288,7 +288,9 @@ At each sign-in through an Entra provider, IAM:
 
 - refuses a token whose `tid` claim is present and names another tenant
 - records the user's object ID from the `oid` claim with the link, encrypted like the rest of it. A provider with `groups-from: graph` refuses a sign-in without a valid `oid`, as before. Any other Entra provider signs the user in and records nothing when `oid` is missing or is not a GUID
-- refuses a sign-in whose `oid` differs from the one already recorded for that link, or that has none once one is recorded
+- refuses a sign-in whose `oid` differs from the one already recorded for that link. A later sign-in without a valid `oid` keeps the recorded one, except through a `groups-from: graph` provider, which refuses it
+
+IAM asks an Entra provider for the scopes `openid profile`, because Entra puts `oid` in an ID token only with `profile`. Users may see the profile scope when they consent. Every other provider is asked for `openid` alone.
 
 **Links made before IAM recorded object IDs gain one at their next sign-in.** Until then `GET /identities` leaves them out. Sign-in references issued before that keep working.
 

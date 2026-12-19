@@ -153,6 +153,13 @@ public final class ExternalIdentities implements ExternalGroups {
                         existing.id(), existing.stored());
                 existing = find(realm, issuer.toString(), key);
             }
+            if (existing != null && tenant != null && provider.groupsFrom() != GroupsFrom.GRAPH
+                    && binding.oid() == null && existing.binding().oid() != null
+                    && existing.binding().withoutOid().equals(binding)) {
+                // The upstream subject already identifies the link, so a sign-in without the optional object ID
+                // keeps the recorded one. A different object ID still fails the comparison below.
+                binding = existing.binding();
+            }
             if (existing == null || !registration.getKey().equals(existing.provider())
                     || !existing.binding().equals(binding) || !validSubject(existing, binding)) {
                 throw new Denied();
@@ -177,10 +184,12 @@ public final class ExternalIdentities implements ExternalGroups {
     }
 
     /**
+     * A provider is Microsoft Entra exactly when its issuer is {@code https://login.microsoftonline.com/<tenant>/v2.0}.
+     *
      * @param provider a registration
      * @return the Entra tenant its issuer names, in lower case, or null when it is not an Entra issuer
      */
-    static String tenant(Provider provider) {
+    public static String tenant(Provider provider) {
         var matcher = provider.issuerUri() == null ? null : ENTRA.matcher(provider.issuerUri().toString());
         return matcher != null && matcher.matches() ? matcher.group(1).toLowerCase(Locale.ROOT) : null;
     }

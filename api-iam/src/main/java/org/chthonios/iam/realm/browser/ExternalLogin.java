@@ -123,7 +123,7 @@ class ExternalLogin {
                 (remember ? "remember/" : "session/") + provider.clientId(), binding);
         String state = cookies.correlate(response, attempt, binding);
         response.setStatus(303);
-        response.setHeader("Location", endpoint + "?response_type=code&scope=openid&client_id=" + encode(provider.clientId())
+        response.setHeader("Location", endpoint + "?response_type=code&scope=" + encode(OidcProvider.scope(provider)) + "&client_id=" + encode(provider.clientId())
                 + "&redirect_uri=" + encode(attempt.callback()) + "&state=" + state + "&nonce=" + attempt.nonce()
                 + "&code_challenge_method=S256&code_challenge=" + BrowserSecrets.digest(attempt.verifier())
                 + (switching ? "&prompt=select_account" : ""));

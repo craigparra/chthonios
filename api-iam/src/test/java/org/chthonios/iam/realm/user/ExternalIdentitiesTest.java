@@ -151,8 +151,31 @@ class ExternalIdentitiesTest extends ExternalFixture {
 
         assertThrows(ProviderAdmission.Denied.class, () ->
                 ids.resolve("corp", ENTRA, "alice", claims("oid", OTHER_OID, "tid", TENANT)));
-        assertThrows(ProviderAdmission.Denied.class, () -> ids.resolve("corp", ENTRA, "alice", claims("tid", TENANT)));
         assertEquals(OID, ids.entra("corp", after.subject()).getFirst().oid());
+    }
+
+    /** A recorded object ID outlives a sign-in without one, unless Graph needs it. */
+    @Test void aLaterSignInWithoutAnObjectIdKeepsTheRecordedOne() {
+        var ids = entra();
+        var first = ids.resolve("corp", ENTRA, "alice", claims("oid", OID, "tid", TENANT));
+        var access = admission(ids, NOW);
+        for (var later : List.of(claims("tid", TENANT), claims("oid", "not-a-guid"))) {
+            var user = ids.resolve("corp", ENTRA, "alice", later);
+            assertEquals(first.id(), user.id());
+            assertEquals(first.subject(), user.subject());
+            var evidence = access.check(user);
+            assertEquals(evidence, access.recheck("corp", user.subject(), evidence.version()));
+            assertEquals(OID, ids.entra("corp", user.subject()).getFirst().oid());
+        }
+        assertThrows(ProviderAdmission.Denied.class, () ->
+                ids.resolve("corp", ENTRA, "alice", claims("oid", OTHER_OID, "tid", TENANT)));
+        assertEquals(OID, ids.entra("corp", first.subject()).getFirst().oid());
+
+        var graph = entra("groups-from=graph");
+        var graphed = graph.resolve("corp", ENTRA, "gina", claims("oid", OID));
+        assertThrows(ProviderAdmission.Denied.class, () -> graph.resolve("corp", ENTRA, "gina", claims()));
+        assertThrows(ProviderAdmission.Denied.class, () -> graph.resolve("corp", ENTRA, "gina", claims("oid", OTHER_OID)));
+        assertEquals(graphed.id(), graph.resolve("corp", ENTRA, "gina", claims("oid", OID)).id());
     }
 
     @Test void aDisabledProviderListsNothing() {

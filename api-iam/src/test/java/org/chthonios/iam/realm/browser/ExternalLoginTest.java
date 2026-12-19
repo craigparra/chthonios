@@ -20,6 +20,7 @@ import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.util.TestSocketUtils;
 
 import java.net.CookieManager;
@@ -39,6 +40,8 @@ import static org.chthonios.core.conf.Components.JDBC_TEMPLATE_IAM;
 import static org.chthonios.core.conf.Properties.PROFILE_IN_MEMORY;
 import static org.chthonios.iam.realm.oauth.OAuthCalls.IAC;
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.doReturn;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "chthonios.service.iam.api.path=",
@@ -54,12 +57,19 @@ import static org.junit.jupiter.api.Assertions.*;
         "chthonios.service.iam.realms.default.interactive.clients[0].redirect-uris=https://reader.test/login",
         "chthonios.service.iam.realms.default.interactive.clients[0].resources=" + IAC,
         "chthonios.service.iam.realms.default.interactive.clients[0].scopes=iac:read",
-        "chthonios.service.iam.realms.default.providers.work.upstream-logout=true"
+        "chthonios.service.iam.realms.default.providers.work.upstream-logout=true",
+        "chthonios.service.iam.realms.entra.sources=",
+        "chthonios.service.iam.realms.entra.providers.entra.issuer-uri=" + ExternalLoginTest.ENTRA,
+        "chthonios.service.iam.realms.entra.providers.entra.client-id=iam",
+        "chthonios.service.iam.realms.entra.providers.entra.groups-from=claim",
+        "chthonios.service.iam.realms.entra.providers.entra.admission.allowed-groups=staff"
 })
 @ActiveProfiles(PROFILE_IN_MEMORY)
 @DirtiesContext
 class ExternalLoginTest {
     private static final String ROOT = "/realms/default";
+    static final String TENANT = "11111111-2222-4333-8444-555555555555";
+    static final String ENTRA = "https://login.microsoftonline.com/" + TENANT + "/v2.0";
     private static HttpServer server;
     private static String issuer;
     private static volatile String request;
@@ -69,6 +79,8 @@ class ExternalLoginTest {
     private final HttpClient browser = HttpClient.newBuilder().cookieHandler(cookies).build();
     @LocalServerPort int port;
     @Autowired SessionStore sessions;
+    // Only Entra's discovery is answered here; every other provider is discovered for real.
+    @MockitoSpyBean OidcProvider oidc;
     @Autowired @Qualifier(JDBC_TEMPLATE_IAM) JdbcTemplate jdbc;
 
     @DynamicPropertySource
@@ -149,6 +161,21 @@ class ExternalLoginTest {
 
     @AfterAll static void stop() { server.stop(0); }
     @AfterEach void close() { malformed = outage = false; browser.close(); }
+
+    /** Entra issues {@code oid} only with {@code profile}; no other provider is asked for more than it needs. */
+    @Test
+    void onlyEntraIsAskedForTheProfileScope() throws Exception {
+        String authorize = "https://login.microsoftonline.com/" + TENANT + "/oauth2/v2.0/authorize";
+        doReturn(tools.jackson.databind.json.JsonMapper.builder().build().readTree(
+                "{\"issuer\":\"" + ENTRA + "\",\"authorization_endpoint\":\"" + authorize + "\"}"))
+                .when(oidc).discover(argThat(provider -> provider.issuerUri().toString().equals(ENTRA)));
+        String entra = location(send("/realms/entra/login", null));
+        assertTrue(entra.startsWith(authorize + "?"), entra);
+        assertEquals("openid profile", param(entra, "scope"));
+        String other = location(send(ROOT + "/login", null));
+        assertTrue(other.startsWith(issuer + "/auth?"), other);
+        assertEquals("openid", param(other, "scope"));
+    }
 
     @Test
     void deviceLoginReturnsToCodeEntryAndPreservesAdmission() throws Exception {
