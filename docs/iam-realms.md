@@ -180,6 +180,7 @@ A grant gives a user or a group an audience and scopes for it. An audience is th
 | `iam:admin` | Administration. **It can act as any user of the realm and grant anything to anyone** | No |
 | `iam:groups` | Looking up another user's groups | No. Meant for services |
 | `iam:directory` | Listing the realm's own file and database users with `GET /directory`. The [user directory](api-user.md) uses it | No. Meant for services |
+| `iam:identities` | Reading the Microsoft Entra object IDs a user signed in with, with `GET /identities` | No. Meant for services |
 | `iac:read`, `iac:write` | IAC `get` and `list` accept either scope. Other verbs require `iac:write`. RoleBindings still apply | Yes |
 | `user:self` | Reading your own profile and links in the [user directory](api-user.md#identity-and-scopes), and connecting your own accounts | Yes |
 | `user:directory` | Searching people and reading their cards and the organisation tree in the user directory | No |
@@ -258,6 +259,7 @@ These are under `{base-url}/realms/{realm}`. The operation is the name to use [o
 | `GET /userinfo` | `userinfo` | Realm credentials. Interactive access tokens require `openid`. External sign-ins return only `sub` |
 | `GET /groups` | `groups` | Any valid token, for its own subject. Another `subject` needs IAM's audience and `iam:groups` |
 | `GET /directory` | `directory` | A token with IAM's audience and `iam:directory`. Lists the realm's own `file` and `db` users that sign-in reaches, not directory users |
+| `GET /identities` | `identities` | A token with IAM's audience and `iam:identities`. Lists the [Entra object IDs](#entra-object-ids) of the user named once in `subject` |
 | `GET /oauth2/jwks` | `jwks` | Everyone |
 | `GET /.well-known/openid-configuration` | `discovery` | Everyone |
 | `GET /tokens`, `POST /tokens`, `DELETE /tokens/{id}` | `tokens.list`, `tokens.issue`, `tokens.revoke` | A user's token with IAM's audience and `iam:tokens` |
@@ -277,6 +279,30 @@ bearer "$SERVICE" "$REALM/groups?subject=chthonios"
 ```
 
 If `groups` returns 404, check the `error` field before using the result. Only `user_not_found` means the user has no groups to count. Any other 404 can mean the realm or endpoint is missing. If access depends on those groups, refuse the request with 503 and leave the result out of the cache.
+
+### Entra object IDs
+
+A provider is a Microsoft Entra provider when its `issuer-uri` is exactly `https://login.microsoftonline.com/<tenant ID>/v2.0`, with the tenant's GUID. Nothing else marks it, whatever `groups-from` is. Issuers of national clouds, such as `login.microsoftonline.us`, and the shared `common` and `organizations` issuers are not treated as Entra.
+
+At each sign-in through an Entra provider, IAM:
+
+- refuses a token whose `tid` claim is present and names another tenant
+- records the user's object ID from the `oid` claim with the link, encrypted like the rest of it. A provider with `groups-from: graph` refuses a sign-in without a valid `oid`, as before. Any other Entra provider signs the user in and records nothing when `oid` is missing or is not a GUID
+- refuses a sign-in whose `oid` differs from the one already recorded for that link, or that has none once one is recorded
+
+**Links made before IAM recorded object IDs gain one at their next sign-in.** Until then `GET /identities` leaves them out. Sign-in references issued before that keep working.
+
+A service with IAM's audience and `iam:identities` reads them:
+
+```sh
+bearer "$SERVICE" "$REALM/identities?subject=external-0f8fad5b-d9cb-469f-a165-70867728950e"
+```
+
+```json
+[{"provider": "entra", "issuer": "https://login.microsoftonline.com/<tenant ID>/v2.0", "tenant": "<tenant ID>", "oid": "<object ID>"}]
+```
+
+`subject` is the realm subject exactly as tokens name it. The list has one entry for each link through an enabled Entra provider that has an object ID. It is empty for a user with none, and for a name the realm does not know. The tenant is in lower case. A missing, empty or repeated `subject` is a 400 `invalid_request`. IAM never logs object IDs.
 
 ### Errors
 

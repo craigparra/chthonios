@@ -320,6 +320,8 @@ class ContractTest {
 
                 asBob("without the scope", 403, "directory", "GET /directory query", Map.of()),
                 as(null, "no token", 401, "directory", "GET /directory query", Map.of()),
+                asBob("without the scope", 403, "identities", "GET /identities query", Map.of("subject", "bob")),
+                as(null, "no token", 401, "identities", "GET /identities query", Map.of("subject", "bob")),
 
                 as(null, "the realm's keys", 200, "jwks", "GET /oauth2/jwks query", Map.of()),
                 as(null, "the realm", 200, "discovery", "GET /.well-known/openid-configuration query", Map.of()),

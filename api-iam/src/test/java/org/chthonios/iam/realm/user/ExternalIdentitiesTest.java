@@ -65,6 +65,101 @@ class ExternalFixture {
 }
 
 class ExternalIdentitiesTest extends ExternalFixture {
+    static final String TENANT = "11111111-2222-4333-8444-555555555555";
+    static final URI ENTRA = URI.create("https://login.microsoftonline.com/" + TENANT + "/v2.0");
+    static final String OID = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+    static final String OTHER_OID = "99999999-8888-4777-8666-555555555555";
+
+    private ExternalIdentities entra(String... options) {
+        var all = new java.util.ArrayList<>(List.of("issuer-uri=" + ENTRA));
+        all.addAll(List.of(options));
+        return identities(all.toArray(String[]::new));
+    }
+
+    private static Map<String, Object> claims(Object... pairs) {
+        var claims = new HashMap<String, Object>(Map.of("groups", List.of()));
+        for (int i = 0; i < pairs.length; i += 2) {
+            claims.put((String) pairs[i], pairs[i + 1]);
+        }
+        return claims;
+    }
+
+    @Test void anEntraSignInRecordsItsObjectIdWhateverTheGroupsComeFrom() {
+        var ids = entra();
+        var alice = ids.resolve("corp", ENTRA, "alice", claims("oid", OID, "tid", TENANT));
+        assertEquals(List.of(new ExternalIdentities.EntraIdentity("example", ENTRA.toString(), TENANT, OID)),
+                ids.entra("corp", alice.subject()));
+        assertEquals(List.of(), ids.entra("corp", "someone-else"));
+        assertEquals(List.of(), ids.entra("elsewhere", alice.subject()));
+        var noTid = ids.resolve("corp", ENTRA, "bob", claims("oid", OTHER_OID));
+        assertEquals(OTHER_OID, ids.entra("corp", noTid.subject()).getFirst().oid());
+    }
+
+    @Test void onlyTheExactEntraIssuerShapeCounts() {
+        for (String issuer : List.of(ISSUER.toString(), "https://login.microsoftonline.com/common/v2.0",
+                "https://login.microsoftonline.com/" + TENANT + "/v2.0/", "https://login.microsoftonline.com/" + TENANT,
+                "http://login.microsoftonline.com/" + TENANT + "/v2.0",
+                "https://login.microsoftonline.us/" + TENANT + "/v2.0",
+                "https://sts.windows.net/" + TENANT + "/")) {
+            var ids = identities("issuer-uri=" + issuer);
+            var user = ids.resolve("corp", URI.create(issuer), "gina", claims("oid", OID, "tid", "other"));
+            assertEquals(List.of(), ids.entra("corp", user.subject()), issuer);
+            jdbc.update("delete from external_identities");
+        }
+    }
+
+    @Test void anotherTenantIsDenied() {
+        var ids = entra();
+        for (Object tid : List.of("99999999-2222-4333-8444-555555555555", "", 42, List.of(TENANT))) {
+            assertThrows(ProviderAdmission.Denied.class, () ->
+                    ids.resolve("corp", ENTRA, "alice", claims("oid", OID, "tid", tid)), String.valueOf(tid));
+        }
+        assertThrows(ProviderAdmission.Denied.class, () -> ids.resolve("corp", ENTRA, "alice", claims("oid", OID, "tid", null)));
+        var upper = ids.resolve("corp", ENTRA, "alice", claims("oid", OID, "tid", TENANT.toUpperCase()));
+        assertEquals(TENANT, ids.entra("corp", upper.subject()).getFirst().tenant());
+    }
+
+    @Test void aMissingOrMalformedObjectIdIsNotRecordedUnlessGraphNeedsIt() {
+        var ids = entra();
+        for (Object oid : List.of("not-a-guid", " " + OID, 42, "")) {
+            var user = ids.resolve("corp", ENTRA, "m-" + oid, claims("oid", oid, "tid", TENANT));
+            assertEquals(List.of(), ids.entra("corp", user.subject()), String.valueOf(oid));
+        }
+        var missing = ids.resolve("corp", ENTRA, "missing", claims("tid", TENANT));
+        assertEquals(List.of(), ids.entra("corp", missing.subject()));
+        var graph = entra("groups-from=graph");
+        assertThrows(ProviderAdmission.Denied.class, () -> graph.resolve("corp", ENTRA, "g1", claims("oid", "not-a-guid")));
+        assertThrows(ProviderAdmission.Denied.class, () -> graph.resolve("corp", ENTRA, "g2", claims()));
+        var user = graph.resolve("corp", ENTRA, "g3", claims("oid", OID, "tid", TENANT));
+        assertEquals(OID, graph.entra("corp", user.subject()).getFirst().oid());
+    }
+
+    /** A link made before object IDs were recorded gains one at its next sign-in, and keeps it. */
+    @Test void anExistingLinkGainsItsObjectIdOnceAndNeverAnother() {
+        var ids = entra();
+        var before = ids.resolve("corp", ENTRA, "alice", claims("tid", TENANT));
+        var access = admission(ids, NOW);
+        var evidence = access.check(before);
+        assertEquals(List.of(), ids.entra("corp", before.subject()));
+
+        var after = ids.resolve("corp", ENTRA, "alice", claims("oid", OID, "tid", TENANT));
+        assertEquals(before.id(), after.id());
+        assertEquals(before.subject(), after.subject());
+        assertEquals(OID, ids.entra("corp", after.subject()).getFirst().oid());
+        assertEquals(evidence, access.recheck("corp", before.subject(), evidence.version()));
+        assertEquals(after.id(), ids.resolve("corp", ENTRA, "alice", claims("oid", OID, "tid", TENANT)).id());
+
+        assertThrows(ProviderAdmission.Denied.class, () ->
+                ids.resolve("corp", ENTRA, "alice", claims("oid", OTHER_OID, "tid", TENANT)));
+        assertThrows(ProviderAdmission.Denied.class, () -> ids.resolve("corp", ENTRA, "alice", claims("tid", TENANT)));
+        assertEquals(OID, ids.entra("corp", after.subject()).getFirst().oid());
+    }
+
+    @Test void aDisabledProviderListsNothing() {
+        var user = entra().resolve("corp", ENTRA, "alice", claims("oid", OID));
+        assertEquals(List.of(), entra("enabled=false").entra("corp", user.subject()));
+    }
+
 
     @Test void concurrentFirstSignInKeepsOneLinkAcrossReplicas() throws Exception {
         var first = identities();

@@ -27,6 +27,7 @@ enum RealmOperation {
     USERINFO("userinfo", GET, "/userinfo", QUERY),
     GROUPS("groups", GET, "/groups", QUERY),
     DIRECTORY("directory", GET, "/directory", QUERY),
+    IDENTITIES("identities", GET, "/identities", QUERY),
     JWKS("jwks", GET, "/oauth2/jwks", QUERY),
     DISCOVERY("discovery", GET, "/.well-known/openid-configuration", QUERY),
 

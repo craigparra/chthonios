@@ -15,6 +15,7 @@ import org.chthonios.iam.realm.pat.PatApi;
 import org.chthonios.iam.realm.pat.PatService;
 import org.chthonios.iam.realm.user.DirectoryApi;
 import org.chthonios.iam.realm.user.GroupsApi;
+import org.chthonios.iam.realm.user.IdentitiesApi;
 import org.chthonios.iam.realm.web.OAuthErrors;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
@@ -113,6 +114,7 @@ public class RealmSecurity {
                 realm.matcher(HttpMethod.GET, settings.getOidcUserInfoEndpoint()),
                 realm.matcher(HttpMethod.GET, GroupsApi.PATH),
                 realm.matcher(HttpMethod.GET, DirectoryApi.PATH),
+                realm.matcher(HttpMethod.GET, IdentitiesApi.PATH),
                 realm.matcher(HttpMethod.GET, PatApi.PATH),
                 realm.matcher(HttpMethod.POST, PatApi.PATH),
                 realm.matcher(HttpMethod.DELETE, PatApi.PATH + "/{id}")));
