@@ -42,6 +42,7 @@ public final class MessageResolver {
                 config.setCoercion(CoercionInputShape.Boolean, CoercionAction.Fail);
             }).build();
 
+    /** Reports the invalid fields of a message. */
     public static final class Invalid extends IllegalArgumentException {
         private final List<String> errors;
 
@@ -50,6 +51,7 @@ public final class MessageResolver {
             super(errors.getFirst());
             this.errors = List.copyOf(errors);
         }
+        /** Returns what is wrong with each field. */
         public List<String> errors() { return errors; }
     }
 
@@ -57,6 +59,7 @@ public final class MessageResolver {
     private final HeaderIndex index;
     private final Map<Scope, Map<String, JsonNode>> defaults = new HashMap<>();
 
+    /** Creates the resolver and checks every configured default. */
     public MessageResolver(MessageCatalog catalog) {
         this.catalog = catalog;
         index = new HeaderIndex(catalog);
@@ -84,6 +87,10 @@ public final class MessageResolver {
         defaults.put(scope, Map.copyOf(values));
     }
 
+    /**
+     * Returns one set of fields for each provider instance that a message uses. Headers override the body, and
+     * narrower fields override wider ones.
+     */
     public List<ResolvedBranch<?>> resolve(MessageRequest request, Map<String, String> headers, String correlationId) {
         var metadata = index.decode(headers);
         var body = envelope(request.fields());

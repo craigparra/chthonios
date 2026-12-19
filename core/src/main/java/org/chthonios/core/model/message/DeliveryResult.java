@@ -6,6 +6,7 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record DeliveryResult(int unit, String transport, String provider, String target, String status,
                              String reference, String error) {
+    /** Requires a provider instance and a known status. */
     public DeliveryResult {
         if (unit < 1 || transport == null || transport.isBlank() || provider == null || provider.isBlank()
                 || !("accepted".equals(status) || "failed".equals(status) || "unknown".equals(status))) {

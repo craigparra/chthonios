@@ -18,6 +18,7 @@ import picocli.CommandLine.Parameters;
         usageHelpAutoWidth = false)
 public class Cache extends NamespaceCommand {
 
+    /** The cache operations that a caller can name. */
     public enum Operation {
         put, get, remove, evict, clear, map, add, push, pop, enqueue, dequeue, first, last, size, list, stash, unstash
     }

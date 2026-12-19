@@ -26,6 +26,7 @@ public final class DeliveryExecutor implements AutoCloseable {
     private int outstanding;
     private int expiredWorkers;
 
+    /** Creates the executor with a fixed number of workers. */
     public DeliveryExecutor(MessageSettings limits) {
         this.limits = limits;
         workers = new ThreadPoolExecutor(limits.concurrency(), limits.concurrency(), 0, MILLISECONDS,
@@ -33,10 +34,14 @@ public final class DeliveryExecutor implements AutoCloseable {
                 Thread.ofPlatform().daemon().name("message-delivery-", 1).inheritInheritableThreadLocals(false).factory());
     }
 
+    /** Reports that the service has no room for another message. */
     public static final class Refused extends RuntimeException {
         private Refused() { super("Message gateway unavailable"); }
     }
 
+    /**
+     * Runs every delivery in a plan and waits for the results, up to the time limit. Refuses a plan that does not fit.
+     */
     public synchronized DeliveryReport execute(DeliveryPlan plan) {
         int size = plan.units().size();
         if (workers.isShutdown() || Thread.currentThread().isInterrupted() || plans == limits.maxPlans()
@@ -123,6 +128,7 @@ public final class DeliveryExecutor implements AutoCloseable {
             }
         }
 
+        /** Stops a delivery. Its result is {@code unknown} if it had started and {@code failed} if not. */
         void cancel(String reason) {
             if (result != null) return;
             result = failure(started ? "unknown" : "failed", reason);

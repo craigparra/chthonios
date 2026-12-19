@@ -19,10 +19,13 @@ final class ChangeCapture {
         this.limits = limits;
     }
 
+    /** Why building a scope's contents failed. */
     enum Failure { RETENTION, REPLAY, ACTIVATION, BUDGET }
     private record Stream(UUID generation, long watermark, long cursor, boolean scanned, int originals) {}
+    /** A group of changes captured together. */
     record Batch(List<Change> changes) {}
 
+    /** Records changes for every scope being built, so that the build can catch up. */
     void append(List<Change> changes) {
         if (changes.isEmpty()) return;
         var streams = jdbc.query("""
@@ -66,6 +69,7 @@ final class ChangeCapture {
         pending.forEach(this::append);
     }
 
+    /** Returns the partition keys that a generation depends on. */
     Set<String> partitions(UUID generation) {
         var keys = jdbc.queryForList("""
                 select fence_key from scope_partition where generation=? and fence_key<>'partition:all' limit ?
@@ -107,6 +111,7 @@ final class ChangeCapture {
                 """, id, before == null ? null : JSON.writeValueAsString(before), generation, id);
     }
 
+    /** Retires a generation and removes its build state. */
     static void retire(JdbcTemplate jdbc, UUID generation) {
         if (generation == null) return;
         jdbc.update("""
@@ -116,6 +121,7 @@ final class ChangeCapture {
         jdbc.update("delete from scope_checkpoint where generation=?", generation);
     }
 
+    /** Marks a build as failed, schedules another attempt and retires its generation. */
     static void fail(JdbcTemplate jdbc, UUID generation, Failure reason) {
         if (jdbc.update("""
                 update scope_instance set building_generation=null,recovery_state='Failed',

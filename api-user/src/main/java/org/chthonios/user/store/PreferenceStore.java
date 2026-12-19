@@ -36,6 +36,7 @@ public class PreferenceStore {
     private final Clock clock;
     private final boolean postgres;
 
+    /** Creates the store, detecting whether the database is PostgreSQL. */
     public PreferenceStore(@Qualifier("userJdbcTemplate") JdbcTemplate jdbc, @Qualifier("userClock") Clock clock) {
         this.jdbc = jdbc;
         this.clock = clock;
@@ -43,6 +44,7 @@ public class PreferenceStore {
                 "PostgreSQL".equals(connection.getMetaData().getDatabaseProductName())));
     }
 
+    /** Returns a person's stored preferences and their version. */
     public Optional<Stored> read(String realm, String subject) {
         return jdbc.query("select anchor, version, document from user_preferences where realm = ? and subject_key = ?",
                 (rs, row) -> new Stored(rs.getString("anchor"), rs.getLong("version"),

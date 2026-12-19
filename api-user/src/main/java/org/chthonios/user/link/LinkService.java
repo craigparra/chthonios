@@ -40,6 +40,7 @@ public class LinkService {
     private final ReuseGuard guard;
     private final Clock clock;
 
+    /** Creates the service over the link store, with the guard against reused usernames. */
     public LinkService(LinkStore store, LinkCatalog catalog, DirectoryService directory, ReuseGuard guard,
                        @Qualifier("userClock") Clock clock) {
         this.store = store;

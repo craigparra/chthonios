@@ -13,11 +13,13 @@ import org.springframework.context.annotation.PropertySource;
 @PropertySource("classpath:chthonios-management.properties")
 public class ProbeConfiguration {
 
+    /** Reports the service as ready once it has started. */
     @Bean
     HealthIndicator chthoniosReady(Ready ready) {
         return () -> ready.isReady() ? Health.up().build() : Health.outOfService().build();
     }
 
+    /** Reports whether the service answers over the bus. */
     @Bean
     @Profile("health-transport")
     HealthIndicator chthoniosTransport(org.chthonios.core.sdk.Health client) {

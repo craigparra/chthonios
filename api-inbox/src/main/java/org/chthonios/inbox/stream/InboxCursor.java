@@ -28,6 +28,7 @@ public final class InboxCursor {
     private final InboxStore store;
     private final SecretKeySpec secret;
 
+    /** Creates the cursor encoder from its signing key. Without a key, streams are unavailable. */
     public InboxCursor(InboxStore store, @Value("${chthonios.service.inbox.stream.cursor-key:}") String key) {
         this.store = store;
         this.secret = parse(key);
@@ -42,10 +43,12 @@ public final class InboxCursor {
         }
     }
 
+    /** Fails when no signing key is configured. */
     void requireAvailable() {
         if (secret == null) throw new InboxFeed.Unavailable();
     }
 
+    /** Returns a cursor for a position. Fails when the position can no longer be replayed. */
     public String encode(InboxKey key, String viewer, long sequence) {
         requireAvailable();
         var position = store.current(key);
@@ -57,6 +60,7 @@ public final class InboxCursor {
         return sign(key, viewer, marker);
     }
 
+    /** Signs a cursor for one inbox, viewer and event. */
     String sign(InboxKey key, String viewer, UUID marker) {
         requireAvailable();
         var token = ByteBuffer.allocate(HEADER + TAG);
@@ -65,6 +69,7 @@ public final class InboxCursor {
         return ENCODER.encodeToString(token.array());
     }
 
+    /** Returns the position of a cursor. Fails when it is invalid or can no longer be replayed. */
     public long decode(String cursor, InboxKey key, String viewer) {
         UUID marker = verify(cursor, key, viewer);
         var lookup = store.lookup(key, marker).orElseThrow(ResetRequired::new);
@@ -73,6 +78,7 @@ public final class InboxCursor {
         return lookup.sequence();
     }
 
+    /** Checks a cursor's signature, inbox and viewer, and returns its event marker. */
     UUID verify(String cursor, InboxKey key, String viewer) {
         requireAvailable();
         if (cursor == null || cursor.length() != 66) throw new InvalidCursor();

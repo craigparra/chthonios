@@ -13,6 +13,7 @@ public class DirectorySection implements ProfileSection {
 
     private final DirectoryService directory;
 
+    /** Creates the profile section that comes from the directory. */
     public DirectorySection(DirectoryService directory) {
         this.directory = directory;
     }

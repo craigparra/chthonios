@@ -23,11 +23,13 @@ import java.util.TreeMap;
 public final class DirectoryCatalog {
     private final Map<String, List<DirectorySource>> realms;
 
+    /** Creates the catalogue from the installed directory sources. */
     @Autowired
     public DirectoryCatalog(UserSettings settings, ObjectProvider<DirectorySourceFactory> factories) {
         this(settings, factories.orderedStream().toList());
     }
 
+    /** Creates the catalogue from the given directory sources. Refuses repeated types and invalid settings. */
     public DirectoryCatalog(UserSettings settings, List<? extends DirectorySourceFactory> factories) {
         var types = new HashMap<String, DirectorySourceFactory>();
         for (var factory : factories) {
@@ -105,5 +107,6 @@ public final class DirectoryCatalog {
         return sources;
     }
 
+    /** Returns the realms that have a directory, sorted. */
     public List<String> realms() { return realms.keySet().stream().sorted().toList(); }
 }

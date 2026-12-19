@@ -38,6 +38,7 @@ public final class NotifyApi {
     private final ClusterPassphrases keys;
     private final boolean http;
 
+    /** Creates the API over the same operations as the queue. */
     public NotifyApi(NotifyRoutes routes, ProducerTemplate producer, ClusterPassphrases keys, HttpAddresses addresses) {
         this.routes = routes;
         this.producer = producer;
@@ -45,6 +46,7 @@ public final class NotifyApi {
         http = addresses.httpMode();
     }
 
+    /** Returns the authenticated caller, or null. */
     static AuthenticationDetails caller(Authentication principal) {
         return principal != null && principal.isAuthenticated()
                 && principal.getPrincipal() instanceof AuthenticationDetails caller ? caller : null;
@@ -111,6 +113,7 @@ public final class NotifyApi {
         return request.getAttribute(CORRELATION_ID) instanceof String id ? id : UUID.randomUUID().toString();
     }
 
+    /** Accepts a queue request over HTTP from another service in the cluster. */
     @PostMapping("/notify/exchange/notify")
     public void exchange(HttpServletRequest request, HttpServletResponse response, @RequestHeader HttpHeaders headers)
             throws IOException {

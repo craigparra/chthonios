@@ -11,6 +11,7 @@ import static org.chthonios.iac.service.scope.ScopeDefinition.*;
 import static org.chthonios.iac.service.scope.ScopePredicate.*;
 import static org.chthonios.iac.service.scope.ScopeTypes.require;
 
+/** Finds the scopes that a change to a resource could affect. */
 @Component
 final class CandidateIndex {
     private final JdbcTemplate jdbc;
@@ -23,10 +24,12 @@ final class CandidateIndex {
         this.catalog = catalog;
     }
 
+    /** Reports that finding or updating scopes passed its work limit. */
     static final class Overflow extends IllegalStateException {
         Overflow() { super("Scope work budget exceeded"); }
     }
 
+    /** Returns the rules that read resources directly, which only select and reference operations have. */
     static List<Rule> direct(ScopeDefinition definition) {
         return switch (definition.operation()) {
             case Select select -> select.rules();
@@ -60,6 +63,7 @@ final class CandidateIndex {
 
     private record Field(TypeKey type, String namespace, String name, Scalar scalar) {}
 
+    /** Replaces the index entries of a scope with those of a new definition. */
     void install(UUID id, ScopeDefinition definition) {
         jdbc.update("delete from scope_candidate where instance=?", id);
         jdbc.update("delete from scope_producer where instance=?", id);
@@ -116,10 +120,12 @@ final class CandidateIndex {
                 """, UUID.class, type.apiVersion(), type.kindKey(), bucket, limits.getBucket() + 1L);
     }
 
+    /** Returns the active scopes that a change could affect. */
     Set<UUID> lookup(Change change) {
         return lookup(change, new WorkBudget(limits.getWork()));
     }
 
+    /** Returns the active scopes that a change could affect, charging the work to a budget. */
     Set<UUID> lookup(Change change, WorkBudget work) {
         var search = new Search(work);
         change.before().ifPresent(search::include);
@@ -134,12 +140,14 @@ final class CandidateIndex {
 
         // Invalid declarations retain their buckets for admission and recovery.
         // Never demand their retired projections from ordinary writers.
+        /** Returns whether a scope has a current generation, checking each scope once. */
         boolean active(UUID id) {
             return active.computeIfAbsent(id, key -> catalog.stamp(key, work).generation() != null);
         }
 
         Search(WorkBudget work) { this.work = work; }
 
+        /** Adds the scopes whose rules could match one state of a resource. */
         void include(Image image) {
             var type = image.address().type();
             var ns = image.address().namespace();
@@ -187,6 +195,7 @@ final class CandidateIndex {
             }
         }
 
+        /** Adds the search keys for the labels, annotations or indexes of a resource. */
         void project(Set<String> keys, String ns, Source source, Collection<Map.Entry<String,JsonNode>> entries) {
             work.charge(entries.size());
             for (var entry : entries) {

@@ -27,6 +27,7 @@ final class ChatCache {
         };
     }
 
+    /** Returns a cached chat, or null when it is missing or has expired. */
     synchronized String get(String key) {
         var entry = entries.get(key);
         if (entry == null) return null;
@@ -37,6 +38,7 @@ final class ChatCache {
         return entry.value();
     }
 
+    /** Caches a chat for a limited time. */
     synchronized void put(String key, String value) {
         entries.put(key, new Cached(value, clock.getAsLong() + ttl));
     }

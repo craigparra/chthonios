@@ -37,6 +37,7 @@ public final class ScopeDeclarations {
         throw new IllegalArgumentException("Unknown scope symbol");
     }
 
+    /** Returns the canonical address of a referenced scope. */
     static Address address(ResourceScopeSpec.Ref ref) {
         ScopeTypes.exact(ref.name());
         return ScopeCatalog.canonical(new Address(new TypeKey(ref.apiVersion(), ref.kind()), ref.namespace(), ref.name()));
@@ -107,6 +108,7 @@ public final class ScopeDeclarations {
         };
     }
 
+    /** Refuses a malformed scope declaration. */
     public static void validate(Resource declaration) throws BadRequestException {
         try {
             var metadata = declaration.getMetadata();
@@ -158,6 +160,7 @@ public final class ScopeDeclarations {
                 Boolean.TRUE.equals(scope.selectAcrossNamespaces()));
     }
 
+    /** Converts a declaration change to its compiled form. */
     Change compile(Change change, RepositoryParticipation writer) throws Exception {
         try {
             var before = change.before().isEmpty() ? null : convert(change.before().get(), false, writer);

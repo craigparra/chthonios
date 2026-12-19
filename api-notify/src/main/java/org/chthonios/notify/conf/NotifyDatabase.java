@@ -14,15 +14,18 @@ import javax.sql.DataSource;
 import java.sql.SQLException;
 import java.time.Clock;
 
+/** Configures the notification database. */
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties(NotifySettings.class)
 public class NotifyDatabase {
+    /** Provides the notification data source. */
     @Bean
     @ConfigurationProperties("spring.datasource.notify")
     public DataSource notifyDatasource() {
         return DataSourceBuilder.create().build();
     }
 
+    /** Migrates the notification database, with scripts for H2 or PostgreSQL. */
     @Bean
     public Flyway notifyFlyway(@Qualifier("notifyDatasource") DataSource ds) throws SQLException {
         String dialect;
@@ -41,12 +44,14 @@ public class NotifyDatabase {
         return flyway;
     }
 
+    /** Provides database access once the migration has run. */
     @Bean
     @DependsOn("notifyFlyway")
     public JdbcTemplate notifyJdbcTemplate(@Qualifier("notifyDatasource") DataSource ds) {
         return new JdbcTemplate(ds);
     }
 
+    /** Provides the notification clock. */
     @Bean
     public Clock notifyClock() {
         return Clock.systemUTC();

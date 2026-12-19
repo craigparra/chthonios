@@ -36,10 +36,12 @@ public final class ScopeTransport {
         this.auth = auth;
     }
 
+    /** Returns whether a header is one of the conditional options. */
     public static boolean option(String key) {
         return BASIS.equalsIgnoreCase(key) || ID.equalsIgnoreCase(key);
     }
 
+    /** Returns whether a verb reads a scope. */
     public static boolean read(String verb) {
         return "observe".equals(verb) || "enumerate".equals(verb);
     }
@@ -70,6 +72,7 @@ public final class ScopeTransport {
         require(node.isObject() && Set.of(allowed).containsAll(node.propertyNames()), "Invalid fields");
     }
 
+    /** Observes or enumerates scopes for a request, refusing unexpected headers or fields. */
     public Object read(Map<String,String> headers, String body) throws Exception {
         require(ScopeCatalog.SCOPE.apiVersion().equals(headers.get(IAC_API_VERSION))
                 && ScopeCatalog.SCOPE.kind().equals(headers.get(IAC_KIND)), "Expected qualified scope");
@@ -111,6 +114,10 @@ public final class ScopeTransport {
         return result;
     }
 
+    /**
+     * Runs a change as a conditional operation, using its basis and operation ID. Refuses reads and deletion of a
+     * collection.
+     */
     public Object use(Map<String,String> headers, Object route, byte[] body, Callable<Void> work) throws Exception {
         String verb = headers.get(IAC_VERB);
         String id = headers.get(ID);
@@ -148,7 +155,9 @@ public final class ScopeTransport {
         return Map.of("operationId",receipt.get().operationId(),"issuedAt",receipt.get().issuedAt().toString());
     }
 
+    /** The HTTP status and code of a refused scope request. */
     public record Failure(int status, String code) {}
+    /** Returns the status and code for an error, without its details. */
     public static Failure failure(Exception error) {
         return switch (error) {
             case RestartTraversal ignored -> new Failure(409,"RestartTraversal");

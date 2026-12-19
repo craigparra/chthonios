@@ -8,11 +8,13 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+/** A backend's reply, or the reason that there is none. */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record HttpResponseContext(Integer status, Map<String, List<String>> headers,
                                   String contentType, HttpEncoding encoding,
                                   @JsonDeserialize(using = HttpContextJson.class) JsonNode body,
                                   HttpFailure failure) {
+    /** Copies the headers and body. */
     public HttpResponseContext {
         if (headers != null) {
             var copy = new LinkedHashMap<String, List<String>>();

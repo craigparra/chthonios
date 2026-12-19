@@ -13,6 +13,7 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import static org.chthonios.core.conf.Components.JDBC_TEMPLATE_IAC;
 
+/** Orders changes that affect each other by locking named fences. */
 @Component
 final class ScopeFences {
     final ScopeReadiness readiness;
@@ -28,6 +29,7 @@ final class ScopeFences {
 
     private record Held(ScopeFences owner) implements TransactionSynchronization {}
 
+    /** Requires a serializable transaction and a database prepared by this version of the index expressions. */
     void requireProducerVersion(String version) {
         jdbc.execute((org.springframework.jdbc.core.ConnectionCallback<Void>) connection -> {
             if (connection.getTransactionIsolation() != java.sql.Connection.TRANSACTION_SERIALIZABLE
@@ -42,6 +44,7 @@ final class ScopeFences {
         if (!version.equals(installed)) throw new IllegalStateException("Incompatible scope producer configuration or incomplete alias projection");
     }
 
+    /** Locks the configuration fence and then the named fences in order, so that operations cannot deadlock. */
     void acquire(Collection<String> keys) {
         var ordered = new TreeSet<>(keys);
         mandatory.executeWithoutResult(status -> {

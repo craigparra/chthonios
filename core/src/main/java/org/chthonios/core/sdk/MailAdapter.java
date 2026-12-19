@@ -16,10 +16,12 @@ public final class MailAdapter {
         this.name = name;
     }
 
+    /** Sends mail with a body given as text, taking the addresses from headers. */
     public RemoteExchange<MailResult> send(String body, Map<String, String> headers) throws Exception {
         return adapters.send(name, body, headers);
     }
 
+    /** Sends a mail request. Headers override its fields. */
     public RemoteExchange<MailResult> send(MailRequest body, Map<String, String> headers) throws Exception {
         return adapters.send(name, body, headers);
     }

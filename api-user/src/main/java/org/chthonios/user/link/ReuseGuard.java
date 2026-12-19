@@ -27,6 +27,7 @@ public class ReuseGuard {
     private final LinkStore store;
     private final DirectoryService directory;
 
+    /** Creates the guard that detects a username given to a new person. */
     public ReuseGuard(LinkStore store, DirectoryService directory) {
         this.store = store;
         this.directory = directory;

@@ -13,14 +13,17 @@ import javax.sql.DataSource;
 import java.sql.SQLException;
 import java.time.Clock;
 
+/** Configures the user database. */
 @Configuration(proxyBeanMethods = false)
 public class UserDatabase {
+    /** Provides the user data source. */
     @Bean
     @ConfigurationProperties("spring.datasource.user")
     public DataSource userDatasource() {
         return DataSourceBuilder.create().build();
     }
 
+    /** Migrates the user database, with scripts for H2 or PostgreSQL. */
     @Bean
     public Flyway userFlyway(@Qualifier("userDatasource") DataSource ds) throws SQLException {
         String dialect;
@@ -39,12 +42,14 @@ public class UserDatabase {
         return flyway;
     }
 
+    /** Provides database access once the migration has run. */
     @Bean
     @DependsOn("userFlyway")
     public JdbcTemplate userJdbcTemplate(@Qualifier("userDatasource") DataSource ds) {
         return new JdbcTemplate(ds);
     }
 
+    /** Provides the user clock. */
     @Bean
     public Clock userClock() {
         return Clock.systemUTC();

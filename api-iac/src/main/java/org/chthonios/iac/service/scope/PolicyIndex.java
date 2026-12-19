@@ -16,6 +16,7 @@ record PolicyIndex(JdbcTemplate jdbc, ScopeLimits limits, ScopeCoordinator coord
     private record Input(Address scope, UUID instance) {}
     private static String lower(String value) { return value.toLowerCase(Locale.ROOT); }
 
+    /** Stages a change to a scope policy or its binding after checking the caller's permission. */
     void stage(Change change, Address key) throws Exception {
         var op = coordinator.current();
         authority.administer(key, change.verb());
@@ -129,13 +130,16 @@ record PolicyIndex(JdbcTemplate jdbc, ScopeLimits limits, ScopeCoordinator coord
 
     // A request can use an alias, or already name the stored kind directly.
     // A collision must never strip its verb from the actual SQL target.
+    /** A target as it was requested and with its kind resolved. */
     record Target(Address literal, Address resolved) {
+        /** Returns whether the target names a resource or its collection, in either spelling. */
         boolean covers(Address key) {
             var collection = new Address(key.type(), key.namespace(), "");
             return literal.equals(key) || resolved.equals(key) || literal.equals(collection) || resolved.equals(collection);
         }
     }
 
+    /** Resolves the kind of a requested target. Scope declarations are not resolved. */
     Target requestedTarget(Address target, WorkBudget work) {
         var key = normalized(target);
         if (administrative(key.type())) return new Target(key, key);
@@ -143,6 +147,7 @@ record PolicyIndex(JdbcTemplate jdbc, ScopeLimits limits, ScopeCoordinator coord
         return new Target(key, new Address(new TypeKey(key.type().apiVersion(), kind), key.namespace(), key.name()));
     }
 
+    /** Returns the policies that apply to a change, by the resource it changes and by the request's target. */
     Set<UUID> match(Request request, Change change) {
         coordinator.current();
         var work = new WorkBudget(limits.getWork());
@@ -156,6 +161,7 @@ record PolicyIndex(JdbcTemplate jdbc, ScopeLimits limits, ScopeCoordinator coord
         return Set.copyOf(matches);
     }
 
+    /** Returns the addresses of a resource before and after a change. */
     static Set<Address> endpoints(Change change) {
         var keys = new HashSet<Address>();
         change.before().ifPresent(image -> keys.add(normalized(image.address())));
@@ -163,6 +169,7 @@ record PolicyIndex(JdbcTemplate jdbc, ScopeLimits limits, ScopeCoordinator coord
         return keys;
     }
 
+    /** Returns the verbs that describe a change: the one requested, and create, update or delete. */
     static Set<String> verbs(Change change) {
         var verbs = new HashSet<String>();
         verbs.add(lower(change.verb()));
@@ -172,10 +179,12 @@ record PolicyIndex(JdbcTemplate jdbc, ScopeLimits limits, ScopeCoordinator coord
         return verbs;
     }
 
+    /** Adds the policies whose rules match a change. */
     void match(Address key, String verb, Change change, Set<UUID> matches, WorkBudget work) {
         match(key, verb, rule -> rule.matches(change), matches, work);
     }
 
+    /** Adds the policies bound to an address and verb whose rules are accepted. */
     void match(Address key, String verb, java.util.function.Predicate<PolicyRule> accepts,
                Set<UUID> matches, WorkBudget work) {
         if (administrative(key.type())) return;
@@ -193,6 +202,9 @@ record PolicyIndex(JdbcTemplate jdbc, ScopeLimits limits, ScopeCoordinator coord
         }
     }
 
+    /**
+     * Returns the scopes that the matched policies require. Fails when a policy or one of its inputs is unavailable.
+     */
     Set<Address> resolve(Set<UUID> matches, WorkBudget work) throws UnavailablePolicy {
         var required = new HashSet<Address>();
         for (UUID id : matches) {

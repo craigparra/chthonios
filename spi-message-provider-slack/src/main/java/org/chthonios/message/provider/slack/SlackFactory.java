@@ -11,6 +11,7 @@ import tools.jackson.databind.node.ArrayNode;
 import java.util.List;
 import java.util.Set;
 
+/** Creates Slack providers from their settings. */
 record SlackFactory(HttpAdapters adapters) implements MessageProviderFactory<InstantMessage> {
     private static final List<Field> FIELDS = List.of(
             new Field("blocks", null, ArrayNode.class),

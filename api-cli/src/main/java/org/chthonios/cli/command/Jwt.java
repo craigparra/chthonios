@@ -22,6 +22,7 @@ public class Jwt {
 
     private static final String TIME = "an ISO 8601 time, a duration from now such as 1h30m, or epoch milliseconds";
 
+    /** The token operations that a caller can name. */
     public enum Operation { issue, verify, keys }
 
     @Parameters(index = "0", paramLabel = "OPERATION", description = "one of: ${COMPLETION-CANDIDATES}")

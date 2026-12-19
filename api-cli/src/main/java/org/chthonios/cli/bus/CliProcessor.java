@@ -58,6 +58,7 @@ public class CliProcessor extends AbstractCliProcessor implements Processor {
     /** Runs one parsed command and returns the reply for its channel. */
     @FunctionalInterface
     private interface Handler<T> {
+        /** Runs one parsed command and returns the reply to render for the caller's channel. */
         Object execute(CommandLine.ParseResult parsed, T command, Object content, Exchange exchange, String channel)
                 throws Exception;
     }

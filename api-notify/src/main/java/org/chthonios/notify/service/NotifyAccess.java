@@ -20,6 +20,7 @@ public final class NotifyAccess {
     private final NotifySettings settings;
     private final String audience;
 
+    /** An operation and the scope it needs. */
     public enum Operation {
         SEND("user:notify"), ADMIN("user:notify:admin");
 
@@ -27,9 +28,11 @@ public final class NotifyAccess {
 
         Operation(String scope) { this.scope = scope; }
 
+        /** Returns the scope that the operation needs. */
         public String scope() { return scope; }
     }
 
+    /** Creates the rules from the service's settings and audience. */
     public NotifyAccess(NotifySettings settings, @Value(AUDIENCE_NOTIFY) String audience) {
         if (settings == null) throw new IllegalArgumentException("Missing notify settings");
         if (audience == null || audience.isBlank()) throw new IllegalArgumentException("Missing notify audience");

@@ -31,5 +31,6 @@ public final class LdapLink {
         };
     }
 
+    /** A directory user and a lookup of their groups. */
     record Match(RealmUser user, Supplier<Set<String>> groups) {}
 }

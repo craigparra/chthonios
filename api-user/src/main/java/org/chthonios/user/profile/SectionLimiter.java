@@ -38,11 +38,13 @@ public class SectionLimiter {
     private final Duration timeout;
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
 
+    /** Creates the limiter from the configured concurrency and timeout. */
     @Autowired
     public SectionLimiter(@Value(CONCURRENCY) int concurrency, @Value(TIMEOUT) String timeout) {
         this(concurrency, Duration.parse(timeout));
     }
 
+    /** Creates the limiter. The concurrency and timeout must be positive. */
     public SectionLimiter(int concurrency, Duration timeout) {
         if (concurrency < 1) throw new IllegalArgumentException("Invalid profile concurrency");
         if (timeout == null || !timeout.isPositive()) throw new IllegalArgumentException("Invalid profile timeout");
@@ -54,6 +56,7 @@ public class SectionLimiter {
     /** Calls allowed at once. */
     public int concurrency() { return concurrency; }
 
+    /** Stops the workers. */
     @PreDestroy
     public void close() {
         executor.shutdownNow();

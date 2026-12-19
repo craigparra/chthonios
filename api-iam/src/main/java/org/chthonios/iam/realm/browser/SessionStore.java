@@ -203,6 +203,7 @@ public final class SessionStore {
 
     // A new sign-in can replace both the handle and the evidence version. Match the immutable
     // identity link, never a local username that could also have signed in through another source.
+    /** Returns the external identity behind a session. */
     Optional<Identity> identity(String realm, String handle) {
         if (handle == null) {
             return Optional.empty();
@@ -216,11 +217,14 @@ public final class SessionStore {
                 realm, BrowserSecrets.digest(handle), clock.millis()).stream().findFirst();
     }
 
+    /** An external identity and its provider. */
     record Identity(String id, String provider) {}
 
     // Logout must work without a live upstream connection, even when the directory is down.
+    /** Who signed out, and the provider they had signed in with. */
     record Logout(String provider, String subject) {}
 
+    /** Ends one session, or all of the user's sessions. Returns null when nothing was ended. */
     Logout logout(String realm, String handle, boolean all) {
         if (handle == null) {
             return null;

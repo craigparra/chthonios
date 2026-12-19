@@ -19,6 +19,7 @@ import java.time.Duration;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
 
+/** Sends queued events to their Knative connections. */
 @Component
 @EnableConfigurationProperties(KnativeProperties.class)
 public class KnativeProducerRoutes extends RouteBuilder {
@@ -29,6 +30,7 @@ public class KnativeProducerRoutes extends RouteBuilder {
     private final KnativeProperties properties;
     private HttpClient client;
 
+    /** Creates the route with the configured connections. */
     public KnativeProducerRoutes(KnativeProperties properties) {
         this.properties = properties;
     }
@@ -40,6 +42,7 @@ public class KnativeProducerRoutes extends RouteBuilder {
         }
     }
 
+    /** Queues an event for a connection. Fails when the queue refuses it. */
     public static void enqueue(ProducerTemplate producer, String connection, Publication event) {
         var delivery = new Delivery(connection, BinaryCloudEvents.headers(event), BinaryCloudEvents.encode(event));
         try {
@@ -77,10 +80,12 @@ public class KnativeProducerRoutes extends RouteBuilder {
         failures.incrementAndGet();
     }
 
+    /** Returns how many events could not be sent. */
     public long failureCount() {
         return failures.get();
     }
 
+    /** Stops the HTTP client. */
     @PreDestroy
     public void close() {
         if (client != null) client.shutdownNow();

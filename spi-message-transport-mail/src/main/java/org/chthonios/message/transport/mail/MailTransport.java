@@ -10,6 +10,7 @@ import tools.jackson.databind.node.JsonNodeFactory;
 import java.util.List;
 import java.util.Map;
 
+/** Turns message fields into mail. */
 final class MailTransport implements MessageTransport<MailRequest> {
     private static final List<Field> FIELDS = List.of(
             new Field("to", null, String[].class),

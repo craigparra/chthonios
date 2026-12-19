@@ -145,10 +145,12 @@ public final class InteractiveClients {
         return client.getClientSettings().getSetting(RESOURCES);
     }
 
+    /** Returns whether a client is built into the realm. */
     boolean builtIn(String realm, String client) {
         return applications.getOrDefault(realm, Set.of()).contains(client);
     }
 
+    /** Returns the scopes that a realm's interactive clients can request with a grant type. */
     List<String> scopes(String realm, AuthorizationGrantType grant) {
         return registrations.getOrDefault(realm, Map.of()).values().stream()
                 .filter(client -> client.getAuthorizationGrantTypes().contains(grant))

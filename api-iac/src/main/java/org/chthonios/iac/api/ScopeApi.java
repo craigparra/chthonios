@@ -28,8 +28,10 @@ import static org.chthonios.iac.service.scope.ScopeTransport.*;
 public class ScopeApi extends AbstractResourceApi implements WebMvcConfigurer, HandlerInterceptor {
     private final ScopeTransport transport;
 
+    /** Creates the API over the shared scope transport. */
     public ScopeApi(ScopeTransport transport) { this.transport = transport; }
 
+    /** Marks an endpoint that changes resources, naming the verb it performs. */
     @Target(ElementType.METHOD) @Retention(RetentionPolicy.RUNTIME)
     @interface Mutation { String value(); }
 
@@ -60,11 +62,13 @@ public class ScopeApi extends AbstractResourceApi implements WebMvcConfigurer, H
         return options(metadata);
     }
 
+    /** Observes a set of scopes and returns the basis that a later conditional change must present. */
     @PostMapping(value = "/kinds/ResourceScope/-/observe", consumes = "application/json", produces = "application/json")
     public Object observe(HttpServletRequest request, HttpServletResponse response, @RequestBody String body) throws Exception {
         return observe(request,response,body,null,null);
     }
 
+    /** Lists one page of a scope's members under an observed basis. */
     @PostMapping(value = "/namespaces/{namespace}/ResourceScope/{name}/-/enumerate",
             consumes = "application/json", produces = "application/json")
     public Object enumerate(HttpServletRequest request, HttpServletResponse response, @RequestBody String body,

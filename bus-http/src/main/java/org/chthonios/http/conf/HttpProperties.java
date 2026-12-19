@@ -20,10 +20,12 @@ record HttpProperties(String baseUrl, String basePath, String serviceName, Strin
                       @DefaultValue("5s") Duration capacityTimeout, @DefaultValue("2s") Duration connectTimeout,
                       @DefaultValue("10s") Duration responseTimeout) {
 
+    /** Settings for one exact path. */
     record PathOverride(String path, String basePath, Map<String, String> headers, boolean clearHeaders) {
         @Override public String toString() { return "PathOverride[redacted]"; }
     }
 
+    /** Reads the configured adapters. Refuses unknown settings without revealing values. */
     static Map<String, HttpProperties> bind(Environment environment) {
         try {
             return Binder.get(environment).bind("chthonios.adapter.http.adapters",

@@ -63,12 +63,14 @@ class LoginPages {
         this.clock = clock;
     }
 
+    /** Adds the realm's name and path to every page. */
     @ModelAttribute
     void page(Model model) {
         model.addAttribute("root", cookies.path());
         model.addAttribute("realmName", RealmContext.current().name());
     }
 
+    /** Shows the sign-in page, or the signed-in user. */
     @GetMapping("/login")
     String login(HttpServletRequest request, HttpServletResponse response, Model model) {
         Realm realm = RealmContext.current();
@@ -85,11 +87,13 @@ class LoginPages {
         return external.choose(model, null, switching);
     }
 
+    /** Starts a sign-in with a provider. */
     @GetMapping("/providers/{registration}")
     String select(@PathVariable("registration") String registration, HttpServletResponse response) {
         return external.select(registration);
     }
 
+    /** Completes a sign-in with a provider. A failure is audited. */
     @GetMapping("/callback/{registration}")
     String callback(@PathVariable("registration") String registration, HttpServletResponse response) {
         try {
@@ -100,6 +104,7 @@ class LoginPages {
         }
     }
 
+    /** Shows why a sign-in with a provider failed. */
     @GetMapping("/login/failure/{reason}")
     String callbackFailure(@PathVariable("reason") String reason, Model model, HttpServletResponse response) {
         return providerFailure(reason, model, response);
@@ -115,6 +120,7 @@ class LoginPages {
         };
     }
 
+    /** Records and shows why a sign-in with a provider failed. */
     @ExceptionHandler({ProviderAdmission.Denied.class, SourceUnavailableException.class})
     String failure(RuntimeException error, Model model, HttpServletResponse response) {
         page(model);
@@ -127,6 +133,7 @@ class LoginPages {
                 error instanceof SourceUnavailableException ? "unavailable" : "denied", null);
     }
 
+    /** Shows the page for a provider's failure. */
     static String providerFailure(RuntimeException error, Model model, HttpServletResponse response) {
         return providerFailure(reason(error), model, response);
     }
@@ -138,6 +145,7 @@ class LoginPages {
         return error instanceof SourceUnavailableException ? "unavailable" : "denied";
     }
 
+    /** Signs a user in with a password. */
     @PostMapping("/login")
     String authenticate(HttpServletRequest request, HttpServletResponse response, Model model) {
         Realm realm = RealmContext.current();
@@ -194,6 +202,7 @@ class LoginPages {
         }
     }
 
+    /** Signs the user out of this session or of all their sessions. */
     @PostMapping("/logout")
     String logout(HttpServletRequest request, HttpServletResponse response, Model model) {
         if (!valid(request, "all", "_csrf") || !flag(request, "all")) {
@@ -211,6 +220,7 @@ class LoginPages {
         return null;
     }
 
+    /** Shows that the user is signed out, with a warning when the provider could not be told. */
     @GetMapping("/signed-out")
     String signedOut(HttpServletRequest request, HttpServletResponse response, Model model) {
         if (valid(request, "failed") && "true".equals(request.getParameter("failed"))) {
@@ -223,18 +233,21 @@ class LoginPages {
         return "iam/signed-out";
     }
 
+    /** Serves the pages' style sheet. */
     @GetMapping(value = "/assets/login.css", produces = "text/css")
     @ResponseBody
     ClassPathResource styles() {
         return new ClassPathResource("static/iam/login.css");
     }
 
+    /** Serves the pages' logo. */
     @GetMapping(value = "/assets/tentacles.jpeg", produces = MediaType.IMAGE_JPEG_VALUE)
     @ResponseBody
     ClassPathResource logo() {
         return new ClassPathResource("static/iam/tentacles.jpeg");
     }
 
+    /** Returns whether a form has only the expected fields, each sent once. */
     static boolean valid(HttpServletRequest request, String... fields) {
         Set<String> allowed = Set.of(fields);
         return request.getParameterMap().entrySet().stream()
@@ -252,6 +265,7 @@ class LoginPages {
         return null;
     }
 
+    /** Shows a refusal with a status and message. */
     static String denied(Model model, HttpServletResponse response, int status, String message) {
         response.setStatus(status);
         model.addAttribute("message", message);

@@ -14,6 +14,7 @@ import static org.chthonios.core.conf.Components.*;
 })
 @Component("notifyApplication")
 public class Application {
+    /** Starts the notification service. */
     public static void main(String[] args) {
         SpringApplication.run(Application.class, args);
     }

@@ -10,10 +10,12 @@ import org.springframework.stereotype.Service;
 
 import static org.chthonios.inbox.store.InboxKey.Kind.*;
 
+/** Decides who may use an inbox. */
 @Service
 public final class InboxAccess {
     private final InboxSettings settings;
 
+    /** Creates the rules from the service's settings. */
     public InboxAccess(InboxSettings settings) {
         this.settings = settings;
     }

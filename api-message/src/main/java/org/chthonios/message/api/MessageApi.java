@@ -22,6 +22,7 @@ import java.util.UUID;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.chthonios.core.bus.Headers.*;
 
+/** Sends messages over HTTP, and serves the HTTP form of the message queue. */
 @RestController
 public final class MessageApi {
     private final MessageRoutes routes;
@@ -29,6 +30,7 @@ public final class MessageApi {
     private final ClusterPassphrases keys;
     private final boolean http;
 
+    /** Creates the API over the same operations as the queue. */
     public MessageApi(MessageRoutes routes, ProducerTemplate producer, ClusterPassphrases keys, HttpAddresses addresses) {
         this.routes = routes;
         this.producer = producer;
@@ -36,6 +38,7 @@ public final class MessageApi {
         http = addresses.httpMode();
     }
 
+    /** Sends a message for an authenticated caller. */
     @PostMapping("/message/send")
     public void send(HttpServletRequest request, HttpServletResponse response, @RequestHeader HttpHeaders headers,
                      Authentication principal) throws IOException {
@@ -50,6 +53,7 @@ public final class MessageApi {
                 request.getContentType(), headers.headerSet()), false);
     }
 
+    /** Accepts a queue request over HTTP from another service in the cluster. */
     @PostMapping("/message/exchange/message")
     public void exchange(HttpServletRequest request, HttpServletResponse response, @RequestHeader HttpHeaders headers)
             throws IOException {

@@ -20,6 +20,7 @@ import java.util.stream.Collectors;
  */
 public record DirectorySnapshot(Map<String, SourcePrincipal> principals, Map<String, SourceGroup> groups,
                                 Instant takenAt, Map<String, String> sources) {
+    /** Copies the contents and keys people by lower-case subject. */
     public DirectorySnapshot {
         // Keys come from the principals themselves, whatever keys a caller or an older cached snapshot used.
         principals = principals.values().stream()

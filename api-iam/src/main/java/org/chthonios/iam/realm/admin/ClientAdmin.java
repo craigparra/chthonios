@@ -59,10 +59,12 @@ class ClientAdmin {
         this.changes = changes;
     }
 
+    /** Lists a realm's clients. */
     List<AdminClient> list(Realm realm) {
         return changes.read(realm, () -> query(SELECT, realm.name()));
     }
 
+    /** Returns one client, or fails when it is not found. */
     AdminClient get(Realm realm, String clientId) {
         AdminRules.requireClientId(clientId);
         return changes.read(realm, () -> query(SELECT + " and c.client_id = ?", realm.name(), clientId)).stream()
@@ -124,6 +126,7 @@ class ClientAdmin {
         });
     }
 
+    /** Deletes a client and its access. The change is audited. */
     void delete(Caller admin, String clientId) {
         AdminRules.requireClientId(clientId);
         String realm = admin.realm().name();

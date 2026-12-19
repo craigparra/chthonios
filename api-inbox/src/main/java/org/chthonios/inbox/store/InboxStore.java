@@ -22,6 +22,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
 
+/** Stores inbox messages and the ordered events about them. */
 @Component
 public class InboxStore {
     private final JdbcTemplate jdbc;
@@ -29,6 +30,7 @@ public class InboxStore {
     private final TransactionTemplate writes;
     private final TransactionTemplate snapshots;
 
+    /** Creates the store, with separate transactions for writes and snapshots. */
     public InboxStore(@Qualifier("inboxJdbcTemplate") JdbcTemplate jdbc, @Qualifier("inboxClock") Clock clock) {
         this.jdbc = jdbc;
         this.clock = clock;
@@ -40,10 +42,12 @@ public class InboxStore {
         snapshots.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
     }
 
+    /** Stores a notification that expires at a given time. */
     public InboxReceipt insert(InboxKey key, Notification value, String source, Instant expires) {
         return insert(key, value, source, now -> expires);
     }
 
+    /** Stores a notification that expires after a given period. */
     public InboxReceipt deliver(InboxKey key, Notification value, String source, Duration retention) {
         return insert(key, value, source, now -> now.plus(retention));
     }
@@ -101,11 +105,13 @@ public class InboxStore {
         return current != null ? current : withLock(key, Function.identity());
     }
 
+    /** Reads an inbox at one position in a single transaction. */
     public <T> T snapshot(InboxKey key, Function<Position, T> read) {
         current(key);
         return snapshots.execute(status -> read.apply(position(key, false)));
     }
 
+    /** Returns the marker of an event. */
     public Optional<UUID> marker(InboxKey key, long sequence) {
         return jdbc.query("""
                 select marker from inbox_event where realm=? and kind=? and name=? and seq=?
@@ -113,6 +119,7 @@ public class InboxStore {
                 .stream().findFirst();
     }
 
+    /** An event's position within the range that can be replayed. */
     public record Lookup(long highWater, long floor, Long sequence) {}
 
     /** Resolve a verified marker and the pruning boundary in a single committed read. */
@@ -126,6 +133,7 @@ public class InboxStore {
                 marker, marker, key.realm(), key.kind().name(), key.name()).stream().findFirst();
     }
 
+    /** An event, with its marker and the message it is about. */
     public record Entry(long sequence, UUID marker, String type, UUID messageId) {}
 
     /** Return positions for every change, withholding even the type and message ID of private changes. */

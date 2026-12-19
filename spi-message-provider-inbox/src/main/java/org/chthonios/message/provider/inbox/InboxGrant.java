@@ -6,6 +6,7 @@ import java.util.Map;
 
 /** A single request's grant parameters. No identity is inherited from the gateway worker. */
 record InboxGrant(Iam iam, String audience, String secret, String correlationId) {
+    /** Returns an access token for delivering to inboxes. Fails unless IAM returns a usable bearer token. */
     String bearer(String realm, String client) throws Exception {
         var reply = iam.call(realm, "token", Iam.basic(client, secret),
                 Map.of("grant_type", "client_credentials", "resource", audience, "scope", "inbox:deliver"),

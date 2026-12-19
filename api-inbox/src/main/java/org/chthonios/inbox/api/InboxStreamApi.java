@@ -36,6 +36,7 @@ import java.util.concurrent.CancellationException;
 import static org.chthonios.core.bus.Headers.IAM_TOKEN;
 import static org.chthonios.inbox.service.InboxService.Action.READ;
 
+/** Streams inbox changes as server-sent events. */
 @RestController
 @ConditionalOnWebApplication
 public final class InboxStreamApi {
@@ -46,6 +47,7 @@ public final class InboxStreamApi {
     private final InboxFeed feed;
     private final InboxSubscription.Limits limits;
 
+    /** Creates the stream API with its limits. */
     public InboxStreamApi(HttpServletRequest request, InboxSecurity security, InboxAccess access, InboxFeed feed,
                           @Value("${chthonios.service.inbox.stream.buffer-size:256}") int buffer,
                           @Value("${chthonios.service.inbox.stream.heartbeat-ms:15000}") long heartbeat,
@@ -57,6 +59,7 @@ public final class InboxStreamApi {
         this.limits = new InboxSubscription.Limits(buffer, heartbeat, timeout);
     }
 
+    /** Opens a stream of an inbox's changes, after an optional snapshot or the last event received. */
     @GetMapping(path = {"/inbox/me/stream", "/inbox/inboxes/{name}/stream"}, produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter stream(@PathVariable(name = "name", required = false) String name,
                              @RequestParam(name = "snapshot", defaultValue = "false") boolean snapshot,
@@ -94,6 +97,7 @@ public final class InboxStreamApi {
         }
     }
 
+    /** Maps a failure to its HTTP status. A cursor that can no longer be used gets 410. */
     @ExceptionHandler
     ResponseEntity<Void> refuse(Exception failure) {
         return switch (failure) {
@@ -111,6 +115,7 @@ public final class InboxStreamApi {
 
     // MVC buffers sends until the emitter is initialized. Start only after the initial dispatch and
     // gate each converter write on Servlet readiness so a blocked socket cannot hold a snapshot open.
+    /** Sends a stream's output through its subscription, which limits how long a write may take. */
     @Bean
     static FilterRegistrationBean<Filter> inboxStreamWrites() {
         var registration = new FilterRegistrationBean<Filter>((request, response, chain) -> {

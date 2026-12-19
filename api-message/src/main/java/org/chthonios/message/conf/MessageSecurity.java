@@ -62,6 +62,7 @@ public class MessageSecurity {
         };
     }
 
+    /** Checks an access token issued for the message service. */
     public AuthenticationDetails check(String token)
             throws InvalidCredentialException, UnauthorisedAccessException, ServiceUnavailableException {
         return tokens.check(token);
@@ -72,6 +73,7 @@ public class MessageSecurity {
         @Override public String toString() { return "SendAudit"; }
     }
 
+    /** Requires {@code message:send}, and records who is sending. */
     public void authorize(AuthenticationDetails caller, String correlation)
             throws InvalidCredentialException, UnauthorisedAccessException {
         if (caller == null) throw new InvalidCredentialException();
@@ -79,6 +81,7 @@ public class MessageSecurity {
         audit.publishEvent(new SendAudit(caller.realm(), caller.subject(), correlation));
     }
 
+    /** Leaves the cluster endpoint open to the check of the cluster passphrase. */
     @Bean
     @Order(-1)
     @ConditionalOnWebApplication
@@ -92,6 +95,7 @@ public class MessageSecurity {
                 .authorizeHttpRequests(requests -> requests.anyRequest().permitAll()).build();
     }
 
+    /** Secures the message API with access tokens. */
     @Bean
     @Order(1)
     @ConditionalOnWebApplication
@@ -101,6 +105,7 @@ public class MessageSecurity {
 
     // Reject form credentials before servlet parameter lookup or multipart parsing. Mirror even
     // authentication failures raised by the public security filters before MVC selects a handler.
+    /** Refuses form content types and repeats each reply's status in a header. */
     @Bean
     static FilterRegistrationBean<Filter> messageBodyFilter() {
         var registration = new FilterRegistrationBean<Filter>((request, response, chain) -> {

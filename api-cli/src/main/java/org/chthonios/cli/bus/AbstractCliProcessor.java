@@ -136,6 +136,7 @@ public abstract class AbstractCliProcessor extends AbstractProcessor {
         return format == null || format.isEmpty() || "text".equals(format) || "text/plain".equals(format);
     }
 
+    /** Formats a value as indented JSON. */
     protected String pretty(Object body) {
         return objectMapper.writerWithDefaultPrettyPrinter().writeValueAsString(body);
     }
@@ -186,6 +187,7 @@ public abstract class AbstractCliProcessor extends AbstractProcessor {
         }
     }
 
+    /** Parses {@code KEY=VALUE} arguments in the order given. Refuses a missing key and a key given twice. */
     protected static Map<String, String> pairs(List<String> given) throws BadRequestException {
         var pairs = new LinkedHashMap<String, String>();
         for (String pair : given) {

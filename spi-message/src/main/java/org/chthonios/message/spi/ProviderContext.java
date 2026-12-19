@@ -6,6 +6,7 @@ import java.util.Map;
 
 /** Only the resolved extension fields of this provider and explicit correlation. */
 public record ProviderContext(Map<String, JsonNode> fields, String correlationId) {
+    /** Copies the fields. */
     public ProviderContext {
         fields = MessageContext.snapshot(fields);
     }

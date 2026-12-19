@@ -48,18 +48,21 @@ class AuthorizationPages {
         this.codes = codes;
     }
 
+    /** Adds the realm's name and path to every page. */
     @ModelAttribute
     void page(Model model) {
         model.addAttribute("root", cookies.path());
         model.addAttribute("realmName", RealmContext.current().name());
     }
 
+    /** Shows why a sign-in provider refused or could not be reached. */
     @ExceptionHandler({ProviderAdmission.Denied.class, SourceUnavailableException.class})
     String failure(RuntimeException error, Model model, HttpServletResponse response) {
         page(model);
         return LoginPages.providerFailure(error, model, response);
     }
 
+    /** Returns the path that continues a request after a password sign-in. */
     String resume(String continuation, String handle) {
         if (DevicePages.CONTINUATION.equals(continuation)) {
             return "/device";
@@ -72,6 +75,7 @@ class AuthorizationPages {
 
     // Another tab can complete its own sign-in before this tab follows the redirect. Keep
     // the browser proof independent of the rotating SSO cookie, and require both on return.
+    /** Returns the path that continues a request after a provider sign-in. It is bound to this browser. */
     String resumeExternal(String continuation, String identityId, HttpServletResponse response) {
         if (DevicePages.CONTINUATION.equals(continuation)) {
             return "/device";
@@ -83,6 +87,7 @@ class AuthorizationPages {
         return "/oauth2/authorize?resume=" + state;
     }
 
+    /** Handles an authorisation request. It signs the user in, asks for consent or returns a code. */
     @GetMapping("/oauth2/authorize")
     String authorize(HttpServletRequest request, HttpServletResponse response, Model model) {
         var realm = RealmContext.current();
@@ -150,6 +155,7 @@ class AuthorizationPages {
                 request.getParameter("code_challenge"), request.getParameter("nonce"), request.getParameter("state"));
     }
 
+    /** Records whether the user allowed or denied an application, and continues its request. */
     @PostMapping("/consent")
     String consent(HttpServletRequest request, HttpServletResponse response, Model model) {
         String decision = request.getParameter("decision");

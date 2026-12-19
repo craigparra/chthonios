@@ -90,6 +90,7 @@ public class ClusterPassphrases implements HttpClientConfigurer {
         return mailClusterPassphrases();
     }
 
+    /** Adds the cluster passphrase to adapter requests and turns off automatic retries. */
     @Bean({"mailClusterPassphrases", "httpAdapterClusterPassphrases"})
     public HttpClientConfigurer mailClusterPassphrases() {
         return builder -> {

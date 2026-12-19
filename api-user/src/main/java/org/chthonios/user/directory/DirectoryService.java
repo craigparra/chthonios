@@ -22,10 +22,12 @@ public class DirectoryService {
     private final SnapshotStore store;
     private final Map<String, DirectoryIndex> indexes = new ConcurrentHashMap<>();
 
+    /** Creates the service over the snapshot store. */
     public DirectoryService(SnapshotStore store) {
         this.store = store;
     }
 
+    /** Searches a realm's directory. The page is empty and marked stale when there is no snapshot. */
     public DirectoryPage search(String realm, String text, Map<String, String> facets, int page, int size) {
         var index = index(realm);
         if (index.isEmpty()) return new DirectoryPage(List.of(), 0, null, true);
@@ -33,6 +35,7 @@ public class DirectoryService {
         return new DirectoryPage(result.cards(), result.total(), result.snapshotAt(), stale(index.get()));
     }
 
+    /** Returns the values that a search can filter by. They are empty and marked stale when there is no snapshot. */
     public DirectoryFacets facets(String realm) {
         var index = index(realm);
         if (index.isEmpty()) return new DirectoryFacets(List.of(), List.of(), List.of(), List.of(), null, true);
@@ -55,14 +58,17 @@ public class DirectoryService {
         return index.get().tree(root);
     }
 
+    /** Returns a person's card. */
     public Optional<UserCard> card(String realm, String subject) {
         return index(realm).flatMap(index -> index.card(subject));
     }
 
+    /** Returns a realm's current snapshot. */
     public Optional<DirectorySnapshot> snapshot(String realm) {
         return store.current(realm);
     }
 
+    /** Returns whether a realm's snapshot is missing or out of date. */
     public boolean stale(String realm) {
         return store.stale(store.current(realm).orElse(null));
     }

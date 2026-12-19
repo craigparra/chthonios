@@ -21,6 +21,7 @@ public record NotifyContent(String text, Map<String, JsonNode> extensions) {
             "sms", Map.of(),
             "im", Map.of());
 
+    /** Requires text and copies the extensions. */
     public NotifyContent {
         if (text == null || text.isBlank()) throw new IllegalArgumentException("Missing notification text");
         extensions = copy(extensions);

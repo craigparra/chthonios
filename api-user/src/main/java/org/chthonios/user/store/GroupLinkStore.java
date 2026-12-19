@@ -22,6 +22,7 @@ public class GroupLinkStore {
     private final JdbcTemplate jdbc;
     private final boolean postgres;
 
+    /** Creates the store, detecting whether the database is PostgreSQL. */
     public GroupLinkStore(@Qualifier("userJdbcTemplate") JdbcTemplate jdbc) {
         this.jdbc = jdbc;
         postgres = Boolean.TRUE.equals(jdbc.execute((ConnectionCallback<Boolean>) connection ->
@@ -52,11 +53,13 @@ public class GroupLinkStore {
         }
     }
 
+    /** Removes a group's channel. Returns whether it existed. */
     public boolean remove(String realm, String group, String instance) {
         return jdbc.update("delete from user_group_links where realm = ? and group_key = ? and instance = ?",
                 realm, DirectoryMerger.key(group), instance) > 0;
     }
 
+    /** Returns a group's channels, by provider instance. */
     public List<GroupLinkRecord> find(String realm, String group) {
         return jdbc.query("select realm, group_name, instance, target, asserted_by, asserted_at"
                         + " from user_group_links where realm = ? and group_key = ? order by instance",

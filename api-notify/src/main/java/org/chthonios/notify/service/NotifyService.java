@@ -76,6 +76,7 @@ public class NotifyService {
         /** api-user answered nothing at all. */
         public static ResolveFailure noReply() { return new ResolveFailure("no-reply"); }
 
+        /** Returns the reason code. */
         public String reason() { return reason; }
     }
 
@@ -85,6 +86,7 @@ public class NotifyService {
      */
     @FunctionalInterface
     public interface Resolver {
+        /** Returns where to reach each recipient. */
         ResolveReply resolve(String realm, ResolveRequest request, String correlationId) throws Exception;
     }
 
@@ -92,6 +94,7 @@ public class NotifyService {
     private final Resolver resolver;
     private final Dispatcher dispatcher;
 
+    /** Creates the service from its three steps. */
     public NotifyService(TypeCatalog catalog, Resolver resolver, Dispatcher dispatcher) {
         if (catalog == null || resolver == null || dispatcher == null) {
             throw new IllegalArgumentException("Missing notify dependency");
@@ -101,6 +104,7 @@ public class NotifyService {
         this.dispatcher = dispatcher;
     }
 
+    /** Plans and sends a notification, and reports what happened for each recipient. */
     public NotifyReport notify(String realm, NotifyRequest request, String correlationId)
             throws ServiceUnavailableException {
         if (request == null) throw new IllegalArgumentException("Missing notification");

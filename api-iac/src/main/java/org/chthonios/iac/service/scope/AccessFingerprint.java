@@ -10,6 +10,10 @@ import static org.chthonios.core.bus.Headers.*;
 
 /** Private input to the cursor MAC. Credential material is never persisted. */
 record AccessFingerprint(String digest) {
+    /**
+     * Fingerprints the caller's current access, so that a page can tell when it changed. Expired evidence restarts the
+     * listing.
+     */
     static AccessFingerprint current(UUID epoch, Set<String> groups, ObjectMapper mapper) throws Exception {
         var headers = ThreadLocalState.headers.get();
         var details = headers.get(IAM_AUTH_DETAILS);

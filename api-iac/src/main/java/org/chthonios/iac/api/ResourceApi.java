@@ -42,6 +42,7 @@ public class ResourceApi extends AbstractResourceApi {
     // Operations for resource upsert, get, delete, execute (verb), revisions
     // =========
 
+    /** Creates or updates the resources in the request body. */
     @PostMapping(value = "/resources", consumes = {"application/json", "application/yaml"}, produces = {"application/json", "application/yaml", "text/plain"})
     @Operation(summary = "Insert or update resources",
             description = "Insert or update one or more resources")
@@ -224,6 +225,7 @@ public class ResourceApi extends AbstractResourceApi {
     // Operations for child | parent resource upserts, list
     // =========
 
+    /** Creates or updates the resources in the request body as children of the resource in the path. */
     @PostMapping(value = "/namespaces/{namespace}/{kind}/{name}/-/resources", consumes = {"application/json", "application/yaml"}, produces = {"application/json", "application/yaml", "text/plain"})
     @Operation(summary = "Insert or update child resources",
             description = "Insert or update one or more child resources")

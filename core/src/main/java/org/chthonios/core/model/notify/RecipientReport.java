@@ -11,6 +11,7 @@ import java.util.List;
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record RecipientReport(String subject, String group, List<DeliveryLine> deliveries, List<Skip> skipped,
                               boolean floorUnmet) {
+    /** Requires either a subject or a group, and copies the results. */
     public RecipientReport {
         if ((subject == null) == (group == null)) {
             throw new IllegalArgumentException("A recipient is either a subject or a group");

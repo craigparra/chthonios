@@ -85,10 +85,12 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
     @Autowired
     private ObjectProvider<RepositoryParticipation> participation;
 
+    /** Returns the participant that captures changes for resource scopes. */
     public RepositoryParticipation writer() {
         return participation.getObject();
     }
 
+    /** Copies a resource, so that a retried transaction starts from the original input. */
     public Resource attemptInput(Resource resource) {
         return RepositoryParticipation.detach(objectMapper, resource);
     }
@@ -434,6 +436,7 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
         return matchSelectors(mapResources(rows), selectors, rows.size(), offset, count);
     }
 
+    /** Converts database rows to resources. */
     List<Resource> mapResources(List<Map<String, Object>> rows) throws Exception {
         var cid = ThreadLocalState.headers.get().get(CORRELATION_ID);
         List<Resource> resources = new ArrayList<>();
@@ -827,6 +830,7 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
         return data;
     }
 
+    /** Returns whether storing the source would leave the target unchanged. */
     public boolean isIdempotent(Resource source, Resource target) throws Exception {
         var stored = target.getMetadata().getAnnotations();
         var merged = mergeAnnotations(source.getMetadata().getAnnotations(), stored);

@@ -48,6 +48,7 @@ public abstract class AbstractResourceLoader {
         return objectMapper.readValue(json, Object.class);
     }
 
+    /** Reads every document in a YAML stream. */
     protected List<Object> fromYaml(String yaml) throws Exception {
         JsonParser yamlParser = yamlFactory.createParser(yaml);
         return objectMapper.readValues(yamlParser, Object.class).readAll();

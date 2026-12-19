@@ -14,6 +14,7 @@ import tools.jackson.databind.ObjectMapper;
 import static org.chthonios.core.conf.Components.JDBC_TEMPLATE_IAC;
 import static org.chthonios.iac.service.scope.ScopePage.Coverage.*;
 
+/** Lists the members of a scope that the caller may see. */
 @Component
 final class ScopePages {
     private final JdbcTemplate jdbc;
@@ -40,6 +41,7 @@ final class ScopePages {
         this.limits = limits;
     }
 
+    /** Reads one page of a scope under a basis. The caller starts again if the basis, access or page size changes. */
     ScopePage read(String token, Address scope, Optional<String> cursor, int limit) throws RestartTraversal {
         if (limit < 1 || limit > limits.getPage()) throw new RestartTraversal();
         try {

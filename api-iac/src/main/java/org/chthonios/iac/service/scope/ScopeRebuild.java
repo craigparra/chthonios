@@ -12,6 +12,7 @@ import static org.chthonios.iac.service.scope.ScopeDefinition.*;
 import static org.chthonios.iac.service.scope.ScopePredicate.Scalar;
 import static org.chthonios.iac.service.scope.ScopeTypes.require;
 
+/** Builds a scope's contents again in the background, and makes them current when they are complete. */
 @Component
 final class ScopeRebuild {
     private final JdbcTemplate jdbc;
@@ -45,11 +46,13 @@ final class ScopeRebuild {
     private record Checkpoint(UUID generation, Inputs inputs, String scan, boolean scanned,
                               long cursor, long watermark, int originals, int page, int stage, String source) {}
 
+    /** Runs one step of a build in its own transaction. */
     <T> T fenced(Callable<T> task) throws Exception {
         require(coordinator.active() == null, "Rebuild needs a separate transaction");
         return coordinator.run(new Request(UUID.randomUUID().toString(), "rebuild", null, Optional.empty(), false), task);
     }
 
+    /** Returns whether a scope is {@code Ready}, {@code Building}, {@code Failed} or {@code Invalid}. */
     String state(UUID instance) {
         String state = jdbc.queryForObject("select recovery_state from scope_instance where instance=?",
                 String.class, instance);
@@ -58,10 +61,14 @@ final class ScopeRebuild {
         return state.equals("Failed") ? state : "Invalid";
     }
 
+    /** Starts building a scope and returns the new generation. */
     UUID start(UUID instance) throws Exception {
         return fenced(() -> register(instance));
     }
 
+    /**
+     * Registers a build within the active operation, retiring any build already running. Returns the new generation.
+     */
     UUID register(UUID instance) {
         coordinator.current();
         require(jdbc.queryForList("select generation from scope_retired limit ?", UUID.class, limits.getClosure())
@@ -206,6 +213,7 @@ final class ScopeRebuild {
         }
     }
 
+    /** Marks a build as failed while it was being made current. */
     void failed(UUID generation) throws Exception {
         failed(generation, ChangeCapture.Failure.ACTIVATION);
     }
@@ -301,6 +309,7 @@ final class ScopeRebuild {
         jdbc.update("delete from scope_capture where generation=? and sequence_no=?", c.generation(), next);
     }
 
+    /** Makes a build current once it has caught up with every change. Returns false while work remains. */
     boolean promote(UUID generation) throws Exception {
         try {
             return fenced(() -> {

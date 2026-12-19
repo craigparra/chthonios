@@ -17,6 +17,7 @@ import static org.chthonios.core.conf.Properties.AUDIENCE_IAM;
  */
 @AutoConfiguration
 public class TeamsLinkConfiguration {
+    /** Provides the link provider factory for Microsoft Teams. */
     @Bean
     LinkProviderFactory teamsLinkFactory(Iam iam, @Value(AUDIENCE_IAM) String audience, HttpAdapters adapters) {
         return new TeamsLinkFactory(iam, audience, adapters);

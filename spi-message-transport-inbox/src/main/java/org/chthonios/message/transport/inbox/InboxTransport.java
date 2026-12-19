@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
+/** Turns message fields into inbox notifications. */
 final class InboxTransport implements MessageTransport<InboxContent> {
     private static final List<Field> FIELDS = List.of(
             new Field("to", null, String[].class),

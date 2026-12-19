@@ -8,10 +8,12 @@ import org.chthonios.iac.model.core.ResourcePublicationPolicyBinding;
 import org.chthonios.iac.service.ResourceRepository;
 import org.chthonios.iac.service.publication.PublicationRules;
 
+/** Validates publication policy bindings against the policy they name. */
 public class ResourcePublicationPolicyBindingController extends DelegatingController {
     private final PublicationRules rules;
     private final ResourceRepository repository;
 
+    /** Creates the controller over the standard declaration store. */
     public ResourcePublicationPolicyBindingController(ResourceController delegate, PublicationRules rules,
                                                        ResourceRepository repository) {
         super(delegate);

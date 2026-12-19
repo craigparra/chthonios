@@ -19,8 +19,10 @@ public class ResourcePublicationPolicySpec {
     private List<String> namespaces;
     private List<ResourceRule> rules;
 
+    /** Creates an empty specification for deserialisation. */
     public ResourcePublicationPolicySpec() {}
 
+    /** Creates a specification from the allowed destinations, namespaces and rules. */
     public ResourcePublicationPolicySpec(List<DestinationRef> destinations, List<String> namespaces, List<ResourceRule> rules) {
         this.destinations = destinations;
         this.namespaces = namespaces;
@@ -46,6 +48,7 @@ public class ResourcePublicationPolicySpec {
                     .setCoercion(CoercionInputShape.Boolean, CoercionAction.Fail))
             .build();
 
+    /** Converts a value to a specification type, refusing unknown fields. */
     static <T> T readSpec(Object value, Class<T> type) {
         if (type.isInstance(value)) return type.cast(value);
         try {

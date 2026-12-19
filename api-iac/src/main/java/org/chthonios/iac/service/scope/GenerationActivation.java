@@ -25,6 +25,7 @@ public final class GenerationActivation {
         this.limits = limits;
     }
 
+    /** Makes a finished generation current. Returns false when it is not ready. */
     boolean activate(UUID generation) throws Exception { return rebuild.promote(generation); }
 
     /** Poll by indexed due time, including previously Ready instances whose

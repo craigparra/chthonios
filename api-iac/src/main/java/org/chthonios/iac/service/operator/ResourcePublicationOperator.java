@@ -20,6 +20,7 @@ public class ResourcePublicationOperator extends AbstractLeaderElectedResourceEv
     private final Knative transport;
     private final AtomicLong failures = new AtomicLong();
 
+    /** Creates the operator that publishes resource events to the destinations that policies select. */
     public ResourcePublicationOperator(PublicationDirectory directory, ResourcePublications publications, Knative transport) {
         this.directory = directory;
         this.publications = publications;
@@ -76,6 +77,7 @@ public class ResourcePublicationOperator extends AbstractLeaderElectedResourceEv
         }
     }
 
+    /** Returns how many publications failed. */
     public long failureCount() {
         return failures.get();
     }

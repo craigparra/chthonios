@@ -15,13 +15,16 @@ import static org.chthonios.core.bus.Headers.*;
 
 /** Full rendered names only. Hyphens are legal in both logical names and field aliases. */
 public final class HeaderIndex {
+    /** Where a field applies: to the whole message, one transport or one provider instance. */
     record Scope(String transport, String instance) {
         static final Scope COMMON = new Scope(null, null);
 
+        /** Returns the field that chooses the next level down, or null for a provider instance. */
         String selector() {
             return transport == null ? "transports" : instance == null ? "providers" : null;
         }
 
+        /** Returns the path of a field, as errors name it. */
         String path(String field) {
             if (transport == null) return field;
             String prefix = "transports." + transport + ".";
@@ -81,6 +84,7 @@ public final class HeaderIndex {
         }
     }
 
+    /** Returns the type of a field. */
     Class<?> type(String field) { return types.get(field); }
 
     /** Capture public message metadata before any HTTP header list is flattened. */
@@ -111,6 +115,7 @@ public final class HeaderIndex {
         return value;
     }
 
+    /** Groups message headers by where they apply. Refuses unknown and repeated fields. */
     Map<Scope, Map<String, String>> decode(Map<String, String> headers) {
         var result = new HashMap<Scope, Map<String, String>>();
         var seen = new HashSet<String>();

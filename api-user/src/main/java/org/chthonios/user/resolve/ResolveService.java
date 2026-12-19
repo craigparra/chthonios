@@ -83,6 +83,7 @@ public class ResolveService {
     private final Semaphore gate;
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
 
+    /** Creates the service from the directory, links and preferences. */
     public ResolveService(DirectoryService directory, LinkService links, GroupLinkService groupLinks,
                           PreferenceService preferences, LinkCatalog catalog, SectionLimiter limiter,
                           ResolveSettings settings) {
@@ -96,6 +97,7 @@ public class ResolveService {
         this.gate = new Semaphore((limiter.concurrency() + 1) / 2);
     }
 
+    /** Stops the workers. */
     @PreDestroy
     void close() {
         executor.shutdownNow();
@@ -103,6 +105,7 @@ public class ResolveService {
 
     private record Chosen(SourcePrincipal principal, String via) {}
 
+    /** Returns where to reach each user and group, and who was refused. Fails when the realm has no snapshot. */
     public ResolveReply resolve(String realm, ResolveRequest request) throws ServiceUnavailableException {
         validate(request);
         var snapshot = directory.snapshot(realm).orElseThrow(ServiceUnavailableException::new);
@@ -239,6 +242,7 @@ public class ResolveService {
     }
 
     private interface StoreRead<T> {
+        /** Reads a value that may be unavailable. */
         T read() throws ServiceUnavailableException;
     }
 

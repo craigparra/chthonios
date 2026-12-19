@@ -281,6 +281,7 @@ public class AbstractResourceApi extends AbstractApi {
         return values[0];
     }
 
+    /** Returns whether a dry run was requested by query parameter or by any {@code x-chth-iac-dry-run} header. */
     protected static boolean previewRequested(HttpServletRequest request) throws BadRequestException {
         boolean requested = PublishRequest.preview(parameter(request, "dryRun"))
                 | PublishRequest.preview(parameter(request, "drRun"));
@@ -317,6 +318,10 @@ public class AbstractResourceApi extends AbstractApi {
         return result;
     }
 
+    /**
+     * Runs a verb on a resource. Publishing to a CloudEvent destination takes its own path, because it reads
+     * CloudEvent headers.
+     */
     protected Object executeResource(HttpServletRequest request, HttpServletResponse response, String apiVersion,
                                      String namespace, String kind, String name, String verb, String input, boolean dryRun) throws Exception {
         if (PublishRequest.VERB.equalsIgnoreCase(verb) || PublishRequest.VERB.equalsIgnoreCase(request.getHeader(IAC_VERB))) {
@@ -391,6 +396,7 @@ public class AbstractResourceApi extends AbstractApi {
         return listKindredResources(request, response, null, kind, offset, limit);
     }
 
+    /** Lists resources of one kind across namespaces, using the selectors and page in the request. */
     protected Object listKindredResources(HttpServletRequest request, HttpServletResponse response, String apiVersion, String kind, String offset, String limit) throws Exception {
         return withRequestContext(
                 response,
@@ -408,6 +414,7 @@ public class AbstractResourceApi extends AbstractApi {
         return listKindredResourcesWithName(request, response, null, kind, name, offset, limit);
     }
 
+    /** Lists resources of one kind and name across namespaces, using the selectors and page in the request. */
     protected Object listKindredResourcesWithName(HttpServletRequest request, HttpServletResponse response, String apiVersion, String kind, String name, String offset, String limit) throws Exception {
         return withRequestContext(
                 response,

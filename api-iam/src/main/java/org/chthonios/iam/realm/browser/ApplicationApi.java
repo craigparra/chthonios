@@ -26,18 +26,21 @@ class ApplicationApi {
         this.sessions = sessions;
     }
 
+    /** Starts a sign-in for an application and returns where to send the browser. */
     @PostMapping("/start")
     Map<String, String> start(OAuth2ClientAuthenticationToken client, @RequestBody byte[] body) {
         var request = StrictJson.read(body, Start.class);
         return sessions.start(machine(client), request.app(), request.path(), request.binding());
     }
 
+    /** Completes an application's sign-in and returns its session. */
     @PostMapping("/complete")
     Map<String, Object> complete(OAuth2ClientAuthenticationToken client, @RequestBody byte[] body) {
         var request = StrictJson.read(body, Complete.class);
         return sessions.complete(machine(client), request.state(), request.code(), request.binding());
     }
 
+    /** Returns an access token for an application's session. */
     @PostMapping("/resolve")
     Map<String, String> resolve(OAuth2ClientAuthenticationToken client, @RequestBody byte[] body) {
         return Map.of("access_token", sessions.resolve(machine(client), StrictJson.read(body, Resolve.class).handle()));

@@ -18,6 +18,7 @@ import static org.chthonios.core.conf.Components.*;
         "org.chthonios.mail"
 })
 public class Application {
+    /** Starts the mail service. */
     public static void main(String[] args) {
         SpringApplication.run(Application.class, args);
     }

@@ -9,6 +9,7 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record DeliveryLine(String transport, String provider, String status, String reference, String error,
                            boolean fallback) {
+    /** Requires a transport and a known status. Only a failure may leave out the provider. */
     public DeliveryLine {
         if (transport == null || transport.isBlank() || provider != null && provider.isBlank()
                 || provider == null && !"failed".equals(status)

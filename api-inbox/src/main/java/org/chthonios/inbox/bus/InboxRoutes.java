@@ -31,6 +31,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.chthonios.core.bus.Headers.*;
 import static org.chthonios.core.conf.Properties.INBOX_QUEUE;
 
+/** Handles inbox requests from the queue and from HTTP. */
 @Component
 public final class InboxRoutes extends RouteBuilder {
     public static final int MAX_BYTES = 8 * 1024 * 1024;
@@ -43,6 +44,7 @@ public final class InboxRoutes extends RouteBuilder {
     private final InboxAccess access;
     private final InboxService service;
 
+    /** Creates the routes and the queue address they consume. */
     public InboxRoutes(Environment environment, HttpAddresses addresses, InboxSecurity security,
                        InboxAccess access, InboxService service) {
         this.security = security;
@@ -60,9 +62,12 @@ public final class InboxRoutes extends RouteBuilder {
         from(consumer).routeId("Inbox - Commands").process(this::receive);
     }
 
+    /** Returns the address that the routes consume. */
     public String consumerUri() { return consumer; }
 
+    /** The status and JSON body of a reply. */
     public record Reply(int status, String json) {
+        /** Returns a refusal with an empty body. */
         public static Reply refused(int status) { return new Reply(status, "{}"); }
         @Override public String toString() { return "Inbox reply " + status; }
     }

@@ -15,6 +15,7 @@ public final class MailCatalog {
     private final Map<String, MailProperties> definitions;
     private final List<MailProperties> ordered;
 
+    /** Creates the catalogue and checks every adapter. Refuses shared route IDs and addresses. */
     public MailCatalog(Environment environment, MailAddresses addresses) {
         var ids = new HashSet<String>();
         var consumers = new HashSet<String>();
@@ -33,8 +34,10 @@ public final class MailCatalog {
                 .map(p -> new MailAddresses.Endpoint(p.name(), p.serviceName(), p.consumerUri())).toList());
     }
 
+    /** Returns every adapter, by name. */
     public List<MailProperties> ordered() { return ordered; }
 
+    /** Returns an adapter by name. Fails when it is unknown. */
     public MailProperties require(String name) {
         var adapter = definitions.get(name);
         if (adapter == null) throw new IllegalArgumentException("Unknown mail adapter");

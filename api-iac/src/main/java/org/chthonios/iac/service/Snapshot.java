@@ -13,8 +13,10 @@ import org.chthonios.iac.service.scope.IndexTrust;
  */
 final class Snapshot<T> {
 
+    /** Loads the value that a snapshot holds. */
     @FunctionalInterface
     interface Loader<T> {
+        /** Loads the current value. */
         T load() throws Exception;
     }
 
@@ -39,11 +41,16 @@ final class Snapshot<T> {
 
     // Only on a new, operation-private cache. A controller may change
     // authority rows before all effective targets have been discovered.
+    /** Loads the value and keeps it for the life of this snapshot. */
     void freeze() throws Exception {
         value = loader.load();
         frozen = true;
     }
 
+    /**
+     * Returns the held value, loading it if needed. A load that overlaps an invalidation is repeated a limited number
+     * of times and is not kept. A protected operation always loads.
+     */
     T get() throws Exception {
         if (frozen) return value;
         // A fenced operation can read its own uncommitted writes. Never
@@ -72,6 +79,7 @@ final class Snapshot<T> {
         return value;
     }
 
+    /** Discards the value, so that a load already running is not kept. */
     synchronized void clear() {
         version++;
         value = null;

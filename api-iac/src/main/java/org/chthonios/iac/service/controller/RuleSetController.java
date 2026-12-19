@@ -81,6 +81,7 @@ public class RuleSetController extends DefaultController {
         }
     }
 
+    /** Runs a rule set once in a new session, with the given context as its facts, and returns the result. */
     static Object fire(RuleSet ruleSet, Object context, ApplicationContext applicationContext,
                        ResourceRegistry resourceRegistry, Environment environment) throws Exception {
         var result = context;

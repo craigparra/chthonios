@@ -6,6 +6,7 @@ import java.util.List;
 
 /** Only the planner creates units. Each immutable delivery captures its explicit request context. */
 public final class DeliveryPlan {
+    /** One delivery within a plan. */
     record Unit(int ordinal, String transport, String provider, String target, Delivery delivery) {
         @Override public String toString() { return "Unit[" + ordinal + "]"; }
     }
@@ -16,5 +17,6 @@ public final class DeliveryPlan {
         this.units = List.copyOf(units);
     }
 
+    /** Returns the deliveries, in order. */
     List<Unit> units() { return units; }
 }

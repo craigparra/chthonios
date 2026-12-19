@@ -27,6 +27,7 @@ final class OrderedResults implements AggregationStrategy {
         return prior;
     }
 
+    /** Returns the results of a batch in the order of its requests. Fails when one is missing. */
     List<HttpResponseContext> finish(Exchange exchange) {
         Object body = exchange.getMessage().getBody();
         // The splitter leaves the original body in place for an empty batch.

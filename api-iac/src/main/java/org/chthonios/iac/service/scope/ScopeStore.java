@@ -9,6 +9,7 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 import static org.chthonios.core.conf.Components.JDBC_TEMPLATE_IAC;
 
+/** Stores scopes and their current stamps. */
 @Component
 final class ScopeStore {
     private static final String KEY = " where api_version=? and kind=? and namespace=? and name=?";
@@ -24,12 +25,14 @@ final class ScopeStore {
         mandatoryTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_MANDATORY);
     }
 
+    /** Returns whether nothing that a generation depends on has changed. */
     static boolean pinned(JdbcTemplate jdbc, UUID generation) {
         return pinned(jdbc, generation, null);
     }
 
     // A standalone read checks one generation bounded at registration. During
     // maintenance, count every row across all current, side and shadow inputs.
+    /** Returns whether nothing that a generation depends on has changed, charging the work to a budget. */
     static boolean pinned(JdbcTemplate jdbc, UUID generation, WorkBudget work) {
         record Pin(boolean sentinel, boolean current) {}
         var pins = jdbc.query("""
@@ -42,11 +45,13 @@ final class ScopeStore {
         return pins.stream().anyMatch(Pin::sentinel) && pins.stream().allMatch(Pin::current);
     }
 
+    /** Returns a stamp without its generation when that generation is out of date. */
     static Stamp checked(JdbcTemplate jdbc, Stamp stamp, WorkBudget work) {
         if (stamp.generation() == null || pinned(jdbc, stamp.generation(), work)) return stamp;
         return new Stamp(stamp.scope(), stamp.instance(), stamp.definition(), null, stamp.revision());
     }
 
+    /** Returns the stamp of a scope that has a current generation. */
     Optional<Stamp> current(Address key) {
         return jdbc.query("select instance,definition,active_generation,revision from scope_instance" + KEY
                         + " and active_generation is not null",
@@ -71,10 +76,12 @@ final class ScopeStore {
         }
     }
 
+    /** Makes a scope unavailable until it is built again. */
     void invalidate(UUID instance) {
         invalidate(jdbc,instance);
     }
 
+    /** Makes a scope unavailable until it is built again, and retires its generations. */
     static void invalidate(JdbcTemplate jdbc, UUID instance) {
         jdbc.query("""
                 select active_generation,building_generation from scope_instance where instance=?

@@ -13,20 +13,24 @@ public class ResourceKnativeEvent {
     private final PublicationSettings settings;
     private final ExplicitPublisher publisher;
 
+    /** Creates the publisher over the deployment's publication settings. */
     public ResourceKnativeEvent(PublicationSettings settings, ExplicitPublisher publisher) {
         this.settings = settings;
         this.publisher = publisher;
     }
 
+    /** Publishes an event's resource to the default destination. */
     public void sendCloudEvent(String source, String type, ResourceEventContext ctx) throws Exception {
         if (ctx == null || ctx.resource == null) throw new BadRequestException("Missing resource");
         sendCloudEvent(source, type, ctx, ctx.resource);
     }
 
+    /** Publishes content to the default destination. */
     public void sendCloudEvent(String source, String type, ResourceEventContext ctx, Object content) throws Exception {
         sendCloudEventTo(settings.getDefaultDestination(), source, type, ctx, content);
     }
 
+    /** Publishes content to a destination given as {@code namespace/name}. */
     public void sendCloudEventTo(String destination, String source, String type, ResourceEventContext ctx,
                                  Object content) throws Exception {
         String[] parts = destination == null ? new String[0] : destination.split("/", -1);

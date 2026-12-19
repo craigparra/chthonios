@@ -61,17 +61,20 @@ public class SnapshotStore {
         volatile Instant attempted;
     }
 
+    /** Creates the store from the configured lifetime and retry interval. */
     @Autowired
     public SnapshotStore(DirectoryCatalog catalog, DirectoryMerger merger, SnapshotCache cache,
                          @Value(TTL) String ttl, @Value(RETRY) String retry) {
         this(catalog, merger, cache, Clock.systemUTC(), Duration.parse(ttl), Duration.parse(retry));
     }
 
+    /** Creates the store with the default retry interval. */
     public SnapshotStore(DirectoryCatalog catalog, DirectoryMerger merger, SnapshotCache cache, Clock clock,
                          Duration ttl) {
         this(catalog, merger, cache, clock, ttl, DEFAULT_RETRY);
     }
 
+    /** Creates the store. The lifetime and retry interval must be positive. */
     public SnapshotStore(DirectoryCatalog catalog, DirectoryMerger merger, SnapshotCache cache, Clock clock,
                          Duration ttl, Duration retry) {
         if (ttl == null || !ttl.isPositive()) throw new IllegalArgumentException("Invalid directory snapshot TTL");

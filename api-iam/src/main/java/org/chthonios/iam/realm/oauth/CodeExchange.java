@@ -82,6 +82,7 @@ final class CodeExchange implements AuthenticationProvider {
         }
     }
 
+    /** Authenticates a public client by its ID and code verifier. */
     static final class Client implements AuthenticationConverter, AuthenticationProvider {
         private static final Set<String> FIELDS = Set.of("grant_type", "client_id", "redirect_uri", "code", "code_verifier");
         private static final Set<String> DEVICE_FIELDS = Set.of("grant_type", "client_id", "device_code");

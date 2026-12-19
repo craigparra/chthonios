@@ -10,6 +10,7 @@ import org.chthonios.message.transport.sms.SmsMessage;
 import java.util.List;
 import java.util.Set;
 
+/** Creates Telstra providers from their settings. */
 record TelstraFactory(HttpAdapters adapters) implements MessageProviderFactory<SmsMessage> {
     private static final List<Field> FIELDS = List.of(new Field("tags", null, String[].class));
 

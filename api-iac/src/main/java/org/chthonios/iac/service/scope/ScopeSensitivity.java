@@ -5,6 +5,7 @@ import tools.jackson.databind.JsonNode;
 
 /** Called for continuing members after eliminating no-ops and identical maintenance writes. */
 record ScopeSensitivity(ScopeDefinition definition) {
+    /** Returns whether a change to a resource matters to a scope, by the fields and indexes it declares. */
     boolean changed(Image before, Image after) {
         var type = before.address().type();
         if (!type.equals(after.address().type()) || !before.id().equals(after.id())) return true;

@@ -29,6 +29,7 @@ public class PublicationConfigurationOperator extends LocalCacheOperator impleme
     private CamelClusterView view;
     private volatile boolean ready;
 
+    /** Creates the operator that keeps the publication directory current. */
     public PublicationConfigurationOperator(ResourceLocalCache cache, PublicationDirectory directory, PublicationSettings settings) {
         super(cache);
         this.directory = directory;
@@ -60,6 +61,7 @@ public class PublicationConfigurationOperator extends LocalCacheOperator impleme
                 });
     }
 
+    /** Starts the directory, and follows cluster leadership when publication runs on one instance. */
     @EventListener(ApplicationReadyEvent.class)
     public void startDirectory() throws Exception {
         // Start closed on a shared topic. Camel immediately reports the leader when subscribing
@@ -78,6 +80,7 @@ public class PublicationConfigurationOperator extends LocalCacheOperator impleme
         directory.leadershipChanged(leader != null && leader.isLocal());
     }
 
+    /** Stops following leadership and stops the directory. */
     @PreDestroy
     public void stopDirectory() throws Exception {
         ready = false;

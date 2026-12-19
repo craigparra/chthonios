@@ -62,6 +62,7 @@ public class ResourceService {
     @Autowired
     protected RepositoryParticipation participation;
 
+    /** Runs a write inside a scope operation, so that scope policies and conditional changes apply to it. */
     protected <T> T write(String verb, String version, String kind, String namespace, String name,
                           boolean preview, Callable<T> work) throws Exception {
         // Standalone services over non-database repositories have no IAC transaction manager.
@@ -89,6 +90,7 @@ public class ResourceService {
         return preview && (participation == null || !participation.stagePreview());
     }
 
+    /** Checks a target against the active scope operation without changing it. */
     protected void target(String verb, String version, String kind, String namespace, String name) throws Exception {
         if (participation != null) write(verb, version, kind, namespace, name, false, () -> null);
     }
@@ -182,22 +184,30 @@ public class ResourceService {
         return Math.min(2000L, 50L * (1L << Math.min(attempt, 10)));
     }
 
+    /** Adds or replaces annotations on a resource. */
     public Object annotate(Resource resource, Map<String, Object> source) throws Exception {
         return this.annotate(resource.getApiVersion(), resource.getMetadata().getNamespace(),resource.getKind(),resource.getMetadata().getName(),source,false, new ResourceSelectors());
     }
 
+    /** Adds or replaces one annotation on a resource. */
     public Object annotate(Resource resource, String annotation, Object value) throws Exception {
         return this.annotate(resource.getApiVersion(), resource.getMetadata().getNamespace(),resource.getKind(),resource.getMetadata().getName(),Map.of(annotation,value),false, new ResourceSelectors());
     }
 
+    /** Adds or replaces one annotation on the named resource, using the kind's default API version. */
     public Object annotate(String namespace, String kind, String name, String annotation, Object value) throws Exception {
         return this.annotate("", namespace,kind,name,Map.of(annotation,value),false, new ResourceSelectors());
     }
 
+    /** Adds or replaces one annotation on the named resource. */
     public Object annotate(String apiVersion, String namespace, String kind, String name, String annotation, Object value) throws Exception {
         return this.annotate(apiVersion, namespace,kind,name,Map.of(annotation,value),false, new ResourceSelectors());
     }
 
+    /**
+     * Adds or replaces one annotation on the named resource. Without an annotation name, the value is a map of
+     * annotations.
+     */
     public Object annotate(String apiVersion, String namespace, String kind, String name, String annotation, Object value, boolean dryRun, ResourceSelectors selectors) throws Exception {
         if (StringUtils.isEmpty(annotation)) {
             if (!(value instanceof Map<?, ?>)) throw new BadRequestException("Invalid annotation map.");
@@ -206,6 +216,7 @@ public class ResourceService {
         return this.annotate(apiVersion, namespace,kind,name,Map.of(annotation,value), dryRun, new ResourceSelectors());
     }
 
+    /** Adds or replaces annotations on the named resource, retrying on database contention. */
     public Object annotate(String apiVersion, String namespace, String kind, String name, Map<String, Object> source, boolean dryRun, ResourceSelectors selectors) throws Exception {
         resourceAuthenticator.requireScope("annotate");
         return retryOnContention("annotating resource", () -> this.resourceServiceTransactions.annotate(apiVersion, namespace, kind, name, source, dryRun, selectors));
@@ -330,10 +341,12 @@ public class ResourceService {
         }
     }
 
+    /** Creates or updates resources that have no parent. */
     public Object insertOrUpdate(Object object, boolean dryRun, ResourceSelectors selectors) throws Exception {
         return insertOrUpdate(null, null, null, null, null, object,dryRun,selectors);
     }
 
+    /** Creates or updates resources, optionally as children of the named resource. */
     public Object insertOrUpdate(String apiVersion, String namespace, String kind, String name, String relationship, Object object, boolean dryRun, ResourceSelectors selectors) throws Exception {
         return write("create", null, null, null, null, dryRun,
                 () -> doInsertOrUpdate(apiVersion, namespace, kind, name, relationship, object, dryRun, selectors));
@@ -373,10 +386,12 @@ public class ResourceService {
         return this.insertOrUpdate(resource.getApiVersion(), resource.getMetadata().getNamespace(), resource.getKind(), resource.getMetadata().getName(), "parent", event, false);
     }
 
+    /** Creates a resource, or updates it if it exists. */
     public Resource create(Resource resource) throws Exception {
         return this.insertOrUpdate(null, null, null, null, null, resource, false);
     }
 
+    /** Creates a resource, or updates it if it exists, optionally as a dry run. */
     public Resource create(Resource resource, boolean dryRun) throws Exception {
         return this.insertOrUpdate(null, null, null, null, null, resource, dryRun);
     }
@@ -473,14 +488,17 @@ public class ResourceService {
         return resources;
     }
 
+    /** Deletes a resource. */
     public Object delete(Resource resource) throws Exception {
         return this.delete(resource.getApiVersion(), resource.getMetadata().getNamespace(), resource.getKind(), resource.getMetadata().getName(), false, ResourceSelectors.emptySet());
     }
 
+    /** Deletes the named resource. */
     public Object delete(String apiVersion, String namespace, String kind, String name) throws Exception {
         return this.delete(apiVersion, namespace, kind, name, false, ResourceSelectors.emptySet());
     }
 
+    /** Deletes the named resource, retrying on database contention. Refuses a kind that does not support deletion. */
     public Object delete(String apiVersion, String namespace, String kind, String name, boolean dryRun, ResourceSelectors selectors) throws Exception {
         boolean preview = dryRun || ExplicitPublisher.isPreview();
         if (preview) resourceAuthenticator.requireScope("delete");
@@ -543,10 +561,12 @@ public class ResourceService {
         return null;
     }
 
+    /** Gets the named resource, using the kind's default API version. */
     public Object get(String namespace, String kind, String name) throws Exception {
         return get("", namespace, kind, name, ResourceSelectors.emptySet());
     }
 
+    /** Gets the named resource. */
     public Object get(String apiVersion, String namespace, String kind, String name) throws Exception {
         return get(apiVersion, namespace, kind, name, ResourceSelectors.emptySet());
     }
@@ -597,18 +617,22 @@ public class ResourceService {
         return transform(selectors, parentResource,"get");
     }
 
+    /** Adds or replaces one label on a resource. */
     public Object label(Resource resource, String label, String value) throws Exception {
         return this.label(resource.getApiVersion(), resource.getMetadata().getNamespace(),resource.getKind(),resource.getMetadata().getName(),label,value,false, new ResourceSelectors());
     }
 
+    /** Adds or replaces labels on the named resource, using the kind's default API version. */
     public Object label(String namespace, String kind, String name,Map<String, String> source) throws Exception {
         return this.label("", namespace,kind,name, source,false, new ResourceSelectors());
     }
 
+    /** Adds or replaces one label on the named resource, using the kind's default API version. */
     public Object label(String namespace, String kind, String name, String label, String value) throws Exception {
         return this.label("", namespace,kind,name,Map.of(label, value),false, new ResourceSelectors());
     }
 
+    /** Adds or replaces one label on the named resource. Without a label name, the value is a map of labels. */
     public Object label(String apiVersion, String namespace, String kind, String name, String label, Object value, boolean dryRun, ResourceSelectors selectors) throws Exception {
         if (StringUtils.isEmpty(label)) {
             if (!(value instanceof Map<?, ?> labels)) throw new BadRequestException("Invalid label map.");
@@ -624,11 +648,13 @@ public class ResourceService {
         return this.label(apiVersion, namespace, kind, name, Map.of(label, value.toString()), dryRun, selectors);
     }
 
+    /** Adds or replaces labels on the named resource, retrying on database contention. */
     public Object label(String apiVersion, String namespace, String kind, String name, Map<String, String> source, boolean dryRun, ResourceSelectors selectors) throws Exception {
         resourceAuthenticator.requireScope("label");
         return retryOnContention("labelling resource", () -> this.resourceServiceTransactions.label(apiVersion, namespace, kind, name, source, dryRun, selectors));
     }
 
+    /** Links two resources with a named relation in each direction, retrying on database contention. */
     public Object link (String apiVersionA, String namespaceA, String kindA, String nameA, String apiVersionB, String namespaceB, String kindB, String nameB, String relationAB, String relationBA, boolean dryRun, ResourceSelectors selectors) throws Exception {
         resourceAuthenticator.requireScope("link");
         return retryOnContention("linking resources", () -> this.resourceServiceTransactions.link(apiVersionA, namespaceA, kindA, nameA, apiVersionB, namespaceB, kindB, nameB, relationAB, relationBA, dryRun, selectors));
@@ -649,6 +675,7 @@ public class ResourceService {
                                 resourceRepository.queryNamespaceSubResources(Namespace.sqlise(namespace), selectors, offset, limit), null,false),"list");
     }
 
+    /** Lists one page of a kind across namespaces. */
     public Object listKindred(String kind, ResourceSelectors selectors, int offset, int limit) throws Exception {
         return listKindred(null, kind, selectors, offset, limit);
     }
@@ -671,6 +698,7 @@ public class ResourceService {
         return listNamespaceChildren(namespace, ResourceSelectors.emptySet().withFilter(String.format("parent = %s", formatRelationAnnotation(apiVersion,namespace,kind,name))),0,1000);
     }
 
+    /** Lists one page of every resource in a namespace. */
     public Object listNamespace(String namespace, ResourceSelectors selectors, int offset, int limit) throws Exception {
         return transform(selectors,
                         list(
@@ -789,18 +817,22 @@ public class ResourceService {
         return resources;
     }
 
+    /** Renames a resource within its namespace. */
     public Object move(Resource resource, String toName) throws Exception {
         return move(resource.getApiVersion(),resource.getMetadata().getNamespace(),resource.getKind(),resource.getMetadata().getName(),resource.getMetadata().getNamespace(),toName);
     }
 
+    /** Moves a resource to another namespace and name. */
     public Object move(Resource resource, String toNamespace, String toName) throws Exception {
         return move(resource.getApiVersion(),resource.getMetadata().getNamespace(),resource.getKind(),resource.getMetadata().getName(),toNamespace,toName);
     }
 
+    /** Renames the named resource within its namespace. */
     public Object move(String apiVersion, String namespace, String kind, String name, String toName) throws Exception {
         return move(apiVersion,namespace,kind,name,namespace,toName);
     }
 
+    /** Moves the named resource to another namespace and name, retrying on database contention. */
     public Object move(String apiVersion, String namespace, String kind, String name, String toNamespace, String toName) throws Exception {
         // Moving changes the repository before the destination's update controller runs.
         resourceAuthenticator.requireScope("move");
@@ -814,6 +846,7 @@ public class ResourceService {
     }
 
 
+    /** Applies a partial specification to the named resource. */
     public Resource patch(String apiVersion, String namespace, String kind, String name, Object spec, boolean dryRun) throws Exception {
         return write("patch", apiVersion, kind, namespace, name, dryRun,
                 () -> doPatch(apiVersion, namespace, kind, name, spec, dryRun));
@@ -918,35 +951,42 @@ public class ResourceService {
         return execute("iac.chthonios.org/v1",namespace,"Notification",  name,"send", context,false);
     }
 
+    /** Rewrites a resource with output transformers and saves the result. */
     public Object transform(Resource resource,  List<String> outputTransformers) throws Exception {
         var rs = new ResourceSelectors();
         rs.setOutputTransformers(outputTransformers);
         return this.transform(resource, rs);
     }
 
+    /** Rewrites a resource with the transformers in the selectors and saves the result. */
     public Object transform(Resource resource,  ResourceSelectors selectors) throws Exception {
         return this.transform(resource.getApiVersion(), resource.getMetadata().getNamespace(),resource.getKind(),resource.getMetadata().getName(), false,selectors);
     }
 
+    /** Rewrites the named resource with output transformers, using the kind's default API version. */
     public Object transform(String namespace, String kind, String name, List<String> outputTransformers) throws Exception {
         var rs = new ResourceSelectors();
         rs.setOutputTransformers(outputTransformers);
         return this.transform("", namespace,kind,name, false,rs);
     }
 
+    /** Rewrites the named resource with the transformers in the selectors, using the kind's default API version. */
     public Object transform(String namespace, String kind, String name, ResourceSelectors selectors) throws Exception {
         return this.transform("", namespace,kind,name, false,selectors);
     }
 
+    /** Rewrites the named resource and saves the result, retrying on database contention. */
     public Object transform(String apiVersion, String namespace, String kind, String name, boolean dryRun, ResourceSelectors selectors) throws Exception {
         resourceAuthenticator.requireScope("transform");
         return retryOnContention("transforming resource", () -> this.resourceServiceTransactions.transform(apiVersion, namespace, kind, name, dryRun, selectors));
     }
 
+    /** Updates a resource, or creates it if it does not exist. */
     public Resource update(Resource resource) throws Exception {
         return this.insertOrUpdate(resource, false);
     }
 
+    /** Updates a resource, or creates it if it does not exist, optionally as a dry run. */
     public Resource update(Resource resource, boolean dryRun) throws Exception {
         return this.insertOrUpdate(resource, dryRun);
     }

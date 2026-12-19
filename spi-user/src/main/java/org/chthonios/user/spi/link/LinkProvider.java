@@ -9,6 +9,7 @@ import java.util.Set;
 
 /** One named link instance: a place where a user can hold an external account. */
 public interface LinkProvider {
+    /** Returns the name of this provider instance. */
     String name();
 
     /** The ways an account here can be linked. */

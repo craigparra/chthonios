@@ -3,9 +3,12 @@ package org.chthonios.iac.model.core;
 import com.fasterxml.jackson.annotation.JsonGetter;
 import com.fasterxml.jackson.annotation.JsonSetter;
 
+/** Applies a global publication policy to the resources of one namespace. */
 public class ResourcePublicationPolicyBinding extends Resource {
+    /** Creates an empty binding for deserialisation. */
     public ResourcePublicationPolicyBinding() {}
 
+    /** Creates a binding from its metadata and specification. */
     public ResourcePublicationPolicyBinding(ResourceMetadata metadata, ResourcePublicationPolicyBindingSpec spec) {
         super("iac.chthonios.org/v1", "ResourcePublicationPolicyBinding", DestinationRef.stored(metadata), spec);
     }
@@ -15,6 +18,7 @@ public class ResourcePublicationPolicyBinding extends Resource {
         super.setMetadata(DestinationRef.stored(metadata));
     }
 
+    /** Returns the metadata with the namespace as clients see it. */
     @JsonGetter("metadata")
     public ResourceMetadata qualifiedMetadata() {
         return DestinationRef.qualified(metadata);

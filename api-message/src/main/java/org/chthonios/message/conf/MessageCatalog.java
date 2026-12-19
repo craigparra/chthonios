@@ -22,7 +22,9 @@ import java.util.stream.Stream;
 @Component
 @EnableConfigurationProperties(MessageSettings.class)
 public final class MessageCatalog {
+    /** A provider instance, with its transport and the fields it adds. */
     public record Binding<T>(MessageTransport<T> transport, MessageProvider<T> provider, List<Field> extensions) {
+        /** Copies the fields. */
         public Binding {
             extensions = List.copyOf(extensions);
         }
@@ -38,12 +40,14 @@ public final class MessageCatalog {
     private final List<String> defaults;
     private final MessageContext commonDefaults;
 
+    /** Creates the catalogue from the installed transports and providers. */
     @Autowired
     public MessageCatalog(MessageSettings settings, ObjectProvider<MessageTransport<?>> transports,
                           ObjectProvider<MessageProviderFactory<?>> factories) {
         this(settings, transports.orderedStream().toList(), factories.orderedStream().toList());
     }
 
+    /** Creates the catalogue from the given transports and providers. Refuses repeated names and invalid settings. */
     public MessageCatalog(MessageSettings settings, List<? extends MessageTransport<?>> transports,
                           List<? extends MessageProviderFactory<?>> factories) {
         var installed = new HashMap<String, MessageTransport<?>>();
@@ -157,6 +161,7 @@ public final class MessageCatalog {
 
     private record Registered<T>(String name, Class<T> attributes, List<Field> fields,
                                  MessageTransport<T> delegate) implements MessageTransport<T> {
+        /** Converts message fields to the transport's own type. */
         public T resolve(MessageContext input) { return delegate.resolve(input); }
         @Override public String toString() { return "Registered[" + name + "]"; }
     }
@@ -179,16 +184,24 @@ public final class MessageCatalog {
         }
     }
 
+    /** Returns the names of the enabled transports, sorted. */
     public List<String> transports() { return enabled.keySet().stream().sorted().toList(); }
+    /** Returns the names of a transport's provider instances, sorted. */
     public List<String> instances(String transport) {
         return enabled(transport).instances().keySet().stream().sorted().toList();
     }
+    /** Returns the transports used when a message names none. */
     public List<String> defaults() { return defaults; }
+    /** Returns the provider instances used when a message names none for a transport. */
     public List<String> defaults(String transport) { return enabled(transport).defaults(); }
+    /** Returns one provider instance and its transport. */
     public Binding<?> branch(String transport, String instance) { return instance(transport, instance).binding(); }
 
+    /** Returns the default fields of every message. */
     public Map<String, JsonNode> fieldDefaults() { return commonDefaults.fields(); }
+    /** Returns the default fields of a transport. */
     public Map<String, JsonNode> fieldDefaults(String transport) { return enabled(transport).metadata().fields(); }
+    /** Returns the default fields of a provider instance. */
     public Map<String, JsonNode> fieldDefaults(String transport, String instance) {
         return instance(transport, instance).metadata().fields();
     }

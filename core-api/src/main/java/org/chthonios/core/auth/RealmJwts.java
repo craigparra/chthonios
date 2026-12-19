@@ -39,6 +39,7 @@ final class RealmJwts {
     private final NimbusJwtDecoder decoder;
 
     private record Snapshot(JWKSet keys, Instant fetched) {
+        /** Returns whether a signing key is known. */
         boolean knows(String kid) {
             return keys.getKeyByKeyId(kid) != null;
         }
@@ -65,10 +66,12 @@ final class RealmJwts {
         decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(times, new JwtIssuerValidator(issuer)));
     }
 
+    /** Returns the realm's name. */
     String realm() {
         return realm;
     }
 
+    /** Decodes and verifies a token. */
     Jwt decode(String token) {
         return decoder.decode(token);
     }

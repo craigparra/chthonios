@@ -174,6 +174,7 @@ public final class CodeGrant {
     private record Exchange(Saved saved, Session parent) {
     }
 
+    /** Exchanges a code for its grant. Refuses the codes of built-in clients. */
     Saved exchange(String code, String clientId, String redirect, String verifier) {
         return exchange(code, clientId, redirect, verifier, saved -> !saved.builtIn()).saved();
     }
@@ -231,6 +232,7 @@ public final class CodeGrant {
         return OAuthErrors.refused(INVALID_GRANT, "The authorization code is invalid or expired.");
     }
 
+    /** An authorisation request and the grant that the user approved. */
     record Saved(String issuer, boolean builtIn, Request request, ApprovedGrant grant) {
         @Override
         public String toString() {

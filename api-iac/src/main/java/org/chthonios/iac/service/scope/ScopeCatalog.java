@@ -21,6 +21,7 @@ import static org.chthonios.core.conf.Components.JDBC_TEMPLATE_IAC;
 import static org.chthonios.iac.service.scope.ScopeDefinition.*;
 import static org.chthonios.iac.service.scope.ScopeTypes.require;
 
+/** Stores compiled scopes, grants and policies. */
 @Component
 final class ScopeCatalog {
     static final TypeKey SCOPE = new TypeKey("iac.chthonios.org/v1", "ResourceScope");
@@ -32,6 +33,7 @@ final class ScopeCatalog {
     static final Set<String> DECLARATIONS = Set.of("resourcescope", "resourcescopebinding",
             "resourcescopepolicy", "resourcescopepolicybinding");
 
+    /** Returns whether a type is one of the scope declarations. */
     static boolean administrative(TypeKey type) {
         return SCOPE.apiVersion().equals(type.apiVersion()) && DECLARATIONS.contains(type.kind().toLowerCase(Locale.ROOT));
     }
@@ -119,6 +121,7 @@ final class ScopeCatalog {
         }
     }
 
+    /** Returns a scope's address with its kind in canonical form. Refuses any other type. */
     static Address canonical(Address key) {
         ScopeTypes.exact(key.name());
         require(SCOPE.apiVersion().equals(key.type().apiVersion()) && SCOPE.kind().equalsIgnoreCase(key.type().kind()),
@@ -156,6 +159,7 @@ final class ScopeCatalog {
         return stamp(key, null);
     }
 
+    /** Returns the current stamp of a scope. Fails when it is unavailable. */
     Stamp stamp(Address key, WorkBudget work) {
         return find(canonical(key), work).orElseThrow(() -> new IllegalArgumentException("Unavailable scope input"));
     }
@@ -169,14 +173,18 @@ final class ScopeCatalog {
         return stamps;
     }
 
+    /** Returns the current stamp of a scope by its ID. */
     Stamp stamp(UUID instance) { return stamp(authority.address(instance)); }
+    /** Returns the current stamp of a scope by its ID, charging the work to a budget. */
     Stamp stamp(UUID instance, WorkBudget work) { return stamp(authority.address(instance), work); }
 
+    /** Returns the compiled definition of a scope. */
     ScopeDefinition definition(UUID instance) {
         String compiled = jdbc.queryForObject("select compiled from scope_definition where instance=?", String.class, instance);
         return JSON.readValue(compiled, ScopeDefinition.class);
     }
 
+    /** Returns whether a scope's inputs are all permitted. */
     boolean eligible(UUID instance) {
         return jdbc.queryForObject("select eligible from scope_definition where instance=?", Boolean.class, instance);
     }
@@ -185,10 +193,12 @@ final class ScopeCatalog {
     // Never interpret arbitrary JSON fields as a compiled plan.
     private record Compiled(ScopeDefinition definition, boolean acrossNamespaces) {}
 
+    /** Wraps a compiled scope in the form that changes carry. */
     static Image compiled(Address key, ScopeDefinition definition, boolean acrossNamespaces) {
         return new Image(key.name(), canonical(key), new POJONode(new Compiled(definition, acrossNamespaces)), Map.of());
     }
 
+    /** Wraps a grant in the form that changes carry. The binding must be in the source's namespace. */
     static Image binding(Address key, ScopeGrant grant) {
         require(key.type().equals(BINDING), "Expected qualified ResourceScopeBinding");
         var address = new Address(BINDING, key.namespace(), key.name());
@@ -196,8 +206,10 @@ final class ScopeCatalog {
         return new Image(key.name(), address, new POJONode(grant), Map.of());
     }
 
+    /** Returns the index of scope policies. */
     PolicyIndex policies() { return new PolicyIndex(jdbc, limits, coordinator, authority); }
 
+    /** Returns a policy or binding address with its kind in canonical form. */
     static Address policyAddress(Address key, TypeKey type) {
         require(type.apiVersion().equals(key.type().apiVersion()) && type.kind().equalsIgnoreCase(key.type().kind()),
                 "Expected qualified " + type.kind());
@@ -205,14 +217,20 @@ final class ScopeCatalog {
         return new Address(type, key.namespace(), key.name());
     }
 
+    /** Wraps a scope policy in the form that changes carry. */
     static Image policy(Address key, ScopePolicy policy) {
         return new Image(key.name(), policyAddress(key, POLICY), new POJONode(policy), Map.of());
     }
 
+    /** Wraps a policy binding in the form that changes carry. */
     static Image policyBinding(Address key, ScopePolicy.Binding binding) {
         return new Image(key.name(), policyAddress(key, POLICY_BINDING), new POJONode(binding), Map.of());
     }
 
+    /**
+     * Applies a change to the catalogue, whether to a scope declaration or an ordinary resource. Scope declarations
+     * cannot move.
+     */
     void apply(Change change) throws Exception {
         var op = coordinator.current();
         var image = change.after().or(change::before).orElseThrow();
@@ -286,6 +304,7 @@ final class ScopeCatalog {
         return define(key, definition, false);
     }
 
+    /** Creates or replaces a scope and returns its stamp. */
     Stamp define(Address key, ScopeDefinition definition, boolean acrossNamespaces) throws Exception {
         return edit(() -> install(canonical(key), definition, acrossNamespaces, null));
     }
@@ -328,6 +347,7 @@ final class ScopeCatalog {
         return stamp(key);
     }
 
+    /** Returns the scopes that an operation reads. */
     static List<Address> inputs(Operation operation) {
         return switch (operation) {
             case Select ignored -> List.of();
@@ -369,6 +389,7 @@ final class ScopeCatalog {
         }
     }
 
+    /** Deletes a scope and invalidates the scopes that depend on it. */
     void delete(Address key) throws Exception {
         edit(() -> {
             authority.administer(canonical(key), "delete");
@@ -382,6 +403,7 @@ final class ScopeCatalog {
         });
     }
 
+    /** Grants the use of a scope, and returns the grant's ID. */
     UUID grant(ScopeGrant intent) throws Exception {
         coordinator.current().grantEdit();
         return edit(() -> {
@@ -415,6 +437,7 @@ final class ScopeCatalog {
         return id;
     }
 
+    /** Removes a grant and checks again the scopes that relied on it. */
     void revoke(UUID id) throws Exception {
         coordinator.current().grantEdit();
         edit(() -> {

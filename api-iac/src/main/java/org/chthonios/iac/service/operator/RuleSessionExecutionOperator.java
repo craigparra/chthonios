@@ -124,6 +124,7 @@ public class RuleSessionExecutionOperator extends AbstractLeaderElectedResourceE
         if (old != null) old.close();
     }
 
+    /** Closes every rule session. */
     @PreDestroy
     public void shutdown() {
         sessions.values().forEach(ActiveSession::close);
@@ -205,6 +206,7 @@ public class RuleSessionExecutionOperator extends AbstractLeaderElectedResourceE
             });
         }
 
+        /** Returns whether this session listens for a verb on a kind, ignoring case. */
         boolean matches(String kind, String verb) {
             var kinds = ruleSession.getSpec().getKinds();
             return kinds == null || kinds.entrySet().stream().anyMatch(entry ->
@@ -212,6 +214,10 @@ public class RuleSessionExecutionOperator extends AbstractLeaderElectedResourceE
                             entry.getValue().stream().anyMatch(v -> v.equalsIgnoreCase(verb))));
         }
 
+        /**
+         * Inserts an event and its resource as facts, recording the execution that caused them. A resource with
+         * several causes is left without one.
+         */
         void insert(ResourceEventContext ctx, ExplicitPublisher.Execution execution) {
             // Atomic in active mode: a rule must not see a partially registered event.
             kie.submit(session -> {
@@ -249,6 +255,7 @@ public class RuleSessionExecutionOperator extends AbstractLeaderElectedResourceE
             }
         }
 
+        /** Fires rules until the session closes, continuing after a rule fails. */
         void fire() {
             try (var outer = ExplicitPublisher.unbound().activate()) {
                 while (!closed) {
@@ -265,6 +272,7 @@ public class RuleSessionExecutionOperator extends AbstractLeaderElectedResourceE
             }
         }
 
+        /** Halts the session and releases it. */
         void close() {
             closed = true;
             kie.halt();

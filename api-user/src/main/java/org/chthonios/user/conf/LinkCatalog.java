@@ -32,11 +32,13 @@ public final class LinkCatalog {
 
     private final Map<String, List<LinkProvider>> realms;
 
+    /** Creates the catalogue from the installed link providers. */
     @Autowired
     public LinkCatalog(UserSettings settings, ObjectProvider<LinkProviderFactory> factories, OwnerProvider owner) {
         this(settings, factories.orderedStream().toList(), owner);
     }
 
+    /** Creates the catalogue from the given link providers. The owner provider is always present. */
     public LinkCatalog(UserSettings settings, List<? extends LinkProviderFactory> factories, LinkProvider owner) {
         if (owner == null || !OwnerProvider.NAME.equals(owner.name())) {
             throw new IllegalArgumentException("Invalid owner link provider");
@@ -126,6 +128,7 @@ public final class LinkCatalog {
         return providers;
     }
 
+    /** Returns a realm's link provider by name. */
     public Optional<LinkProvider> instance(String realm, String name) {
         return instances(realm).stream().filter(provider -> provider.name().equals(name)).findFirst();
     }

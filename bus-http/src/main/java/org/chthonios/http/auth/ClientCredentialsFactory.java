@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.LongSupplier;
 
+/** Creates client credentials authentication from adapter settings. */
 @Component
 public final class ClientCredentialsFactory implements AuthenticationFactory {
     private static final Set<String> FIELDS = Set.of("token-url", "client-id", "client-secret", "scope",
@@ -16,6 +17,7 @@ public final class ClientCredentialsFactory implements AuthenticationFactory {
     private final SSLContext tls;
     private final LongSupplier ticker;
 
+    /** Creates the factory with the default TLS settings and the system clock. */
     public ClientCredentialsFactory() {
         this(null, System::nanoTime);
     }

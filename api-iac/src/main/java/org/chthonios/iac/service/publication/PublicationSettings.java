@@ -9,6 +9,7 @@ import java.time.Duration;
 @Component
 @ConfigurationProperties("chthonios.service.iac.publication")
 public class PublicationSettings {
+    /** How resource events are published automatically, or whether publication is off. */
     public enum Mode { AUTO, RESTRICTED, DISABLED }
 
     private Mode mode = Mode.AUTO;
@@ -24,12 +25,14 @@ public class PublicationSettings {
     public String getDefaultDestination() { return defaultDestination; }
     public void setDefaultDestination(String destination) { defaultDestination = destination; }
     public Duration getRefreshInterval() { return refreshInterval; }
+    /** Sets how often the publication directory refreshes. Must be at least one millisecond. */
     public void setRefreshInterval(Duration interval) {
         if (interval.toMillis() < 1) throw new IllegalArgumentException("Refresh interval must be at least one millisecond");
         refreshInterval = interval;
     }
 
     public Duration getMaxAge() { return maxAge; }
+    /** Sets how old a snapshot may be before it is refused. Must be positive. */
     public void setMaxAge(Duration age) {
         if (age.toNanos() < 1) throw new IllegalArgumentException("Maximum snapshot age must be positive");
         maxAge = age;

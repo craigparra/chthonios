@@ -16,22 +16,27 @@ public record KnativeProperties(Map<String, Connection> connections, @DefaultVal
     public static final String LOCAL_TOPIC = "seda:PRIVILEGED.TOPIC.KNATIVE.V1?multipleConsumers=true&discardIfNoConsumers=true";
     public static final String SHARED_TOPIC = "jms:topic:PRIVILEGED.TOPIC.KNATIVE.V1";
 
+    /** Creates settings with connections only. The receiver is off. */
     public KnativeProperties(Map<String, Connection> connections) {
         this(connections, new Receiver(false, DEFAULT_PATH, 1048576, LOCAL_TOPIC, List.of()));
     }
 
+    /** Copies the connections. */
     @ConstructorBinding
     public KnativeProperties {
         connections = connections == null ? Map.of() : Map.copyOf(connections);
     }
 
+    /** Returns whether a connection with this name exists. */
     public boolean isConfigured(String name) {
         return name != null && !name.isBlank() && connections.containsKey(name);
     }
 
+    /** Settings for receiving events, with the sources each credential may send. */
     public record Receiver(boolean enabled, @DefaultValue(DEFAULT_PATH) String path,
                            @DefaultValue("1048576") int maxBytes, @DefaultValue(LOCAL_TOPIC) String topic,
                            List<Grant> grants) {
+        /** Requires a plain path, a usable size limit and a known topic. */
         public Receiver {
             grants = grants == null ? List.of() : List.copyOf(grants);
             if (!path.matches("(/[a-zA-Z0-9_-][a-zA-Z0-9._-]*)+") || maxBytes < 1 || maxBytes == Integer.MAX_VALUE
@@ -43,6 +48,7 @@ public record KnativeProperties(Map<String, Connection> connections, @DefaultVal
 
     /** Exact source and full HTTP Authorization value supplied by deployment. */
     public record Grant(String source, String authorization) {
+        /** Requires a source and a printable credential. */
         public Grant {
             if (source == null || source.isBlank() || authorization == null || authorization.isBlank()
                     || !authorization.matches("[ -~]+")) {
@@ -56,7 +62,9 @@ public record KnativeProperties(Map<String, Connection> connections, @DefaultVal
         }
     }
 
+    /** A named address that events are sent to. */
     public record Connection(URI url, String authorization) {
+        /** Requires an HTTP address without credentials or a fragment. */
         public Connection {
             if (url == null || url.getHost() == null || url.getRawUserInfo() != null || url.getRawFragment() != null
                     || !("https".equalsIgnoreCase(url.getScheme()) || "http".equalsIgnoreCase(url.getScheme()))

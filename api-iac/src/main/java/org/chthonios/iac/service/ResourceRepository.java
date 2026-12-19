@@ -138,6 +138,7 @@ public interface ResourceRepository {
     /** The checked store may return the current row unchanged for an idempotent request. */
     record StoreResult(Resource resource, boolean changed) {}
 
+    /** Stores an update and reports whether it changed the resource. This default always reports a change. */
     default StoreResult storeUpdate(Resource resource) throws Exception {
         return new StoreResult(storeResource(resource), true);
     }

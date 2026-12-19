@@ -70,10 +70,12 @@ public class Resources extends AbstractClient {
         return new HashMap<>(headers);
     }
 
+    /** Observes a set of scopes and returns a basis for a conditional change. */
     public RemoteExchange<Object> observe(Map<String,String> headers, Object body) throws Exception {
         return scope(headers, "observe", null, null, body);
     }
 
+    /** Lists one page of a scope's members under an observed basis. */
     public RemoteExchange<Object> enumerate(Map<String,String> headers, String namespace, String name, Object body)
             throws Exception {
         return scope(headers, "enumerate", namespace, name, body);
@@ -105,14 +107,20 @@ public class Resources extends AbstractClient {
         return request(input, new RemoteExchange<>(), new TypeReference<>(){});
     }
 
+    /** Creates or updates resources without extra headers. */
     public RemoteExchange<ResultList> insertOrUpdate(Object request, boolean dryRun) throws Exception {
         return insertOrUpdate(new HashMap<>(), new CreateResourcesRequest(request), dryRun);
     }
 
+    /** Creates or updates the resources in a request. */
     public RemoteExchange<ResultList> insertOrUpdate(Map<String, String> headers, CreateResourcesRequest request, boolean dryRun) throws Exception {
         return insertOrUpdate(headers, null, null, null, null, null, request, dryRun);
     }
 
+    /**
+     * Creates or updates resources, optionally as children of a named parent. Refuses conditional options, which need
+     * {@code conditional} to return a receipt.
+     */
     public RemoteExchange<ResultList> insertOrUpdate(Map<String, String> headers, String apiVersion, String namespace, String kind, String name, String relationship, CreateResourcesRequest request, boolean dryRun) throws Exception {
         if (headers != null && headers.keySet().stream().anyMatch(ScopeTransport::option))
             throw new BadRequestException("Use conditional for an operation receipt");
@@ -128,6 +136,7 @@ public class Resources extends AbstractClient {
         return request(remoteExchange, new RemoteExchange<>(), new TypeReference<>(){});
     }
 
+    /** Sets one annotation, or a map of them, on a resource. */
     public RemoteExchange<Object> annotate(Map<String, String> headers, String apiVersion, String namespace, String kind, String name, String key, CreateResourcesRequest request, boolean dryRun) throws Exception {
         RemoteExchange<Object> remoteExchange = new RemoteExchange<>(request);
         remoteExchange.setHeaders(requestHeaders(headers));
@@ -141,6 +150,7 @@ public class Resources extends AbstractClient {
         return request(remoteExchange, new RemoteExchange<>(), new TypeReference<>(){});
     }
 
+    /** Sets one label, or a map of them, on a resource. */
     public RemoteExchange<Object> label(Map<String, String> headers, String apiVersion, String namespace, String kind, String name, String key, CreateResourcesRequest request, boolean dryRun) throws Exception {
         RemoteExchange<Object> remoteExchange = new RemoteExchange<>(request);
         remoteExchange.setHeaders(requestHeaders(headers));
@@ -154,6 +164,7 @@ public class Resources extends AbstractClient {
         return request(remoteExchange, new RemoteExchange<>(), new TypeReference<>(){});
     }
 
+    /** Rewrites a resource with the output transformers in the selectors. */
     public RemoteExchange<Object> transform(Map<String, String> headers, String apiVersion, String namespace, String kind, String name, boolean dryRun, ResourceSelectors selectors) throws Exception {
         RemoteExchange<Object> remoteExchange = new RemoteExchange<>(selectors);
         remoteExchange.setHeaders(requestHeaders(headers));
@@ -166,6 +177,7 @@ public class Resources extends AbstractClient {
         return request(remoteExchange, new RemoteExchange<>(), new TypeReference<>(){});
     }
 
+    /** Renames a resource or moves it to another namespace. */
     public RemoteExchange<Object> move(Map<String, String> headers, String apiVersion, String namespace, String kind, String name, String toNamespace, String toName) throws Exception {
         RemoteExchange<Object> remoteExchange = new RemoteExchange<>();
         remoteExchange.setHeaders(requestHeaders(headers));
@@ -179,6 +191,7 @@ public class Resources extends AbstractClient {
         return request(remoteExchange, new RemoteExchange<>(), new TypeReference<>(){});
     }
 
+    /** Gets one resource, with the selectors applied to it. */
     public RemoteExchange<Object> get(Map<String, String> headers, String apiVersion, String namespace, String kind, String name, ResourceSelectors selectors) throws Exception {
         RemoteExchange<Object> remoteExchange = new RemoteExchange<>(selectors);
         remoteExchange.setHeaders(requestHeaders(headers));
@@ -216,10 +229,12 @@ public class Resources extends AbstractClient {
         return request(remoteExchange, new RemoteExchange<>(), new TypeReference<>(){});
     }
 
+    /** Lists the first page of a kind in a namespace, using the default page size. */
     public RemoteExchange<Object> list(Map<String, String> headers, String apiVersion, String namespace, String kind, ResourceSelectors selectors) throws Exception {
         return list(headers, apiVersion, namespace, kind, selectors, "0", queryLimit);
     }
 
+    /** Lists one page of a kind in a namespace. */
     public RemoteExchange<Object> list(Map<String, String> headers, String apiVersion, String namespace, String kind, ResourceSelectors selectors, String offset, String limit) throws Exception {
         RemoteExchange<Object> remoteExchange = new RemoteExchange<>(selectors);
         remoteExchange.setHeaders(requestHeaders(headers));
@@ -232,6 +247,7 @@ public class Resources extends AbstractClient {
         return request(remoteExchange, new RemoteExchange<>(), new TypeReference<>(){});
     }
 
+    /** Lists one page of every resource in a namespace. */
     public RemoteExchange<Object> listNamespace(Map<String, String> headers, String namespace, ResourceSelectors selectors, String offset, String limit) throws Exception {
         RemoteExchange<Object> remoteExchange = new RemoteExchange<>(selectors);
         remoteExchange.setHeaders(requestHeaders(headers));
@@ -243,14 +259,17 @@ public class Resources extends AbstractClient {
     }
 
 
+    /** Lists the first page of a kind across namespaces, using the default page size. */
     public RemoteExchange<Object> listKindred(Map<String, String> headers, String kind, ResourceSelectors selectors) throws Exception {
         return this.listKindred(headers, kind, selectors, "0", this.queryLimit);
     }
 
+    /** Lists one page of a kind across namespaces. */
     public RemoteExchange<Object> listKindred(Map<String, String> headers, String kind, ResourceSelectors selectors, String offset, String limit) throws Exception {
         return this.listKindred(headers, null, kind, selectors, offset, limit);
     }
 
+    /** Lists one page of a kind in a given API version across namespaces. */
     public RemoteExchange<Object> listKindred(Map<String, String> headers, String apiVersion, String kind, ResourceSelectors selectors, String offset, String limit) throws Exception {
         RemoteExchange<Object> remoteExchange = new RemoteExchange<>(selectors);
         remoteExchange.setHeaders(requestHeaders(headers));
@@ -271,6 +290,7 @@ public class Resources extends AbstractClient {
         return this.listKindredResourcesWithName(headers, null, kind, name, selectors, offset, limit);
     }
 
+    /** Lists one page of the resources with a given kind and name across namespaces. */
     public RemoteExchange<Object> listKindredResourcesWithName(Map<String, String> headers, String apiVersion, String kind, String name, ResourceSelectors selectors, String offset, String limit) throws Exception {
         RemoteExchange<Object> remoteExchange = new RemoteExchange<>(selectors);
         remoteExchange.setHeaders(requestHeaders(headers));
@@ -300,6 +320,7 @@ public class Resources extends AbstractClient {
         return request(remoteExchange, new RemoteExchange<>(), new TypeReference<>(){});
     }
 
+    /** Deletes one resource. */
     public RemoteExchange<Object> delete(Map<String, String> headers, String apiVersion, String namespace, String kind, String name, ResourceSelectors selectors) throws Exception {
         RemoteExchange<Object> remoteExchange = new RemoteExchange<>(selectors);
         remoteExchange.setHeaders(requestHeaders(headers));
@@ -354,6 +375,7 @@ public class Resources extends AbstractClient {
         return request(remoteExchange, new RemoteExchange<>(), new TypeReference<>(){});
     }
 
+    /** Deletes one page of the resources of a kind in a namespace. */
     public RemoteExchange<ResultList> delete(Map<String, String> headers, String apiVersion, String namespace, String kind, ResourceSelectors selectors, String offset, String limit) throws Exception {
         RemoteExchange<Object> remoteExchange = new RemoteExchange<>(selectors);
         remoteExchange.setHeaders(requestHeaders(headers));
@@ -366,6 +388,7 @@ public class Resources extends AbstractClient {
         return request(remoteExchange, new RemoteExchange<>(), new TypeReference<>(){});
     }
 
+    /** Deletes one page of the resources in a namespace. */
     public RemoteExchange<Object> deleteNamespace(Map<String, String> headers, String namespace, ResourceSelectors selectors, String offset, String limit) throws Exception {
         RemoteExchange<Object> remoteExchange = new RemoteExchange<>(selectors);
         remoteExchange.setHeaders(requestHeaders(headers));

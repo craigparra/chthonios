@@ -58,12 +58,14 @@ public final class Dispatcher {
     /** api-message's send, as {@code Messages.send(MessageRequest, Map)}. */
     @FunctionalInterface
     public interface Sender {
+        /** Sends one message to the message service. */
         RemoteExchange<DeliveryReport> send(MessageRequest request, Map<String, String> headers) throws Exception;
     }
 
     /** A bearer token for api-message ({@code message:send}) in the realm, such as {@link ClientGrant#grant}. */
     @FunctionalInterface
     public interface Tokens {
+        /** Returns a token for sending in a realm. */
         ClientGrant.Bearer bearer(String realm, String correlationId) throws Exception;
     }
 
@@ -72,6 +74,7 @@ public final class Dispatcher {
      * some attempted line on a floor transport did not end {@code failed}.
      */
     public record Outcome(List<DeliveryLine> lines, boolean floorMet) {
+        /** Copies the delivery lines. */
         public Outcome {
             lines = List.copyOf(lines);
         }
@@ -84,6 +87,7 @@ public final class Dispatcher {
     private final Semaphore inFlight;
     private final Clock clock;
 
+    /** Creates the dispatcher with the system clock. */
     public Dispatcher(Sender sender, Tokens tokens, NotifySettings settings) {
         this(sender, tokens, settings, Clock.systemUTC());
     }
@@ -100,6 +104,10 @@ public final class Dispatcher {
         this.clock = clock;
     }
 
+    /**
+     * Sends a notification to every recipient, trying the next channel where one fails. Returns each recipient's
+     * outcome.
+     */
     public Map<RecipientKey, Outcome> send(String realm, List<RecipientPlan> plans, NotifyContent content,
                                            String correlationId) {
         if (plans == null || content == null || correlationId == null || correlationId.isBlank()) {
@@ -279,8 +287,10 @@ public final class Dispatcher {
 
         Progress(RecipientPlan plan) { this.plan = plan; }
 
+        /** Returns whether a channel counts towards the required transports. */
         boolean inFloor(int index) { return plan.floor().contains(plan.channels().get(index).transport()); }
 
+        /** Returns the channels to try first: the preferred one, and the first required one if that differs. */
         List<Integer> firstRound() {
             if (plan.channels().isEmpty()) return List.of();
             if (inFloor(0)) {
@@ -296,6 +306,7 @@ public final class Dispatcher {
             return List.of(0);
         }
 
+        /** Returns the channels to try after a failure. */
         List<Integer> fallbackRound() {
             var next = new TreeSet<Integer>();
             if (failed(0)) next(false).ifPresent(next::add);
@@ -315,6 +326,10 @@ public final class Dispatcher {
             return Optional.empty();
         }
 
+        /**
+         * Returns the deliveries so far and whether a required transport was reached. An unknown result counts as
+         * reached.
+         */
         Outcome outcome() {
             boolean floorMet = plan.floor().isEmpty() || lines.entrySet().stream()
                     .anyMatch(e -> inFloor(e.getKey()) && !"failed".equals(e.getValue().status()));

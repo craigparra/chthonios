@@ -14,6 +14,7 @@ import org.springframework.stereotype.Service;
 public final class UserAccess {
     private final UserSettings settings;
 
+    /** An operation and the scope it needs. */
     public enum Operation {
         SELF("user:self"), DIRECTORY("user:directory"), PROFILE("user:profile"),
         LINKS_ADMIN("user:links:admin"), RESOLVE("user:resolve");
@@ -22,9 +23,11 @@ public final class UserAccess {
 
         Operation(String scope) { this.scope = scope; }
 
+        /** Returns the scope that the operation needs. */
         public String scope() { return scope; }
     }
 
+    /** Creates the rules from the service's settings. */
     public UserAccess(UserSettings settings) {
         this.settings = settings;
     }

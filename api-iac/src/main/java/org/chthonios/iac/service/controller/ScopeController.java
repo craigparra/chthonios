@@ -8,8 +8,10 @@ import org.chthonios.iac.service.scope.ScopeDeclarations;
 /** Validates authored intent. Repository participation independently admits the actual SQL images. */
 @EffectContract.Contained
 public final class ScopeController extends DelegatingController {
+    /** Creates the controller over the standard declaration store. */
     public ScopeController(ResourceController delegate) { super(delegate); }
 
+    /** Refuses a malformed scope declaration. */
     public void validate(Resource declaration) throws BadRequestException {
         ScopeDeclarations.validate(declaration);
     }

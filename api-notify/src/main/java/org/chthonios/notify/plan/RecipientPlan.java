@@ -13,6 +13,7 @@ import java.util.Set;
  */
 public record RecipientPlan(String subject, String group, List<PlannedChannel> channels, List<Skip> skipped,
                             boolean floorUnmet, Set<String> floor) {
+    /** Copies the lists, keeping their order. */
     public RecipientPlan {
         channels = channels == null ? List.of() : List.copyOf(channels);
         skipped = skipped == null ? List.of() : List.copyOf(skipped);

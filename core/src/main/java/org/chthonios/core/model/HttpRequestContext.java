@@ -21,6 +21,7 @@ public record HttpRequestContext(
         HttpEncoding responseEncoding,
         @JsonDeserialize(using = HttpContextJson.class) JsonNode body
 ) {
+    /** Copies the request and uses GET when no method is given. */
     public HttpRequestContext {
         headers = HttpContextJson.snapshot(headers);
         queryParams = HttpContextJson.snapshot(queryParams);
@@ -39,14 +40,17 @@ public record HttpRequestContext(
         return body == null ? null : body.deepCopy();
     }
 
+    /** Returns a copy with a JSON body. */
     public HttpRequestContext withJson(JsonNode value) {
         return withBody(HttpEncoding.JSON, value);
     }
 
+    /** Returns a copy with a text body. */
     public HttpRequestContext withText(String value) {
         return withBody(HttpEncoding.TEXT, value == null ? null : StringNode.valueOf(value));
     }
 
+    /** Returns a copy with a binary body. */
     public HttpRequestContext withBytes(byte[] value) {
         return withBody(HttpEncoding.BASE64, value == null ? null :
                 StringNode.valueOf(Base64.getEncoder().encodeToString(value)));

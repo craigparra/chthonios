@@ -30,6 +30,10 @@ public class ResourcePublications {
     private final String source;
     private final AtomicLong rejected = new AtomicLong();
 
+    /**
+     * Creates the event builder for this deployment's CloudEvent source, refusing content types that could leak
+     * private data.
+     */
     public ResourcePublications(ObjectMapper mapper, @Value("${chthonios.service.iac.knative.producer.source:}") String source) {
         this.source = source;
         // Block live nested objects wherever Jackson encounters them, including inside custom specs.
@@ -44,6 +48,7 @@ public class ResourcePublications {
         this.mapper = mapper.rebuild().addModule(guard).build();
     }
 
+    /** Returns the CloudEvent type of a resource kind: the reversed API group, the version and the kind. */
     public static String nativeType(String apiVersion, String kind) {
         var parts = apiVersion.split("/", -1);
         if (parts.length != 2 || parts[0].isBlank() || parts[1].isBlank() || kind == null || kind.isBlank()) {
@@ -52,6 +57,7 @@ public class ResourcePublications {
         return String.join(".", Arrays.asList(parts[0].split("\\.")).reversed()) + "." + parts[1] + "." + kind;
     }
 
+    /** Returns this deployment's CloudEvent source. */
     public String source() {
         return source;
     }
@@ -59,6 +65,7 @@ public class ResourcePublications {
     // Built-in controllers do not all have ApiGroup entries. Legacy unqualified controllers
     // have no native wire type. Read all dynamic registrations in one statement to avoid
     // stale caches and missing rows when another transaction deletes an earlier page.
+    /** Returns whether an event type belongs to a resource kind, so callers cannot publish it themselves. */
     boolean reserved(String type, ListableBeanFactory beans, JdbcTemplate jdbc, int limit) {
         for (var controller : beans.getBeansOfType(ResourceController.class).values()) {
             var api = controller.getApiVersion();
@@ -91,6 +98,7 @@ public class ResourcePublications {
         return false;
     }
 
+    /** Converts content to JSON that is safe to publish. Refuses invalid or private content and counts the refusal. */
     public JsonNode safeData(Object content) {
         try {
             JsonNode data = mapper.valueToTree(content);
@@ -108,6 +116,7 @@ public class ResourcePublications {
         }
     }
 
+    /** Returns how many times content was refused. */
     public long rejectionCount() {
         return rejected.get();
     }
@@ -138,6 +147,7 @@ public class ResourcePublications {
         }
     }
 
+    /** Builds the CloudEvent for a change to a resource. */
     public Publication nativeEvent(Resource resource, Map<String, Object> headers) {
         if (source.isBlank()) throw new IllegalStateException("Missing IAC publication source");
         var data = safeData(resource);
@@ -163,6 +173,7 @@ public class ResourcePublications {
                 correlation, extensions, data);
     }
 
+    /** Returns whether this deployment has a CloudEvent source. */
     public boolean configured() {
         return !source.isBlank();
     }

@@ -18,10 +18,14 @@ import java.util.function.Consumer;
 /** The caller authorizes the exact inbox and viewer before entry and again before sending buffered data. */
 @Component
 public final class InboxFeed {
+    /** Reports a cursor that is malformed or belongs to another inbox or viewer. */
     public static final class InvalidCursor extends RuntimeException {}
+    /** Reports that events were removed, so the client must take a new snapshot. */
     public static final class ResetRequired extends RuntimeException {}
+    /** Reports that streaming is not configured or that a cursor cannot be signed. */
     public static final class Unavailable extends RuntimeException {}
 
+    /** An event for a viewer, with the message as it is now. */
     public record Change(String id, String type, UUID messageId, InboxView view) {
         @Override public String toString() { return "Change[type=" + type + "]"; }
     }
@@ -37,6 +41,7 @@ public final class InboxFeed {
     private final SnapshotReader snapshots;
     private final Clock clock;
 
+    /** Creates the feed over the inbox's stores. */
     public InboxFeed(InboxStore store, InboxService service, InboxCursor cursor, SnapshotReader snapshots,
                      @Qualifier("inboxClock") Clock clock) {
         this.store = store;
@@ -46,23 +51,28 @@ public final class InboxFeed {
         this.clock = clock;
     }
 
+    /** Fails when streaming is not configured. */
     public void requireAvailable() {
         cursor.requireAvailable();
     }
 
+    /** Returns a cursor for the latest event. */
     public String current(InboxKey key, String viewer) {
         requireAvailable();
         return cursor.sign(key, viewer, store.current(key).highMarker());
     }
 
+    /** Checks that a cursor can be replayed from. */
     public void validate(InboxKey key, String viewer, String after) {
         cursor.decode(after, key, viewer);
     }
 
+    /** Sends every active message and returns a cursor for what follows. */
     public String snapshot(InboxKey key, String viewer, Consumer<InboxView> sink) {
         return snapshot(key, viewer, sink, () -> {});
     }
 
+    /** Sends every active message, checking access before each page. Returns a cursor for what follows. */
     public String snapshot(InboxKey key, String viewer, Consumer<InboxView> sink, Runnable checkAccess) {
         requireAvailable();
         var position = snapshots.read(key, viewer, sink, checkAccess);
@@ -72,10 +82,12 @@ public final class InboxFeed {
         return boundary;
     }
 
+    /** Returns whether a message has not expired. */
     public boolean active(InboxView view) {
         return view.message().expires().isAfter(clock.instant());
     }
 
+    /** Returns the events after a cursor. Fails when one of them has been removed. */
     public Page replay(InboxKey key, String viewer, String after, int limit) {
         if (limit < 1 || limit > 500) throw new IllegalArgumentException("Invalid replay page size");
         long sequence = cursor.decode(after, key, viewer);

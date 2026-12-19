@@ -59,6 +59,7 @@ final class ApplicationSessions {
         this.tokens = tokens;
     }
 
+    /** Starts a sign-in that returns to a local path of the application, bound to one browser. */
     Map<String, String> start(String machine, String id, String path, String binding) {
         var realm = RealmContext.current();
         var app = application(machine, id);
@@ -80,6 +81,7 @@ final class ApplicationSessions {
         return Map.of("authorization_url", url, "issuer", realm.issuer(), "state", state);
     }
 
+    /** Exchanges the code from a sign-in for a session. A refusal is audited. */
     Map<String, Object> complete(String machine, String state, String code, String binding) {
         try {
             return redeem(machine, state, code, binding);
@@ -125,6 +127,7 @@ final class ApplicationSessions {
         });
     }
 
+    /** Returns an access token for a session handle. A failure is audited. */
     String resolve(String machine, String handle) {
         try {
             return resolveHandle(machine, handle);

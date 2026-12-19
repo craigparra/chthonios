@@ -42,6 +42,7 @@ public final class MailExchangeApi {
     private final MailCatalog catalog;
     private final ProducerTemplate producer;
 
+    /** Enables the endpoint only where HTTP is the bus. */
     static final class Enabled implements Condition {
         @Override public boolean matches(ConditionContext context, AnnotatedTypeMetadata metadata) {
             var env = context.getEnvironment();
@@ -57,6 +58,7 @@ public final class MailExchangeApi {
     }
 
     // A multipart resolver or parameter lookup could consume a form before the controller authenticates it.
+    /** Refuses form content types on the mail endpoint. */
     @Bean
     static FilterRegistrationBean<Filter> mailBodyFilter() {
         var registration = new FilterRegistrationBean<Filter>((request, response, chain) -> {
@@ -75,6 +77,7 @@ public final class MailExchangeApi {
         return registration;
     }
 
+    /** Accepts a mail request over HTTP from another service in the cluster. */
     @PostMapping(PATH)
     public void post(HttpServletRequest request, HttpServletResponse response) throws IOException {
         try {

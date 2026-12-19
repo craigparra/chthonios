@@ -42,6 +42,7 @@ public class LinkStore {
     private final TransactionTemplate writes;
     private final boolean postgres;
 
+    /** Creates the store, detecting whether the database is PostgreSQL. */
     public LinkStore(@Qualifier("userJdbcTemplate") JdbcTemplate jdbc, @Qualifier("userClock") Clock clock) {
         this.jdbc = jdbc;
         this.clock = clock;
@@ -63,12 +64,14 @@ public class LinkStore {
         }
     }
 
+    /** Returns a person's links, by provider instance. */
     public List<LinkRecord> find(String realm, String subject) {
         return jdbc.query("select " + COLUMNS
                         + " from user_links where realm = ? and subject_key = ? order by instance",
                 ROWS, realm, key(subject));
     }
 
+    /** Returns a person's link with one provider instance. */
     public Optional<LinkRecord> find(String realm, String subject, String instance) {
         return jdbc.query("select " + COLUMNS
                         + " from user_links where realm = ? and subject_key = ? and instance = ?",
@@ -188,6 +191,7 @@ public class LinkStore {
         });
     }
 
+    /** Removes a link and records who removed it. Returns whether it existed. */
     public boolean remove(String realm, String subject, String instance, String actor) {
         return writes.execute(tx -> {
             var current = find(realm, subject, instance);
@@ -199,6 +203,7 @@ public class LinkStore {
         });
     }
 
+    /** Returns the history of a realm's links, oldest first. */
     public List<LinkEvent> events(String realm) {
         return jdbc.query("""
                 select sequence, realm, subject, instance, action, actor, external_digest, event_at

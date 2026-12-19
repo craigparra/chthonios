@@ -74,6 +74,10 @@ class RealmTokens implements AuthenticationManager {
         return result;
     }
 
+    /**
+     * Returns a verified access token of the current realm. Returns empty when it is invalid or is not an access
+     * token.
+     */
     Optional<Jwt> verifiedJwt(String token) {
         try {
             Jwt jwt = keys.decoder(RealmContext.current()).decode(token);

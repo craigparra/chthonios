@@ -36,6 +36,7 @@ final class ProviderLogout {
                 .filter(p -> p.enabled() && p.upstreamLogout());
     }
 
+    /** Returns where to sign out of a provider, when provider sign-out is enabled. */
     Optional<URI> destination(String realm, String registration, String state) {
         return enabled(realm, registration).map(provider -> {
             var endpoint = oidc.endpoint(provider, oidc.discover(provider), "end_session_endpoint");
@@ -45,6 +46,7 @@ final class ProviderLogout {
         });
     }
 
+    /** Returns where to send the browser after its session ends: the provider's sign-out page, or the local one. */
     String afterRevocation(HttpServletResponse response, String registration) {
         var realm = RealmContext.current();
         var provider = enabled(realm.name(), registration);
@@ -63,6 +65,7 @@ final class ProviderLogout {
         }
     }
 
+    /** Returns whether the browser has come back from the provider sign-out that it started. */
     boolean returned(HttpServletRequest request, HttpServletResponse response) {
         var realm = RealmContext.current();
         var attempt = cookies.consume(request, response, request.getParameter("state"));

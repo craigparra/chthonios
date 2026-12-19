@@ -74,6 +74,7 @@ final class BackendHttp implements AutoCloseable {
         clients.clear();
     }
 
+    /** Sends one request to a backend and returns its reply or a failure. */
     HttpResponseContext execute(AdapterDefinition adapter, HttpRequestContext context) {
         if (context == null) return Metadata.NONE.failure(INVALID);
         HttpUriRequestBase request;
@@ -127,6 +128,7 @@ final class BackendHttp implements AutoCloseable {
             this.request = request;
         }
 
+        /** Authenticates and sends the request before the deadline. */
         HttpResponseContext exchange(CloseableHttpClient client, HttpEncoding encoding, long deadline)
                 throws IOException, InterruptedException {
             if (deadline - System.nanoTime() <= 0) return metadata.failure(TIMEOUT);
@@ -170,6 +172,7 @@ final class BackendHttp implements AutoCloseable {
     private record Metadata(Integer status, Map<String, List<String>> headers) {
         private static final Metadata NONE = new Metadata(null, Map.of());
 
+        /** Reads the status and permitted headers of a backend's reply. */
         static Metadata from(AdapterDefinition adapter, ClassicHttpResponse response) {
             var fields = new TreeMap<String, List<String>>(String.CASE_INSENSITIVE_ORDER);
             for (var header : response.getHeaders())
@@ -184,6 +187,7 @@ final class BackendHttp implements AutoCloseable {
             return new Metadata(response.getCode(), allowed);
         }
 
+        /** Returns a failure that keeps the status and headers received so far. */
         HttpResponseContext failure(HttpFailure failure) {
             var allowed = new HashMap<>(headers);
             var types = allowed.remove("Content-Type");

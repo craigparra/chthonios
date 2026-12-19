@@ -23,6 +23,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.UUID;
 
+/** Deletes expired messages and old events. */
 @Component
 @EnableScheduling
 @EnableConfigurationProperties(InboxRetention.Policy.class)
@@ -33,6 +34,7 @@ public class InboxRetention {
     private final Clock clock;
     private final Policy policy;
 
+    /** Creates the cleanup with its policy. */
     public InboxRetention(@Qualifier("inboxJdbcTemplate") JdbcTemplate jdbc, InboxStore store,
                           @Qualifier("inboxClock") Clock clock, Policy policy) {
         this.jdbc = jdbc;
@@ -41,9 +43,11 @@ public class InboxRetention {
         this.policy = policy;
     }
 
+    /** How long messages and replay events are kept, with exceptions for named inboxes. */
     @ConfigurationProperties("chthonios.service.inbox.retention")
     public record Policy(@DefaultValue("7d") Duration messages, @DefaultValue("1d") Duration replay,
                          List<Named> named) {
+        /** Requires valid durations and no repeated inbox. */
         public Policy {
             validate(messages);
             validate(replay);
@@ -56,6 +60,7 @@ public class InboxRetention {
             }
         }
 
+        /** Returns how long an inbox keeps its messages. */
         public Duration messages(InboxKey key) {
             for (var override : named) {
                 if (override.messages() != null && override.key().equals(key)) return override.messages();
@@ -70,7 +75,9 @@ public class InboxRetention {
         }
     }
 
+    /** The retention of one named inbox. */
     public record Named(String realm, String name, Duration messages, Duration replay) {
+        /** Returns the key of this inbox. */
         InboxKey key() {
             return new InboxKey(realm, InboxKey.Kind.NAMED, name);
         }
@@ -80,6 +87,7 @@ public class InboxRetention {
         }
     }
 
+    /** Deletes one batch of expired data at each interval. */
     @Scheduled(initialDelayString = "${chthonios.service.inbox.retention.interval:PT1M}",
                fixedDelayString = "${chthonios.service.inbox.retention.interval:PT1M}")
     void cleanup() {

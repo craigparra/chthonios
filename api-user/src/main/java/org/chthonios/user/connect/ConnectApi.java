@@ -286,6 +286,7 @@ final class ConnectApi {
         return path.matches("/user/connect/" + Pattern.quote(realm) + "/" + INSTANCE);
     }
 
+    /** Returns whether a value has the form of an opaque 256-bit handle. */
     static boolean opaque(String value) {
         return value != null && value.matches("[A-Za-z0-9_-]{43}");
     }

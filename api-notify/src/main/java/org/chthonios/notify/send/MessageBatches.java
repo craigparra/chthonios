@@ -29,6 +29,7 @@ final class MessageBatches {
 
     /** One channel to send for one recipient, with the provider instance resolved. */
     record Attempt(RecipientKey recipient, int channel, PlannedChannel planned, String provider, boolean fallback) {
+        /** Returns the transport of the planned channel. */
         String transport() { return planned.transport(); }
 
         @Override public String toString() {
@@ -47,6 +48,7 @@ final class MessageBatches {
         }
     }
 
+    /** Groups deliveries into as few messages as their transports allow. */
     static List<Batch> build(List<Attempt> attempts, NotifyContent content, Set<String> singleTargetTransports) {
         var groups = new LinkedHashMap<List<String>, List<Chunk>>();
         for (var attempt : attempts) {
@@ -70,10 +72,12 @@ final class MessageBatches {
         final List<Attempt> attempts = new ArrayList<>();
         final Set<String> targets = new HashSet<>();
 
+        /** Returns whether there is room for a delivery and its target is not already included. */
         boolean accepts(Attempt attempt) {
             return attempts.size() < MAX_UNITS && !targets.contains(attempt.planned().target());
         }
 
+        /** Adds a delivery. */
         void add(Attempt attempt) {
             attempts.add(attempt);
             targets.add(attempt.planned().target());

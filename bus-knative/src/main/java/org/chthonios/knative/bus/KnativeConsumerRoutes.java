@@ -10,6 +10,7 @@ import org.springframework.stereotype.Component;
 
 import java.util.HashMap;
 
+/** Passes received events from the queue to their topic. */
 @Component
 @EnableConfigurationProperties(KnativeProperties.class)
 public class KnativeConsumerRoutes extends RouteBuilder {
@@ -17,10 +18,12 @@ public class KnativeConsumerRoutes extends RouteBuilder {
             + "&waitForTaskToComplete=Never&blockWhenFull=false&purgeWhenStopping=true";
     private final KnativeProperties.Receiver receiver;
 
+    /** Creates the route with the receiver's settings. */
     public KnativeConsumerRoutes(KnativeProperties properties) {
         receiver = properties.receiver();
     }
 
+    /** Queues a received event. */
     public static void enqueue(ProducerTemplate producer, Publication event, String json) {
         var headers = new HashMap<String, Object>(BinaryCloudEvents.logicalHeaders(event));
         producer.sendBodyAndHeaders(QUEUE, ExchangePattern.InOnly, json, headers);

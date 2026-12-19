@@ -17,6 +17,7 @@ public final class HttpAdapter {
         this.endpoints = endpoints;
     }
 
+    /** Sends one request. */
     public RemoteExchange<HttpResponseContext> request(HttpRequestContext context) throws Exception {
         return delegate.request(endpoints.get(), context);
     }
@@ -26,11 +27,13 @@ public final class HttpAdapter {
         return delegate.request(endpoints.get(), context, correlationId);
     }
 
+    /** Sends several requests and returns the replies in order. */
     public RemoteExchange<List<HttpResponseContext>> parallelRequest(List<HttpRequestContext> contexts)
             throws Exception {
         return delegate.parallelRequest(endpoints.get(), contexts);
     }
 
+    /** Sends the same request with each of several text bodies. */
     public RemoteExchange<List<HttpResponseContext>> parallelRequest(HttpRequestContext template, List<String> bodies)
             throws Exception {
         return parallelRequest(bodies.stream().map(template::withText).toList());

@@ -54,6 +54,7 @@ public class ResourceIndexPolicySpec {
         }
     }
 
+    /** Returns the index column for a named item. Refuses a name that is missing, duplicated or not indexed. */
     public String expansionColumn(String key) throws BadRequestException {
         if (items == null || key == null || key.isBlank()) {
             throw new BadRequestException("An expansion must reference a named index item.");

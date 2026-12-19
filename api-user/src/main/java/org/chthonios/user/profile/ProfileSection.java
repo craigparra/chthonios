@@ -27,11 +27,13 @@ public interface ProfileSection {
     final class Unknown extends RuntimeException {
         private final String code;
 
+        /** Creates a failure whose outcome is unknown. */
         public Unknown(String code) {
             super(code, null, false, false);
             this.code = code;
         }
 
+        /** Returns the code that identifies the failure. */
         public String code() { return code; }
     }
 }

@@ -18,6 +18,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.regex.Pattern;
 
+/** Sends SMS messages through Telstra. */
 record TelstraProvider(HttpAdapter adapter, int maxRecipients) implements MessageProvider<SmsMessage> {
     private static final HttpRequestContext POST = new HttpRequestContext(Map.of("Content-Type", "application/json"),
             null, "POST", "/messages", null);

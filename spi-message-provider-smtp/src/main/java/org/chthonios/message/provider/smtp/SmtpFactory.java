@@ -11,6 +11,7 @@ import org.chthonios.message.spi.ProviderConfiguration;
 import java.util.List;
 import java.util.Set;
 
+/** Creates SMTP providers from their settings. */
 record SmtpFactory(MailAdapters adapters, MailAddresses addresses) implements MessageProviderFactory<MailRequest> {
     @Override public String type() { return "smtp"; }
     @Override public String transport() { return "mail"; }

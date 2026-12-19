@@ -45,6 +45,7 @@ public final class DirectoryIndex {
     private final Map<String, OrgNode> nodes = new HashMap<>();
     private final OrgNode forest;
 
+    /** Builds the search index of a snapshot. Only people are included. */
     public DirectoryIndex(DirectorySnapshot snapshot) {
         this.snapshot = snapshot;
         this.cards = snapshot.principals().values().stream()
@@ -66,6 +67,7 @@ public final class DirectoryIndex {
         return cards.stream().map(facet).filter(v -> v != null && !v.isBlank()).distinct().sorted().toList();
     }
 
+    /** Returns the snapshot behind this index. */
     public DirectorySnapshot snapshot() { return snapshot; }
 
     /**
@@ -98,6 +100,7 @@ public final class DirectoryIndex {
         return false;
     }
 
+    /** Returns the values that a search can filter by. */
     public DirectoryFacets facets() { return facets; }
 
     /**
@@ -112,6 +115,7 @@ public final class DirectoryIndex {
         return nodes.get(card.subject());
     }
 
+    /** Returns a person's card, ignoring case. */
     public Optional<UserCard> card(String subject) {
         return subject == null ? Optional.empty() : Optional.ofNullable(byKey.get(key(subject)));
     }

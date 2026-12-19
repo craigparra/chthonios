@@ -28,6 +28,7 @@ public final class SmtpSender {
     private static final MailResult UNKNOWN = new MailResult("unknown", null, "SMTP acceptance uncertain");
     private static final MailResult ACCEPTED = new MailResult("accepted", null, null);
 
+    /** Sends one message by SMTP. The result is {@code unknown} if the server may have accepted it. */
     MailResult submit(MailProperties adapter, MailEnvelope addresses, AttachmentMessage files) {
         if (addresses.request.attachmentsId() != null && (files == null || !files.hasAttachments())) return FAILED;
         var session = session(adapter, addresses.utf8);
@@ -75,6 +76,7 @@ public final class SmtpSender {
             super(session);
         }
 
+        /** Sets the message's addresses, subject, content and attachments. */
         void prepare(MailEnvelope addresses, AttachmentMessage files) throws MessagingException {
             var request = addresses.request;
             setFrom(addresses.from);

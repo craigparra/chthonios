@@ -28,11 +28,16 @@ public final class ScopeReadiness {
     private final LongAdder retries = new LongAdder();
     private final LongAdder rejected = new LongAdder();
 
+    /** Counts a scope transaction that was retried. */
     public void retried() { retries.increment(); }
+    /** Returns how many scope transactions were retried. */
     public long retries() { return retries.sum(); }
+    /** Counts a change refused because its basis was no longer valid. */
     public void rejectedBasis() { rejected.increment(); }
+    /** Returns how many changes were refused for an invalid basis. */
     public long rejectedBases() { return rejected.sum(); }
 
+    /** Creates the check from this writer's settings and the configuration installed in the database. */
     public ScopeReadiness(@Qualifier(JDBC_TEMPLATE_IAC) JdbcTemplate jdbc, ScopeLimits limits,
                           @Value("${chthonios.service.iac.scope.compatible-writers:}") String acknowledgement,
                           @Value("${chthonios.service.iac.scope.issuer:}") String issuer,
@@ -68,6 +73,7 @@ public final class ScopeReadiness {
             jdbc.update("update scope_runtime set writer_config=? where singleton=1", configuration);
     }
 
+    /** Returns whether any scope or scope policy is declared, even one that has not been compiled. */
     public static boolean configured(JdbcTemplate jdbc) {
         if (!jdbc.queryForList("select 1 from scope_instance limit 1").isEmpty()
                 || !jdbc.queryForList("select 1 from scope_policy_binding limit 1").isEmpty()
@@ -79,11 +85,13 @@ public final class ScopeReadiness {
         return false;
     }
 
+    /** Refuses to write when this instance's scope configuration differs from the one installed in the database. */
     public void verifyWriter() {
         if ((requested && configuration == null) || !Objects.equals(configuration,installed()))
             throw new IllegalStateException("Incompatible IAC writer");
     }
 
+    /** Refuses to use scopes unless they are configured here and every writer is compatible. */
     public void requireCompatibleWriters() {
         if (configuration == null) throw new IllegalStateException("ResourceScope unavailable");
         verifyWriter();

@@ -6,10 +6,13 @@ import org.chthonios.iac.model.core.Resource;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
+/** A scope member as the caller may see it. */
 record MemberView(Address address, String revision, JsonNode body, String digest) {
     MemberView { body = body.deepCopy(); }
+    /** Returns a copy of the member's body. */
     public JsonNode body() { return body.deepCopy(); }
 
+    /** Combines the get and list forms of a resource, keeping only what both of them show. */
     static MemberView combine(ObjectMapper mapper, JsonNode get, JsonNode list) throws Exception {
         var body = intersect(mapper, get, list);
         var metadata = body.path("metadata");

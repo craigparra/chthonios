@@ -18,8 +18,11 @@ import org.springframework.stereotype.Component;
  * deduplicate by CloudEvent source and ID to avoid repeated external effects. */
 @Component
 final class IntentDispatcher implements AutoCloseable {
+    /** Sends committed intents to their destinations. */
     @FunctionalInterface interface Receiver extends AutoCloseable {
+        /** Sends one intent. Throws when the destination does not accept it. */
         void send(ScopeIntent intent) throws Exception;
+        /** Releases the receiver's resources. */
         default void close() {}
     }
     private final IntentStore store;
@@ -47,6 +50,7 @@ final class IntentDispatcher implements AutoCloseable {
         this.retry = retry;
     }
 
+    /** Starts looking for due intents every second. */
     @EventListener(ApplicationReadyEvent.class)
     void start() {
         worker.scheduleWithFixedDelay(() -> {
@@ -58,6 +62,7 @@ final class IntentDispatcher implements AutoCloseable {
         },0,1000,TimeUnit.MILLISECONDS);
     }
 
+    /** Sends the next due intent and records the result. Returns false when none is due. */
     boolean dispatchNext() {
         var claim = store.claim(maximum,lease);
         if (claim == null) return false;
@@ -74,6 +79,7 @@ final class IntentDispatcher implements AutoCloseable {
         return true;
     }
 
+    /** Stops the dispatcher and closes its receiver. */
     @PreDestroy public void close() {
         worker.shutdownNow();
         receiver.close();
@@ -85,8 +91,13 @@ final class IntentDispatcher implements AutoCloseable {
         final KnativeProperties properties;
         HttpReceiver(KnativeProperties properties) { this.properties = properties; }
 
+        /** Stops the HTTP client. */
         public void close() { client.shutdownNow(); }
 
+        /**
+         * Sends an intent as a binary CloudEvent. Refuses to send if the connection's address changed after the intent
+         * was stored.
+         */
         public void send(ScopeIntent intent) throws Exception {
             var connection = properties.connections().get(intent.connection());
             if (connection == null || !intent.endpointDigest().equals(DigestUtils.sha256Hex(connection.url().toString())))

@@ -198,6 +198,7 @@ public class PatService {
         return shown(pat, token);
     }
 
+    /** Requires a user who is acting for themselves and holds {@code iam:tokens}. */
     static void requireOwner(Caller caller, String audience) {
         caller.requireNoActor();
         if (caller.client()) {

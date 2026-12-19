@@ -98,6 +98,7 @@ public final class BrowserNavigation implements HandlerInterceptor {
                 && request.getParameter("dryRun") == null && request.getParameter("drRun") == null;
     }
 
+    /** Returns whether a request is a plain browser page visit, not an API, CLI or background request. */
     boolean browser(HttpServletRequest request) {
         if (!enabled || !"GET".equals(request.getMethod())) return false;
         for (String header : List.of("Authorization", IAM_TOKEN, IAM_PASSPHRASE, IAM_AUTHORIZATION,
@@ -130,6 +131,7 @@ public final class BrowserNavigation implements HandlerInterceptor {
         return request.getRequestURI() + (query == null ? "" : "?" + query);
     }
 
+    /** Returns whether a path is a safe IAC resource path to return to after sign-in. */
     boolean local(String path) {
         if (path == null || path.length() > 4096 || !path.startsWith(root + "/")) return false;
         String[] parts = path.split("[?]", 2);
@@ -232,6 +234,7 @@ public final class BrowserNavigation implements HandlerInterceptor {
         return true;
     }
 
+    /** Starts a sign-in with IAM and redirects the browser to it. The attempt is bound to this browser by a cookie. */
     void start(HttpServletResponse response, String realm, String path) {
         if (!realms.names().contains(realm) || !local(path)) {
             response.setStatus(400);
@@ -264,14 +267,17 @@ public final class BrowserNavigation implements HandlerInterceptor {
         }
     }
 
+    /** Returns the issuer URL of a realm. */
     String issuer(String realm) {
         return realms.baseUrl() + "/realms/" + realm;
     }
 
+    /** Returns whether a value has the form of an opaque 256-bit handle. */
     static boolean opaque(String value) {
         return value != null && value.matches("[A-Za-z0-9_-]{43}");
     }
 
+    /** Reads a cookie. Returns null when it is absent and an empty string when it was sent more than once. */
     static String read(HttpServletRequest request, String name) {
         String found = null;
         if (request.getCookies() != null) {
@@ -285,23 +291,27 @@ public final class BrowserNavigation implements HandlerInterceptor {
         return found;
     }
 
+    /** Writes an HTTP-only cookie, scoped to the service for sessions and to the callback for sign-in attempts. */
     void cookie(HttpServletResponse response, String name, String value, long seconds) {
         String path = name.equals(session) ? (root.isEmpty() ? "/" : root) : root + "/login/callback";
         response.addHeader("Set-Cookie", ResponseCookie.from(name, value).httpOnly(true).sameSite("Lax")
                 .secure(secure).path(path).maxAge(seconds).build().toString());
     }
 
+    /** Stops a sign-in page from being cached, framed or sent as a referrer. */
     static void protect(HttpServletResponse response) {
         response.setHeader("Referrer-Policy", "no-referrer");
         response.setHeader("Cache-Control", "no-store");
         response.setHeader("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; sandbox");
     }
 
+    /** Redirects the browser with a 303 status. */
     static void redirect(HttpServletResponse response, String url) {
         response.setStatus(303);
         response.setHeader("Location", url);
     }
 
+    /** Writes a page that links to each realm's account page. */
     void accountLinks(HttpServletResponse response, String title) throws IOException {
         page(response, title);
         for (String realm : realms.names()) {
@@ -310,6 +320,7 @@ public final class BrowserNavigation implements HandlerInterceptor {
         }
     }
 
+    /** Starts an HTML page with a title and heading. */
     static void page(HttpServletResponse response, String title) throws IOException {
         response.setContentType("text/html;charset=UTF-8");
         response.getWriter().println("<!doctype html><html lang=en><title>" + title + "</title><h1>" + title + "</h1>");

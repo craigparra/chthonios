@@ -8,6 +8,7 @@ import java.util.Map;
 
 /** Root message attributes. Only omission inherits a value from a wider scope. */
 public record MessageRequest(Map<String, JsonNode> fields) {
+    /** Copies the fields and checks their names. */
     public MessageRequest {
         if (fields == null) throw new IllegalArgumentException("Missing message fields");
         fields = snapshot(fields);

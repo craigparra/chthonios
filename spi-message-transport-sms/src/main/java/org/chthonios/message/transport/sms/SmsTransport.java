@@ -7,6 +7,7 @@ import org.chthonios.message.spi.MessageTransport;
 import java.util.ArrayList;
 import java.util.List;
 
+/** Turns message fields into SMS messages. */
 final class SmsTransport implements MessageTransport<SmsMessage> {
     private static final List<Field> FIELDS = List.of(
             new Field("to", null, String[].class),

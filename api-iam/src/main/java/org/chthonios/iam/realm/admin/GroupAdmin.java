@@ -43,10 +43,12 @@ class GroupAdmin {
         this.grants = grants;
     }
 
+    /** Lists a realm's groups. */
     List<AdminGroup> list(Realm realm) {
         return changes.read(realm, () -> query(SELECT, realm.name()));
     }
 
+    /** Returns one group, or fails when it is not found. */
     AdminGroup get(Realm realm, String name) {
         AdminRules.requireName(name);
         return changes.read(realm, () -> query(SELECT + " and g.name = ?", realm.name(), name)).stream().findFirst()

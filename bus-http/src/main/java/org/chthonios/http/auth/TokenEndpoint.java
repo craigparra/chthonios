@@ -39,6 +39,7 @@ final class TokenEndpoint {
     private final String form;
     private final String authorization;
 
+    /** An access token and its lifetime. */
     record IssuedToken(String value, long seconds) {
         @Override public String toString() { return "IssuedToken[redacted]"; }
     }
@@ -59,6 +60,7 @@ final class TokenEndpoint {
         }
     }
 
+    /** Requests an access token, giving up at the deadline. */
     IssuedToken fetch(long deadlineNanos) throws IOException, InterruptedException {
         remaining(deadlineNanos);
         var request = new HttpPost(uri);

@@ -60,6 +60,7 @@ record PolicyAliases(JdbcTemplate jdbc, ScopeLimits limits) {
         });
     }
 
+    /** Returns the canonical kind for a spelling used in a policy. Refuses an ambiguous one. */
     String resolve(TypeKey type, WorkBudget work) {
         work.charge(1);
         // The index supplies both extrema even for many identical declarations.

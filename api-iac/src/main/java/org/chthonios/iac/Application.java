@@ -41,11 +41,13 @@ import static org.chthonios.core.conf.Components.*;
 public class Application  {
 
     // SDK-only consumers such as the CLI have no local publisher or IAC authority.
+    /** Provides the publisher that routes and rules use to send CloudEvents. */
     @Bean(ResourceKnativeEvent.BEAN_NAME)
     ResourceKnativeEvent resourceKnativeEvent(PublicationSettings settings, ExplicitPublisher publisher) {
         return new ResourceKnativeEvent(settings, publisher);
     }
 
+    /** Tells the publication directory which Knative connections this deployment configures. */
     @Bean
     PublicationDirectory.Connections publicationConnections(KnativeProperties properties) {
         return properties::isConfigured;

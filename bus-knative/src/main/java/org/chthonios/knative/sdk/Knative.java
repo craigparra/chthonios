@@ -12,6 +12,7 @@ public class Knative {
     private final KnativeProperties properties;
     private final ProducerTemplate producer;
 
+    /** Creates the client over the configured connections. */
     public Knative(KnativeProperties properties, ProducerTemplate producer) {
         this.properties = properties;
         this.producer = producer;

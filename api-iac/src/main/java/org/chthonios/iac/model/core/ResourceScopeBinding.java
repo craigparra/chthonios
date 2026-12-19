@@ -4,8 +4,10 @@ import com.fasterxml.jackson.annotation.JsonSetter;
 
 /** Authored declaration. All operational state lives in private scope tables. */
 public final class ResourceScopeBinding extends Resource {
+    /** Creates an empty binding for deserialisation. */
     public ResourceScopeBinding() {}
 
+    /** Creates a binding from its metadata and specification. */
     public ResourceScopeBinding(ResourceMetadata metadata, ResourceScopeBindingSpec spec) {
         super("iac.chthonios.org/v1", "ResourceScopeBinding", metadata, spec);
         setMetadata(metadata);

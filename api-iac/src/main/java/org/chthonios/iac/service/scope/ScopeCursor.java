@@ -25,6 +25,9 @@ record ScopeCursor(String lastScanned, boolean omitted) {
         return mac.doFinal(JSON.writeValueAsBytes(List.of("scope-page-v1", basis.token(), scope, limit, access, this)));
     }
 
+    /**
+     * Continues a listing from a page token, or starts one. Fails when the basis, scope, page size or access differs.
+     */
     static ScopeCursor resume(JdbcTemplate jdbc, Optional<String> handle, Basis basis, Address scope,
                               int limit, AccessFingerprint access) throws Exception {
         if (handle.isEmpty()) return new ScopeCursor("", false);
@@ -42,6 +45,7 @@ record ScopeCursor(String lastScanned, boolean omitted) {
         return row.position();
     }
 
+    /** Stores the position of a listing and returns its page token. It also removes expired tokens. */
     String issue(JdbcTemplate jdbc, Basis basis, Address scope, int limit, AccessFingerprint access)
             throws GeneralSecurityException {
         jdbc.update("""

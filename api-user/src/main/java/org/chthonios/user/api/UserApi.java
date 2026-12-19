@@ -25,6 +25,7 @@ import java.util.regex.Pattern;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.chthonios.core.bus.Headers.*;
 
+/** Serves the directory, profiles and links over HTTP, and the HTTP form of the user queue. */
 @RestController
 public final class UserApi {
     private static final JsonMapper JSON = JsonMapper.shared();
@@ -39,6 +40,7 @@ public final class UserApi {
     private final ClusterPassphrases keys;
     private final boolean http;
 
+    /** Creates the API over the same operations as the queue. */
     public UserApi(UserRoutes routes, ProducerTemplate producer, ClusterPassphrases keys, HttpAddresses addresses) {
         this.routes = routes;
         this.producer = producer;
@@ -46,11 +48,13 @@ public final class UserApi {
         http = addresses.httpMode();
     }
 
+    /** Returns the authenticated caller, or null. */
     static AuthenticationDetails caller(Authentication principal) {
         return principal != null && principal.isAuthenticated()
                 && principal.getPrincipal() instanceof AuthenticationDetails caller ? caller : null;
     }
 
+    /** Searches the directory by text and facets. */
     @GetMapping("/user/directory")
     public void search(HttpServletRequest request, HttpServletResponse response, Authentication principal)
             throws IOException {
@@ -78,11 +82,13 @@ public final class UserApi {
         write(response, routes.execute(caller, "search", JSON.writeValueAsBytes(command)), false);
     }
 
+    /** Returns the values that a search can filter by. */
     @GetMapping("/user/directory/facets")
     public void facets(HttpServletResponse response, Authentication principal) throws IOException {
         read(response, principal, "facets", JSON.createObjectNode());
     }
 
+    /** Returns the reporting tree under a person. */
     @GetMapping("/user/directory/tree")
     public void tree(HttpServletRequest request, HttpServletResponse response, Authentication principal)
             throws IOException {
@@ -102,23 +108,27 @@ public final class UserApi {
         write(response, routes.execute(caller, "tree", JSON.writeValueAsBytes(command)), false);
     }
 
+    /** Returns one person's card. */
     @GetMapping("/user/directory/cards/{subject}")
     public void card(HttpServletResponse response, Authentication principal, @PathVariable("subject") String subject)
             throws IOException {
         read(response, principal, "card", JSON.createObjectNode().put("subject", subject));
     }
 
+    /** Returns one person's profile. */
     @GetMapping("/user/profiles/{subject}")
     public void profile(HttpServletResponse response, Authentication principal,
                         @PathVariable("subject") String subject) throws IOException {
         read(response, principal, "profile", JSON.createObjectNode().put("subject", subject));
     }
 
+    /** Returns the caller's own profile. */
     @GetMapping("/user/me")
     public void me(HttpServletResponse response, Authentication principal) throws IOException {
         read(response, principal, "me", JSON.createObjectNode());
     }
 
+    /** Returns the caller's linked accounts. */
     @GetMapping("/user/me/links")
     public void links(HttpServletResponse response, Authentication principal) throws IOException {
         read(response, principal, "links", JSON.createObjectNode());
@@ -201,6 +211,7 @@ public final class UserApi {
         write(response, routes.execute(caller, "assertLink", JSON.writeValueAsBytes(command)), false);
     }
 
+    /** Suspends a person's link. */
     @PostMapping("/user/links/{subject}/{instance}/suspend")
     public void suspendLink(HttpServletResponse response, Authentication principal,
                             @PathVariable("subject") String subject, @PathVariable("instance") String instance)
@@ -209,6 +220,7 @@ public final class UserApi {
                 .put("instance", instance));
     }
 
+    /** Removes a person's link. */
     @DeleteMapping("/user/links/{subject}/{instance}")
     public void revokeLink(HttpServletResponse response, Authentication principal,
                            @PathVariable("subject") String subject, @PathVariable("instance") String instance)
@@ -242,6 +254,7 @@ public final class UserApi {
         write(response, routes.execute(caller, "assertGroupLink", JSON.writeValueAsBytes(command)), false);
     }
 
+    /** Removes a group's channel. */
     @DeleteMapping("/user/groups/{name}/links/{instance}")
     public void removeGroupLink(HttpServletResponse response, Authentication principal,
                                 @PathVariable("name") String name, @PathVariable("instance") String instance)
@@ -263,6 +276,7 @@ public final class UserApi {
         return values[0].isBlank() ? null : values[0];
     }
 
+    /** Accepts a queue request over HTTP from another service in the cluster. */
     @PostMapping("/user/exchange/user")
     public void exchange(HttpServletRequest request, HttpServletResponse response, @RequestHeader HttpHeaders headers)
             throws IOException {

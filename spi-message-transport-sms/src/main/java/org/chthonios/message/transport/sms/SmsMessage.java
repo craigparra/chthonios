@@ -7,6 +7,7 @@ import java.util.regex.Pattern;
 public record SmsMessage(List<String> to, String from, String content) {
     private static final Pattern NUMBER = Pattern.compile("[0-9]+|\\+[1-9][0-9]{1,14}");
 
+    /** Requires valid phone numbers, content and, when given, a valid sender. */
     public SmsMessage {
         if (to == null || to.isEmpty() || to.stream().anyMatch(number ->
                 number == null || !NUMBER.matcher(number).matches())) {

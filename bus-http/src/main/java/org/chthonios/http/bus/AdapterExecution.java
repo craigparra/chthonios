@@ -45,12 +45,14 @@ final class AdapterExecution implements AutoCloseable {
         };
     }
 
+    /** Returns the adapter's workers. */
     ExecutorService executor() { return workers; }
 
     private long admissionDeadline() {
         return deadline.orElse(System.nanoTime() + adapter.limits().capacityTimeout().toNanos());
     }
 
+    /** Runs one request when the adapter has room. Returns a capacity failure if none appears in time. */
     HttpResponseContext execute(HttpRequestContext request) {
         if (!enter()) return CAPACITY;
         try {

@@ -151,6 +151,7 @@ public final class LdapSource implements UserSource {
     }
 
     // Resolve by immutable attribute. Use the same entry for nested groups, even across a rename.
+    /** Returns the one person with an attribute value. Refuses no match, several matches and service accounts. */
     LdapLink.Match match(String attribute, String value) {
         if (attribute.equalsIgnoreCase(settings.userField())) {
             throw new ProviderAdmission.Denied();

@@ -42,6 +42,7 @@ public class LdapSourceConf {
     private static final String ACTIVE_DIRECTORY = "chthonios.adapter.ldap.active-directory";
     private static final String TIMEOUT_MILLIS = "5000";
 
+    /** Provides IAM's LDAP connection settings. */
     @Bean(name = IAM_LDAP_PROPERTIES, defaultCandidate = false)
     @ConfigurationProperties(prefix = LDAP_PROPERTIES_PREFIX)
     LdapProperties ldapPropertiesIam() {

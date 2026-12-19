@@ -7,6 +7,7 @@ import java.util.List;
 
 /** Exact, realm-local targets in delivery order. Bare names and personal subjects are disjoint. */
 public record InboxContent(List<String> to, Notification message) {
+    /** Requires a message and valid inboxes, and removes repeated ones. */
     public InboxContent {
         if (message == null || to == null || to.isEmpty() || !to.stream().allMatch(InboxContent::valid)) {
             throw new IllegalArgumentException("Invalid inbox delivery");

@@ -42,6 +42,7 @@ class RealmClients implements RegisteredClientRepository {
         this.tokens = TokenSettings.builder().accessTokenTimeToLive(accessTokenTtl).build();
     }
 
+    /** Returns whether a client is public in the current realm. */
     boolean isPublic(String clientId) {
         return interactive.find(RealmContext.current().name(), clientId).isPresent();
     }

@@ -14,6 +14,7 @@ import java.util.List;
 public record UserProfile(String subject, String kind, UserCard card, List<String> groups,
                           List<SectionResult> sections, List<LinkView> links, List<LinkMatch> unverified,
                           LinkView owner, Instant snapshotAt, boolean stale) {
+    /** Copies the lists. */
     public UserProfile {
         groups = List.copyOf(groups);
         sections = List.copyOf(sections);

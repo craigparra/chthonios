@@ -10,6 +10,7 @@ import static org.chthonios.core.model.HttpEncoding.*;
 public final class HttpMedia {
     private HttpMedia() {}
 
+    /** Returns how to represent a body of a content type. An unknown type is treated as binary. */
     public static HttpEncoding infer(String contentType) {
         if (contentType == null) return BASE64;
         String type = contentType.split(";", 2)[0].trim().toLowerCase(Locale.ROOT);

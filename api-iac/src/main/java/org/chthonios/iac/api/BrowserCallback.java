@@ -29,6 +29,7 @@ final class BrowserCallback {
         this.clock = clock;
     }
 
+    /** Shows the page where a browser user chooses the realm to sign in to. */
     @GetMapping("/choose")
     void choose(HttpServletRequest request, HttpServletResponse response) throws IOException {
         protect(response);
@@ -45,6 +46,7 @@ final class BrowserCallback {
         }
     }
 
+    /** Starts a sign-in to the chosen realm that returns to a local path. */
     @GetMapping("/start")
     void start(HttpServletRequest request, HttpServletResponse response) {
         protect(response);
@@ -55,6 +57,7 @@ final class BrowserCallback {
         navigation.start(response, request.getParameter("realm"), request.getParameter("path"));
     }
 
+    /** Completes a sign-in when IAM redirects the browser back, or redirects to the failure page. */
     @GetMapping("/callback")
     void callback(HttpServletRequest request, HttpServletResponse response) {
         protect(response);
@@ -107,6 +110,7 @@ final class BrowserCallback {
         return 0;
     }
 
+    /** Shows why a sign-in failed, with links for changing account. */
     @GetMapping("/failed")
     void failed(HttpServletRequest request, HttpServletResponse response) throws IOException {
         protect(response);

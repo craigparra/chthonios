@@ -4,8 +4,10 @@ import com.fasterxml.jackson.annotation.JsonSetter;
 
 /** Authored declaration. All operational state lives in private scope tables. */
 public final class ResourceScopePolicy extends Resource {
+    /** Creates an empty policy for deserialisation. */
     public ResourceScopePolicy() {}
 
+    /** Creates a policy from its metadata and specification. */
     public ResourceScopePolicy(ResourceMetadata metadata, ResourceScopePolicySpec spec) {
         super("iac.chthonios.org/v1", "ResourceScopePolicy", metadata, spec);
         setMetadata(metadata);

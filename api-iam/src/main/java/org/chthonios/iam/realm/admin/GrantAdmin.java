@@ -55,10 +55,12 @@ class GrantAdmin {
         this.changes = changes;
     }
 
+    /** Lists a realm's grants. */
     List<AdminGrant> list(Realm realm) {
         return changes.read(realm, () -> query(SELECT, realm.name()));
     }
 
+    /** Grants scopes for an audience to one user or one group. The change is audited. */
     AdminGrant create(Caller admin, GrantRequest request) {
         boolean forUser = request.user() != null;
         if (forUser == (request.group() != null)) {
@@ -101,6 +103,7 @@ class GrantAdmin {
         });
     }
 
+    /** Deletes a grant. The change is audited. */
     void delete(Caller admin, String id) {
         if (!ID.matcher(id).matches()) {
             throw OAuthErrors.refused(OAuthErrors.NOT_FOUND);

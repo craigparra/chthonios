@@ -13,11 +13,13 @@ import static org.chthonios.core.bus.Headers.*;
 /** Structured HTTP requests over the standard Chthonios exchange transport. */
 public abstract class AbstractHttpClient extends AbstractClient {
 
+    /** Sends one request through an adapter. */
     protected RemoteExchange<HttpResponseContext> request(Endpoints endpoints, HttpRequestContext context)
             throws Exception {
         return single(endpoints, envelope(endpoints, HTTP_OPERATION_BASIC_REQUEST, context));
     }
 
+    /** Sends one request through an adapter with a given correlation ID. */
     protected RemoteExchange<HttpResponseContext> request(Endpoints endpoints, HttpRequestContext context,
                                                           String correlationId) throws Exception {
         if (correlationId == null || correlationId.isBlank() || correlationId.chars().anyMatch(Character::isISOControl)) {
@@ -36,6 +38,7 @@ public abstract class AbstractHttpClient extends AbstractClient {
         return reply;
     }
 
+    /** Sends several requests through an adapter and returns the replies in order. */
     protected RemoteExchange<List<HttpResponseContext>> parallelRequest(Endpoints endpoints,
                                                                         List<HttpRequestContext> contexts)
             throws Exception {

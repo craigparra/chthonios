@@ -31,6 +31,7 @@ import static org.chthonios.core.conf.Properties.PROFILE_STANDALONE;
 @Component(DEPLOYMENT_BUNDLE_STANDALONE)
 public class Application {
 
+    /** Logs a warning that development profiles are not for production. */
     @Bean
     @Profile({PROFILE_STANDALONE, PROFILE_IN_MEMORY, "compose", "ide-to-compose"})
     ApplicationRunner developmentWarning() {

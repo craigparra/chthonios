@@ -83,6 +83,7 @@ public final class RefreshFamilies {
         return start(grant, remember, client(grant).getAuthorizationGrantTypes().contains(DEVICE_CODE));
     }
 
+    /** Starts a family of refresh tokens for a code grant and returns the first. */
     String startCode(ApprovedGrant grant) {
         return start(grant, false, false);
     }
@@ -154,6 +155,10 @@ public final class RefreshFamilies {
         return rotate(realm, clientId, token, null, Set.of(), Function.identity());
     }
 
+    /**
+     * Exchanges a refresh token for a new one. A requested scope can only narrow the grant, and reusing a spent token
+     * revokes the family.
+     */
     <T> T rotate(String realm, String clientId, String token, String resource, Set<String> requested,
                  Function<Rotation, T> issue) {
         if (token == null || !token.matches("[A-Za-z0-9_-]{43}")) {
@@ -297,6 +302,7 @@ public final class RefreshFamilies {
     }
 
     private record Family(String id, String current, long idle, long expires, Saved saved) {
+        /** Returns whether the family belongs to a realm and client. */
         boolean matches(Realm realm, String clientId) {
             return realm.issuer().equals(saved.issuer()) && realm.name().equals(saved.grant().realm())
                     && saved.grant().clientId().equals(clientId);

@@ -193,6 +193,7 @@ public class ResourceControllerFactory implements ApplicationContextAware {
                 resourceAuthenticator);
     }
 
+    /** Provides the controller for {@code CloudEventDestination}. */
     @Bean("iac.chthonios.org/v1/cloudeventdestination/controller")
     public ResourceController cloudEventDestinationController(PublicationRules rules, ExplicitPublisher publisher,
                                                                 ResourcePublications publications) {
@@ -200,33 +201,39 @@ public class ResourceControllerFactory implements ApplicationContextAware {
                 declarationStore("CloudEventDestination"), rules, publisher, publications));
     }
 
+    /** Provides the controller for {@code ResourcePublicationPolicy}. */
     @Bean("iac.chthonios.org/v1/resourcepublicationpolicy/controller")
     public ResourceController resourcePublicationPolicyController(PublicationRules rules) {
         return declarationController(new ResourcePublicationPolicyController(
                 declarationStore("ResourcePublicationPolicy"), rules, resourceRepository));
     }
 
+    /** Provides the controller for {@code ResourcePublicationPolicyBinding}. */
     @Bean("iac.chthonios.org/v1/resourcepublicationpolicybinding/controller")
     public ResourceController resourcePublicationPolicyBindingController(PublicationRules rules) {
         return declarationController(new ResourcePublicationPolicyBindingController(
                 declarationStore("ResourcePublicationPolicyBinding"), rules, resourceRepository));
     }
 
+    /** Provides the controller for {@code ResourceScope}. */
     @Bean("iac.chthonios.org/v1/resourcescope/controller")
     public ResourceController resourceScopeController() {
         return declarationController(new ScopeController(declarationStore("ResourceScope")));
     }
 
+    /** Provides the controller for {@code ResourceScopeBinding}. */
     @Bean("iac.chthonios.org/v1/resourcescopebinding/controller")
     public ResourceController resourceScopeBindingController() {
         return declarationController(new ScopeController(declarationStore("ResourceScopeBinding")));
     }
 
+    /** Provides the controller for {@code ResourceScopePolicy}. */
     @Bean("iac.chthonios.org/v1/resourcescopepolicy/controller")
     public ResourceController resourceScopePolicyController() {
         return declarationController(new ScopeController(declarationStore("ResourceScopePolicy")));
     }
 
+    /** Provides the controller for {@code ResourceScopePolicyBinding}. */
     @Bean("iac.chthonios.org/v1/resourcescopepolicybinding/controller")
     public ResourceController resourceScopePolicyBindingController() {
         return declarationController(new ScopeController(declarationStore("ResourceScopePolicyBinding")));

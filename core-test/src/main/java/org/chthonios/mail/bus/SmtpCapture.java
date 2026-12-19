@@ -24,6 +24,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 
 /** Loopback SMTP endpoint. Capture envelope commands independently of the transmitted MIME headers. */
 public final class SmtpCapture implements AutoCloseable {
+    /** How the test server behaves. */
     public enum Mode { ACCEPT, REFUSE_SECOND, REFUSE_DATA, LOSE_REPLY, ADVERTISE_TLS, REQUIRE_TLS, REQUIRE_AUTH, SUPPORT_UTF8 }
 
     private final Mode mode;
@@ -38,6 +39,7 @@ public final class SmtpCapture implements AutoCloseable {
     volatile boolean starttls;
     volatile boolean authenticated;
 
+    /** Starts an SMTP server that records what it receives. */
     public SmtpCapture(Mode mode) throws IOException {
         this.mode = mode;
         listener = Thread.startVirtualThread(() -> {
@@ -53,10 +55,14 @@ public final class SmtpCapture implements AutoCloseable {
         });
     }
 
+    /** Returns the port that the server listens on. */
     public int port() { return server.getLocalPort(); }
+    /** Returns the recipients it was given. */
     public List<String> envelopeRecipients() { return List.copyOf(recipients); }
+    /** Returns how many messages it received. */
     public int dataCount() { return data.size(); }
 
+    /** Returns the first message it received. */
     public MimeMessage message() throws Exception {
         return new MimeMessage(Session.getInstance(new Properties()), new ByteArrayInputStream(data.getFirst()));
     }

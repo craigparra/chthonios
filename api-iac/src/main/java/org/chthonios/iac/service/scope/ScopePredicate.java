@@ -5,11 +5,15 @@ import java.util.List;
 import java.util.Objects;
 import static org.chthonios.iac.service.scope.ScopeTypes.require;
 
+/** Compares a label, annotation or index of a resource with typed operands. */
 record ScopePredicate(Source source, String key, Scalar scalar, Operator operator, List<JsonNode> operands) {
+    /** Where a predicate reads its value. */
     enum Source { LABEL, ANNOTATION, INDEX }
+    /** The type of the values that a predicate compares. */
     enum Scalar {
         STRING, NUMBER, BOOLEAN, NULL;
 
+        /** Returns whether a value has this type. */
         boolean accepts(JsonNode value) {
             return switch (this) {
                 case STRING -> value.isString();
@@ -19,6 +23,7 @@ record ScopePredicate(Source source, String key, Scalar scalar, Operator operato
             };
         }
     }
+    /** How a predicate compares a value with its operands. */
     enum Operator {
         EQUALS, IN, NOT_EQUALS, NOT_IN, EXISTS, DOES_NOT_EXIST,
         GREATER_THAN, GREATER_THAN_OR_EQUAL, LESS_THAN, LESS_THAN_OR_EQUAL
@@ -31,6 +36,10 @@ record ScopePredicate(Source source, String key, Scalar scalar, Operator operato
         validate(scalar, operator, operands, source == Source.INDEX);
     }
 
+    /**
+     * Requires a comparison to have the right number and type of operands. Ordering applies only to strings and
+     * numbers, where the caller allows it.
+     */
     static void validate(Scalar scalar, Operator operator, List<JsonNode> operands, boolean ordered) {
         Objects.requireNonNull(scalar);
         int count = operands.size();
@@ -44,6 +53,7 @@ record ScopePredicate(Source source, String key, Scalar scalar, Operator operato
         require(operands.stream().allMatch(scalar::accepts), "Incompatible operand");
     }
 
+    /** Returns whether a resource satisfies this predicate. */
     boolean matches(Image image) {
         var value = switch (source) {
             case INDEX -> image.index(key);
@@ -55,6 +65,10 @@ record ScopePredicate(Source source, String key, Scalar scalar, Operator operato
         return test(scalar, operator, operands, value, present);
     }
 
+    /**
+     * Compares a value with operands. A missing value satisfies only {@code DOES_NOT_EXIST}, and a value of another
+     * type satisfies only the negative operators.
+     */
     static boolean test(Scalar scalar, Operator operator, List<JsonNode> operands, JsonNode value, boolean present) {
         if (operator == Operator.EXISTS) return present;
         if (operator == Operator.DOES_NOT_EXIST) return !present;

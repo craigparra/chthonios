@@ -16,6 +16,7 @@ import static org.chthonios.core.conf.Properties.AUDIENCE_IAM;
 @AutoConfiguration
 public class IamDirectoryConfiguration {
 
+    /** Provides the directory source factory for IAM. */
     @Bean
     DirectorySourceFactory iamDirectoryFactory(Iam iam, @Value(AUDIENCE_IAM) String audience) {
         return new IamDirectoryFactory(iam, audience);

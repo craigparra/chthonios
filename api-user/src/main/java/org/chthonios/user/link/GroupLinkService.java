@@ -42,6 +42,7 @@ public class GroupLinkService {
     private final DirectoryService directory;
     private final Clock clock;
 
+    /** Creates the service over the group link store. */
     public GroupLinkService(GroupLinkStore store, LinkCatalog catalog, DirectoryService directory,
                             @Qualifier("userClock") Clock clock) {
         this.store = store;

@@ -14,10 +14,12 @@ import static org.chthonios.core.bus.Headers.*;
 public final class HttpDispatch {
     private final AdapterCatalog catalog;
 
+    /** Creates the dispatcher over the configured adapters. */
     public HttpDispatch(AdapterCatalog catalog) {
         this.catalog = catalog;
     }
 
+    /** Returns the address of an adapter's operation. Refuses unknown names. */
     public String resolve(String name, String operation) {
         if (name == null) throw invalid();
         var endpoints = catalog.require(name).endpoints();
@@ -26,6 +28,7 @@ public final class HttpDispatch {
         throw invalid();
     }
 
+    /** Requires the headers to name this adapter and operation, each once. */
     static void validate(Map<String, Object> headers, AdapterDefinition adapter, boolean batch) {
         boolean named = false;
         boolean selected = false;

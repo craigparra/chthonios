@@ -18,6 +18,7 @@ final class ScopeGraph {
         this.limits = limits;
     }
 
+    /** Returns the scopes that a scope reads directly. */
     List<UUID> inputs(UUID id) {
         return adjacent(id, true);
     }
@@ -31,22 +32,29 @@ final class ScopeGraph {
         return edges;
     }
 
+    /** Returns the given scopes and all that depend on them, in order of dependency. */
     List<UUID> affected(Set<UUID> roots) {
         return new Traversal(false).walk(roots);
     }
 
+    /** Returns the given scopes and all that depend on them, charging the work to a budget. */
     List<UUID> affected(Set<UUID> roots, WorkBudget budget) {
         var traversal = new Traversal(false);
         traversal.budget = budget;
         return traversal.walk(roots);
     }
 
+    /** Returns a scope and all it depends on, with dependencies first. */
     List<UUID> dependencies(UUID root) {
         return new Traversal(true).walk(Set.of(root));
     }
 
     // Replacing a node's inputs can change reach at any ancestor and depth
     // or input closure at any descendant. Check both extremes before commit.
+    /**
+     * Checks the graph around a changed scope for cycles and excess depth or size. Returns the scopes that depend on
+     * it.
+     */
     List<UUID> validate(UUID changed) {
         var up = new Traversal(true);
         var down = new Traversal(false);
@@ -63,6 +71,7 @@ final class ScopeGraph {
         long work;
         WorkBudget budget;
 
+        /** Refuses a traversal that reaches too many scopes. */
         void closure(int count) {
             if (count <= limits.getClosure()) return;
             if (budget != null) throw new CandidateIndex.Overflow();
@@ -71,6 +80,7 @@ final class ScopeGraph {
 
         Traversal(boolean upstream) { this.upstream = upstream; }
 
+        /** Visits every scope reachable from the roots and returns them in order. */
         List<UUID> walk(Set<UUID> roots) {
             closure(roots.size());
             var heights = new LinkedHashMap<UUID,Integer>();
@@ -80,6 +90,7 @@ final class ScopeGraph {
             return upstream ? order : order.reversed();
         }
 
+        /** Visits one scope and returns its height. Refuses cycles and excess depth. */
         int visit(UUID id, Map<UUID,Integer> heights, Set<UUID> visiting) {
             if (heights.containsKey(id)) return heights.get(id);
             require(visiting.add(id), "Scope cycle");

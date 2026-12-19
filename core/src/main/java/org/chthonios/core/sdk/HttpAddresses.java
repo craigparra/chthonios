@@ -36,12 +36,15 @@ public final class HttpAddresses {
     private static final String HTTP_OPTIONS = "httpMethod=POST&skipControlHeaders=true&bridgeEndpoint=true"
             + "&httpClientConfigurer=#bean:clusterPassphrases";
 
+    /** The bus addresses of an adapter, for one request and for a batch. */
     public record Endpoints(String name, String service, String single, String batch) {
+        /** Returns the header that selects an operation. */
         public String operationHeader() {
             return "x-chth-" + service + "-operation";
         }
     }
 
+    /** The addresses that a client is configured to use. */
     record Client(String serviceName, String sdkUri, String batchSdkUri) {}
 
     private final String profile;
@@ -57,6 +60,7 @@ public final class HttpAddresses {
     private List<Queue> services = List.of();
     private volatile Queues queues;
 
+    /** Creates the addresses without a fixed reply queue. */
     public HttpAddresses(Environment environment) {
         this(environment, null);
     }
@@ -104,6 +108,7 @@ public final class HttpAddresses {
         return destination(value);
     }
 
+    /** Returns the HTTP addresses that receive the cluster passphrase. */
     public Set<URI> clusterTargets() {
         return targets;
     }
@@ -124,10 +129,12 @@ public final class HttpAddresses {
         return transportProfile(environment).equals("http");
     }
 
+    /** Returns whether HTTP is the bus. */
     public boolean httpMode() {
         return profile.equals("http");
     }
 
+    /** Returns the addresses that a client uses for an adapter. */
     public Endpoints client(String name) {
         checkName(name);
         Endpoints configured = clients.get(name);
@@ -138,6 +145,7 @@ public final class HttpAddresses {
     }
 
     // A bean can obtain a client before the local catalog has published its queues.
+    /** Returns an adapter's addresses, checking them again if the queues have changed. */
     Supplier<Endpoints> handle(String name) {
         var snapshot = queues;
         var pair = client(name);
@@ -148,6 +156,7 @@ public final class HttpAddresses {
         };
     }
 
+    /** Returns the addresses that an adapter listens on. */
     public Endpoints server(String name, String service, String single, String batch) {
         var pair = resolve(name, service, single, batch, false);
         queues.check(pair);
@@ -161,6 +170,7 @@ public final class HttpAddresses {
         localHttp = snapshot;
     }
 
+    /** Checks that mail and HTTP adapters do not share a queue. */
     synchronized void validateMailQueues(Collection<MailAddresses.Endpoint> endpoints) {
         var snapshot = List.copyOf(endpoints);
         queues = new Queues(Stream.concat(clients.values().stream(), localHttp.stream()), snapshot, services);
@@ -178,6 +188,7 @@ public final class HttpAddresses {
         return uri;
     }
 
+    /** Checks that a mail adapter does not use another adapter's queue. */
     void checkMail(MailAddresses.Endpoint endpoint) {
         queues.check(Queue.from(endpoint.name(), endpoint.uri(), Kind.MAIL));
     }
@@ -185,6 +196,7 @@ public final class HttpAddresses {
     private enum Kind { HTTP, MAIL, SERVICE }
 
     private record Queue(String name, String request, String reply, boolean exclusive, Kind kind) {
+        /** Reads a queue and its reply queue from an address. */
         static Queue from(String name, String uri, Kind kind) {
             var options = options(uri);
             return new Queue(name, base(uri), options.get("replyTo"),
@@ -215,6 +227,7 @@ public final class HttpAddresses {
                     Queue.from(pair.name(), pair.batch(), Kind.HTTP));
         }
 
+        /** Checks that an adapter's queues are not used for anything else. */
         void check(Endpoints pair) {
             destinations(pair).forEach(this::check);
         }
@@ -242,6 +255,7 @@ public final class HttpAddresses {
         return profile.equals("standalone") || httpMode() ? DIRECT : JMS;
     }
 
+    /** Returns the ID that keeps this instance's reply queues separate. */
     String replyInstance() {
         return instance;
     }
@@ -290,6 +304,7 @@ public final class HttpAddresses {
         return new Endpoints(name, service, endpoint(first, options), endpoint(base(batch), batchOptions));
     }
 
+    /** Completes and checks the reply queue options of an address. */
     void configureReply(Map<String, String> options, String reply, String prefix) {
         if (prefix.equals(JMS)) options.forEach(HttpAddresses::checkReplyOption);
         if (reply != null) {
@@ -319,6 +334,7 @@ public final class HttpAddresses {
         }
     }
 
+    /** Returns a checked HTTP address with the options that the cluster needs. */
     String http(String uri) {
         String url = base(uri);
         URI target = URI.create(url);
@@ -346,11 +362,13 @@ public final class HttpAddresses {
         });
     }
 
+    /** Returns an address without its options. */
     static String base(String uri) {
         int query = uri.indexOf('?');
         return query < 0 ? uri : uri.substring(0, query);
     }
 
+    /** Returns the options of an address. Refuses repeated and malformed ones. */
     static Map<String, String> options(String uri) {
         var result = new LinkedHashMap<String, String>();
         int query = uri.indexOf('?');
@@ -366,12 +384,14 @@ public final class HttpAddresses {
         return result;
     }
 
+    /** Joins an address and its options. */
     static String endpoint(String base, Map<String, String> options) {
         if (options.isEmpty()) return base;
         return base + options.entrySet().stream().map(entry -> entry.getKey() + "=" + entry.getValue())
                 .collect(Collectors.joining("&", "?", ""));
     }
 
+    /** Returns a queue address without its options. Requires the expected kind of queue. */
     static String queue(String uri, String prefix) {
         String base = base(uri);
         if (!base.startsWith(prefix)) throw new IllegalArgumentException("Incompatible HTTP adapter transport");
@@ -386,6 +406,7 @@ public final class HttpAddresses {
         return value;
     }
 
+    /** Requires a valid adapter name. */
     static void checkName(String name) {
         if (name == null || !NAME.matcher(name).matches()) {
             throw new IllegalArgumentException("Invalid HTTP adapter name");

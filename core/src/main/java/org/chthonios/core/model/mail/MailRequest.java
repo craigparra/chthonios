@@ -17,6 +17,7 @@ public record MailRequest(
         boolean html,
         String attachmentsId
 ) {
+    /** Copies the recipients. */
     public MailRequest {
         to = to == null ? List.of() : List.copyOf(to);
         cc = cc == null ? List.of() : List.copyOf(cc);

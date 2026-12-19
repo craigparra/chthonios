@@ -9,6 +9,7 @@ import java.util.List;
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record DirectoryFacets(List<String> departments, List<String> divisions, List<String> companies,
                               List<String> locations, Instant snapshotAt, boolean stale) {
+    /** Copies the values. */
     public DirectoryFacets {
         departments = List.copyOf(departments);
         divisions = List.copyOf(divisions);

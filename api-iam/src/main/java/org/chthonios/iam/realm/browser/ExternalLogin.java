@@ -52,6 +52,7 @@ class ExternalLogin {
         this.response = response;
     }
 
+    /** Returns whether the realm accepts passwords. */
     boolean passwords() {
         var settings = properties.realms().get(RealmContext.current().name());
         return settings == null || !settings.sources().isEmpty();
@@ -62,6 +63,7 @@ class ExternalLogin {
         return settings == null ? Map.of() : settings.providers();
     }
 
+    /** Shows the ways to sign in, or goes straight to the only provider when the realm allows it. */
     String choose(Model model, String continuation, boolean switching) {
         var realm = RealmContext.current();
         var policy = cookies.policy(realm);
@@ -94,6 +96,7 @@ class ExternalLogin {
         return "choice\n" + RealmContext.current().issuer() + "\n" + key + "\n" + provider.issuerUri();
     }
 
+    /** Starts a sign-in with the provider that the user chose. */
     String select(String registration) {
         var realm = RealmContext.current();
         var provider = registrations().get(registration);
@@ -130,6 +133,7 @@ class ExternalLogin {
         return null;
     }
 
+    /** Completes a sign-in when a provider redirects the browser back. */
     String callback(String registration, AuthorizationPages authorization) {
         var realm = RealmContext.current();
         String state = request.getParameter("state");
@@ -158,6 +162,7 @@ class ExternalLogin {
         return null;
     }
 
+    /** Redirects to the page that explains a failed sign-in. */
     String failure(String reason) {
         response.setStatus(303);
         response.setHeader("Location", cookies.path() + "/login/failure/" + reason);
@@ -168,6 +173,7 @@ class ExternalLogin {
         return pending.localPath().startsWith("remember/");
     }
 
+    /** Checks that a provider's reply matches the attempt, and signs the linked user in. */
     String finish(String realm, String registration, OidcUser user, String state) {
         if (state == null || !state.equals(consumed) || !pending.realm().equals(realm)
                 || !pending.client().equals("login/" + registration)
@@ -187,5 +193,6 @@ class ExternalLogin {
         return handle;
     }
 
+    /** A sign-in provider that the user can choose. */
     record Option(String name, String url) {}
 }

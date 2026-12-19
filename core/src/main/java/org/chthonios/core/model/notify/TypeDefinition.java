@@ -17,6 +17,7 @@ import java.util.function.UnaryOperator;
  * {@code transport:provider}) and the floor, the transports of which at least one must be reached.
  */
 public record TypeDefinition(Map<String, List<String>> defaults, Map<String, Set<String>> floors) {
+    /** Copies the channels of each severity, keeping their order. */
     public TypeDefinition {
         defaults = copy(defaults, values -> List.copyOf(present(values)));
         floors = copy(floors, values -> Collections.unmodifiableSet(new LinkedHashSet<>(present(values))));

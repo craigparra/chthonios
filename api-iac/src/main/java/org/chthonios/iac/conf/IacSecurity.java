@@ -58,37 +58,44 @@ public class IacSecurity {
         this.clientSecret = clientSecret;
     }
 
+    /** Provides the realms whose tokens IAC accepts. */
     @Bean
     TrustedRealms iacRealms(@Value(IAM_BASE_URL) String baseUrl, @Value(IAC_REALMS) List<String> names) {
         return new TrustedRealms(baseUrl, names);
     }
 
+    /** Provides the client that IAC uses for browser sign-in. */
     @Bean
     BrowserIam iacBrowserIam(Iam iam) {
         return new BrowserIam(iam, clientId, clientSecret);
     }
 
+    /** Provides the clock for browser sessions. */
     @Bean
     Clock iacBrowserClock() {
         return Clock.systemUTC();
     }
 
+    /** Applies browser sign-in to resource page visits. */
     @Bean
     MappedInterceptor iacBrowserReads(BrowserNavigation navigation) {
         return new MappedInterceptor(null, navigation);
     }
 
+    /** Provides the checker for access tokens issued to IAC, with IAM as an additional permitted audience. */
     @Bean
     TokenChecker iacTokens(Iam iam, TrustedRealms realms, @Value(AUDIENCE_IAC) String audience,
                            @Value(AUDIENCE_IAM) String iamAudience) {
         return new TokenChecker(iam, realms, audience, clientId, clientSecret, Set.of(iamAudience));
     }
 
+    /** Provides IAC's own token for calling IAM. */
     @Bean
     ServiceToken iacServiceToken(Iam iam, TrustedRealms realms, @Value(AUDIENCE_IAM) String audience) {
         return new ServiceToken(iam, realms, audience, clientId, clientSecret);
     }
 
+    /** Provides the lookup of a caller's current groups in IAM. */
     @Bean
     GroupLookup iacGroups(Iam iam, ServiceToken tokens) {
         return new GroupLookup(iam, tokens);
@@ -96,6 +103,7 @@ public class IacSecurity {
 
     // Only this exact POST bypasses service sign-in. KnativeApi verifies the sender/source
     // pair before accepting the body. Fail startup if another MVC operation can handle it.
+    /** Secures the Knative receiver's path separately from the IAC API. */
     @Bean
     @Order(0)
     @ConditionalOnProperty(prefix = KnativeProperties.RECEIVER, name = "enabled", havingValue = "true")
@@ -126,6 +134,7 @@ public class IacSecurity {
     }
 
     // IAM's realm endpoints come first when the services share a server.
+    /** Secures the IAC API with tokens, and with HTTP Basic when it is enabled. */
     @Bean
     @Order(2)
     SecurityFilterChain iacSecurityFilterChain(HttpSecurity http, Iam iam, TrustedRealms realms, TokenChecker tokens,

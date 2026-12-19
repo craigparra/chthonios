@@ -21,6 +21,7 @@ final class ResourceTable {
     private ResourceTable() {
     }
 
+    /** Returns the items of a resource list. */
     static List<JsonNode> items(JsonNode list) {
         return list.path("spec").path("items").valueStream().toList();
     }
@@ -30,6 +31,7 @@ final class ResourceTable {
         return list.path("metadata").path("continue").asBoolean(false);
     }
 
+    /** Formats a resource list as a table of name, status and age. */
     static String resources(JsonNode list) {
         var rows = new ArrayList<String[]>();
         rows.add(new String[]{"NAME", "STATUS", "AGE"});
@@ -42,6 +44,7 @@ final class ResourceTable {
         return layout(rows);
     }
 
+    /** Formats a list of revisions as a table of revision, time, author and status. */
     static String history(JsonNode list) {
         var rows = new ArrayList<String[]>();
         rows.add(new String[]{"REVISION", "MODIFIED", "BY", "STATUS"});
@@ -59,6 +62,7 @@ final class ResourceTable {
         return value.isBlank() ? "-" : value;
     }
 
+    /** Pads each column to its widest cell and joins the rows as lines. */
     static String layout(List<String[]> rows) {
         var lines = new ArrayList<String>();
         for (var row : rows) {

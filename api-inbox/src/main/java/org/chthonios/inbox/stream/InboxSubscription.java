@@ -20,7 +20,9 @@ import static org.springframework.web.servlet.mvc.method.annotation.SseEmitter.e
 public final class InboxSubscription {
     private static final long POLL_MS = 250;
 
+    /** The buffer size and timing of a stream. */
     public record Limits(int buffer, long heartbeatMs, long writeTimeoutMs) {
+        /** Requires every limit to be positive. */
         public Limits {
             if (buffer < 1 || heartbeatMs < 1 || writeTimeoutMs < 1)
                 throw new IllegalArgumentException("Invalid inbox stream limits");
@@ -47,6 +49,7 @@ public final class InboxSubscription {
     private volatile boolean stopped;
     private Output output;
 
+    /** Creates a subscription that starts after a cursor. */
     public InboxSubscription(InboxFeed feed, InboxKey key, String viewer, String after, Limits limits,
                              Runnable authorize, String correlation) {
         this.feed = feed;
@@ -68,13 +71,16 @@ public final class InboxSubscription {
         emitter.onError(error -> stop());
     }
 
+    /** Returns the emitter that the web server writes to. */
     public SseEmitter emitter() { return emitter; }
 
+    /** Wraps the client's output so that writes have a time limit. */
     public ServletOutputStream output(ServletOutputStream socket) {
         output = new Output(socket);
         return output;
     }
 
+    /** Starts reading events and writing them to the client. */
     public void start() {
         writer.start();
         reader.start();
@@ -213,11 +219,13 @@ public final class InboxSubscription {
         @Override public boolean isReady() { return socket.isReady(); }
         @Override public void setWriteListener(WriteListener listener) { throw new IllegalStateException(); }
 
+        /** Returns whether a message is still active as it is sent. */
         boolean visible(InboxView view) {
             sending = view;
             return view == null || feed.active(view);
         }
 
+        /** Starts the time limit of one write. */
         void begin() {
             sending = null;
             deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(limits.writeTimeoutMs());

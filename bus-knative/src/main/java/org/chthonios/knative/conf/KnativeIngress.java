@@ -11,10 +11,12 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 public class KnativeIngress {
     private final KnativeProperties.Receiver receiver;
 
+    /** Creates the check from the receiver's grants. */
     public KnativeIngress(KnativeProperties properties) {
         this.receiver = properties.receiver();
     }
 
+    /** Returns whether a credential may send events from a source. The comparison takes constant time. */
     public boolean verify(String credential, String source) {
         if (!receiver.enabled() || credential == null || credential.isBlank()) return false;
         byte[] presented = credential.getBytes(UTF_8);

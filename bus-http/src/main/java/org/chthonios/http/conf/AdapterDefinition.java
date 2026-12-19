@@ -20,6 +20,7 @@ import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+/** The checked configuration of one HTTP adapter. */
 public final class AdapterDefinition {
     private final Endpoints endpoints;
     private final String routeId;
@@ -81,34 +82,48 @@ public final class AdapterDefinition {
         throw new IllegalArgumentException("Invalid HTTP adapter authentication settings");
     }
 
+    /** Returns the adapter's name. */
     public String name() { return endpoints.name(); }
+    /** Returns the ID of the adapter's route. */
     public String routeId() { return routeId; }
+    /** Returns the backend's scheme, host and port. */
     public URI origin() { return origin; }
+    /** Returns the adapter's bus addresses. */
     public Endpoints endpoints() { return endpoints; }
+    /** Returns the address of the route that runs one request. */
     public String internalUri() { return "direct:bus-http." + name() + ".execute"; }
+    /** Returns the headers that callers may not set. */
     public Set<String> reservedHeaders() { return reservedHeaders; }
+    /** Returns the adapter's limits. */
     public Limits limits() { return limits; }
+    /** Returns how the adapter authenticates with the backend. */
     public BackendAuthentication authentication() { return authentication; }
 
+    /** Returns the settings for a path. */
     public Settings select(String path) {
         return target(path).settings();
     }
 
+    /** A checked path and the settings that apply to it. */
     public record Target(String path, Settings settings) {
         @Override public String toString() { return "Target[redacted]"; }
     }
 
+    /** Checks a path and returns the settings that apply to it. */
     public Target target(String value) {
         String path = path(value);
         return new Target(path, overrides.getOrDefault(path, defaults));
     }
 
     // The backend HTTP writer substitutes '?' outside Latin-1. Only tab is allowed among controls.
+    /** Returns whether a value is safe to send as a header. */
     public static boolean validHeaderValue(String value) {
         return value != null && value.chars().allMatch(c -> c == '\t' || c <= 0xff && !Character.isISOControl(c));
     }
 
+    /** The base path and fixed headers of a set of requests. */
     public record Settings(String basePath, Map<String, String> headers) {
+        /** Checks the base path and headers. Refuses repeated headers. */
         public Settings {
             basePath = path(basePath).replaceFirst("(?<=.)/+$", "");
             var mandatory = new TreeMap<String, String>(String.CASE_INSENSITIVE_ORDER);
@@ -124,8 +139,10 @@ public final class AdapterDefinition {
         @Override public String toString() { return "Settings[redacted]"; }
     }
 
+    /** Limits on the size, number and duration of requests. */
     public record Limits(int maxBatchSize, int maxConcurrency, int maxBodyBytes, int maxMessageBytes,
                          Duration capacityTimeout, Duration connectTimeout, Duration responseTimeout) {
+        /** Requires positive sizes and durations that fit in memory. */
         public Limits {
             for (int size : new int[]{maxBatchSize, maxConcurrency, maxBodyBytes, maxMessageBytes}) {
                 check(size > 0 && size <= Integer.MAX_VALUE - 8, "size limit");

@@ -38,6 +38,7 @@ public class ResourceAuthenticator {
 
     @FunctionalInterface
     private interface KindResolver {
+        /** Returns the canonical spelling of a kind. */
         String canonical(String kind) throws Exception;
     }
 
@@ -53,6 +54,7 @@ public class ResourceAuthenticator {
 
         Membership(AuthenticationDetails caller) { this.caller = caller; }
 
+        /** Returns the caller's groups, looking them up once and keeping them for later checks. */
         Set<String> resolve(GroupLookup groups) throws Exception {
             if (effective == null) effective = Set.copyOf(groups.freshGroups(caller));
             return effective;
@@ -124,6 +126,10 @@ public class ResourceAuthenticator {
     /** Use one effective membership snapshot for all checks and the private pagination fingerprint. */
     public record PageAuthority(ResourceAuthenticator authenticator, ResourceLocalCache cache, Set<String> groups) {}
 
+    /**
+     * Returns a view of the caller's permissions, fixed for reading one page. It looks up groups only when a role
+     * binding names an external one.
+     */
     public PageAuthority pageAuthority(int limit) throws Exception {
         var view = operationAuthority(limit, "enumerate");
         var cache = view.resourceLocalCache;
@@ -241,6 +247,10 @@ public class ResourceAuthenticator {
     }
 
     // Collection and dry-run paths also check the scope when no individual resource reaches a controller.
+    /**
+     * Requires {@code iac:write}, or {@code iac:read} for a get or list, when the caller has a token. Returns that
+     * caller, or null without one.
+     */
     AuthenticationDetails requireScope(String verb) throws UnauthorisedAccessException {
         String details = ThreadLocalState.headers.get().get(IAM_AUTH_DETAILS);
         var caller = StringUtils.isEmpty(details) ? null : objectMapper.readValue(details, AuthenticationDetails.class);

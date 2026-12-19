@@ -81,6 +81,7 @@ public final class ExternalIdentities implements ExternalGroups {
         this.directory = directory;
     }
 
+    /** Returns whether a username has the form reserved for external identities. */
     static boolean reserved(String username) {
         return username != null && username.regionMatches(true, 0, PREFIX, 0, PREFIX.length())
                 && username.substring(PREFIX.length()).matches(GUID);
@@ -321,6 +322,7 @@ public final class ExternalIdentities implements ExternalGroups {
         };
     }
 
+    /** Returns how long a user's group evidence is trusted. */
     Duration ttl(Provider provider) {
         // Live sources are checked again on use. Their reference spans the maximum one-year PAT plus sign-in.
         if (provider.groupsFrom() != GroupsFrom.CLAIM) {
@@ -329,6 +331,10 @@ public final class ExternalIdentities implements ExternalGroups {
         return provider.claimTtl() == null ? properties.groupsCacheTtl() : provider.claimTtl();
     }
 
+    /**
+     * Stores evidence of a user's groups when they signed in. Requires a new sign-in if that evidence would already
+     * have expired.
+     */
     MembershipEvidence save(LinkedUser user, Instant now) {
         var evidence = new MembershipEvidence(user.provider(), BrowserSecrets.random(),
                 Instant.ofEpochSecond(user.authenticated.plus(ttl(user.settings)).getEpochSecond()));
@@ -349,6 +355,7 @@ public final class ExternalIdentities implements ExternalGroups {
         }
     }
 
+    /** Restores a user and their evidence. Fails when the provider's settings have changed since. */
     Stored restore(String version) {
         try {
             return jdbc.query("""
@@ -416,7 +423,9 @@ public final class ExternalIdentities implements ExternalGroups {
 
     private record Listed(EntraIdentity identity, Binding binding) {}
 
+    /** The directory account that an external identity maps to. */
     record Binding(DirectoryMapping mapping, String stable, String account, String oid) {
+        /** Returns the binding without the Entra object ID. */
         Binding withoutOid() {
             return new Binding(mapping, stable, account, null);
         }
@@ -432,5 +441,6 @@ public final class ExternalIdentities implements ExternalGroups {
      */
     public record EntraIdentity(String provider, String issuer, String tenant, String oid) {}
     private record Snapshot(String fingerprint, Set<String> groups) {}
+    /** A linked user and the evidence of their groups. */
     record Stored(LinkedUser user, MembershipEvidence evidence) {}
 }

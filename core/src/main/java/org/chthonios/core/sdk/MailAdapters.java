@@ -27,6 +27,7 @@ public final class MailAdapters {
     private final ObjectMapper objectMapper;
     private final AbstractClient transport;
 
+    /** Creates the client over the configured addresses. */
     public MailAdapters(MailAddresses addresses, ProducerTemplate producer, ObjectMapper objectMapper,
                         ClusterPassphrases passphrases) {
         this.addresses = addresses;
@@ -43,15 +44,18 @@ public final class MailAdapters {
         transport.setProducer(producer);
     }
 
+    /** Returns the client of one adapter. */
     public MailAdapter get(String name) {
         var endpoint = addresses.resolve(name);
         return new MailAdapter(this, endpoint.name());
     }
 
+    /** Sends mail through a named adapter, taking the addresses from headers. */
     public RemoteExchange<MailResult> send(String name, String body, Map<String, String> headers) throws Exception {
         return submit(addresses.resolve(name), body, headers);
     }
 
+    /** Sends a mail request through a named adapter. Headers override its fields. */
     public RemoteExchange<MailResult> send(String name, MailRequest body, Map<String, String> headers) throws Exception {
         return submit(addresses.resolve(name), body, headers);
     }

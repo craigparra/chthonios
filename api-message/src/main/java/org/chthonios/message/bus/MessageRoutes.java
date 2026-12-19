@@ -31,6 +31,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.chthonios.core.bus.Headers.*;
 import static org.chthonios.core.conf.Properties.MESSAGE_QUEUE;
 
+/** Handles message requests from the queue and from HTTP. */
 @Component
 public final class MessageRoutes extends RouteBuilder {
     public static final int MAX_BYTES = 8 * 1024 * 1024;
@@ -39,6 +40,7 @@ public final class MessageRoutes extends RouteBuilder {
     private final MessageSecurity security;
     private final MessageService service;
 
+    /** Creates the routes and the queue address they consume. */
     public MessageRoutes(Environment environment, HttpAddresses addresses, MessageSecurity security,
                          MessageService service) {
         this.security = security;
@@ -57,13 +59,18 @@ public final class MessageRoutes extends RouteBuilder {
         from(consumer).routeId("Message - Send").process(this::receive);
     }
 
+    /** Returns the address that the routes consume. */
     public String consumerUri() { return consumer; }
 
+    /** The status and JSON body of a reply. */
     public record Reply(int status, String json) {
+        /** Returns a refusal with an empty body. */
         public static Reply refused(int status) { return new Reply(status, "{}"); }
+        /** Returns a 400 reply that lists the invalid fields. */
         public static Reply invalid(List<String> errors) {
             return new Reply(400, JSON.writeValueAsString(Map.of("errors", errors)));
         }
+        /** Returns a 400 reply for a message that cannot be read. */
         public static Reply invalid() { return invalid(List.of("message: invalid value")); }
     }
 

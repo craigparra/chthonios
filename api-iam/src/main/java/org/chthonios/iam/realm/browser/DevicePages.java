@@ -51,18 +51,21 @@ class DevicePages {
         this.attempts = attempts;
     }
 
+    /** Adds the realm's name and path to every page. */
     @ModelAttribute
     void page(Model model) {
         model.addAttribute("root", cookies.path());
         model.addAttribute("realmName", RealmContext.current().name());
     }
 
+    /** Shows why a sign-in provider refused or could not be reached. */
     @ExceptionHandler({ProviderAdmission.Denied.class, SourceUnavailableException.class})
     String failure(RuntimeException error, Model model, HttpServletResponse response) {
         page(model);
         return LoginPages.providerFailure(error, model, response);
     }
 
+    /** Shows that a device request is invalid or has expired. */
     @ExceptionHandler(OAuth2AuthenticationException.class)
     String invalid(HttpServletResponse response, Model model) {
         page(model);
@@ -70,6 +73,7 @@ class DevicePages {
                 "This device request is invalid or unavailable. Check the code and try again.");
     }
 
+    /** Shows the form for a device code, or the request to review once a code is entered. */
     @GetMapping("/device")
     String show(HttpServletRequest request, HttpServletResponse response, Model model) {
         var realm = RealmContext.current();
@@ -102,6 +106,7 @@ class DevicePages {
         return "iam/device";
     }
 
+    /** Handles an entered device code or the user's decision on a request. */
     @PostMapping("/device")
     String submit(HttpServletRequest request, HttpServletResponse response, Model model) {
         var realm = RealmContext.current();

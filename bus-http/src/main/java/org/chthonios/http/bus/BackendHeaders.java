@@ -13,6 +13,7 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.regex.Pattern;
 
+/** Decides which headers pass between callers and backends. */
 final class BackendHeaders {
     private static final Pattern TOKEN = Pattern.compile("[!#$%&'*+.^_`|~A-Za-z0-9-]+");
     private static final Set<String> PROTECTED = Set.of(
@@ -25,6 +26,7 @@ final class BackendHeaders {
 
     private BackendHeaders() {}
 
+    /** Returns whether a value is a valid HTTP token. */
     static boolean token(String value) {
         return value != null && TOKEN.matcher(value).matches();
     }
@@ -36,6 +38,7 @@ final class BackendHeaders {
                 || key.startsWith("x-chthonios-") || key.startsWith("x-forwarded-");
     }
 
+    /** Returns the headers to send. Refuses repeated, invalid and protected ones. */
     static Map<String, String> request(AdapterDefinition adapter, AdapterDefinition.Settings settings,
                                        HttpRequestContext request) {
         var result = new TreeMap<String, String>(String.CASE_INSENSITIVE_ORDER);
@@ -62,6 +65,7 @@ final class BackendHeaders {
         return Collections.unmodifiableMap(result);
     }
 
+    /** Returns the backend headers that a caller may see. */
     static Map<String, List<String>> response(AdapterDefinition adapter, Map<String, List<String>> fields) {
         var nominees = new TreeSet<String>(String.CASE_INSENSITIVE_ORDER);
         fields.forEach((name, values) -> {

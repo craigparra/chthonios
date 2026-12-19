@@ -19,6 +19,7 @@ import java.util.UUID;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.chthonios.core.bus.Headers.*;
 
+/** Serves inboxes over HTTP, and the HTTP form of the inbox queue. */
 @RestController
 public final class InboxApi {
     private static final JsonMapper JSON = JsonMapper.shared();
@@ -30,6 +31,7 @@ public final class InboxApi {
     private final ClusterPassphrases keys;
     private final boolean http;
 
+    /** Creates the API over the same operations as the queue. */
     public InboxApi(InboxRoutes routes, ProducerTemplate producer, ClusterPassphrases keys, HttpAddresses addresses) {
         this.routes = routes;
         this.producer = producer;
@@ -37,13 +39,16 @@ public final class InboxApi {
         http = addresses.httpMode();
     }
 
+    /** Returns the authenticated caller, or null. */
     static AuthenticationDetails caller(Authentication principal) {
         return principal != null && principal.isAuthenticated()
                 && principal.getPrincipal() instanceof AuthenticationDetails caller ? caller : null;
     }
 
+    /** Returns the target for an inbox name, or the caller's own inbox. */
     static String target(String name) { return name == null ? "me" : "named:" + name; }
 
+    /** Delivers a notification to inboxes. */
     @PostMapping("/inbox/deliver")
     public void deliver(HttpServletRequest request, HttpServletResponse response, Authentication principal)
             throws IOException {
@@ -59,6 +64,7 @@ public final class InboxApi {
         }
     }
 
+    /** Lists one page of an inbox. */
     @GetMapping({ME, NAMED})
     public void list(HttpServletRequest request, HttpServletResponse response, Authentication principal,
                      @PathVariable(name = "name", required = false) String name) throws IOException {
@@ -82,6 +88,7 @@ public final class InboxApi {
         write(response, routes.execute(caller, "list", JSON.writeValueAsBytes(command)), false);
     }
 
+    /** Returns one message. */
     @GetMapping({ME + "/{id}", NAMED + "/{id}"})
     public void get(HttpServletResponse response, Authentication principal,
                     @PathVariable(name = "name", required = false) String name,
@@ -89,6 +96,7 @@ public final class InboxApi {
         item(response, principal, name, id, "get");
     }
 
+    /** Marks a message as seen, dismissed, restored or acknowledged. */
     @PostMapping({ME + ACTION, NAMED + ACTION})
     public void act(HttpServletResponse response, Authentication principal,
                     @PathVariable(name = "name", required = false) String name,
@@ -102,6 +110,7 @@ public final class InboxApi {
         write(response, routes.execute(caller(principal), operation, JSON.writeValueAsBytes(command)), false);
     }
 
+    /** Accepts a queue request over HTTP from another service in the cluster. */
     @PostMapping("/inbox/exchange/inbox")
     public void exchange(HttpServletRequest request, HttpServletResponse response, @RequestHeader HttpHeaders headers)
             throws IOException {

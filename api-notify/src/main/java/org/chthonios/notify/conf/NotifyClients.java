@@ -36,6 +36,7 @@ public class NotifyClients {
 
     /** A client credential and the audience it asks for. The secret is never printed. */
     record Client(String id, String secret, String audience) {
+        /** Gets an access token for this client. Fails when the client is not configured. */
         ClientGrant.Bearer grant(Iam iam, String realm, String scope, String correlationId) throws Exception {
             if (id == null || id.isBlank() || secret == null || secret.isBlank() || audience == null || audience.isBlank()) {
                 throw new IllegalStateException("Notify client not configured");
@@ -49,9 +50,11 @@ public class NotifyClients {
     /** api-user's resolve, as {@code Users.resolve(ResolveRequest, Map)}. */
     @FunctionalInterface
     interface ResolveCall {
+        /** Asks the user service where to reach each recipient. */
         RemoteExchange<ResolveReply> resolve(ResolveRequest request, Map<String, String> headers) throws Exception;
     }
 
+    /** Provides the dispatcher, with its own client for the message service. */
     @Bean
     public Dispatcher notifyDispatcher(Messages messages, @Qualifier("iamClient") Iam iam, NotifySettings settings,
                                        @Value("${chthonios.service.notify.clients.message.id:}") String id,
@@ -60,6 +63,7 @@ public class NotifyClients {
         return new Dispatcher(messages::send, tokens(iam, new Client(id, secret, audience)), settings);
     }
 
+    /** Provides the recipient resolver, with its own client for the user service. */
     @Bean
     public NotifyService.Resolver notifyResolver(Users users, @Qualifier("iamClient") Iam iam,
                                                  @Value("${chthonios.service.notify.clients.user.id:}") String id,
@@ -68,6 +72,7 @@ public class NotifyClients {
         return resolver(iam, users::resolve, new Client(id, secret, audience));
     }
 
+    /** Returns the source of tokens for sending messages. */
     static Dispatcher.Tokens tokens(Iam iam, Client client) {
         return (realm, correlationId) -> client.grant(iam, realm, SEND_SCOPE, correlationId);
     }

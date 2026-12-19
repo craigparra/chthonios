@@ -55,12 +55,14 @@ public final class RepositoryParticipation {
                 || "store".equals(verb) && ScopeCatalog.administrative(new TypeKey(version, kind));
     }
 
+    /** Refuses to move a scope declaration. */
     public static void checkMove(String version, String kind) throws BadRequestException {
         if (API.equals(version) && DECLARATIONS.contains(kind.toLowerCase(Locale.ROOT))) {
             throw new BadRequestException("Scope declarations cannot be moved");
         }
     }
 
+    /** Requires permission to move a resource at both its old and new address. */
     public void authorizeMove(String version, String kind, String namespace, String name,
                               String toNamespace, String toName) throws Exception {
         coordinator.current();
@@ -73,10 +75,15 @@ public final class RepositoryParticipation {
     // scope operations, including an outer token or recovery, never take this path.
     private record Legacy() implements TransactionSynchronization {}
 
+    /** Returns whether any scope or scope policy is configured. */
     boolean configured() {
         return ScopeReadiness.configured(jdbc);
     }
 
+    /**
+     * Returns whether index values must come from approved expressions, as they must for conditional changes or when
+     * scopes are configured.
+     */
     public boolean requireApproval() {
         var operation = coordinator.current();
         return !TransactionSynchronizationManager.getSynchronizations().contains(new Legacy())
@@ -126,11 +133,14 @@ public final class RepositoryParticipation {
         return op.request().preview() && op.protectedWrite();
     }
 
+    /** Returns whether a scope operation is active. */
     public boolean active() { return coordinator.active() != null; }
 
+    /** Work that runs after the transaction commits. */
     @FunctionalInterface
     public interface AfterCommit { void run() throws Exception; }
 
+    /** Runs a callback after the active operation commits. */
     public void defer(Runnable callback) { coordinator.current().defer(callback::run); }
 
     /** For effects shared by server calls and standalone SDK callers. */
@@ -225,6 +235,7 @@ public final class RepositoryParticipation {
         return new Image((String) row.get("id"), address, body, indexes);
     }
 
+    /** Converts a database row to the form that scopes read, with its index values. */
     Image image(Map<String,Object> row) {
         var indexes = new HashMap<String,JsonNode>();
         var policy = policy((String) row.get("api_version"), (String) row.get("kind_val"));
@@ -247,6 +258,7 @@ public final class RepositoryParticipation {
         return jdbc.queryForList("select * from resources where id=?", id).stream().findFirst().map(this::image);
     }
 
+    /** Runs a change to one row, and captures the resource before and after it if it changed. */
     public int mutate(String verb, String id, Callable<Integer> sql) throws Exception {
         var before = read(Objects.requireNonNull(id));
         int rows = sql.call();
@@ -257,6 +269,7 @@ public final class RepositoryParticipation {
         return rows;
     }
 
+    /** Records a change and applies it to the scope catalogue. */
     void capture(Change change) throws Exception {
         var operation = coordinator.current();
         operation.record(change);
@@ -275,6 +288,7 @@ public final class RepositoryParticipation {
         coordinator.current().invalidate(() -> cache.onChange(resource, verb));
     }
 
+    /** Updates the contents of scopes for every change in an operation. */
     void flush(ScopeOperation operation) {
         // Active membership and durable catch-up are part of the same commit.
         maintenance.apply(operation);

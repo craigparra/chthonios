@@ -14,6 +14,7 @@ import static org.chthonios.core.conf.Components.*;
 })
 @Component("inboxApplication")
 public class Application {
+    /** Starts the inbox service. */
     public static void main(String[] args) {
         SpringApplication.run(Application.class, args);
     }

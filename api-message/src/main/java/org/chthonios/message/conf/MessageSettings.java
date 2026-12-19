@@ -14,6 +14,7 @@ public record MessageSettings(List<String> defaultTransports, Map<String, Transp
                               @DefaultValue("8") int concurrency, @DefaultValue("16") int maxPlans,
                               @DefaultValue("100") int maxOutstanding, @DefaultValue("30000") int unitTimeoutMs,
                               @DefaultValue("450000") int replyTimeoutMs) {
+    /** Creates settings with the default limits on plans and time. */
     public MessageSettings(List<String> defaultTransports, Map<String, Transport> transports,
                            Map<String, Object> defaults, int maxUnits, int concurrency) {
         this(defaultTransports, transports, defaults, maxUnits, concurrency, 16, Math.max(maxUnits, 100),
@@ -25,6 +26,7 @@ public record MessageSettings(List<String> defaultTransports, Map<String, Transp
         return Math.toIntExact(Math.max(450_000, waves * 30_000 + 60_000));
     }
 
+    /** Copies the settings and checks their limits. */
     @ConstructorBinding
     public MessageSettings {
         defaultTransports = defaultTransports == null ? List.of() : List.copyOf(defaultTransports);
@@ -46,6 +48,7 @@ public record MessageSettings(List<String> defaultTransports, Map<String, Transp
     /** Provider-specific scalar settings sit alongside type and defaults in each named entry. */
     public record Transport(List<String> defaultProviders, Map<String, Map<String, Object>> providers,
                             Map<String, Object> defaults) {
+        /** Copies a transport's settings. */
         public Transport {
             defaultProviders = defaultProviders == null ? List.of() : List.copyOf(defaultProviders);
             providers = providers == null ? Map.of() : Map.copyOf(providers);

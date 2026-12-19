@@ -54,6 +54,7 @@ public class ProfileService {
     private final boolean ownsLimiter;
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
 
+    /** Creates the service from the installed profile sections. */
     @Autowired
     public ProfileService(DirectoryService directory, List<ProfileSection> sections, LinkService links,
                           LinkCatalog catalog, SectionLimiter limiter) {
@@ -76,6 +77,7 @@ public class ProfileService {
         this.ownsLimiter = ownsLimiter;
     }
 
+    /** Stops the workers, and the limiter if this service created it. */
     @PreDestroy
     void close() {
         executor.shutdownNow();

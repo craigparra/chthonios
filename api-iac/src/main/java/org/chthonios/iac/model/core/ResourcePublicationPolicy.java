@@ -5,8 +5,10 @@ import tools.jackson.databind.exc.MismatchedInputException;
 
 /** A platform-owned ceiling on the changes a namespace may publish. */
 public class ResourcePublicationPolicy extends GlobalResource {
+    /** Creates an empty policy for deserialisation. */
     public ResourcePublicationPolicy() {}
 
+    /** Creates a policy from its metadata and specification. */
     public ResourcePublicationPolicy(GlobalMetadata metadata, ResourcePublicationPolicySpec spec) {
         super("iac.chthonios.org/v1", "ResourcePublicationPolicy", metadata);
         this.spec = spec;

@@ -16,7 +16,9 @@ final class PublicationSnapshot {
     private enum Dimension { GROUP, KIND, VERB }
     private record Key(String namespace, Dimension dimension, String term) {}
     private record Candidates(Set<Integer> exact, Set<Integer> wildcard) {
+        /** Returns whether a rule can match, by exact value or by wildcard. */
         boolean contains(int id) { return exact.contains(id) || wildcard.contains(id); }
+        /** Returns the number of candidate rules. */
         int size() { return exact.size() + wildcard.size(); }
     }
     private record Grant(Set<String> names, Map<DestinationRef, String> targets) {}
@@ -112,10 +114,12 @@ final class PublicationSnapshot {
                 index.getOrDefault(new Key(namespace, dimension, "*"), Set.of()));
     }
 
+    /** Returns the connection for a destination, or null when there is none. */
     String resolve(DestinationRef ref) {
         return destinations.get(ref);
     }
 
+    /** Returns the destinations and connections selected for a verb on a resource. */
     Map<DestinationRef, String> select(Resource resource, String verb) {
         if (resource == null || resource.getMetadata() == null || resource.getMetadata().getName() == null
                 || resource.getKind() == null || resource.getKind().isBlank()

@@ -52,11 +52,13 @@ class UserAdmin {
         this.pats = pats;
     }
 
+    /** Lists a realm's users by name, ignoring case. */
     List<AdminUser> list(Realm realm) {
         return changes.read(realm, () -> jdbc.query(SELECT, ROW, realm.name())).stream()
                 .sorted(Comparator.comparing(user -> AdminRules.key(user.username()))).toList();
     }
 
+    /** Returns one user, or fails when it is not found. */
     AdminUser get(Realm realm, String username) {
         AdminRules.requireName(username);
         return changes.read(realm, () -> find(realm, username))

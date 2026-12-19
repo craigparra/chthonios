@@ -15,6 +15,7 @@ import java.util.regex.Pattern;
 import static org.chthonios.core.bus.Headers.CORRELATION_ID;
 import static org.chthonios.core.bus.Headers.MAIL_STATUS;
 
+/** Sends mail through a mail adapter. */
 record SmtpProvider(MailAdapters adapters, String adapter) implements MessageProvider<MailRequest> {
     private static final Pattern REFERENCE = Pattern.compile("[A-Za-z0-9][A-Za-z0-9_.-]{0,127}");
     private static final DeliveryOutcome UNKNOWN = new DeliveryOutcome("unknown", null, "unconfirmed");

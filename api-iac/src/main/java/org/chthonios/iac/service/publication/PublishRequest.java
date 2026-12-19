@@ -25,6 +25,7 @@ public record PublishRequest(String type, String verb, JsonNode data, boolean dr
             .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
             .build();
 
+    /** Reads a publish request from its CloudEvent headers and a body holding one JSON value. */
     public static PublishRequest read(Map<String, String> headers, String input, boolean dryRun) throws BadRequestException {
         if (input == null || input.isBlank()) throw new BadRequestException("Missing publication data");
         try {
@@ -50,6 +51,7 @@ public record PublishRequest(String type, String verb, JsonNode data, boolean dr
         return selected;
     }
 
+    /** Returns a selector given as an argument, a header or both. Refuses two different values. */
     public static String selector(String argument, String header) throws BadRequestException {
         if (header != null && argument != null && !argument.equals(header)) {
             throw new BadRequestException("Conflicting publication selectors");
@@ -57,6 +59,7 @@ public record PublishRequest(String type, String verb, JsonNode data, boolean dr
         return header == null ? argument : header;
     }
 
+    /** Returns whether any dry run header is set to true. */
     public static boolean preview(Map<String, ?> headers) throws BadRequestException {
         boolean requested = false;
         for (var entry : headers.entrySet()) {
@@ -67,6 +70,7 @@ public record PublishRequest(String type, String verb, JsonNode data, boolean dr
         return requested;
     }
 
+    /** Reads a dry run flag. Refuses any value except true and false. */
     public static boolean preview(String value) throws BadRequestException {
         if (value == null || "false".equalsIgnoreCase(value)) return false;
         if ("true".equalsIgnoreCase(value)) return true;

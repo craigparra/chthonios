@@ -14,6 +14,7 @@ import java.util.Set;
 public record InboxSettings(@DefaultValue("default") List<String> realms,
                             @DefaultValue("https://service-inbox-v1.dev.chthonios.org") String audience,
                             List<Named> named, List<Personal> personal) {
+    /** Checks the settings and copies their lists. Refuses repeated inboxes. */
     public InboxSettings {
         realms = List.copyOf(realms);
         if (audience.isBlank()) throw new IllegalArgumentException("Missing inbox audience");
@@ -29,8 +30,10 @@ public record InboxSettings(@DefaultValue("default") List<String> realms,
         }
     }
 
+    /** A shared inbox, with the subjects that may use it in each way. */
     public record Named(String realm, String name, Set<String> owners, Set<String> readers,
                         Set<String> acknowledgers, Set<String> senders) {
+        /** Requires a valid inbox name and valid grants. */
         public Named {
             if (!InboxTargets.isNamed(name))
                 throw new IllegalArgumentException("Invalid inbox name");
@@ -40,11 +43,14 @@ public record InboxSettings(@DefaultValue("default") List<String> realms,
             senders = clients(senders);
         }
 
+        /** Returns the key of this inbox. */
         public InboxKey key() { return new InboxKey(realm, InboxKey.Kind.NAMED, name); }
         @Override public String toString() { return "InboxSettings.Named"; }
     }
 
+    /** Who may deliver to personal inboxes in a realm, and which users have one. */
     public record Personal(String realm, Set<String> senders, Set<String> subjects, boolean allSubjects) {
+        /** Requires valid users. Naming users together with {@code allSubjects} is refused. */
         public Personal {
             senders = clients(senders);
             subjects = grants(subjects);
@@ -54,6 +60,7 @@ public record InboxSettings(@DefaultValue("default") List<String> realms,
         @Override public String toString() { return "InboxSettings.Personal"; }
     }
 
+    /** Returns whether a subject is a user. */
     public static boolean isUser(String subject) {
         return InboxTargets.isUser(subject);
     }

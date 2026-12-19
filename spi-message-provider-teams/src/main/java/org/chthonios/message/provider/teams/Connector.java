@@ -22,10 +22,12 @@ record Connector(HttpAdapter adapter, String basePath) {
     /** An outcome, and whether the connector answered 404 (the conversation it was given doesn't exist). */
     record Posted(DeliveryOutcome outcome, boolean missing) {}
 
+    /** Posts text to a conversation and returns the outcome. */
     DeliveryOutcome post(String conversationId, String text, String correlationId) {
         return attempt(conversationId, text, correlationId).outcome();
     }
 
+    /** Posts text to a conversation, also reporting whether the conversation no longer exists. */
     Posted attempt(String conversationId, String text, String correlationId) {
         // The Bot Framework fills the sender from the bearer token, so only type and text are sent.
         var body = JsonNodeFactory.instance.objectNode().put("type", "message").put("text", text);

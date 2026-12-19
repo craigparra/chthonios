@@ -91,6 +91,7 @@ public final class InteractiveAudit {
         }
     }
 
+    /** Records a successful sign-in and where the user came from. */
     void login(String realm, String subject, String source) {
         publish("login", realm, subject, null, "success", null, source);
     }

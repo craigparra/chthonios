@@ -7,6 +7,7 @@ import java.util.Map;
 
 /** The resolved transport view, with correlation independent of the execution thread. */
 public record MessageContext(Map<String, JsonNode> fields, String correlationId) {
+    /** Copies the fields. */
     public MessageContext {
         fields = snapshot(fields);
     }
@@ -14,6 +15,7 @@ public record MessageContext(Map<String, JsonNode> fields, String correlationId)
     @Override public Map<String, JsonNode> fields() { return snapshot(fields); }
     @Override public String toString() { return "MessageContext"; }
 
+    /** Copies message fields so that later changes to the originals have no effect. */
     static Map<String, JsonNode> snapshot(Map<String, JsonNode> fields) {
         var copy = new HashMap<String, JsonNode>();
         fields.forEach((name, value) -> {

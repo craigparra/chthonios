@@ -11,6 +11,7 @@ import org.chthonios.iac.service.publication.PublishRequest;
 /** Inspect every actual decorator, never infer safety from a registered name
  * or superclass. The execute entry point can be called with a CRUD spelling. */
 public final class EffectContract {
+    /** How the effects of a controller behave in a protected operation. */
     public enum Mode { TRANSACTIONAL, DURABLE_INTENT, UNSUPPORTED }
 
     /** Trusted server code only. All methods must be rollback-safe and retryable,
@@ -34,11 +35,13 @@ public final class EffectContract {
     private final ResourceController controller;
     private final boolean execute;
 
+    /** Creates the contract for a controller, for execution or for storage. */
     public EffectContract(ResourceController controller, boolean execute) {
         this.controller = controller;
         this.execute = execute;
     }
 
+    /** Returns how a verb's effects behave. Any controller not known to be safe is unsupported. */
     Mode classify(Address target, String verb) {
         boolean read = !execute && ("get".equals(verb) || "list".equals(verb));
         Mode mode = Mode.TRANSACTIONAL;
@@ -70,6 +73,7 @@ public final class EffectContract {
         };
     }
 
+    /** Refuses a verb whose effects cannot be protected. */
     public void require(RepositoryParticipation writer, String api, String kind, String verb) throws BadRequestException {
         if (writer == null && ScopeOperation.active() == null) return;
         var target = new Address(new TypeKey(api,kind),"","");
@@ -82,6 +86,10 @@ public final class EffectContract {
             rejectUnsafe(repository instanceof DatabaseResourceRepository database ? database.writer() : null);
     }
 
+    /**
+     * Refuses an unsafe effect when the operation is protected, or when scopes are configured. Rolls the operation
+     * back.
+     */
     public static void rejectUnsafe(RepositoryParticipation writer) throws BadRequestException {
         var operation = ScopeOperation.active();
         if (operation != null ? operation.protectedWrite() : writer != null && writer.configured()) {

@@ -9,6 +9,7 @@ import java.util.List;
  */
 public record ResolveReply(List<Recipient> recipients, List<GroupChannel> channels, List<Refusal> refused,
                            Instant snapshotAt, boolean stale) {
+    /** Copies the results. */
     public ResolveReply {
         recipients = recipients == null ? List.of() : List.copyOf(recipients);
         channels = channels == null ? List.of() : List.copyOf(channels);

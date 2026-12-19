@@ -14,6 +14,7 @@ import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+/** Runs scope operations, each in one serializable transaction that is retried on contention. */
 @Component
 final class ScopeCoordinator {
     private final TransactionTemplate transaction;
@@ -33,6 +34,7 @@ final class ScopeCoordinator {
         this.attempts = attempts;
     }
 
+    /** Returns the active operation. Fails when there is none. */
     ScopeOperation current() {
         var operation = active();
         if (operation == null) throw new IllegalStateException("No active IAC scope operation");
@@ -41,26 +43,34 @@ final class ScopeCoordinator {
 
     private RepositoryParticipation participation;
 
+    /** Connects the repository that takes part in operations. Only one may be connected. */
     void attach(RepositoryParticipation writer) {
         if (participation != null) throw new IllegalStateException("Duplicate IAC writer");
         participation = writer;
     }
 
+    /** Returns this coordinator's active operation, or null. */
     ScopeOperation active() {
         var operation = ScopeOperation.active();
         return operation != null && operation.belongsTo(this) ? operation : null;
     }
 
+    /** Checks the caller's permission to publish to a destination within an operation. */
     void authorizePublication(ScopeOperation operation, Address destination) throws Exception {
         var root = operation.request();
         var action = new Request(root.operationId(), "publish", destination, java.util.Optional.empty(), root.preview());
         if (operation.includeInternal(action)) participation.conditional.preflight(operation, action);
     }
 
+    /** Runs work in an operation, joining one that is already active. */
     <T> T run(Request request, Callable<T> work) throws Exception {
         return run(request, null, work);
     }
 
+    /**
+     * Runs work in an operation. A digest of the input makes it conditional, and a conditional operation cannot be
+     * nested.
+     */
     <T> T run(Request request, String digest, Callable<T> work) throws Exception {
         var outer = active();
         if (outer != null) {

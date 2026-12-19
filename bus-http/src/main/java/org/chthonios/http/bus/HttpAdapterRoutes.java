@@ -9,11 +9,13 @@ import org.chthonios.http.conf.AdapterCatalog;
 import org.chthonios.http.conf.AdapterDefinition;
 import org.springframework.stereotype.Component;
 
+/** Creates the routes of every HTTP adapter. */
 @Component
 public final class HttpAdapterRoutes extends RouteBuilder {
     private final AdapterCatalog catalog;
     private final HttpMetrics metrics;
 
+    /** Creates the routes over the configured adapters. */
     public HttpAdapterRoutes(AdapterCatalog catalog, HttpMetrics metrics) {
         this.catalog = catalog;
         this.metrics = metrics;

@@ -11,9 +11,12 @@ import org.chthonios.message.transport.inbox.InboxContent;
 import java.util.List;
 import java.util.Set;
 
+/** Creates providers that deliver to Chthonios inboxes. */
 record NativeFactory(Inbox inbox, Iam iam, String audience, List<Client> clients)
         implements MessageProviderFactory<InboxContent> {
+    /** The client that delivers to one realm's inboxes. */
     record Client(String realm, String id, String secret) {
+        /** Returns whether the realm and credentials can be used. */
         boolean usable() {
             return realm.matches("[a-z0-9-]+") && !id.isBlank() && id.chars().allMatch(c -> c >= 32 && c <= 126)
                     && secret != null && !secret.isBlank();

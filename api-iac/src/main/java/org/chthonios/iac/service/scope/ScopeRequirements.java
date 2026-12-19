@@ -17,6 +17,7 @@ record ScopeRequirements(PolicyIndex index) {
         return index.resolve(matched, work);
     }
 
+    /** Returns every scope that the policies require for the changes in an operation. */
     Set<Address> required(ScopeOperation operation) throws UnavailablePolicy {
         if (index.coordinator().current() != operation) throw new IllegalStateException("Expected active operation");
         if (index.jdbc().queryForList("select 1 from scope_policy_binding limit 1").isEmpty()) return Set.of();

@@ -58,11 +58,13 @@ public class UserSecurity {
         };
     }
 
+    /** Checks an access token issued for the user service. */
     public AuthenticationDetails check(String token)
             throws InvalidCredentialException, UnauthorisedAccessException, ServiceUnavailableException {
         return tokens.check(token);
     }
 
+    /** Leaves the cluster endpoint open to the check of the cluster passphrase. */
     @Bean
     @Order(-1)
     @ConditionalOnWebApplication
@@ -76,6 +78,7 @@ public class UserSecurity {
                 .authorizeHttpRequests(requests -> requests.anyRequest().permitAll()).build();
     }
 
+    /** Secures the user API with access tokens. */
     @Bean
     @Order(1)
     @ConditionalOnWebApplication
@@ -85,6 +88,7 @@ public class UserSecurity {
 
     // Reject form credentials before servlet parameter lookup or multipart parsing. Mirror even
     // authentication failures raised by the public security filters before MVC selects a handler.
+    /** Refuses form content types and repeats each reply's status in a header. */
     @Bean
     static FilterRegistrationBean<Filter> userBodyFilter() {
         var registration = new FilterRegistrationBean<Filter>((request, response, chain) -> {

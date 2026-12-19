@@ -106,6 +106,7 @@ public class GroupService {
         return fromEvidence(realm, record);
     }
 
+    /** Returns stored evidence. Fails when it belongs to another user or realm. */
     MembershipEvidence.Resolved resolve(Realm realm, String username, String evidenceId) {
         var record = resolver.resolve(evidenceId);
         if (record == null || !realm.name().equals(record.realm()) || !key(username).equals(key(record.subject()))
@@ -115,6 +116,7 @@ public class GroupService {
         return record;
     }
 
+    /** Returns the groups that fresh evidence shows. */
     Set<String> fromEvidence(Realm realm, MembershipEvidence.Resolved record) {
         requireFresh(record.evidence());
         var groups = cached(realm, record.subject(), record);

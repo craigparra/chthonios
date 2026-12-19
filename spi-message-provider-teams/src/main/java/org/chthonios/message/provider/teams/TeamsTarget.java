@@ -7,10 +7,12 @@ sealed interface TeamsTarget {
     Pattern CHANNEL_ID = Pattern.compile("[A-Za-z0-9:@._-]{1,200}");
     Pattern GUID = Pattern.compile("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
 
+    /** A Teams channel. */
     record Channel(String id) implements TeamsTarget {
         @Override public String toString() { return "Channel"; }
     }
 
+    /** A person, by their Entra object ID. */
     record User(String oid) implements TeamsTarget {
         @Override public String toString() { return "User"; }
     }

@@ -12,6 +12,7 @@ import java.util.List;
 public class HttpAdapters extends AbstractHttpClient {
     private final HttpAddresses addresses;
 
+    /** Creates the client over the configured addresses. */
     public HttpAdapters(HttpAddresses addresses) {
         this.addresses = addresses;
     }
@@ -21,10 +22,12 @@ public class HttpAdapters extends AbstractHttpClient {
         return "HTTP adapters";
     }
 
+    /** Returns the client of one adapter. */
     public HttpAdapter get(String name) {
         return new HttpAdapter(this, addresses.handle(name));
     }
 
+    /** Sends one request through a named adapter. */
     public RemoteExchange<HttpResponseContext> request(String name, HttpRequestContext context) throws Exception {
         return get(name).request(context);
     }
@@ -35,11 +38,13 @@ public class HttpAdapters extends AbstractHttpClient {
         return get(name).request(context, correlationId);
     }
 
+    /** Sends several requests through a named adapter and returns the replies in order. */
     public RemoteExchange<List<HttpResponseContext>> parallelRequest(String name, List<HttpRequestContext> contexts)
             throws Exception {
         return get(name).parallelRequest(contexts);
     }
 
+    /** Sends the same request through a named adapter with each of several text bodies. */
     public RemoteExchange<List<HttpResponseContext>> parallelRequest(String name, HttpRequestContext template,
                                                                      List<String> bodies) throws Exception {
         return get(name).parallelRequest(template, bodies);

@@ -32,11 +32,13 @@ public class DirectoryMerger {
     private final Counter ambiguous;
     private final Clock clock;
 
+    /** Creates the merger with the application's metrics. */
     @Autowired
     public DirectoryMerger(ObjectProvider<MeterRegistry> registry) {
         this(registry.getIfAvailable(() -> Metrics.globalRegistry), Clock.systemUTC());
     }
 
+    /** Creates the merger. It counts subjects left out because one source returned them twice. */
     public DirectoryMerger(MeterRegistry registry, Clock clock) {
         this.ambiguous = Counter.builder(AMBIGUOUS_METRIC)
                 .description("Subjects left out of a directory snapshot because one source returned them twice")

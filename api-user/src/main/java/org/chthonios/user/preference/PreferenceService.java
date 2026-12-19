@@ -42,6 +42,7 @@ public class PreferenceService {
     private final PreferenceStore store;
     private final DirectoryService directory;
 
+    /** Creates the service over the preference store. */
     public PreferenceService(PreferenceStore store, DirectoryService directory) {
         this.store = store;
         this.directory = directory;

@@ -19,6 +19,7 @@ record ScopeGrant(Address source, Address recipient, String namespace, boolean f
         this(source, recipient, recipient.namespace(), follows, onward);
     }
 
+    /** Creates a grant to every scope in a namespace. */
     static ScopeGrant namespace(Address source, String namespace, boolean follows, boolean onward) {
         return new ScopeGrant(source, null, namespace, follows, onward);
     }

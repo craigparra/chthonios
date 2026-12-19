@@ -289,6 +289,7 @@ public abstract class AbstractClient {
         }
     }
 
+     /** Reads a reply's headers and body. Throws the error that a failed route replied with. */
      <Out> RemoteExchange<Out> getRemoteExchange(Exchange exchange, RemoteExchange<Out> remoteExchange, TypeReference<Out> typeReference) throws Exception {
         throwOnException(exchange);
         remoteExchange.setHeaders(this.getHeaders(exchange));
@@ -325,6 +326,7 @@ public abstract class AbstractClient {
         return headers;
     }
 
+    /** Sets the headers of a request, except the cluster passphrase. */
     void setHeaders(Exchange exchange, Map<String, String> headers) {
         headers.forEach((key, value) -> {
             if (!CLUSTER_PASSPHRASE.equalsIgnoreCase(key)) {
@@ -333,6 +335,7 @@ public abstract class AbstractClient {
         });
     }
 
+    /** Adds the current correlation ID to a request, or a new one when there is none. */
     void traceCorrelationId(String uri, Map<String, String> headers) {
         if (StringUtils.isEmpty(headers.get(CORRELATION_ID))){
             if (ThreadLocalState.hasCorrelationId()){

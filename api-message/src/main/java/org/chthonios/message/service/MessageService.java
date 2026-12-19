@@ -7,12 +7,14 @@ import org.springframework.stereotype.Service;
 
 import java.util.Map;
 
+/** Resolves, plans and sends a message. */
 @Service
 public final class MessageService {
     private final MessageResolver resolver;
     private final DeliveryPlanner planner;
     private final DeliveryExecutor executor;
 
+    /** Creates the service from its three steps. */
     public MessageService(MessageResolver resolver, DeliveryPlanner planner, DeliveryExecutor executor) {
         this.resolver = resolver;
         this.planner = planner;

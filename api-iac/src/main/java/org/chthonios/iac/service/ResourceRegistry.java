@@ -92,6 +92,7 @@ public class ResourceRegistry implements ApplicationContextAware {
         };
     }
 
+    /** Returns whether a kind configures CloudEvent publication. */
     static boolean isPublicationKind(String apiVersion, String canonicalKind) {
         return "iac.chthonios.org/v1".equals(apiVersion)
                 && PUBLICATION_KINDS.stream().anyMatch(kind -> kind.equalsIgnoreCase(canonicalKind));
@@ -180,6 +181,7 @@ public class ResourceRegistry implements ApplicationContextAware {
                 .orElseThrow(() -> new IllegalArgumentException("No API version registered for " + type.getName()));
     }
 
+    /** Returns the API version of a built-in kind, ignoring case. */
     public static String builtInApiVersion(String kind) {
         return switch (kind.toLowerCase(Locale.ROOT)) {
             case "configmap",

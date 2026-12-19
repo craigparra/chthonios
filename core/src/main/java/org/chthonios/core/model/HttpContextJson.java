@@ -28,11 +28,13 @@ public final class HttpContextJson extends ValueDeserializer<JsonNode> {
         return NullNode.getInstance();
     }
 
+    /** Copies a body, keeping a JSON null apart from no body. */
     static JsonNode snapshot(JsonNode body, HttpEncoding encoding) {
         if (body == null || (body.isNull() && encoding == null)) return null;
         return body.deepCopy();
     }
 
+    /** Copies a map, keeping its order and null values. */
     static <V> Map<String, V> snapshot(Map<String, V> values) {
         return values == null ? null : Collections.unmodifiableMap(new LinkedHashMap<>(values));
     }

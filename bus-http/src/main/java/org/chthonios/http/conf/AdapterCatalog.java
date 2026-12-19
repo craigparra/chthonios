@@ -19,16 +19,19 @@ public final class AdapterCatalog {
     private final Map<String, AdapterDefinition> definitions;
     private final List<AdapterDefinition> ordered;
 
+    /** Creates the catalogue with only the built-in authentication. */
     public AdapterCatalog(Environment environment, HttpAddresses addresses) {
         this(environment, addresses, List.of());
     }
 
+    /** Creates the catalogue with the installed kinds of authentication. */
     @Autowired
     public AdapterCatalog(Environment environment, HttpAddresses addresses,
                           ObjectProvider<AuthenticationFactory> factories) {
         this(environment, addresses, factories.orderedStream().toList());
     }
 
+    /** Creates the catalogue with the given kinds of authentication. Refuses repeated types. */
     public AdapterCatalog(Environment environment, HttpAddresses addresses,
                           List<? extends AuthenticationFactory> factories) {
         var types = new HashMap<String, AuthenticationFactory>();
@@ -57,8 +60,10 @@ public final class AdapterCatalog {
         addresses.validateLocalQueues(ordered.stream().map(AdapterDefinition::endpoints).toList());
     }
 
+    /** Returns every adapter, in order. */
     public List<AdapterDefinition> all() { return ordered; }
 
+    /** Returns an adapter by name. Fails when it is unknown. */
     public AdapterDefinition require(String name) {
         var definition = definitions.get(name);
         if (definition == null) throw new IllegalArgumentException("Unknown HTTP adapter");

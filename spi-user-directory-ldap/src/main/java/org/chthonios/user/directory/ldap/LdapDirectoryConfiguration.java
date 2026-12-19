@@ -29,12 +29,14 @@ public class LdapDirectoryConfiguration {
     // IAM's own default (Properties.IAM_AD_GROUP_BASE), so that both read groups from the same place.
     static final String DEFAULT_GROUP_BASE = "ou=groups,dc=dev,dc=chthonios,dc=org";
 
+    /** Provides the LDAP settings of the user directory. */
     @Bean(name = PROPERTIES, defaultCandidate = false)
     @ConfigurationProperties(prefix = "chthonios.adapter.ldap")
     LdapProperties userDirectoryLdapProperties() {
         return new LdapProperties();
     }
 
+    /** Provides the LDAP connection of the user directory. */
     @Bean(name = CONTEXT_SOURCE, defaultCandidate = false)
     LdapContextSource userDirectoryLdapContextSource(@Qualifier(PROPERTIES) LdapProperties properties,
                                                      Environment environment) {
@@ -49,6 +51,7 @@ public class LdapDirectoryConfiguration {
         return source;
     }
 
+    /** Provides the directory source factory for LDAP. Sources inherit the shared LDAP settings. */
     @Bean
     DirectorySourceFactory ldapDirectoryFactory(@Qualifier(CONTEXT_SOURCE) LdapContextSource shared,
                                                 @Qualifier(PROPERTIES) LdapProperties properties,

@@ -16,6 +16,7 @@ import static org.chthonios.core.bus.Headers.CORRELATION_ID;
 import static org.chthonios.core.bus.Headers.IAM_TOKEN;
 import static org.chthonios.core.bus.Headers.INBOX_STATUS;
 
+/** Delivers messages to Chthonios inboxes. */
 record NativeProvider(Inbox inbox, Iam iam, String audience, NativeFactory.Client client)
         implements MessageProvider<InboxContent> {
     private static final DeliveryOutcome FAILED = new DeliveryOutcome("failed", null, "rejected");

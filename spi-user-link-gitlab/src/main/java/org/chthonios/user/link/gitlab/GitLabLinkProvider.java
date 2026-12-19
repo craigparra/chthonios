@@ -89,6 +89,7 @@ record GitLabLinkProvider(String name, HttpAdapter api, GitLabConnect connect) i
         return reply;
     }
 
+    /** Returns the failure for a GitLab reply that cannot be used. */
     static LinkUnavailableException unusable() {
         return new LinkUnavailableException("GitLab answered unusably");
     }

@@ -67,6 +67,7 @@ public class ResourceLocalCache {
         this(resourceRepository, null);
     }
 
+    /** Creates the shared cache, which loads each type of resource without an authority limit. */
     @Autowired
     public ResourceLocalCache(ResourceRepository resourceRepository, PublicationDirectory publications) {
         this(resourceRepository, publications, 0);
@@ -84,6 +85,7 @@ public class ResourceLocalCache {
         return new ResourceLocalCache(resourceRepository, null, limit);
     }
 
+    /** Loads the resources that decide access and keeps them fixed for this view. */
     void freezeAuthority() throws Exception {
         if (authorityLimit == 0) throw new IllegalStateException("Expected isolated authority view");
         aliases.freeze();
@@ -207,10 +209,12 @@ public class ResourceLocalCache {
         return apiGroup;
     }
 
+    /** Returns the qualified kind for each lower-case alias. */
     public Map<String, String> getAliases() throws Exception {
         return aliases.get();
     }
 
+    /** Returns the canonical kind for an alias, or the given name when there is none. */
     String getCanonicalKind(String kind) throws Exception {
         if (kind == null || "*".equals(kind)) return kind;
         String qualified = getAliases().get(kind.toLowerCase(Locale.ROOT));
@@ -265,6 +269,7 @@ public class ResourceLocalCache {
         return new CustomResourceDefinitions(query(CustomResourceDefinition.class), Collections.synchronizedMap(new HashMap<>()));
     }
 
+    /** Returns the custom resource definitions. */
     public List<CustomResourceDefinition> getCustomResourceDefinitions() throws Exception {
         return customResourceDefinitions.get().items();
     }

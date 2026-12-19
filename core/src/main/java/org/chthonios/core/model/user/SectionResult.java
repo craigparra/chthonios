@@ -9,6 +9,7 @@ import tools.jackson.databind.JsonNode;
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record SectionResult(String name, String status, String error, JsonNode body) {
+    /** Creates a result without data. */
     public SectionResult(String name, String status, String error) {
         this(name, status, error, null);
     }

@@ -9,10 +9,12 @@ import org.chthonios.iac.model.core.ResourcePublicationPolicy;
 import org.chthonios.iac.service.ResourceRepository;
 import org.chthonios.iac.service.publication.PublicationRules;
 
+/** Validates publication policies and the destinations they name. */
 public class ResourcePublicationPolicyController extends DelegatingController {
     private final PublicationRules rules;
     private final ResourceRepository repository;
 
+    /** Creates the controller over the standard declaration store. */
     public ResourcePublicationPolicyController(ResourceController delegate, PublicationRules rules, ResourceRepository repository) {
         super(delegate);
         this.rules = rules;
@@ -32,6 +34,7 @@ public class ResourcePublicationPolicyController extends DelegatingController {
         return beforeCreate(resource);
     }
 
+    /** Requires every destination that a policy names to exist and be valid. */
     static void requireDestinations(ResourcePublicationPolicy policy, PublicationRules rules, ResourceRepository repository)
             throws Exception {
         for (var ref : policy.getSpec().getDestinations()) {

@@ -22,6 +22,7 @@ public class OwnerProvider implements LinkProvider {
 
     private final DirectoryService directory;
 
+    /** Creates the provider, which takes a person's own addresses from the directory. */
     public OwnerProvider(DirectoryService directory) {
         this.directory = directory;
     }

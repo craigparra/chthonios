@@ -8,6 +8,7 @@ import java.util.List;
  */
 public record NotifyRequest(String type, String severity, NotifyContent content, List<String> users,
                             List<GroupTarget> groups) {
+    /** Requires a type, severity and content, and copies the recipients. */
     public NotifyRequest {
         if (type == null || severity == null || content == null) {
             throw new IllegalArgumentException("Missing notification field");

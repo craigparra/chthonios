@@ -16,6 +16,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
+/** Sends instant messages to Slack. */
 record SlackProvider(HttpAdapter adapter) implements MessageProvider<InstantMessage> {
     private static final HttpRequestContext POST = new HttpRequestContext(Map.of("Content-Type", "application/json"),
             null, "POST", "/chat.postMessage", null);

@@ -53,12 +53,14 @@ public final class InteractiveTokens {
         return issue(grant, AuthorizationGrantType.AUTHORIZATION_CODE);
     }
 
+    /** Issues an access token for an approved grant. */
     OAuth2AccessToken issue(ApprovedGrant grant, AuthorizationGrantType type) {
         Jwt jwt = sign(grant, null, type, Instant.MAX);
         return new OAuth2AccessToken(OAuth2AccessToken.TokenType.BEARER, jwt.getTokenValue(),
                 jwt.getIssuedAt(), jwt.getExpiresAt(), grant.scopes());
     }
 
+    /** Issues an ID token for an approved grant. Requires the {@code openid} scope and a nonce. */
     String identity(ApprovedGrant grant, String nonce) {
         if (!grant.scopes().contains("openid") || nonce == null || nonce.isBlank()) {
             throw new IllegalArgumentException("Missing OpenID authorization");

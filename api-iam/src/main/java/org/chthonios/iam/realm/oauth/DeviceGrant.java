@@ -211,6 +211,7 @@ public final class DeviceGrant {
         return redeem(clientId, deviceCode).grant();
     }
 
+    /** Exchanges a device code for its grant once the user has decided. Refuses early polling and expired codes. */
     Saved redeem(String clientId, String deviceCode) {
         if (deviceCode == null || !deviceCode.matches("[a-zA-Z0-9_-]{43}")) {
             throw invalid();
@@ -291,6 +292,7 @@ public final class DeviceGrant {
 
     private record Row(String digest, long expires, long next, long interval, Saved saved) {}
     private record Poll(Saved saved, String error) {}
+    /** A device request and the user's decision on it. */
     record Saved(String realm, String issuer, Request request, boolean decided, ApprovedGrant grant) {}
 
     /**

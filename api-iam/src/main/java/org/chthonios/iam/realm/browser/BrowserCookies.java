@@ -48,19 +48,25 @@ final class BrowserCookies implements CsrfTokenRepository {
         root = RealmSecurity.root(apiPath);
     }
 
+    /** Returns a realm's browser sign-in settings. */
     Interactive policy(Realm realm) {
         var settings = properties.realms().get(realm.name());
         return settings == null ? Interactive.DEFAULT : settings.interactive();
     }
 
+    /** Returns the path of the current realm. */
     String path() {
         return root + "/" + RealmContext.current().name();
     }
 
+    /** Returns the session handle from the current realm's cookie. */
     String handle(HttpServletRequest request) {
         return read(request, "iam-" + RealmContext.current().name());
     }
 
+    /**
+     * Writes the session cookie, which lasts past the browser session only when remembered. A null handle deletes it.
+     */
     void session(HttpServletResponse response, String handle, boolean remember) {
         Realm realm = RealmContext.current();
         var age = handle == null ? Duration.ZERO : remember ? policy(realm).remembered().maximum() : Duration.ofSeconds(-1);
@@ -68,11 +74,13 @@ final class BrowserCookies implements CsrfTokenRepository {
     }
 
     // Store the validated continuation with the single-use form. It never travels in a hidden input.
+    /** Ties a form to its action and to the request it continues. */
     void bind(HttpServletRequest request, String action, String continuation) {
         request.setAttribute(ACTION, path() + action);
         request.setAttribute(CONTINUATION, continuation);
     }
 
+    /** Returns what the submitted form continues. */
     String continuation(HttpServletRequest request) {
         return (String) request.getAttribute(CONTINUATION);
     }
@@ -97,6 +105,7 @@ final class BrowserCookies implements CsrfTokenRepository {
         }
     }
 
+    /** Saves a sign-in attempt and binds it to this browser with a cookie. Returns its state value. */
     String correlate(HttpServletResponse response, AttemptStore.Attempt attempt, String binding) {
         String state = attempts.save(attempt);
         pending(currentRequest, response, "oidc-", state, binding);
@@ -131,6 +140,7 @@ final class BrowserCookies implements CsrfTokenRepository {
         write(response, prefix + BrowserSecrets.digest(state), binding, Duration.ofMinutes(5));
     }
 
+    /** Returns the attempt that this browser started, once only, or null. */
     AttemptStore.Attempt consume(HttpServletRequest request, HttpServletResponse response, String state) {
         if (state == null || !state.matches("[A-Za-z0-9_-]{43}")) {
             return null;

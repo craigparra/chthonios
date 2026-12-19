@@ -10,6 +10,7 @@ import java.util.List;
  * fixed message.
  */
 public record ResolveRequest(List<String> users, List<GroupSelector> groups, String type) {
+    /** Copies the names, keeping any null so that validation can refuse it. */
     public ResolveRequest {
         users = users == null ? List.of() : Collections.unmodifiableList(new ArrayList<>(users));
         groups = groups == null ? List.of() : Collections.unmodifiableList(new ArrayList<>(groups));

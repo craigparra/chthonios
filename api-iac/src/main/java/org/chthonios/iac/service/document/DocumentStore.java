@@ -187,6 +187,7 @@ public class DocumentStore {
             this.digest = digest;
         }
 
+        /** Returns the digest of what was read, in hexadecimal. */
         String hex() {
             return HexFormat.of().formatHex(digest.digest());
         }

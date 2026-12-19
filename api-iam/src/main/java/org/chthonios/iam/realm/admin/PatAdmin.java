@@ -25,6 +25,7 @@ class PatAdmin {
         this.changes = changes;
     }
 
+    /** Lists one user's personal access tokens. Requires exactly one user. */
     List<Pat> list(Realm realm, List<String> users) {
         if (users.size() != 1 || users.getFirst().isBlank()) {
             throw AdminRules.invalid();
@@ -32,6 +33,7 @@ class PatAdmin {
         return pats.list(realm, users.getFirst());
     }
 
+    /** Revokes a personal access token. The change is audited. */
     void revoke(Caller admin, String id) {
         changes.change(admin, "admin.tokens.revoke", id, () -> {
             if (!pats.revoke(admin.realm(), id)) {

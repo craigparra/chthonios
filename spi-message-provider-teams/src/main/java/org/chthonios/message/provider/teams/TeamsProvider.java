@@ -9,6 +9,7 @@ import org.chthonios.message.transport.im.InstantMessage;
 
 import java.util.List;
 
+/** Sends instant messages to Teams channels and people. */
 record TeamsProvider(Connector connector, PersonalChats chats) implements MessageProvider<InstantMessage> {
     // Graph runs before anything is posted, so no chat means nothing was sent.
     private static final DeliveryOutcome NO_CHAT = new DeliveryOutcome("failed", null, "no-chat");

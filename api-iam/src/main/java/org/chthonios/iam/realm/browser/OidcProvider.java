@@ -54,6 +54,7 @@ final class OidcProvider {
         return ExternalIdentities.tenant(provider) == null ? "openid" : "openid profile";
     }
 
+    /** Reads a provider's metadata. Refuses it when the issuer differs from the one configured. */
     JsonNode discover(Provider provider) {
         String issuer = provider.issuerUri().toString();
         var metadata = call(HttpRequest.newBuilder(URI.create(issuer.replaceFirst("/$", "")
@@ -64,6 +65,7 @@ final class OidcProvider {
         return metadata;
     }
 
+    /** Returns an endpoint from a provider's metadata. Refuses one that is unsafe or less secure than the issuer. */
     URI endpoint(Provider provider, JsonNode metadata, String name) {
         URI uri;
         try {
@@ -82,6 +84,7 @@ final class OidcProvider {
         return uri;
     }
 
+    /** Exchanges a code for the user's verified ID token. */
     OidcUser exchange(Provider provider, AttemptStore.Attempt attempt, String code) {
         var metadata = discover(provider);
         var endpoint = endpoint(provider, metadata, "token_endpoint");
@@ -147,6 +150,7 @@ final class OidcProvider {
         throw new SourceUnavailableException("Identity provider unavailable");
     }
 
+    /** Encodes a value for a URL. */
     static String encode(String value) {
         return URLEncoder.encode(value, UTF_8);
     }

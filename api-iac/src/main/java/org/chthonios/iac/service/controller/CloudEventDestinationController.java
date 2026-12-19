@@ -10,11 +10,13 @@ import org.chthonios.iac.service.publication.*;
 
 import java.util.Map;
 
+/** Validates CloudEvent destinations and publishes events to them. */
 public class CloudEventDestinationController extends DelegatingController {
     private final PublicationRules rules;
     private final ExplicitPublisher publisher;
     private final ResourcePublications publications;
 
+    /** Creates the controller over the standard declaration store. */
     public CloudEventDestinationController(ResourceController delegate, PublicationRules rules,
                                            ExplicitPublisher publisher, ResourcePublications publications) {
         super(delegate);
@@ -34,6 +36,7 @@ public class CloudEventDestinationController extends DelegatingController {
         return beforeCreate(resource);
     }
 
+    /** The reply to a publish request: the destination and the publication's receipt. */
     public record Accepted(CloudEventDestination destination, PublicationReceipt receipt) {}
 
     @Override

@@ -16,6 +16,7 @@ import java.sql.Statement;
 import java.time.Clock;
 import java.util.concurrent.CancellationException;
 
+/** Configures the inbox database. */
 @Configuration(proxyBeanMethods = false)
 public class InboxDatabase {
     @Value("${chthonios.service.inbox.stream.query-timeout-seconds:5}")
@@ -28,6 +29,7 @@ public class InboxDatabase {
         private volatile boolean cancelled;
         private Thread h2Deadline;
 
+        /** Runs queries with the time limits of a stream. */
         public void run(Runnable action) {
             call(() -> {
                 action.run();
@@ -35,6 +37,7 @@ public class InboxDatabase {
             });
         }
 
+        /** Runs queries with the time limits of a stream and returns their result. */
         public <T> T call(ScopedValue.CallableOp<T, RuntimeException> action) {
             try {
                 return ScopedValue.where(CURRENT, this).call(action);
@@ -65,6 +68,7 @@ public class InboxDatabase {
             }
         }
 
+        /** Cancels the running query, or interrupts the worker when there is none. */
         public void cancel(Thread worker) {
             cancelled = true;
             var statement = latest;
@@ -82,12 +86,14 @@ public class InboxDatabase {
         }
     }
 
+    /** Provides the inbox data source. */
     @Bean
     @ConfigurationProperties("spring.datasource.inbox")
     public DataSource inboxDatasource() {
         return DataSourceBuilder.create().build();
     }
 
+    /** Migrates the inbox database, with scripts for H2 or PostgreSQL. */
     @Bean
     public Flyway inboxFlyway(@Qualifier("inboxDatasource") DataSource ds) throws SQLException {
         String dialect;
@@ -106,6 +112,7 @@ public class InboxDatabase {
         return flyway;
     }
 
+    /** Provides database access that applies the limits of stream queries. */
     @Bean
     @DependsOn("inboxFlyway")
     public JdbcTemplate inboxJdbcTemplate(@Qualifier("inboxDatasource") DataSource ds) {
@@ -118,6 +125,7 @@ public class InboxDatabase {
         };
     }
 
+    /** Provides the inbox clock. */
     @Bean
     public Clock inboxClock() {
         return Clock.systemUTC();

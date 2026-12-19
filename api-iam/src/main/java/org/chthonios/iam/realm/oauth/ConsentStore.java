@@ -30,12 +30,14 @@ final class ConsentStore {
                 grant.clientId(), grant.resource())));
     }
 
+    /** Returns whether the user has already approved every scope in a grant. */
     boolean approved(ApprovedGrant grant) {
         return jdbc.query("select scopes from browser_consents where owner_digest = ?",
                 (rs, n) -> Set.of(rs.getString(1).split(" ")), owner(grant)).stream()
                 .anyMatch(scopes -> scopes.containsAll(grant.scopes()));
     }
 
+    /** Remembers the scopes that a user approved. */
     void remember(ApprovedGrant grant) {
         String key = owner(grant);
         String scopes = String.join(" ", new TreeSet<>(grant.scopes()));

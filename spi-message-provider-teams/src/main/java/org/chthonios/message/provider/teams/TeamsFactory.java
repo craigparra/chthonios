@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
+/** Creates Teams providers from their settings. */
 record TeamsFactory(HttpAdapters adapters) implements MessageProviderFactory<InstantMessage> {
     private static final Set<String> SETTINGS = Set.of(
             "adapter", "graph-adapter", "service-url", "bot-id", "tenant-id", "app-catalog-id");

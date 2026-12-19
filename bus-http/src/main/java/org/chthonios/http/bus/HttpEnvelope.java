@@ -39,6 +39,7 @@ final class HttpEnvelope {
 
     private HttpEnvelope() {}
 
+    /** Reads and checks a request or batch from the bus. */
     static void read(Exchange exchange, AdapterDefinition adapter, boolean batch) {
         var message = exchange.getMessage();
         var headers = message.getHeaders();
@@ -94,6 +95,7 @@ final class HttpEnvelope {
 
     // Non-streaming split may queue a completed child behind an earlier slow one.
     // Charge it before returning to Camel. Never retain an over-budget payload.
+    /** Sets the result of one request. A batch that grows too large gets a failure instead. */
     static void complete(Exchange exchange, HttpResponseContext result) {
         var budget = exchange.getProperty(BUDGET, Budget.class);
         if (budget != null && !budget.retain(result)) result = INVALID;
@@ -106,6 +108,7 @@ final class HttpEnvelope {
             this(count, new AtomicLong(limit - 2L - Math.max(0, count - 1)));
         }
 
+        /** Counts a result against the space left for the reply. Returns whether it fits. */
         boolean retain(HttpResponseContext result) {
             if (remaining.get() < 0) return false;
             var size = new WireOutput(null, Long.MAX_VALUE);
@@ -137,6 +140,7 @@ final class HttpEnvelope {
         }
     }
 
+    /** Writes the reply as JSON within the adapter's size limit. */
     static void write(Exchange exchange, AdapterDefinition adapter, boolean batch) {
         var message = exchange.getMessage();
         var body = message.getBody();
@@ -153,6 +157,7 @@ final class HttpEnvelope {
         message.setBody(buffer.toString(UTF_8));
     }
 
+    /** Replaces the reply with a general error that reveals no details. */
     static void fail(Exchange exchange) {
         exchange.removeProperty(BUDGET);
         exchange.removeProperty(Exchange.EXCEPTION_CAUGHT);

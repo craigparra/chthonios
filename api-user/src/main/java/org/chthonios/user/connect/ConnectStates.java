@@ -34,6 +34,7 @@ public class ConnectStates {
     private final JdbcTemplate jdbc;
     private final Clock clock;
 
+    /** Creates the store of account connections in progress. */
     public ConnectStates(@Qualifier("userJdbcTemplate") JdbcTemplate jdbc, @Qualifier("userClock") Clock clock) {
         this.jdbc = jdbc;
         this.clock = clock;
@@ -50,6 +51,7 @@ public class ConnectStates {
         @Override public String toString() { return "Pending[realm=" + realm + ", instance=" + instance + "]"; }
     }
 
+    /** Starts a connection for a person, bound to their browser. It also removes expired ones. */
     public Issued issue(String realm, String subject, String anchor, String instance, String browserBinding) {
         for (String value : new String[]{realm, subject, anchor, instance, browserBinding}) {
             if (value == null || value.isBlank()) throw new IllegalArgumentException("Missing connect value");
@@ -95,12 +97,14 @@ public class ConnectStates {
 
     private record Row(Pending pending, String binding, Instant expires) {}
 
+    /** Returns a random 256-bit value for use in a URL. */
     static String random() {
         byte[] bytes = new byte[32];
         RANDOM.nextBytes(bytes);
         return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
 
+    /** Returns the SHA-256 digest of a value in hexadecimal. */
     static String digest(String value) {
         try {
             return HexFormat.of().formatHex(

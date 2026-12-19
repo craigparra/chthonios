@@ -48,6 +48,7 @@ final class RealmFactory {
     }
 
     // The application catalog needs the realm names, so this check runs once both have been built.
+    /** Refuses configured grants and clients whose scopes do not belong to their audience. */
     static void validateTargets(RealmProperties properties, TargetPolicy targets) {
         properties.realms().forEach((name, settings) -> {
             String property = PREFIX + ".realms." + name;
@@ -64,6 +65,7 @@ final class RealmFactory {
         });
     }
 
+    /** Checks the settings of every enabled sign-in provider, allowing insecure ones only in development profiles. */
     static void validateProviders(RealmProperties properties, String[] profiles) {
         var development = Set.of("in-memory", "standalone", "compose", "ide-to-compose");
         boolean local = profiles.length > 0 && development.containsAll(List.of(profiles));
@@ -112,6 +114,7 @@ final class RealmFactory {
         return value == null || value.isBlank();
     }
 
+    /** Builds the realms from configuration. The default realm always exists. */
     Realms build(String commonBase, String apiPath) {
         String configured = properties.baseUrl();
         String baseUrl = configured == null && !commonBase.isBlank()
@@ -175,6 +178,7 @@ final class RealmFactory {
         return names;
     }
 
+    /** Joins a base URL and an API path without doubling slashes. */
     static String serviceRoot(String base, String apiPath) {
         String path = apiPath.replaceFirst("^/+", "").replaceFirst("/+$", "");
         String root = base.replaceFirst("/+$", "");

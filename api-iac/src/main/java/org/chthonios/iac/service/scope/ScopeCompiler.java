@@ -6,6 +6,7 @@ import static org.chthonios.iac.service.scope.ScopeDefinition.*;
 import static org.chthonios.iac.service.scope.ScopePredicate.*;
 import static org.chthonios.iac.service.scope.ScopeTypes.*;
 
+/** Checks scope definitions and puts them in canonical form. */
 final class ScopeCompiler {
     private static final TypeKey SCOPE = new TypeKey("iac.chthonios.org/v1", "ResourceScope");
     private final ResourceRegistry registry;
@@ -19,6 +20,7 @@ final class ScopeCompiler {
         this.schema = Map.copyOf(snapshot);
     }
 
+    /** Returns the canonical form of a definition. Refuses one that is incomplete or not permitted. */
     ScopeDefinition compile(ScopeDefinition input) throws Exception {
         Operation operation = switch (input.operation()) {
             case Select select -> {

@@ -2,6 +2,7 @@ package org.chthonios.http.bus;
 
 import org.chthonios.core.model.HttpFailure;
 
+/** Reports one invalid request in a batch. */
 final class InvalidItem extends IllegalArgumentException {
     private final HttpFailure failure;
 
@@ -14,6 +15,7 @@ final class InvalidItem extends IllegalArgumentException {
         this.failure = failure;
     }
 
+    /** Returns the failure to reply with. */
     HttpFailure failure() {
         return failure;
     }

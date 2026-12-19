@@ -98,6 +98,7 @@ public class ServiceToken {
     }
 
     // A late 401 for the old token must not discard a replacement already obtained by another caller.
+    /** Discards a token that IAM refused, unless it has already been replaced. */
     void rejected(String realm, String value) {
         Token token = tokens.get(realm);
         synchronized (token) {
@@ -107,6 +108,7 @@ public class ServiceToken {
         }
     }
 
+    /** Returns an unavailable error, logging a realm's failures only occasionally. */
     ServiceUnavailableException unavailable(String realm, String operation, Integer status) {
         if (warned.asMap().putIfAbsent(realm, true) == null) {
             LOG.warn("IAM {} failed in realm '{}' with status {}", operation, realm, status == null ? "unknown" : status);

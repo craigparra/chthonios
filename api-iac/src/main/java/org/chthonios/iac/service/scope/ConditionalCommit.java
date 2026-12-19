@@ -25,14 +25,17 @@ final class ConditionalCommit {
         this.bases = bases;
     }
 
+    /** Records that a conditional operation was accepted. */
     record Receipt(String operationId, Instant issuedAt) {}
     private record Permission(Address target, String verb) {
+        /** Requires the caller to be allowed to use a verb on a target. */
         void authorize(ResourceAuthenticator view) throws Exception {
             var type = target.type();
             view.authenticateResource(type.apiVersion(), type.kind(), target.namespace(), target.name(), verb);
         }
     }
     private record Access(Set<Permission> targets, List<Address> scopes) {}
+    /** The state of one conditional operation, including the permissions and stamps read at its start. */
     record Attempt(ResourceAuthenticator original, UUID epoch, List<Stamp> vector, String digest,
                    Receipt receipt, boolean replay) {}
 
@@ -56,6 +59,10 @@ final class ConditionalCommit {
                 bases.context(), caller.realm(), caller.subject(), request, input)));
     }
 
+    /**
+     * Starts a conditional operation. Fixes the caller's permissions, checks the operation's ID and finds an earlier
+     * receipt.
+     */
     void begin(ScopeOperation operation, String input) throws Exception {
         var request = operation.request();
         var view = index.authority().operationView(request.verb());
@@ -91,6 +98,7 @@ final class ConditionalCommit {
         preflight(operation, request);
     }
 
+    /** Checks a nested request before its work runs. Requires the basis to cover the scopes it always needs. */
     void preflight(ScopeOperation operation, Request request) throws Exception {
         if (request.target() == null) return;
         var attempt = operation.condition();
@@ -134,6 +142,10 @@ final class ConditionalCommit {
         return !plainNamespace;
     }
 
+    /**
+     * Checks the whole operation before it commits, using the caller's current permissions and the scopes that its
+     * changes require.
+     */
     void check(ScopeOperation operation) throws Exception {
         var attempt = operation.condition();
         if (attempt.replay()) return;

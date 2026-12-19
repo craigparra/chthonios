@@ -24,6 +24,7 @@ public record NotifySettings(Map<String, Realm> realms, Set<String> singleTarget
     private static final Set<String> SINGLE_TARGET_DEFAULT = Set.of("mail", "sms");
     private static final int MAX_IN_FLIGHT_DEFAULT = 16;
 
+    /** Copies the settings and fills in their defaults. */
     @ConstructorBinding
     public NotifySettings {
         realms = realms == null ? Map.of() : Map.copyOf(realms);
@@ -42,6 +43,7 @@ public record NotifySettings(Map<String, Realm> realms, Set<String> singleTarget
 
     /** One realm's configured types. */
     public record Realm(Map<String, TypeDefinition> types) {
+        /** Copies the realm's notification types. */
         @ConstructorBinding
         public Realm {
             types = types == null ? Map.of() : Map.copyOf(types);

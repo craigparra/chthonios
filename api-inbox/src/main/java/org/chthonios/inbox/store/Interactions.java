@@ -24,6 +24,7 @@ import java.util.UUID;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 
+/** Stores what each viewer has done with a message. */
 @Component
 public class Interactions {
     private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -45,6 +46,7 @@ public class Interactions {
     private final InboxStore store;
     private final Clock clock;
 
+    /** Creates the store. */
     public Interactions(@Qualifier("inboxJdbcTemplate") JdbcTemplate jdbc, InboxStore store,
                         @Qualifier("inboxClock") Clock clock) {
         this.jdbc = jdbc;
@@ -58,6 +60,7 @@ public class Interactions {
         }
     }
 
+    /** Lists one page of a viewer's messages, newest first. Dismissed and expired messages are left out. */
     public InboxPage list(InboxKey key, String viewer, Long before, int limit) {
         long bound = before == null ? Long.MAX_VALUE : before;
         var rows = new ArrayList<Row>();
@@ -86,6 +89,7 @@ public class Interactions {
         }
     }
 
+    /** Returns a message as one viewer sees it, unless it has expired. */
     public Optional<InboxView> get(InboxKey key, String viewer, UUID id) {
         return jdbc.query(VIEW + " and m.message_id=?", Interactions::view, viewer, key.realm(),
                 key.kind().name(), key.name(), Timestamp.from(clock.instant()), id).stream().findFirst()
@@ -108,6 +112,7 @@ public class Interactions {
         return value == null ? null : value.toInstant();
     }
 
+    /** Applies an action and records an event if it changed anything. Returns the updated message. */
     public InboxView act(InboxKey key, String viewer, UUID id, Action action) {
         return store.withLock(key, position -> {
             var current = get(key, viewer, id).orElseThrow();

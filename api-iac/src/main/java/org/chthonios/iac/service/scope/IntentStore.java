@@ -20,6 +20,7 @@ import tools.jackson.databind.json.JsonMapper;
 import static org.chthonios.core.bus.Headers.IAM_AUTH_DETAILS;
 import static org.chthonios.core.conf.Components.JDBC_TEMPLATE_IAC;
 
+/** Stores publications in the same transaction as the change that caused them, for delivery after it commits. */
 @Component
 public final class IntentStore {
     private static final JsonMapper JSON = JsonMapper.builder()
@@ -36,15 +37,19 @@ public final class IntentStore {
         transaction = new TransactionTemplate(new DataSourceTransactionManager(jdbc.getDataSource()));
     }
 
+    /** Returns whether this thread is in a protected operation. */
     public static boolean protectedOperation() {
         var op = ScopeOperation.active();
         return op != null && op.protectedWrite();
     }
 
+    /** Returns the limit on work in one operation. */
     public int workLimit() { return limits.getWork(); }
 
+    /** A checked publication that is ready to store. */
     @FunctionalInterface
     public interface Prepared {
+        /** Stores the event for delivery after the transaction commits, and returns it. */
         Publication stage(Publication event);
     }
 
@@ -72,6 +77,7 @@ public final class IntentStore {
         };
     }
 
+    /** Adds an intent to the active protected operation. */
     void stage(ScopeIntent intent) {
         var op = Objects.requireNonNull(ScopeOperation.active());
         if (!op.protectedWrite() || op.condition().replay() || op.intentCount() >= limits.getWork())
@@ -81,6 +87,10 @@ public final class IntentStore {
 
     private record Audit(String realm, String subject, String verb, Address target, String digest, List<Stamp> observations) {}
 
+    /**
+     * Writes the intents of an operation with a record of who made the change and on what basis. A dry run writes
+     * nothing.
+     */
     void persist(ScopeOperation operation, List<ScopeIntent> intents) {
         var request = operation.request();
         if (request.preview()) return;
@@ -100,13 +110,16 @@ public final class IntentStore {
         }
     }
 
+    /** An intent leased to one dispatcher for one attempt. */
     record Claim(String key, UUID lease, int attempt, String payload) {
+        /** Returns the intent to send. */
         ScopeIntent intent() { return JSON.readValue(payload, ScopeIntent.class); }
         @Override public String toString() { return "Claim[redacted]"; }
     }
 
     // Claim in a separate short transaction. The conditional update arbitrates
     // concurrent workers, including workers recovering an abandoned lease.
+    /** Leases the next due intent, or returns null. Must run outside a transaction. */
     Claim claim(int maximum, long leaseMillis) {
         if (TransactionSynchronizationManager.isActualTransactionActive()
                 || TransactionSynchronizationManager.isSynchronizationActive())
@@ -133,6 +146,7 @@ public final class IntentStore {
         });
     }
 
+    /** Records the result of an attempt, unless the lease has passed to another dispatcher. */
     void finish(Claim claim, String state, long delay) {
         jdbc.update("""
                 update scope_intent set delivery_state=?,due_at=?,lease_id=null

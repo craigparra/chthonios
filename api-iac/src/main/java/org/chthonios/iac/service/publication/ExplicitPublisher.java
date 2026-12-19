@@ -37,6 +37,7 @@ public class ExplicitPublisher {
     private final ListableBeanFactory beans;
     private final Knative transport;
 
+    /** Creates the publisher for events that callers, routes and rules send themselves. */
     public ExplicitPublisher(PublicationDirectory directory, ResourceAuthenticator authenticator,
                              ResourcePublications publications, @Qualifier(JDBC_TEMPLATE_IAC) JdbcTemplate jdbc,
                              ListableBeanFactory beans, Knative transport) {
@@ -50,6 +51,7 @@ public class ExplicitPublisher {
 
     private static final ThreadLocal<Execution> current = new ThreadLocal<>();
 
+    /** An execution context that ends when it is closed. */
     @FunctionalInterface
     public interface Scope extends AutoCloseable {
         @Override void close();
@@ -129,6 +131,7 @@ public class ExplicitPublisher {
         return new Execution(null, null, false);
     }
 
+    /** Publishes on behalf of the running route or rule. During a dry run it only checks the event. */
     public void publishWorkflow(DestinationRef target, String source, String type, Object data) throws Exception {
         var execution = current.get();
         var verb = execution == null ? null : execution.verb;
@@ -137,6 +140,7 @@ public class ExplicitPublisher {
         else publish(target, source, type, verb, cause, data);
     }
 
+    /** Checks and sends an event, and returns its receipt. Refuses to send during a dry run. */
     public PublicationReceipt publish(DestinationRef target, String source, String type, String verb,
                                       String cause, Object data) throws Exception {
         var ready = prepare(target, source, type, verb, cause, data);
@@ -160,6 +164,7 @@ public class ExplicitPublisher {
         return new PublicationReceipt(id, correlation);
     }
 
+    /** Checks that an event could be sent, without sending it. */
     public void validate(DestinationRef target, String source, String type, String verb,
                          String cause, Object data) throws Exception {
         prepare(target, source, type, verb, cause, data);

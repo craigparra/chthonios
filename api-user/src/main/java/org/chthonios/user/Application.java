@@ -14,6 +14,7 @@ import static org.chthonios.core.conf.Components.*;
 })
 @Component("userApplication")
 public class Application {
+    /** Starts the user service. */
     public static void main(String[] args) {
         SpringApplication.run(Application.class, args);
     }

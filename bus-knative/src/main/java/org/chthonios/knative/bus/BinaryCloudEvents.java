@@ -38,10 +38,12 @@ public final class BinaryCloudEvents {
 
     private BinaryCloudEvents() { }
 
+    /** Returns the event's data as the request body. */
     public static HttpRequest.BodyPublisher encode(Publication event) {
         return HttpRequest.BodyPublishers.ofByteArray(JSON.writeValueAsBytes(event.data()));
     }
 
+    /** Returns the event's HTTP headers, with their values encoded as CloudEvents requires. */
     public static Map<String, String> headers(Publication event) {
         var headers = logicalHeaders(event);
         // CloudEvents HTTP binding §3.1.3.2. Compare logical values first, then escape
@@ -52,6 +54,7 @@ public final class BinaryCloudEvents {
         return Map.copyOf(headers);
     }
 
+    /** Returns the event's headers before encoding. Refuses invalid values. */
     static Map<String, String> logicalHeaders(Publication event) {
         var headers = new HashMap<String, String>();
         headers.put("content-type", "application/json");
@@ -87,6 +90,7 @@ public final class BinaryCloudEvents {
         return headers;
     }
 
+    /** Reads an event from its headers and body. */
     public static Publication decode(Map<String, List<String>> headers, byte[] body) {
         return parseHeaders(headers).decode(body);
     }
@@ -117,7 +121,9 @@ public final class BinaryCloudEvents {
                 correlation, Map.copyOf(extensions));
     }
 
+    /** An event's checked headers, before its body is read. */
     public record Inbound(String source, String id, String type, String correlation, Map<String, String> extensions) {
+        /** Reads the body and returns the event. Refuses a body that is not UTF-8 JSON. */
         public Publication decode(byte[] body) {
             try {
                 String json = UTF_8.newDecoder().decode(ByteBuffer.wrap(body)).toString();

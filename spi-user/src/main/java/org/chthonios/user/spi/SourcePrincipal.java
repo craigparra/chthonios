@@ -6,6 +6,7 @@ import java.util.Objects;
 public record SourcePrincipal(String subject, String anchor, PrincipalKind kind, String displayName, String email,
                               String title, String department, String division, String company, String location,
                               String phone, String mobile, String manager) {
+    /** Requires a subject, an anchor and a kind. */
     public SourcePrincipal {
         Objects.requireNonNull(subject, "subject");
         Objects.requireNonNull(anchor, "anchor");

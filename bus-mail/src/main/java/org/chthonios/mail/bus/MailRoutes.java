@@ -15,12 +15,14 @@ import java.util.UUID;
 import static org.chthonios.core.bus.Headers.ATTACHMENTS_ID;
 import static org.chthonios.core.bus.Headers.CORRELATION_ID;
 
+/** Creates the routes of every mail adapter. */
 @Component
 public final class MailRoutes extends RouteBuilder {
     private final MailCatalog catalog;
     private final AttachmentsProcessor attachments;
     private final SmtpSender sender;
 
+    /** Creates the routes over the configured adapters. */
     public MailRoutes(MailCatalog catalog, AttachmentsProcessor attachments, SmtpSender sender) {
         this.catalog = catalog;
         this.attachments = attachments;

@@ -26,7 +26,9 @@ public final class MailAddresses {
     private static final String EXCHANGE = "/mail/exchange/mail";
     private static final String WAIT_MS = "180000";
 
+    /** The bus address of a mail adapter. */
     public record Endpoint(String name, String service, String uri) {}
+    /** The address that a client is configured to use. */
     record Client(String serviceName, String sdkUri) {}
 
     private final HttpAddresses transport;
@@ -34,10 +36,12 @@ public final class MailAddresses {
     private final Map<String, Endpoint> clients;
     private final Set<URI> targets;
 
+    /** Creates the addresses with their own view of the HTTP adapters. */
     public MailAddresses(Environment environment) {
         this(environment, new HttpAddresses(environment));
     }
 
+    /** Creates the addresses, sharing queue checks with the HTTP adapters. */
     @Autowired
     public MailAddresses(Environment environment, HttpAddresses transport) {
         this.transport = transport;
@@ -78,8 +82,10 @@ public final class MailAddresses {
         }
     }
 
+    /** Returns the HTTP addresses that receive the cluster passphrase. */
     public Set<URI> clusterTargets() { return targets; }
 
+    /** Returns the address that a client uses for an adapter. */
     public Endpoint resolve(String name) {
         checkName(name);
         var configured = clients.get(name);
@@ -89,10 +95,12 @@ public final class MailAddresses {
         return endpoint;
     }
 
+    /** Returns the address that an adapter listens on. */
     public Endpoint server(String name, String service, String uri) {
         return resolve(name, service, uri, false);
     }
 
+    /** Checks that the local adapters do not share a queue. */
     public void validateLocalQueues(Collection<Endpoint> local) {
         transport.validateMailQueues(transport.httpMode() ? local
                 : Stream.concat(clients.values().stream(), local.stream()).toList());

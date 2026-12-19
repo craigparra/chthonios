@@ -14,6 +14,7 @@ import static org.chthonios.core.bus.Headers.IAM_AUTH_DETAILS;
 import static org.chthonios.core.bus.Headers.IAM_CRYPTOGRAPH;
 import static org.chthonios.core.conf.Components.JDBC_TEMPLATE_IAC;
 
+/** Checks the caller's permission to use and manage scopes. */
 @Component
 final class ScopeAuthority {
     private final JdbcTemplate jdbc;
@@ -31,15 +32,21 @@ final class ScopeAuthority {
         this.limits = limits;
     }
 
+    /** Returns the caller's permissions, fixed for one operation. */
     ResourceAuthenticator operationView(String verb) throws Exception {
         fences.acquire(Set.of());
         return authenticator.operationAuthority(limits.getWork(), verb);
     }
 
+    /** Requires permission to use a verb on a scope. */
     void require(Address scope, String verb) throws Exception {
         require(scope, verb, operationView(verb));
     }
 
+    /**
+     * Requires permission to use a verb on a scope and on the inputs it depends on, with the given view. The same
+     * error hides a missing scope.
+     */
     void require(Address scope, String verb, ResourceAuthenticator view) throws Exception {
         fences.acquire(Set.of());
         var key = ScopeCatalog.canonical(scope);
@@ -62,12 +69,14 @@ final class ScopeAuthority {
         }
     }
 
+    /** Returns the address of a scope by its ID. */
     Address address(UUID id) {
         return jdbc.queryForObject("select namespace,name from scope_instance where instance=?",
                 (rs, i) -> new Address(ScopeCatalog.SCOPE, rs.getString(1), rs.getString(2)), id);
     }
 
     // Discovery of declarations is independent of activity observation and readiness.
+    /** Requires permission to get every scope in a list, without revealing which is missing. */
     void discover(List<Address> endpoints) throws Exception {
         var view = authenticator.authorityView(limits.getWork());
         try {
@@ -77,10 +86,12 @@ final class ScopeAuthority {
         }
     }
 
+    /** Returns the error for an input that is missing or that the caller may not read. */
     static UnauthorisedAccessException unavailable() {
         return new UnauthorisedAccessException("Unavailable scope input");
     }
 
+    /** Requires permission to use a verb on a resource, from the caller's current roles. */
     void administer(Address target, String verb) throws Exception {
         check(authenticator.authorityView(limits.getWork()), target, verb);
     }
@@ -90,11 +101,13 @@ final class ScopeAuthority {
                 target.namespace(), target.name(), verb);
     }
 
+    /** Requires permission to select across namespaces, and returns who approved it. */
     String approval(Address target) throws Exception {
         administer(target, "selectAcrossNamespaces");
         return actor();
     }
 
+    /** Returns the name of the caller, for recording who approved a scope. */
     String actor() {
         var headers = ThreadLocalState.headers.get();
         String cryptograph = headers.get(IAM_CRYPTOGRAPH);
@@ -105,11 +118,13 @@ final class ScopeAuthority {
     }
 
     // A conservative shared IAC domain. These changes never alter a collection revision.
+    /** Returns the ID of the current access rules, which changes when roles or related resources do. */
     UUID epoch() {
         return jdbc.queryForList("select epoch from scope_access_epoch where context_key='iac'", UUID.class)
                 .stream().findFirst().orElse(new UUID(0, 0));
     }
 
+    /** Returns whether a resource affects who may do what. A namespace does so only when it has a parent. */
     static boolean changesAuthority(Image image) {
         var type = image.address().type();
         // A plain namespace adds no inherited authority.
@@ -117,6 +132,7 @@ final class ScopeAuthority {
                 || image.metadata("annotations", org.chthonios.iac.model.core.Resource.Annotations.PARENT) != null);
     }
 
+    /** Returns whether resources of a type can affect access. */
     static boolean affectsAccess(TypeKey type) {
         return switch ((type.apiVersion() + "/" + type.kind()).toLowerCase(Locale.ROOT)) {
             case "iac.chthonios.org/v1/apigroup", "iac.chthonios.org/v1/namespace", "iac.chthonios.org/v1/aliases",
@@ -126,6 +142,7 @@ final class ScopeAuthority {
         };
     }
 
+    /** Starts a new access epoch after a change to a type that affects access. */
     void changed(TypeKey type) {
         if (!affectsAccess(type)) return;
         fences.acquire(Set.of());

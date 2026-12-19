@@ -78,6 +78,7 @@ public final class UserRoutes extends RouteBuilder {
     private final GroupLinkService groupLinks;
     private final ResolveService resolver;
 
+    /** Creates the routes and the queue address they consume. */
     public UserRoutes(Environment environment, HttpAddresses addresses, UserSecurity security, UserAccess access,
                       DirectoryService directory, ProfileService profiles, LinkService links,
                       PreferenceService preferences, GroupLinkService groupLinks, ResolveService resolver) {
@@ -106,11 +107,14 @@ public final class UserRoutes extends RouteBuilder {
         return "resolve".equals(operation) ? MAX_RESOLVE_BYTES : MAX_BYTES;
     }
 
+    /** Returns the address that the routes consume. */
     public String consumerUri() { return consumer; }
 
     /** A reply. {@code version} is the preferences version, set only on a successful preferences reply. */
     public record Reply(int status, String json, Long version) {
+        /** Creates a reply that carries no version. */
         public Reply(int status, String json) { this(status, json, null); }
+        /** Returns a refusal with an empty body. */
         public static Reply refused(int status) { return new Reply(status, "{}"); }
         @Override public String toString() { return "User reply " + status; }
     }

@@ -53,8 +53,10 @@ public class ConnectService {
             this.word = word;
         }
 
+        /** Returns the HTTP status of the failure. */
         public int status() { return status; }
 
+        /** Returns the word that identifies the failure to the user. */
         public String word() { return word; }
     }
 
@@ -78,6 +80,7 @@ public class ConnectService {
     private final LinkCatalog catalog;
     private final URI root;
 
+    /** Creates the service. The browser returns to an address under the user service's base URL. */
     public ConnectService(ConnectStates states, LinkService links, LinkCatalog catalog,
                           @Value("${chthonios.service.user.base-url:}") String root, @Value(BASE_URL) String base) {
         this.states = states;

@@ -43,6 +43,7 @@ public class TypeCatalog {
     private final Clock clock;
     private final boolean postgres;
 
+    /** Creates the catalogue over configured and stored notification types. */
     public TypeCatalog(NotifySettings settings, @Qualifier("notifyJdbcTemplate") JdbcTemplate jdbc,
                        @Qualifier("notifyClock") Clock clock) {
         this.jdbc = jdbc;

@@ -55,6 +55,7 @@ public final class TargetPolicy {
         return scopes.stream().allMatch(scope -> audiences.stream().anyMatch(audience -> applies(audience, scope)));
     }
 
+    /** Returns whether every scope belongs to its audience. */
     boolean validGrants(Map<String, Set<String>> grants) {
         return grants.entrySet().stream().allMatch(entry -> validGrant(entry.getKey(), entry.getValue()));
     }
@@ -70,6 +71,7 @@ public final class TargetPolicy {
         return !scope.startsWith("iac:") || iac.contains(audience);
     }
 
+    /** Returns the scopes that a client may request for each of its audiences. */
     Map<String, Set<String>> clientGrants(RealmClient client) {
         if (!validClient(client.audiences(), client.scopes())) {
             throw refused(INVALID_SCOPE);

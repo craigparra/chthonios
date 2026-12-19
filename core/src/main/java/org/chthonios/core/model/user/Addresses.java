@@ -7,6 +7,7 @@ import java.util.List;
  * always {@code user:<subject>}. Absent lists are empty. Addresses are never logged.
  */
 public record Addresses(List<String> mail, List<String> sms, List<ImTarget> im, List<String> inbox) {
+    /** Copies the addresses. */
     public Addresses {
         mail = mail == null ? List.of() : List.copyOf(mail);
         sms = sms == null ? List.of() : List.copyOf(sms);

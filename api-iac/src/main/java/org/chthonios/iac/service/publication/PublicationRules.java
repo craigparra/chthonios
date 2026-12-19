@@ -15,10 +15,12 @@ public class PublicationRules {
     private static final Pattern CONNECTION = Pattern.compile("[a-zA-Z0-9][a-zA-Z0-9._-]*");
     private final ResourceRegistry registry;
 
+    /** Creates the rules over the registry of kinds. */
     public PublicationRules(ResourceRegistry registry) {
         this.registry = registry;
     }
 
+    /** Requires a destination to be qualified and to name a deployment connection. */
     public void validate(CloudEventDestination destination) throws BadRequestException {
         requireIdentity(destination, "CloudEventDestination");
         var spec = destination.getSpec();
@@ -27,6 +29,7 @@ public class PublicationRules {
         }
     }
 
+    /** Requires a policy to be global, with valid destinations, namespaces and rules. */
     public void validate(ResourcePublicationPolicy policy) throws Exception {
         requireIdentity(policy, "ResourcePublicationPolicy");
         var spec = policy.getSpec();
@@ -45,6 +48,7 @@ public class PublicationRules {
         if (spec.getRules() != null) validateRules(spec.getRules());
     }
 
+    /** Returns the name of the policy that a binding refers to. Refuses any other reference. */
     public String policyName(ResourcePublicationPolicyBinding binding) throws BadRequestException {
         requireIdentity(binding, "ResourcePublicationPolicyBinding");
         var ref = binding.getSpec() == null ? null : binding.getSpec().getPolicyRef();
@@ -55,6 +59,7 @@ public class PublicationRules {
         return ref.getName();
     }
 
+    /** Requires a binding to stay within the policy it names. */
     public void validate(ResourcePublicationPolicy policy, ResourcePublicationPolicyBinding binding) throws Exception {
         validate(policy);
         if (!policyName(binding).equals(policy.getMetadata().getName())) {
@@ -77,6 +82,7 @@ public class PublicationRules {
         }
     }
 
+    /** Returns whether a rule covers a verb on a resource. */
     public boolean matches(ResourceRule rule, Resource resource, String verb) throws Exception {
         if (rule == null || resource == null || resource.getMetadata() == null || resource.getApiVersion() == null
                 || resource.getKind() == null || verb == null || verb.isBlank()) return false;

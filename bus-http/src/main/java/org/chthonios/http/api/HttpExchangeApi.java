@@ -32,6 +32,7 @@ public final class HttpExchangeApi {
         this.relay = relay;
     }
 
+    /** Relays an adapter request that arrives over HTTP. A request that is too large gets 413. */
     @PostMapping(value = "/http/exchange/http", produces = "application/json")
     public String post(HttpServletRequest request, HttpServletResponse response) {
         try {
@@ -47,6 +48,7 @@ public final class HttpExchangeApi {
     }
 
     // Keep the static controllers' @RequestBody mapping off this bounded endpoint.
+    /** Relays requests to local adapters, only where HTTP is the bus and an adapter is configured. */
     @Component
     @Conditional(HttpRelayConfiguration.class)
     static final class Relay extends AbstractMessageApi {
@@ -64,6 +66,7 @@ public final class HttpExchangeApi {
         @Override protected String getAudience() { return null; }
         @Override protected String getConsumerUri() { throw new UnsupportedOperationException(); }
 
+        /** Reads a request within its adapter's size limit and relays it. */
         String exchange(HttpServletRequest request, HttpServletResponse response) throws Exception {
             return relay(request, response, () -> {
                 int limit = catalog.require(request.getHeader(HTTP_ADAPTER)).limits().maxMessageBytes();

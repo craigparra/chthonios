@@ -73,6 +73,7 @@ public final class Users {
         return call("search", request, headers, DirectoryPage.class);
     }
 
+    /** Returns the values that a directory search can filter by. */
     public RemoteExchange<DirectoryFacets> facets(Map<String, String> headers) throws Exception {
         return call("facets", JSON.createObjectNode(), headers, DirectoryFacets.class);
     }
@@ -84,10 +85,12 @@ public final class Users {
         return call("tree", request, headers, OrgNode.class);
     }
 
+    /** Returns one person's card. */
     public RemoteExchange<UserCard> card(String subject, Map<String, String> headers) throws Exception {
         return call("card", subject(subject), headers, UserCard.class);
     }
 
+    /** Returns one person's profile. */
     public RemoteExchange<UserProfile> profile(String subject, Map<String, String> headers) throws Exception {
         return call("profile", subject(subject), headers, UserProfile.class);
     }

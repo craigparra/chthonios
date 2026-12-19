@@ -4,8 +4,10 @@ package org.chthonios.iac.model.core;
 public class CloudEventDestinationSpec {
     private String connectionRef;
 
+    /** Creates an empty specification for deserialisation. */
     public CloudEventDestinationSpec() {}
 
+    /** Creates a specification that names a deployment connection. */
     public CloudEventDestinationSpec(String connectionRef) { this.connectionRef = connectionRef; }
 
     public String getConnectionRef() { return connectionRef; }

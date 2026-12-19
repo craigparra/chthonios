@@ -21,6 +21,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.chthonios.knative.conf.KnativeProperties.DEFAULT_PATH;
 import static org.chthonios.knative.conf.KnativeProperties.RECEIVER;
 
+/** Receives CloudEvents from Knative. */
 @RestController
 @ConditionalOnProperty(prefix = RECEIVER, name = "enabled", havingValue = "true")
 public class KnativeApi {
@@ -28,12 +29,14 @@ public class KnativeApi {
     private final ProducerTemplate producer;
     private final int maxBytes;
 
+    /** Creates the receiver with its size limit. */
     public KnativeApi(KnativeProperties properties, KnativeIngress ingress, ProducerTemplate producer) {
         this.ingress = ingress;
         this.producer = producer;
         maxBytes = properties.receiver().maxBytes();
     }
 
+    /** Checks an event's credentials, size and content, and queues it. */
     @PostMapping("${" + RECEIVER + ".path:" + DEFAULT_PATH + "}")
     public ResponseEntity<Void> receive(HttpServletRequest request) {
         var credentials = Collections.list(request.getHeaders("Authorization"));

@@ -11,7 +11,9 @@ import java.util.StringJoiner;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 
+/** A request that is ready to send to a backend. */
 record BackendRequest(URI uri, String method, Map<String, String> headers, byte[] entity) {
+    /** Builds a backend request from a caller's. Refuses unsafe methods, paths and headers. */
     static BackendRequest prepare(AdapterDefinition adapter, HttpRequestContext request) {
         String method = request.method();
         if (!BackendHeaders.token(method) || method.equalsIgnoreCase("CONNECT") || method.equalsIgnoreCase("TRACE"))

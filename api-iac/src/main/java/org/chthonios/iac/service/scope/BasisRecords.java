@@ -16,6 +16,7 @@ import static org.chthonios.core.conf.Components.JDBC_TEMPLATE_IAC;
 /** Immutable records shared by replicas. The handle itself never enters SQL. */
 @Component
 final class BasisRecords {
+    /** Identifies where a basis was issued, so that another deployment refuses it. */
     record Context(String issuer, String domain, int version) {}
     private record Row(String context, long expiry, String stamps) {}
 
@@ -37,6 +38,7 @@ final class BasisRecords {
         ScopeTypes.require(this.ttl > 0, "Expected positive basis lifetime");
     }
 
+    /** Returns the issuing context. Fails when the issuer or domain is not configured. */
     Context context() throws InvalidBasis {
         if (context.issuer().isBlank() || context.domain().isBlank()) throw new InvalidBasis();
         return context;
@@ -54,6 +56,7 @@ final class BasisRecords {
         return mac.doFinal((context + "\n" + expiry + "\n" + stamps).getBytes(StandardCharsets.UTF_8));
     }
 
+    /** Stores a basis for a set of scope stamps and returns its token. It also removes one page of expired bases. */
     Basis issue(List<Stamp> vector) throws GeneralSecurityException, InvalidBasis {
         String owner = mapper.writeValueAsString(context());
         jdbc.update("""
@@ -71,6 +74,7 @@ final class BasisRecords {
         return new Basis(HexFormat.of().formatHex(handle), vector, Instant.ofEpochMilli(expiry));
     }
 
+    /** Loads a basis by its token. Refuses one that is malformed, unknown, expired or from another context. */
     Basis load(String token) throws GeneralSecurityException, InvalidBasis {
         if (token == null || !token.matches("[0-9a-f]{64}")) throw new InvalidBasis();
         byte[] handle = HexFormat.of().parseHex(token);

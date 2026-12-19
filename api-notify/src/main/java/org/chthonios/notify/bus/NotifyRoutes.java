@@ -62,6 +62,7 @@ public final class NotifyRoutes extends RouteBuilder {
     private final NotifyService notifications;
     private final TypeCatalog catalog;
 
+    /** Creates the routes and the queue address they consume. */
     public NotifyRoutes(Environment environment, HttpAddresses addresses, NotifySecurity security, NotifyAccess access,
                         NotifyService notifications, TypeCatalog catalog) {
         this.security = security;
@@ -85,10 +86,12 @@ public final class NotifyRoutes extends RouteBuilder {
         return "notify".equals(operation) ? MAX_NOTIFY_BYTES : MAX_BYTES;
     }
 
+    /** Returns the address that the routes consume. */
     public String consumerUri() { return consumer; }
 
     /** A reply: its status and JSON body. A refusal's body is always {@code {}}. */
     public record Reply(int status, String json) {
+        /** Returns a refusal with an empty body. */
         public static Reply refused(int status) { return new Reply(status, "{}"); }
         @Override public String toString() { return "Notify reply " + status; }
     }

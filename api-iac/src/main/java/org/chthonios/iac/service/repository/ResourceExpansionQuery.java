@@ -42,6 +42,7 @@ public class ResourceExpansionQuery {
         this.authenticator = authenticator;
     }
 
+    /** Lists resources together with those they relate to, in one repeatable-read transaction. */
     public ResourceList execute(DatabaseResourceRepository repository, String version, String kind, String namespace,
                                 String seedName, ResourceSelectors selectors, int offset, int limit) throws Exception {
         // The service may have several data sources and no default transaction manager.

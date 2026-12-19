@@ -39,6 +39,7 @@ public final class HttpEntities {
 
     private HttpEntities() {}
 
+    /** Reports a body that does not match its encoding or limit. */
     public static final class EncodingException extends IllegalArgumentException {
         private final HttpFailure failure;
 
@@ -47,11 +48,13 @@ public final class HttpEntities {
             this.failure = failure;
         }
 
+        /** Returns the failure to reply with. */
         public HttpFailure failure() {
             return failure;
         }
     }
 
+    /** Returns the bytes of a request body. Refuses one that is too large or does not match its encoding. */
     public static byte[] encode(HttpRequestContext request, String effectiveType, String coding, int limit) {
         JsonNode body = request.body();
         if (body == null) return null;

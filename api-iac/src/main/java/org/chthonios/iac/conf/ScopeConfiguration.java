@@ -9,8 +9,10 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 import static org.chthonios.core.conf.Components.DATASOURCE_IAC;
 
+/** Configures the transactions that resource scopes depend on. */
 @Configuration(proxyBeanMethods = false)
 public class ScopeConfiguration {
+    /** Provides serializable transactions on the IAC database that roll back when a commit fails. */
     @Bean
     public TransactionTemplate scopeTransaction(@Qualifier(DATASOURCE_IAC) DataSource source) {
         var manager = new JdbcTransactionManager(source);

@@ -99,6 +99,7 @@ public final class Notifications {
 
     @FunctionalInterface
     private interface Reader<T> {
+        /** Reads a reply's body. */
         T read(String reply);
     }
 

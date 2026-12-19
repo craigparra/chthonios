@@ -56,6 +56,7 @@ class BrowserSecurity {
     }
 
     // The monolith also has IAC engines for user-authored string templates. Never render IAM pages with those.
+    /** Provides the template renderer for IAM's pages. */
     @Bean
     ThymeleafViewResolver thymeleafViewResolver() {
         var templates = new ClassLoaderTemplateResolver();
@@ -71,6 +72,7 @@ class BrowserSecurity {
         return views;
     }
 
+    /** Secures the browser pages. They keep no server session and check every form. */
     @Bean
     @Order(0)
     SecurityFilterChain browserChain(HttpSecurity http) {

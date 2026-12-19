@@ -18,6 +18,7 @@ import picocli.CommandLine.Parameters;
         usageHelpAutoWidth = false)
 public class Datastore extends NamespaceCommand {
 
+    /** The data store operations that a caller can name. */
     public enum Operation { put, get, remove, clear, map, sequence, mnemonic }
 
     @Parameters(index = "0", paramLabel = "OPERATION", description = "one of: ${COMPLETION-CANDIDATES}")

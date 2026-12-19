@@ -88,6 +88,7 @@ final class ClientCredentials implements BackendAuthentication {
         if (current == used) current = null;
     }
 
+    /** Returns the nanoseconds left before a deadline. Throws when none are left. */
     static long remaining(long deadlineNanos) throws SocketTimeoutException {
         long left = deadlineNanos - System.nanoTime();
         if (left <= 0) throw new SocketTimeoutException();

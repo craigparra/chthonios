@@ -9,6 +9,7 @@ import static org.chthonios.iac.service.scope.ScopeDefinition.*;
 final class SetContributions {
     // On the initial pass only record source projections and witnesses.
     // Then resolve each reference's sources once all its inputs have settled.
+    /** The source resources read for a generation that is being built. */
     record Snapshot(UUID generation, List<Image> sources) {}
     private final Snapshot snapshot;
     private final JdbcTemplate jdbc;
@@ -92,6 +93,7 @@ final class SetContributions {
         };
     }
 
+    /** Updates the members that a scope takes from its inputs. Returns whether its membership changed. */
     boolean update(Address address, ScopeDefinition definition) {
         var operation = definition.operation();
         var generation = generation(address);

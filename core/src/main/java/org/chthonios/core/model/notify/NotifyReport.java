@@ -9,6 +9,10 @@ import java.util.List;
  * every recipient has an accepted delivery and no recipient's floor is unmet. Any value supplied for it is ignored.
  */
 public record NotifyReport(boolean successful, List<RecipientReport> recipients, List<Refusal> refused) {
+    /**
+     * Copies the reports. The notification succeeded only if every recipient was reached as required and none was
+     * refused.
+     */
     public NotifyReport {
         recipients = copy(recipients);
         refused = copy(refused);

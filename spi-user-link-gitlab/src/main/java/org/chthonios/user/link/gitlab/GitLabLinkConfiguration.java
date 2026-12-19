@@ -15,6 +15,7 @@ import java.time.Clock;
  */
 @AutoConfiguration
 public class GitLabLinkConfiguration {
+    /** Provides the link provider factory for GitLab. */
     @Bean
     LinkProviderFactory gitlabLinkFactory(HttpAdapters adapters, Environment environment) {
         return new GitLabLinkFactory(adapters, Clock.systemUTC(), environment);

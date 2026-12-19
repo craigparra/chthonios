@@ -11,6 +11,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  */
 @ConfigurationProperties("chthonios.service.user.resolve")
 public record ResolveSettings(@DefaultValue("500") int memberLimit, @DefaultValue("2000") int maxRecipients) {
+    /** Requires positive limits. */
     @ConstructorBinding
     public ResolveSettings {
         if (memberLimit < 1) throw new IllegalArgumentException("Invalid resolve member limit");

@@ -26,6 +26,7 @@ public final class MessageInput {
 
     // Jackson deepCopy retains embedded Java objects and byte arrays. Freeze those as wire JSON
     // while copying ordinary JSON directly, without a second decoding pass over inbound messages.
+    /** Copies JSON so that later changes to the original have no effect. */
     static JsonNode snapshot(JsonNode node) {
         if (node.isObject()) {
             var copy = JSON.createObjectNode();

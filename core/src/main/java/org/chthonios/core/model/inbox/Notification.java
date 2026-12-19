@@ -13,6 +13,7 @@ public record Notification(String content, String subject, JsonNode data) {
     public static final int MAX_BYTES = 64 * 1024;
     private static final JsonMapper JSON = JsonMapper.shared();
 
+    /** Creates a notification. Refuses missing content and null characters. */
     public Notification(String content, String subject, JsonNode data) {
         if (content == null || content.isBlank()) throw new IllegalArgumentException("Missing notification content");
         // PostgreSQL text columns cannot represent U+0000. Reject before dispatching any siblings.

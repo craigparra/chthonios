@@ -83,6 +83,7 @@ final class MailEnvelope {
         return address;
     }
 
+    /** Returns a message's correlation ID. Refuses a missing or unsafe one. */
     static String correlation(Message message) {
         Object header = message.getHeader(CORRELATION_ID);
         if (!(header instanceof String id) || id.isBlank() || id.chars().anyMatch(Character::isISOControl)) {
@@ -91,6 +92,7 @@ final class MailEnvelope {
         return id;
     }
 
+    /** Reads and checks a mail request and its headers. */
     static MailEnvelope read(Message message, MailProperties adapter)
             throws CharacterCodingException, MessagingException, UnsupportedEncodingException {
         var headers = new HashMap<String, String>();
@@ -113,6 +115,7 @@ final class MailEnvelope {
         return new MailEnvelope(MailInput.resolve(JSON.readTree(wire), headers, adapter.from()));
     }
 
+    /** Writes the reply with only its correlation ID, status and result. */
     static void write(Exchange exchange, String correlation, int status, MailResult result) {
         var message = exchange.getMessage();
         exchange.getProperties().clear();

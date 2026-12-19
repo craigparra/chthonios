@@ -27,6 +27,7 @@ final class ReferenceIndex {
         this.work = work;
     }
 
+    /** Returns the SHA-256 digest of a value in hexadecimal. */
     static String digest(String value) {
         try {
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
@@ -58,6 +59,7 @@ final class ReferenceIndex {
         };
     }
 
+    /** Returns the sources that refer to a target. */
     Set<String> sources(Address target, Image image) {
         String key = targetKey(target, image);
         if (key == null) return Set.of();
@@ -73,6 +75,7 @@ final class ReferenceIndex {
 
     // Keep the source projection even with no witnesses. An indirect change
     // only needs its address and index fields for the next reference in a chain.
+    /** Replaces the stored reference of one source after it changes. */
     void source(String id, Optional<Image> after) {
         work.charge(1);
         jdbc.update("delete from scope_join_key where generation=? and source_id=?", generation, id);
@@ -85,6 +88,7 @@ final class ReferenceIndex {
                 generation, digest(key), id, key, JSON.writeValueAsString(projection));
     }
 
+    /** Returns the stored form of a source, without its body. */
     Image projection(String id) {
         work.charge(1);
         return JSON.readValue(jdbc.queryForObject("""
@@ -92,6 +96,7 @@ final class ReferenceIndex {
                 """, String.class, generation, id), Image.class);
     }
 
+    /** Updates the stored key of a target and returns the sources that the change affects. */
     Set<String> targetsChanged(Change target, boolean expand) {
         var before = target.before();
         var after = target.after();
@@ -113,6 +118,7 @@ final class ReferenceIndex {
         return affected;
     }
 
+    /** Returns whether a source refers to a current target. */
     boolean member(String id) {
         work.charge(1);
         var keys = jdbc.queryForList("select join_value from scope_join_key where generation=? and source_id=?",

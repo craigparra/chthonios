@@ -143,6 +143,7 @@ public final class ServiceChains {
         @Override protected boolean offersBasic() { return basic; }
         @Override protected String getAudience() { return null; }
 
+        /** Writes a refusal as 401, 403 or 503 in the service's error format. */
         void write(HttpServletRequest request, HttpServletResponse response, Exception failure)
                 throws ServletException, IOException {
             Exception refusal = switch (failure) {

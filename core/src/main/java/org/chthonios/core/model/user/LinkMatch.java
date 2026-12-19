@@ -11,10 +11,12 @@ import tools.jackson.databind.JsonNode;
 public record LinkMatch(String instance, String externalId, JsonNode summary, String label) {
     public static final String UNVERIFIED = "unverified";
 
+    /** Labels every match as unverified. */
     public LinkMatch {
         label = UNVERIFIED;
     }
 
+    /** Creates a match, which is always unverified. */
     public LinkMatch(String instance, String externalId, JsonNode summary) {
         this(instance, externalId, summary, UNVERIFIED);
     }

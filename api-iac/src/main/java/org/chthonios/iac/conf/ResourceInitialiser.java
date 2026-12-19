@@ -72,6 +72,7 @@ public class ResourceInitialiser extends AbstractResourceLoader implements Comma
     @Value(CHTHONIOS_PASSPHRASE)
     private String passphrase;
 
+    /** Creates the initialiser that loads the built-in resources at startup. */
     public ResourceInitialiser(ResourceLocalCache resourceLocalCache, Resources resources, ObjectMapper objectMapper, YAMLFactory yamlFactory,
                                Ready ready, Datastore datastore) {
         super(resourceLocalCache, resources, objectMapper, yamlFactory);

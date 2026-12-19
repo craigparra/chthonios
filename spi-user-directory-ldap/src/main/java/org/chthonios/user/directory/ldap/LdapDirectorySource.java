@@ -284,6 +284,7 @@ public final class LdapDirectorySource implements DirectorySource {
     }
 
     private interface Visitor {
+        /** Handles one search result. */
         void visit(SearchResult result) throws javax.naming.NamingException;
     }
 

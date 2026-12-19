@@ -28,6 +28,7 @@ final class ScopeMaintenance {
         this.candidates = candidates;
     }
 
+    /** Returns the partition key for a resource's type and namespace. */
     static String partition(Address address) {
         return partition(address.type(), address.namespace());
     }
@@ -70,8 +71,10 @@ final class ScopeMaintenance {
         }
     }
 
+    /** Returns the partition keys that a generation depends on. */
     Set<String> partitions(UUID generation) { return capture.partitions(generation); }
 
+    /** Returns whether nothing that a generation depends on has changed. */
     boolean pinned(UUID generation) {
         return ScopeStore.pinned(jdbc, generation);
     }
@@ -116,6 +119,7 @@ final class ScopeMaintenance {
         return result;
     }
 
+    /** Updates scopes for the changes in an operation and captures them for builds. Rolls back on failure. */
     void apply(ScopeOperation operation) {
         try {
             var changes = operation.changes();
@@ -177,6 +181,7 @@ final class ScopeMaintenance {
         seed(instance, shadow, changes, null);
     }
 
+    /** Adds source resources to the generations of a scope being built. Refuses a build that was abandoned. */
     void seed(UUID instance, Map<UUID,UUID> shadow, List<Change> changes, SetContributions.Snapshot snapshot) {
         UUID owner = Objects.requireNonNull(shadow.get(instance));
         require(!jdbc.queryForList("""
