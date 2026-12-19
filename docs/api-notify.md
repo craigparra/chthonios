@@ -60,6 +60,7 @@ status, and `x-chth-correlation-id`. A refusal's body is `{}` and never echoes t
 | 404 | `DELETE` of a type the realm has not overridden. |
 | 415 | A form or multipart body. |
 | 503 | The recipients could not be resolved. Nothing was sent. |
+| 500 | An unexpected failure. **The outcome is unknown**: it may have come after sending. The SDK throws `Notification outcome unknown` for a notification. |
 
 The correlation ID you send (or the one the service assigns) is carried by the resolve call and by every api-message
 request for the notification, so one ID traces it end to end.
@@ -67,9 +68,9 @@ request for the notification, so one ID traces it end to end.
 The core `Notifications` SDK has `notify(NotifyRequest, headers)`, `types(headers)`,
 `overrideType(type, TypeDefinition, headers)` and `clearType(type, headers)`. Each takes optional headers as its last
 argument: a raw `x-chth-iam-token` or Bearer authorization, and `x-chth-correlation-id`. Check
-`x-chth-notify-status` on the reply. A refusal has a null body. A lost reply, a reply for another correlation, or a
-reply that cannot be read throws `IOException` with the message `Notification outcome unknown` (see
-[Lost replies](#lost-replies)). The SDK never retries.
+`x-chth-notify-status` on the reply. A refusal has a null body. A lost reply, a reply for another correlation, a
+reply that cannot be read, or a 5xx other than 503 to `notify` throws `IOException` with the message
+`Notification outcome unknown` (see [Lost replies](#lost-replies)). The SDK never retries.
 
 ## Sending a notification
 
@@ -106,7 +107,7 @@ entry gives 400.
 1. **Validate.** Check the caller (`user:notify`), the type in the caller's realm, the severity and the body. Any
    failure is 400 or 401/403, before anything else happens.
 2. **Resolve.** One bulk call to api-user resolves every user and group, with the type so that each person's
-   preference comes back. If the call fails or answers anything but a reply, the notification is 503 and nothing is
+   preference comes back. If the call fails or answers with any status but 200, the notification is 503 and nothing is
    sent. If any group is refused `too-many-members` (an expanded group over api-user's member limit) or `no-channel`
    (an unexpanded group with neither mail nor a channel), **nothing is sent at all**: the report carries only the
    refusals. Other refusals (`unknown`, `not-a-person`) are reported and everyone else is notified. A stale directory

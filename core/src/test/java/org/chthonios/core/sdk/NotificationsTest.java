@@ -105,6 +105,14 @@ class NotificationsTest {
                 assertEquals(Map.of(NOTIFY_STATUS, status, CORRELATION_ID, status), refused.getHeaders());
                 assertNull(refused.getBody());
             }
+            // A server error may come after sending, so a notification's outcome is unknown; 503 sent nothing.
+            for (String status : List.of("500", "502", "504")) {
+                var failure = assertThrows(IOException.class, () -> sdk.notify(REQUEST,
+                        Map.of(IAM_TOKEN, "raw", CORRELATION_ID, status)), status);
+                assertEquals(Notifications.OUTCOME_UNKNOWN, failure.getMessage(), status);
+            }
+            // Admin operations keep a status-only refusal for a server error.
+            assertEquals("500", sdk.types(Map.of(IAM_TOKEN, "raw", CORRELATION_ID, "500")).getHeader(NOTIFY_STATUS));
 
             // Invalid arguments send nothing.
             int count = bodies.size();
@@ -175,6 +183,17 @@ class NotificationsTest {
             assertEquals("direct:PRIVILEGED.QUEUE.SERVICE.NOTIFY.REQ.V1",
                     properties.getProperty("chthonios.service.notify.queue.uri"), profile);
         }
+
+        // A configuration error is its own failure, raised before anything is sent: never "outcome unknown".
+        var misconfigured = new MockEnvironment();
+        misconfigured.setActiveProfiles("http");
+        misconfigured.getPropertySources().addLast(new ResourcePropertySource("classpath:application-http.properties"));
+        misconfigured.setProperty("chthonios.service.notify.queue.uri.sdk", "http://127.0.0.1:8080/notify/elsewhere");
+        var unsent = mock(ProducerTemplate.class);
+        var badTarget = new Notifications("", new HttpAddresses(misconfigured), misconfigured, unsent);
+        var invalid = assertThrows(IllegalArgumentException.class, () -> badTarget.notify(REQUEST, Map.of()));
+        assertEquals("Invalid notify target", invalid.getMessage());
+        verifyNoInteractions(unsent);
 
         // HTTP: only the configured peer receives the cluster key and the caller's token, in exactly one attempt.
         var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);

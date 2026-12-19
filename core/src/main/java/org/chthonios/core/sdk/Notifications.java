@@ -31,8 +31,8 @@ import static org.chthonios.core.conf.Properties.NOTIFY_QUEUE_URI_SDK;
  * optional caller headers as its last argument: a raw IAM token or Bearer authorization, and a correlation ID.
  * Refusals have a status and no body. One request per invocation, never retried.
  * <p>
- * A lost reply, a reply for another correlation and a reply that cannot be read all throw an {@link IOException}
- * with the message {@value #OUTCOME_UNKNOWN}: the notification (or type change) may or may not have happened, and
+ * A lost reply, a reply for another correlation, a reply that cannot be read and, for a notification, a server error
+ * other than 503 all throw an {@link IOException} with the message {@value #OUTCOME_UNKNOWN}: the notification (or type change) may or may not have happened, and
  * asking again may notify people twice.
  */
 @Component
@@ -113,10 +113,13 @@ public final class Notifications {
     private <T> RemoteExchange<T> call(String operation, ObjectNode request, Map<String, String> headers,
                                        Reader<T> reader) throws Exception {
         var outbound = outboundHeaders(operation, headers);
+        // Configuration and serialisation errors surface as themselves: nothing has been sent yet.
+        String uri = transport.getRemoteUri();
+        String body = JSON.writeValueAsString(request);
         var result = new RemoteExchange<T>();
         String reply;
         try {
-            reply = transport.requestRaw(transport.getRemoteUri(), outbound, JSON.writeValueAsString(request), response ->
+            reply = transport.requestRaw(uri, outbound, body, response ->
                     response.forEach((key, value) -> {
                         if (NOTIFY_STATUS.equalsIgnoreCase(key)) result.setHeader(NOTIFY_STATUS, String.valueOf(value));
                         if (CORRELATION_ID.equalsIgnoreCase(key)) result.setHeader(CORRELATION_ID, String.valueOf(value));
@@ -132,11 +135,15 @@ public final class Notifications {
                 || !outbound.get(CORRELATION_ID).equals(result.getHeader(CORRELATION_ID))) {
             throw new IOException(OUTCOME_UNKNOWN);
         }
+        // A server error may follow sending; only 503 means nothing was sent.
+        if ("notify".equals(operation) && status.startsWith("5") && !"503".equals(status)) {
+            throw new IOException(OUTCOME_UNKNOWN);
+        }
         if ("200".equals(status)) {
             try {
-                var body = reply == null ? null : reader.read(reply);
-                if (body == null) throw new IOException(OUTCOME_UNKNOWN);
-                result.setBody(body);
+                var read = reply == null ? null : reader.read(reply);
+                if (read == null) throw new IOException(OUTCOME_UNKNOWN);
+                result.setBody(read);
             } catch (JacksonException | IllegalArgumentException | NullPointerException unreadable) {
                 throw new IOException(OUTCOME_UNKNOWN);
             }

@@ -59,6 +59,11 @@ class NotifyApiTest {
     private static final String PEER = "/notify/exchange/notify";
     private static final String KEY = "peer-key";
     private static final int LIMIT = 256 * 1024;
+    /**
+     * The SDK's wait for every call in this test, long enough that only the deliberately slow send outlasts it; the
+     * slow send answers well after it.
+     */
+    private static final int REPLY_TIMEOUT_MS = 10_000, SLOW_MS = 14_000;
     private static final String sender = "pat-sender", quiet = "pat-quiet", admin = "pat-admin",
             partnerAdmin = "pat-partner-admin", partnerSender = "pat-partner-sender";
     private static final String NOTIFY = "{\"type\":\"deploy/failed\",\"severity\":\"critical\",\"content\":"
@@ -115,11 +120,11 @@ class NotifyApiTest {
             };
         }
 
-        /** Accepts every target. Content {@code slow} answers only after the SDK has stopped waiting. */
+        /** Accepts every target. Content {@code slow} answers only after the SDK has stopped waiting ({@code SLOW_MS}). */
         @Bean @Primary Dispatcher localDispatcher(NotifySettings settings) {
             Dispatcher.Sender messages = (MessageRequest request, Map<String, String> headers) -> {
                 String text = JSON.writeValueAsString(request.fields());
-                if (text.contains("\"slow\"")) TimeUnit.MILLISECONDS.sleep(3_000);
+                if (text.contains("\"slow\"")) TimeUnit.MILLISECONDS.sleep(SLOW_MS);
                 SENT.add(text);
                 var transports = request.fields().get("transports");
                 String transport = transports.propertyNames().iterator().next();
@@ -185,7 +190,7 @@ class NotifyApiTest {
                 "--chthonios.service.http.url=" + origin, "--chthonios.service.iam.base-url=" + origin + "/iam",
                 "--spring.datasource.notify.jdbc-url=jdbc:h2:mem:" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1",
                 "--" + prefix + "client.id=reader", "--" + prefix + "client.secret=secret",
-                "--" + prefix + "reply-timeout-ms=1500", "--" + prefix + "default-providers.inbox=native",
+                "--" + prefix + "reply-timeout-ms=" + REPLY_TIMEOUT_MS, "--" + prefix + "default-providers.inbox=native",
                 "--" + prefix + types.formatted("default"), "--" + prefix + types.formatted("partner"))) {
             // A caller holding user:notify notifies in its own realm; the correlation ID reaches resolve.
             var sent = notify(sender, NOTIFY);
@@ -355,7 +360,7 @@ class NotifyApiTest {
                     List.of("alice"), List.of());
             var lost = assertThrows(IOException.class, () -> sdk.notify(slow, Map.of(IAM_TOKEN, sender)));
             assertEquals(Notifications.OUTCOME_UNKNOWN, lost.getMessage());
-            long deadline = System.currentTimeMillis() + 10_000;
+            long deadline = System.currentTimeMillis() + SLOW_MS;
             while (SENT.size() == messages && System.currentTimeMillis() < deadline) TimeUnit.MILLISECONDS.sleep(50);
             assertEquals(messages + 1, SENT.size());
 
