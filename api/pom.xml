@@ -28,6 +28,7 @@
         <module>../api-inbox</module>
         <module>../api-jwt</module>
         <module>../api-message</module>
+        <module>../api-notify</module>
         <module>../api-user</module>
     </modules>
 
