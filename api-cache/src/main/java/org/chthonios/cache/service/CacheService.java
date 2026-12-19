@@ -3,6 +3,8 @@ package org.chthonios.cache.service;
 import com.hazelcast.collection.IList;
 import com.hazelcast.core.HazelcastInstance;
 import com.hazelcast.map.IMap;
+import org.chthonios.core.lang.BadRequestException;
+import org.chthonios.core.lang.ResourceNotFoundException;
 import org.chthonios.core.lang.ThreadLocalState;
 import org.chthonios.encryption.service.EncryptionService;
 import org.apache.commons.lang3.StringUtils;
@@ -13,6 +15,7 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
+import java.security.SecureRandom;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
 
@@ -54,6 +57,13 @@ public class CacheService {
     private String cacheNamespacePassphrase;
     @Value(CACHE_NAMESPACE_ITERATIONS)
     private String cacheNamespaceIterations;
+    @Value(CACHE_NAMESPACE_RESERVED_STASH)
+    private String stashNamespace;
+    @Value(CACHE_NAMESPACE_RESERVED_STASH_PASSPHRASE)
+    private String stashPassphrase;
+
+    private static final int STASH_KEY_BYTES = 32;
+    private final SecureRandom random = new SecureRandom();
 
     /*
     =================
@@ -327,8 +337,12 @@ public class CacheService {
         var lease = leaseNamespace(namespace, passphrase, salt, iterations);
         String keyDigest = this.encryptionService.digest(lease.salt(), lease.iterations(), key);
         IMap<String, String> map = hazelcastInstance.getMap(lease.digest());
-        String decryptedResult = this.encryptionService.decrypt(lease.passphrase(), map.get(keyDigest));
-        return decryptedResult != null ? decryptedResult.substring((decryptedResult.contains(" ") ? decryptedResult.indexOf(" ") + 2 : 0)) : "";
+        return Objects.toString(entryValue(this.encryptionService.decrypt(lease.passphrase(), map.get(keyDigest))), "");
+    }
+
+    /** Strips the encoded key that {@code put} stores in front of each map value; null stays null. */
+    private static String entryValue(String decrypted) {
+        return decrypted == null ? null : decrypted.substring(decrypted.contains(" ") ? decrypted.indexOf(" ") + 2 : 0);
     }
 
     /**
@@ -374,7 +388,7 @@ public class CacheService {
         var lease = leaseNamespace(namespace, passphrase, salt, iterations);
         String keyDigest = this.encryptionService.digest(lease.salt(), lease.iterations(), key);
         IMap<String, String> map = hazelcastInstance.getMap(lease.digest());
-        return this.encryptionService.decrypt(lease.passphrase(), map.remove(keyDigest));
+        return entryValue(this.encryptionService.decrypt(lease.passphrase(), map.remove(keyDigest)));
     }
 
     /**
@@ -392,6 +406,66 @@ public class CacheService {
         map.clear();
         IList<String> list = hazelcastInstance.getList(lease.digest());
         list.clear();
+    }
+
+    /*
+    =============
+    STASH METHODS
+    =============
+    */
+
+    /**
+     * Stores a value in the reserved stash namespace under a new random key. The value can be read
+     * only once, with {@link #unstash(String)}, and has no idle timeout.
+     *
+     * @param value the plaintext value to stash; must not be empty
+     * @param ttl   time-to-live in seconds as a string, at least 1; the default applies when empty
+     * @return the generated key, which is safe to use in a URL
+     * @throws BadRequestException if the value is empty or the time-to-live is not a positive number
+     * @throws Exception           if encryption or Hazelcast access fails
+     */
+    public String stash(String value, String ttl) throws Exception {
+        if (StringUtils.isEmpty(value)) {
+            throw new BadRequestException("Stash value is empty or null.");
+        }
+        String effectiveTtl = StringUtils.defaultIfEmpty(ttl, defaultTtl);
+        if (!isPositive(effectiveTtl)) {
+            throw new BadRequestException("Stash time-to-live must be a positive number of seconds.");
+        }
+        byte[] bytes = new byte[STASH_KEY_BYTES];
+        random.nextBytes(bytes);
+        String key = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+        // An empty idle would fall back to the default; zero means none.
+        put(stashNamespace, stashPassphrase, null, null, key, value, effectiveTtl, "0");
+        return key;
+    }
+
+    /**
+     * Removes and returns a stashed value. A key works once.
+     *
+     * @param key the key returned by {@link #stash(String, String)}; surrounding whitespace is ignored
+     * @return the plaintext value
+     * @throws BadRequestException       if the key is empty
+     * @throws ResourceNotFoundException if the key is unknown, expired or already used
+     * @throws Exception                 if decryption or Hazelcast access fails
+     */
+    public String unstash(String key) throws Exception {
+        if (StringUtils.isBlank(key)) {
+            throw new BadRequestException("Stash key is empty or null.");
+        }
+        String value = remove(stashNamespace, stashPassphrase, null, null, key.strip());
+        if (value == null) {
+            throw new ResourceNotFoundException("Stash key is unknown, expired or already used.");
+        }
+        return value;
+    }
+
+    private static boolean isPositive(String seconds) {
+        try {
+            return Long.parseLong(seconds) > 0;
+        } catch (NumberFormatException e) {
+            return false;
+        }
     }
 
     /*

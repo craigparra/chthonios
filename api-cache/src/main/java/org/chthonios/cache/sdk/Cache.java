@@ -831,4 +831,46 @@ public class Cache  extends AbstractClient {
         });
     }
 
+    /**
+     * Stashes a text value for the default time-to-live.
+     *
+     * @param value the text to stash
+     * @return a {@link RemoteExchange} containing the generated one-time key
+     * @throws Exception if the value is refused or the bus call fails
+     */
+    public RemoteExchange<String> stash (String value) throws Exception {
+        return stash(value, "");
+    }
+
+    /**
+     * Stashes a text value that can be read once, with {@link #unstash(String)}.
+     *
+     * @param value the text to stash
+     * @param ttl   time-to-live in seconds as a string, at least 1; the default applies when empty
+     * @return a {@link RemoteExchange} containing the generated one-time key
+     * @throws Exception if the value or time-to-live is refused or the bus call fails
+     */
+    public RemoteExchange<String> stash (String value, String ttl) throws Exception {
+        RemoteExchange<String> remoteExchange = new RemoteExchange<>(value);
+        remoteExchange.setHeader(CACHE_TTL, ttl);
+        remoteExchange.setHeader(CACHE_OPERATION, CACHE_OPERATION_STASH);
+        return request(remoteExchange, new RemoteExchange<String>(), new TypeReference<String>() {
+        });
+    }
+
+    /**
+     * Removes and returns a stashed value. A key works once.
+     *
+     * @param key the key returned by {@code stash}
+     * @return a {@link RemoteExchange} containing the stashed text
+     * @throws Exception if the key is unknown, expired or already used, or the bus call fails
+     */
+    public RemoteExchange<String> unstash (String key) throws Exception {
+        RemoteExchange<String> remoteExchange = new RemoteExchange<>();
+        remoteExchange.setHeader(CACHE_KEY, key);
+        remoteExchange.setHeader(CACHE_OPERATION, CACHE_OPERATION_UNSTASH);
+        return request(remoteExchange, new RemoteExchange<String>(), new TypeReference<String>() {
+        });
+    }
+
 }

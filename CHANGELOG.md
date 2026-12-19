@@ -22,6 +22,9 @@ and every push to `main` publishes an `unstable` Docker image.
   See [directory-backed client credentials](docs/directory-client-credentials.md).
 - The local development profiles `standalone`, `in-memory`, `compose` and `ide-to-compose` register an `iac` client
   for group lookups. Its published secret gives it access to anyone's groups. It cannot act for users.
+- `api-cache` can stash a secret for a one-time key. `POST /stash` takes text and returns the key, and `POST /unstash`
+  takes the key, then removes and returns the text. The bus and the `Cache` SDK have the same `stash` and `unstash`
+  operations. Set `chthonios.service.cache.namespace.reserved.stash.passphrase` in every deployment.
 
 - The JWT service can issue and verify unsigned tokens with the `none` algorithm, only when a request
   asks for it by name. IAM never issues an unsigned token or accepts one as a credential.
@@ -381,6 +384,7 @@ ends that branch because `boundedObject` is false.
 
 ### Fixed
 
+- Removing a cache entry by key returns its value alone. It used to have the encoded key in front.
 - JWT algorithms now use the key and signature they name. RS256, RS384, RS512, PS256, PS384, PS512,
   ES256, ES384, ES512 and HS512 were all signed with HS256. **Tokens issued under those names no
   longer verify and must be issued again.** HS256 and HS384 tokens are unaffected. Unknown algorithm

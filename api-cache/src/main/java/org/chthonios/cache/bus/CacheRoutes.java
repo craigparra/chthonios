@@ -6,6 +6,9 @@ import org.chthonios.cache.service.CacheService;
 import org.chthonios.cache.sdk.Cache;
 import org.chthonios.core.bus.Headers;
 import org.apache.camel.Exchange;
+import org.chthonios.core.lang.BadRequestException;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -119,7 +122,7 @@ public class CacheRoutes extends AbstractProcessor {
      * <p>Supported operations: {@code PUT}, {@code GET}, {@code EVICT}, {@code REMOVE},
      * {@code CLEAR}, {@code ADD}, {@code PUSH}, {@code POP}, {@code ENQUEUE},
      * {@code DEQUEUE}, {@code FIRST}, {@code LAST}, {@code SIZE}, {@code MAP},
-     * {@code LIST}. An unrecognised or absent operation header results in an error
+     * {@code LIST}, {@code STASH}, {@code UNSTASH}. An unrecognised or absent operation header results in an error
      * body and exception headers being set on the exchange.</p>
      *
      * @param exchange the Camel exchange carrying request headers and body
@@ -299,15 +302,27 @@ public class CacheRoutes extends AbstractProcessor {
                             );
                     setBody(exchange,list);
                     break ;
+                case CACHE_OPERATION_STASH:
+                    // Stashed values are text: the reply must never turn one into a JSON object.
+                    result = cacheService.stash(
+                            stashValue(exchange),
+                            (String)exchange.getMessage().getHeader(CACHE_TTL)
+                    );
+                    setBody(exchange,result);
+                    break ;
+                case CACHE_OPERATION_UNSTASH:
+                    result = cacheService.unstash((String)exchange.getMessage().getHeader(CACHE_KEY));
+                    setBody(exchange,result);
+                    break ;
                 default:
                     exchange.getMessage().setHeader(EXCEPTION,"CacheOperationSetIncorrectly");
-                    exchange.getMessage().setHeader(EXCEPTION_MESSAGE,String.format("Header %s value (%s) not one of [%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s]."
+                    exchange.getMessage().setHeader(EXCEPTION_MESSAGE,String.format("Header %s value (%s) not one of [%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s]."
                             ,CACHE_OPERATION,
                             exchange.getMessage().getHeader(CACHE_OPERATION),
                             CACHE_OPERATION_ADD, CACHE_OPERATION_CLEAR, CACHE_OPERATION_DEQUEUE, CACHE_OPERATION_ENQUEUE,
                             CACHE_OPERATION_EVICT, CACHE_OPERATION_FIRST, CACHE_OPERATION_GET, CACHE_OPERATION_LAST,
                             CACHE_OPERATION_LIST, CACHE_OPERATION_MAP, CACHE_OPERATION_POP, CACHE_OPERATION_PUSH,
-                            CACHE_OPERATION_REMOVE, CACHE_OPERATION_SIZE
+                            CACHE_OPERATION_REMOVE, CACHE_OPERATION_SIZE, CACHE_OPERATION_STASH, CACHE_OPERATION_UNSTASH
                             ));
                     exchange.getMessage().setBody((String)exchange.getMessage().getHeader(EXCEPTION_MESSAGE));
                     break;
@@ -319,6 +334,18 @@ public class CacheRoutes extends AbstractProcessor {
             exchange.getMessage().setHeader(EXCEPTION,"CacheOperationNotSet");
             exchange.getMessage().setHeader(EXCEPTION_MESSAGE,String.format("Header %s not set",CACHE_OPERATION));
             exchange.getMessage().setBody(exchange.getMessage().getHeader(EXCEPTION_MESSAGE));
+        }
+    }
+
+    /**
+     * Reads the text to stash. The parser's exception quotes the body, so it is replaced, without its
+     * cause, to keep the secret out of logs and replies.
+     */
+    private String stashValue(Exchange exchange) throws Exception {
+        try {
+            return getBody(exchange, new TypeReference<String>() {});
+        } catch (JacksonException e) {
+            throw new BadRequestException("Stash value must be a JSON string.");
         }
     }
 

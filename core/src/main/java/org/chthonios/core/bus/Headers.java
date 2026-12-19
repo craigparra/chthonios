@@ -29,6 +29,8 @@ public class Headers {
     public static final String CACHE_OPERATION_PUT = "put";
     public static final String CACHE_OPERATION_REMOVE = "remove";
     public static final String CACHE_OPERATION_SIZE = "size";
+    public static final String CACHE_OPERATION_STASH = "stash";
+    public static final String CACHE_OPERATION_UNSTASH = "unstash";
     public static final String CACHE_SIZE = "x-chth-cache-size";
     public static final String CACHE_TTL = "x-chth-cache-ttl";
 
