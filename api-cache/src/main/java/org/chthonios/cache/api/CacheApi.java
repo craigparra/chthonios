@@ -139,6 +139,65 @@ public class CacheApi extends AbstractMessageApi {
     }
 
     /**
+     * HTTP endpoint that stashes a text value and returns a key that can read it once.
+     *
+     * <p>The value is taken as text and never parsed, so it comes back unchanged.</p>
+     *
+     * @param request  the HTTP servlet request (used to read the time-to-live header)
+     * @param response the HTTP servlet response
+     * @param ttl      optional time-to-live in seconds (overridden by header if present)
+     * @param content  the text to stash
+     * @return the generated key formatted for the response content type
+     * @throws Exception if the value or time-to-live is refused or the stash fails
+     */
+    @PostMapping(value = "/stash", consumes = "text/plain", produces = {"application/json","text/plain"})
+    @Operation(summary = "Stashes a value for a one-time key",
+            description= "Stores a text value for a given time-to-live (ttl) and returns a generated key. The first unstash with that key removes and returns the value")
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "Ok", content ={@Content(mediaType = "text/plain", schema = @Schema(example = "Zk3vT0c5m1QwX8yRb2LhN7dGf4sJpA9uEi6oKtVxC-_"))}),
+            @ApiResponse(responseCode = "400", description = "The value is empty or the time-to-live is not positive.", content ={@Content(mediaType = "text/plain", schema = @Schema(example = "Stash value is empty or null."))}),
+    } )
+    @Parameters({
+            @Parameter(name = "ttl", description = "The time-to-live of the stashed value (in seconds)", in = ParameterIn.QUERY, schema = @Schema(type = "string", example ="3600")),
+            @Parameter(name = CACHE_TTL, description = "The time-to-live of the stashed value (in seconds)", in = ParameterIn.HEADER, schema = @Schema(type = "string", example ="3600")),
+            })
+    @io.swagger.v3.oas.annotations.parameters.RequestBody (description = "text to stash",content = @Content(mediaType = "text/plain", schema = @Schema(type = "string", example ="value")))
+    public String postStash(HttpServletRequest request, HttpServletResponse response,
+                @RequestParam(required = false, name = "ttl") String ttl,
+                @RequestBody(required = false) String content) throws Exception {
+        String selectedTtl = headerOrParameter(request, CACHE_TTL, ttl);
+        return formatResponseContent(request, response, withRequestContext(response, getHeaders(request),
+                () -> cacheService.stash(content, selectedTtl)));
+    }
+
+    /**
+     * HTTP endpoint that removes and returns a stashed value.
+     *
+     * <p>It is a POST with the key in the body, so that link previews cannot use up a key and keys stay
+     * out of access logs.</p>
+     *
+     * @param request  the HTTP servlet request
+     * @param response the HTTP servlet response
+     * @param key      the key returned by the stash endpoint
+     * @return the stashed text formatted for the response content type
+     * @throws Exception if the key is empty, unknown, expired or already used
+     */
+    @PostMapping(value = "/unstash", consumes = "text/plain", produces = {"application/json","text/plain"})
+    @Operation(summary = "Removes (and returns) a stashed value",
+            description= "Removes (and returns) the value stashed under a key. A key works once")
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "Ok", content ={@Content(mediaType = "text/plain", schema = @Schema(example = "value"))}),
+            @ApiResponse(responseCode = "400", description = "The key is empty.", content ={@Content(mediaType = "text/plain", schema = @Schema(example = "Stash key is empty or null."))}),
+            @ApiResponse(responseCode = "404", description = "The key is unknown, expired or already used.", content ={@Content(mediaType = "text/plain", schema = @Schema(example = "Stash key is unknown, expired or already used."))}),
+    } )
+    @io.swagger.v3.oas.annotations.parameters.RequestBody (description = "key of the stashed value",content = @Content(mediaType = "text/plain", schema = @Schema(type = "string", example ="Zk3vT0c5m1QwX8yRb2LhN7dGf4sJpA9uEi6oKtVxC-_")))
+    public String postUnstash(HttpServletRequest request, HttpServletResponse response,
+                @RequestBody(required = false) String key) throws Exception {
+        return formatResponseContent(request, response, withRequestContext(response, getHeaders(request),
+                () -> cacheService.unstash(key)));
+    }
+
+    /**
      * HTTP endpoint that retrieves a value by key from the specified namespace.
      *
      * @param request   the HTTP servlet request (used to read secure headers)
