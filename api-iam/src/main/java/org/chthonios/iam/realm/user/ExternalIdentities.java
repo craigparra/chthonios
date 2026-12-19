@@ -25,10 +25,12 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 import static org.chthonios.core.conf.Components.JDBC_TEMPLATE_IAM;
 import static org.chthonios.iam.realm.browser.BrowserSecrets.digest;
@@ -217,13 +219,45 @@ public final class ExternalIdentities implements ExternalGroups {
         if (settings == null || subject == null) {
             return List.of();
         }
+        return listed(realm, settings.providers(), "subject", subject).map(Listed::identity)
+                .sorted(Comparator.comparing(EntraIdentity::provider).thenComparing(EntraIdentity::oid)).toList();
+    }
+
+    /**
+     * Everyone who signed in through one Entra provider, for services that read a whole Entra tenant. A link is
+     * listed by the same rules as {@link #entra}, so a realm with directory mappings costs one directory lookup for
+     * each mapped link.
+     *
+     * @param realm    the realm
+     * @param provider the registration's name in the realm
+     * @return one entry per link that has an object ID, in subject order, or empty when the realm offers no such
+     *         enabled Entra provider, which is not the same as a provider nobody has used
+     * @throws SourceUnavailableException as {@link #entra} does, so a partial list is never returned
+     */
+    public Optional<List<EntraSubject>> entraSubjects(String realm, String provider) {
+        var settings = properties.realms().get(realm);
+        var registration = settings == null || provider == null ? null : settings.providers().get(provider);
+        if (registration == null || !registration.enabled() || tenant(registration) == null) {
+            return Optional.empty();
+        }
+        return Optional.of(listed(realm, settings.providers(), "provider", provider)
+                .map(link -> new EntraSubject(link.subject(), link.identity().tenant(), link.identity().oid()))
+                .sorted(Comparator.comparing(EntraSubject::subject).thenComparing(EntraSubject::oid)).toList());
+    }
+
+    /**
+     * The links that may be listed, by the rules of {@link #entra}.
+     *
+     * @param column the fixed name of the column to match
+     */
+    private Stream<Listed> listed(String realm, Map<String, Provider> providers, String column, String value) {
         List<Listed> links;
         try {
             links = jdbc.query("""
-                    select id, provider, issuer, upstream_digest, binding from external_identities
-                    where realm = ? and subject = ?
-                    """, (rs, n) -> {
-                var provider = settings.providers().get(rs.getString("provider"));
+                    select id, provider, issuer, upstream_digest, subject, binding from external_identities
+                    where realm = ? and %s = ?
+                    """.formatted(column), (rs, n) -> {
+                var provider = providers.get(rs.getString("provider"));
                 String tenant = provider == null || !provider.enabled() ? null : tenant(provider);
                 if (tenant == null || !provider.issuerUri().toString().equals(rs.getString("issuer"))) {
                     return null;
@@ -231,16 +265,14 @@ public final class ExternalIdentities implements ExternalGroups {
                 var binding = read("link/" + rs.getString("id") + "/" + rs.getString("upstream_digest"),
                         rs.getString("binding"), Binding.class);
                 return binding.oid() == null || !Objects.equals(binding.mapping(), provider.ldap()) ? null
-                        : new Listed(new EntraIdentity(rs.getString("provider"), rs.getString("issuer"), tenant,
-                        binding.oid()), binding);
-            }, realm, subject);
+                        : new Listed(rs.getString("subject"), new EntraIdentity(rs.getString("provider"),
+                        rs.getString("issuer"), tenant, binding.oid()), binding);
+            }, realm, value);
         } catch (DataAccessException failure) {
             throw unavailable();
         }
         // The directory is asked only now, when no database connection is held.
-        return links.stream().filter(Objects::nonNull).filter(link -> current(realm, link.binding()))
-                .map(Listed::identity)
-                .sorted(Comparator.comparing(EntraIdentity::provider).thenComparing(EntraIdentity::oid)).toList();
+        return links.stream().filter(Objects::nonNull).filter(link -> current(realm, link.binding()));
     }
 
     private boolean current(String realm, Binding binding) {
@@ -421,7 +453,7 @@ public final class ExternalIdentities implements ExternalGroups {
 
     private record Link(String id, String provider, String subject, Binding binding, String stored) {}
 
-    private record Listed(EntraIdentity identity, Binding binding) {}
+    private record Listed(String subject, EntraIdentity identity, Binding binding) {}
 
     /** The directory account that an external identity maps to. */
     record Binding(DirectoryMapping mapping, String stable, String account, String oid) {
@@ -440,6 +472,15 @@ public final class ExternalIdentities implements ExternalGroups {
      * @param oid      the user's object ID in that tenant
      */
     public record EntraIdentity(String provider, String issuer, String tenant, String oid) {}
+
+    /**
+     * A realm subject and the Entra account they signed in with.
+     *
+     * @param subject the realm subject exactly as tokens name it
+     * @param tenant  the Entra tenant ID the provider's issuer names
+     * @param oid     the user's object ID in that tenant
+     */
+    public record EntraSubject(String subject, String tenant, String oid) {}
     private record Snapshot(String fingerprint, Set<String> groups) {}
     /** A linked user and the evidence of their groups. */
     record Stored(LinkedUser user, MembershipEvidence evidence) {}

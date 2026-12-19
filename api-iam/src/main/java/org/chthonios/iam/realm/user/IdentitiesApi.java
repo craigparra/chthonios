@@ -3,6 +3,7 @@ package org.chthonios.iam.realm.user;
 import org.chthonios.iam.realm.web.Refusal;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -43,7 +44,9 @@ public class IdentitiesApi {
     public static final String PATH = "/identities";
 
     private static final String SUBJECT = "subject";
+    private static final String PROVIDER = "provider";
     private static final String SCOPE = "iam:identities";
+    private static final String EVERYONE = "iam:directory";
 
     private final ExternalIdentities identities;
     private final String audience;
@@ -58,24 +61,47 @@ public class IdentitiesApi {
     }
 
     /**
-     * Needs IAM's audience and {@code iam:identities}.
+     * Needs IAM's audience and {@code iam:identities}. Listing everyone also needs {@code iam:directory}, so that a
+     * client trusted to look up the people it already knows cannot list the rest.
      *
-     * @param query the query parameters: {@code subject}, once, is whose links to list
-     * @return the subject's links through Entra providers that have an object ID, empty when there are none
+     * @param query the query parameters: either {@code subject}, once, is whose links to list, or {@code provider},
+     *              once, is the Entra provider whose every link to list
+     * @return for {@code subject}, the subject's links through Entra providers that have an object ID, empty when
+     *         there are none; for {@code provider}, each subject linked through it and their object ID. A provider
+     *         that is not an enabled Entra provider of the realm is refused rather than answered with an empty list,
+     *         which would read as everyone having left
      */
-    @ApiResponse(responseCode = "200", description = "Ok", useReturnTypeSchema = true)
-    @Operation(summary = "Entra object IDs of a user", parameters = {
+    @ApiResponse(responseCode = "200", description = "A user's Entra accounts, or the subjects of one provider",
+            content = @Content(array = @ArraySchema(schema = @Schema(
+                    oneOf = {ExternalIdentities.EntraIdentity.class, ExternalIdentities.EntraSubject.class}))))
+    @Operation(summary = "Entra object IDs of a user, or of everyone linked through a provider",
+            description = "Give either subject or provider. Listing by provider also needs the scope iam:directory",
+            parameters = {
             @Parameter(name = "realm", in = ParameterIn.PATH, required = true, description = "The realm's name"),
-            @Parameter(name = SUBJECT, in = ParameterIn.QUERY, required = true,
-                    description = "The realm subject, exactly as tokens name it")})
+            @Parameter(name = SUBJECT, in = ParameterIn.QUERY,
+                    description = "The realm subject, exactly as tokens name it"),
+            @Parameter(name = PROVIDER, in = ParameterIn.QUERY,
+                    description = "The name of an enabled Microsoft Entra provider of the realm")})
     @GetMapping(value = "/realms/{realm}" + PATH, produces = MediaType.APPLICATION_JSON_VALUE)
-    public List<ExternalIdentities.EntraIdentity> identities(
-            @Parameter(hidden = true) @RequestParam MultiValueMap<String, String> query) {
+    public List<?> identities(@Parameter(hidden = true) @RequestParam MultiValueMap<String, String> query) {
         Caller.current().require(audience, SCOPE);
-        List<String> named = query.getOrDefault(SUBJECT, List.of());
+        String realm = RealmContext.current().name();
+        if (query.containsKey(PROVIDER)) {
+            Caller.current().require(audience, EVERYONE);
+            if (query.containsKey(SUBJECT)) {
+                throw OAuthErrors.refused(OAuth2ErrorCodes.INVALID_REQUEST);
+            }
+            return identities.entraSubjects(realm, once(query, PROVIDER))
+                    .orElseThrow(() -> OAuthErrors.refused(OAuth2ErrorCodes.INVALID_REQUEST));
+        }
+        return identities.entra(realm, once(query, SUBJECT));
+    }
+
+    private static String once(MultiValueMap<String, String> query, String name) {
+        List<String> named = query.getOrDefault(name, List.of());
         if (named.size() != 1 || named.getFirst() == null || named.getFirst().isBlank()) {
             throw OAuthErrors.refused(OAuth2ErrorCodes.INVALID_REQUEST);
         }
-        return identities.entra(RealmContext.current().name(), named.getFirst());
+        return named.getFirst();
     }
 }

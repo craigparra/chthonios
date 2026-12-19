@@ -61,6 +61,20 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
         "chthonios.service.iam.realms.people.clients[1].secret=" + DirectoryApiTest.HASH,
         "chthonios.service.iam.realms.people.clients[1].audiences=${chthonios.service.iam.audience}",
         "chthonios.service.iam.realms.people.clients[1].scopes=iam:groups",
+        "chthonios.service.iam.realms.people.clients[2].id=bulk",
+        "chthonios.service.iam.realms.people.clients[2].secret=" + DirectoryApiTest.HASH,
+        "chthonios.service.iam.realms.people.clients[2].audiences=${chthonios.service.iam.audience}",
+        "chthonios.service.iam.realms.people.clients[2].scopes=iam:identities,iam:directory",
+        "chthonios.service.iam.realms.people.clients[3].id=directory",
+        "chthonios.service.iam.realms.people.clients[3].secret=" + DirectoryApiTest.HASH,
+        "chthonios.service.iam.realms.people.clients[3].audiences=${chthonios.service.iam.audience}",
+        "chthonios.service.iam.realms.people.clients[3].scopes=iam:directory",
+        "chthonios.service.iam.realms.people.providers.idle.issuer-uri=https://login.microsoftonline.com/"
+                + "99999999-2222-4333-8444-555555555555/v2.0",
+        "chthonios.service.iam.realms.people.providers.idle.client-id=iam",
+        "chthonios.service.iam.realms.people.providers.idle.enabled=false",
+        "chthonios.service.iam.realms.people.providers.idle.groups-from=claim",
+        "chthonios.service.iam.realms.people.providers.idle.admission.allow-all=true",
         "chthonios.service.iam.realms.mapped.sources=ldap",
         "chthonios.service.iam.realms.mapped.providers.entra.issuer-uri=" + IdentitiesApiTest.ENTRA,
         "chthonios.service.iam.realms.mapped.providers.entra.client-id=iam",
@@ -72,7 +86,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
         "chthonios.service.iam.realms.mapped.clients[0].id=identities",
         "chthonios.service.iam.realms.mapped.clients[0].secret=" + DirectoryApiTest.HASH,
         "chthonios.service.iam.realms.mapped.clients[0].audiences=${chthonios.service.iam.audience}",
-        "chthonios.service.iam.realms.mapped.clients[0].scopes=iam:identities",
+        "chthonios.service.iam.realms.mapped.clients[0].scopes=iam:identities,iam:directory",
         "chthonios.service.iam.realms.others.sources=file",
         "chthonios.service.iam.realms.others.clients[0].id=identities",
         "chthonios.service.iam.realms.others.clients[0].secret=" + DirectoryApiTest.HASH,
@@ -87,6 +101,7 @@ class IdentitiesApiTest {
     static final String ENTRA = "https://login.microsoftonline.com/" + TENANT + "/v2.0";
     static final String GOOGLE = "https://accounts.google.com";
     private static final String ALICE_OID = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+    private static final String BOB_OID = "bbbbbbbb-bbbb-4ccc-8ddd-eeeeeeeeeeee";
     private static final String SECRET = "viewer-secret";
 
     // A fixed port, so the directory comes back where IAM looks for it.
@@ -172,6 +187,68 @@ class IdentitiesApiTest {
         assertEquals(403, unscoped.getResponse().getStatus());
     }
 
+    /** The Microsoft Graph directory source reads everyone that one Entra provider links, in one call. */
+    @Test
+    void everyoneLinkedThroughOneEntraProvider() throws Exception {
+        OAuthCalls calls = new OAuthCalls(mvc, json);
+        String alice = signIn(ENTRA, "alice-upstream", Map.of("oid", ALICE_OID, "tid", TENANT));
+        String bob = signIn(ENTRA, "bob-upstream", Map.of("oid", BOB_OID, "tid", TENANT));
+        signIn(GOOGLE, "gina-google", Map.of("oid", ALICE_OID));
+        signIn(ENTRA, "mallory-upstream", Map.of("oid", "not-a-guid", "tid", TENANT));
+        String token = calls.token("people", "bulk", SECRET).token();
+
+        Reply all = query("people", "provider=entra", token);
+        assertEquals(200, all.status());
+        assertEquals(2, all.body().size());
+        var oids = new java.util.HashMap<String, String>();
+        for (JsonNode entry : all.body()) {
+            assertEquals(Set.of("subject", "tenant", "oid"), new HashSet<>(entry.propertyNames()));
+            assertEquals(TENANT, entry.get("tenant").asString());
+            oids.put(entry.get("subject").asString(), entry.get("oid").asString());
+        }
+        assertEquals(Map.of(alice, ALICE_OID, bob, BOB_OID), oids);
+        assertEquals(all.body(), bus.call("people", "identities", Iam.bearer(token), Map.of("provider", "entra")).body());
+
+        // An empty list would read as everyone having left, so a provider that cannot answer is refused.
+        for (String refused : List.of("provider=google", "provider=idle", "provider=nobody", "provider=",
+                "provider=entra&provider=entra", "provider=entra&subject=" + alice)) {
+            Reply reply = query("people", refused, token);
+            assertEquals(400, reply.status(), refused);
+            assertEquals("invalid_request", reply.body().get("error").asString());
+        }
+        // Naming one subject does not entitle a client to list them all.
+        for (String client : List.of("identities", "directory", "groups")) {
+            Reply reply = query("people", "provider=entra", calls.token("people", client, SECRET).token());
+            assertEquals(403, reply.status(), client);
+            assertEquals("insufficient_scope", reply.body().get("error").asString());
+        }
+    }
+
+    /** A username can pass to another person, so a link made through the directory is listed only while it holds. */
+    @Test
+    void aListedDirectoryLinkMustStillHold() throws Exception {
+        var bob = "uid=bob,ou=people,dc=dev,dc=chthonios,dc=org";
+        directory.modify(bob, new Modification(ModificationType.REPLACE, "employeeNumber", "43"));
+        identities.resolve("mapped", URI.create(ENTRA), "bob-upstream", Map.of("groups", List.of(),
+                "oid", BOB_OID, "employee_number", "43"));
+        String token = new OAuthCalls(mvc, json).token("mapped", "identities", SECRET).token();
+        JsonNode only = only(query("mapped", "provider=entra", token));
+        assertEquals("bob", only.get("subject").asString());
+        assertEquals(BOB_OID, only.get("oid").asString());
+
+        directory.modify(bob, new Modification(ModificationType.REPLACE, "employeeNumber", "44"));
+        Reply moved = query("mapped", "provider=entra", token);
+        assertEquals(200, moved.status());
+        assertTrue(moved.body().isEmpty());
+
+        directory.shutDown(true);
+        try (CapturedLog ignored = CapturedLog.ofFailures()) {
+            assertEquals(503, query("mapped", "provider=entra", token).status());
+        } finally {
+            directory.startListening();
+        }
+    }
+
     /** Without the directory IAM cannot tell whose name it is, so it gives no list rather than a short one. */
     @Test
     void aDirectoryOutageIsA503() throws Exception {
@@ -200,6 +277,13 @@ class IdentitiesApiTest {
 
     private Reply fetch(String realm, String subject, String token) throws Exception {
         MvcResult result = mvc.perform(get("/realms/" + realm + "/identities").queryParam("subject", subject)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)).andReturn();
+        return new Reply(result.getResponse().getStatus(),
+                json.readTree(result.getResponse().getContentAsString(StandardCharsets.UTF_8)));
+    }
+
+    private Reply query(String realm, String query, String token) throws Exception {
+        MvcResult result = mvc.perform(get("/realms/" + realm + "/identities?" + query)
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)).andReturn();
         return new Reply(result.getResponse().getStatus(),
                 json.readTree(result.getResponse().getContentAsString(StandardCharsets.UTF_8)));
