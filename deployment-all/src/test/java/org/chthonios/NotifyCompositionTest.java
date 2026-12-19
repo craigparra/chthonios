@@ -21,6 +21,7 @@ import org.chthonios.core.sdk.Users;
 import org.chthonios.iam.realm.user.PasswordHashes;
 import org.chthonios.mail.bus.SmtpCapture;
 import org.chthonios.notify.send.Dispatcher;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.support.BeanDefinitionRegistry;
@@ -72,6 +73,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * and IAM, and then with api-notify as a separate process over JMS. The standalone profile's own clients, example
  * type and default providers carry the bundled run.
  */
+@Tag("system")
 class NotifyCompositionTest {
     private static final String IAM = "https://service-iam-v1.dev.chthonios.org";
     private static final String USER = "https://service-user-v1.dev.chthonios.org";
@@ -460,7 +462,8 @@ class NotifyCompositionTest {
             process = builder.start();
             long deadline = System.nanoTime() + Duration.ofSeconds(90).toNanos();
             while (!Files.readString(log).contains("Started Application in ")) {
-                if (!process.isAlive() || System.nanoTime() >= deadline) {
+                if (!process.isAlive() || System.nanoTime() >= deadline
+                        || Files.readString(log).contains("Application run failed")) {
                     close();
                     throw new IOException("api-notify failed to start:\n" + Files.readString(log));
                 }

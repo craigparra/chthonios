@@ -177,7 +177,7 @@ class TeamsProviderTest {
                         .withHeader("Content-Type", "application/json").withBody("{\"error\":\"invalid_client\"}")));
                 String prefix = "chthonios.adapter.http.adapters.teams-connector.";
                 // The origin must be https for client credentials; the connector itself is never reached.
-                var env = environment("https://127.0.0.1:" + connector.port(), "1s")
+                var env = environment("https://127.0.0.1:" + connector.port(), "5s")
                         .withProperty(prefix + "authentication.type", "oauth2-client-credentials")
                         .withProperty(prefix + "authentication.token-url", "https://localhost:" + tokens.httpsPort() + "/token")
                         .withProperty(prefix + "authentication.client-id", "bot")

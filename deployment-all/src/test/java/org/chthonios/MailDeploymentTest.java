@@ -4,6 +4,7 @@ import org.apache.camel.CamelContext;
 import org.chthonios.core.sdk.MailAdapters;
 import org.chthonios.mail.bus.MailRoutes;
 import org.chthonios.mail.conf.MailCatalog;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -20,6 +21,7 @@ import java.util.List;
 import static org.chthonios.core.conf.Properties.PROFILE_IN_MEMORY;
 import static org.junit.jupiter.api.Assertions.*;
 
+@Tag("system")
 @SpringBootTest(classes = Application.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {"server.address=127.0.0.1", "chthonios.passphrase=test-only"})
 @ActiveProfiles(PROFILE_IN_MEMORY)

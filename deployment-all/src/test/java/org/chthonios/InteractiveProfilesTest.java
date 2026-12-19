@@ -7,6 +7,7 @@ import org.chthonios.cache.conf.LoopbackHazelcast;
 import org.chthonios.iam.realm.Realms;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.DynamicTest;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -50,6 +51,7 @@ import static org.chthonios.core.conf.Properties.IAC_BASIC_AUTH;
 import static org.junit.jupiter.api.Assertions.*;
 
 /** Runs the packaged profile settings with private stores and loopback listeners. */
+@Tag("system")
 @ExtendWith(OutputCaptureExtension.class)
 class InteractiveProfilesTest {
     private static final String BOOKMARK = "/iac/namespaces/smoke/Template/bookmarked";

@@ -17,6 +17,7 @@ import org.chthonios.core.sdk.Iam;
 import org.chthonios.core.sdk.Notifications;
 import org.chthonios.core.sdk.Users;
 import org.chthonios.iam.realm.user.PasswordHashes;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.Isolated;
@@ -72,6 +73,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * recorded then, and a notification reaches her personal chat. One loopback HTTPS server stands in for Entra, Graph
  * and the Bot Framework connector; everything on this side of them is real.
  */
+@Tag("system")
 @Isolated("Replaces the JVM's trust store, default TLS context and proxy selector")
 class TeamsCompositionTest {
     private static final String IAM = "https://service-iam-v1.dev.chthonios.org";

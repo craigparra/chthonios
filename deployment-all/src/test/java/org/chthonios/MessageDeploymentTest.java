@@ -18,6 +18,7 @@ import org.chthonios.message.bus.MessageRoutes;
 import org.chthonios.message.conf.MessageCatalog;
 import org.chthonios.message.spi.MessageProviderFactory;
 import org.chthonios.message.spi.MessageTransport;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -44,6 +45,7 @@ import static org.chthonios.core.conf.Properties.MESSAGE_QUEUE;
 import static org.chthonios.mail.bus.SmtpCapture.Mode.ACCEPT;
 import static org.junit.jupiter.api.Assertions.*;
 
+@Tag("system")
 class MessageDeploymentTest {
     private static final String AUDIENCE = "https://service-message-v1.dev.chthonios.org";
     private static final String CLIENT = "chthonios.service.iam.realms.default.clients[0].";

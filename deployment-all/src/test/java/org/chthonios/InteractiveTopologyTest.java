@@ -33,6 +33,7 @@ import org.chthonios.iam.realm.user.RealmUser;
 import org.chthonios.iam.realm.user.SourceUnavailableException;
 import org.chthonios.iam.realm.user.UserSource;
 import org.chthonios.iam.realm.user.UserSourceFactory;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -74,6 +75,7 @@ import java.util.regex.Pattern;
 import static org.chthonios.core.bus.Headers.*;
 import static org.junit.jupiter.api.Assertions.*;
 
+@Tag("system")
 class InteractiveTopologyTest {
     private static final String REALM = "/iam/realms/default";
     private static final String AUDIENCE = "https://services.example.org/";

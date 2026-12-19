@@ -29,6 +29,7 @@ import org.chthonios.iac.service.publication.PublicationSettings;
 import org.chthonios.iac.service.publication.ResourcePublications;
 import org.chthonios.knative.sdk.Knative;
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -64,6 +65,7 @@ import static org.chthonios.iac.model.core.Resource.Annotations.*;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
+@Tag("system")
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "server.address=127.0.0.1",
         "chthonios.camel.master.enabled=false",

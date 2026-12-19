@@ -2,12 +2,14 @@ package org.chthonios;
 
 import org.apache.activemq.artemis.core.config.impl.ConfigurationImpl;
 import org.apache.activemq.artemis.core.server.embedded.EmbeddedActiveMQ;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.nio.file.Path;
 
+@Tag("system")
 class MessagingProcessesTest {
     @ParameterizedTest
     @ValueSource(strings = {"amq", "amq-exclusive-reply-to", "http"})

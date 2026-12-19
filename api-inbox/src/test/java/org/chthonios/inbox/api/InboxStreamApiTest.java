@@ -19,6 +19,7 @@ import org.chthonios.inbox.store.InboxKey;
 import org.chthonios.inbox.store.InboxRetention;
 import org.chthonios.inbox.store.InboxStore;
 import org.chthonios.inbox.store.Interactions;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
@@ -61,6 +62,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.chthonios.inbox.store.InboxKey.Kind.*;
 import static org.junit.jupiter.api.Assertions.*;
 
+@Tag("system")
 @Isolated
 @Timeout(60)
 class InboxStreamApiTest {

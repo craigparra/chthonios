@@ -5,6 +5,7 @@ import org.chthonios.inbox.bus.InboxRoutes;
 import org.chthonios.message.bus.MessageRoutes;
 import org.chthonios.message.conf.MessageCatalog;
 import org.chthonios.message.spi.MessageProviderFactory;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -17,6 +18,7 @@ import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+@Tag("system")
 class MessagingTopologyTest {
     @TempDir Path home;
 
