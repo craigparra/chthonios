@@ -32,7 +32,7 @@ public final class ChannelPlanner {
         TypePreference preference = recipient.preference();
         boolean optOut = preference != null && preference.optOut();
         if (optOut && floor.isEmpty()) {
-            skipped.add(new Skip("all", "opted-out"));
+            skipped.add(new Skip(Skip.ALL, "opted-out"));
             return new RecipientPlan(recipient.subject(), null, List.of(), List.copyOf(skipped), false, floor);
         }
         if (!optOut) {
@@ -54,7 +54,8 @@ public final class ChannelPlanner {
         switch (transport) {
             case "mail" -> first(addresses.mail(), "mail", null, channels, skipped);
             case "sms" -> first(addresses.sms(), "sms", null, channels, skipped);
-            case "inbox" -> first(addresses.inbox(), "inbox", null, channels, skipped);
+            case "inbox" -> channels.add(new PlannedChannel("inbox", null,
+                    addresses.inbox().isEmpty() ? "user:" + recipient.subject() : addresses.inbox().get(0)));
             case "im" -> {
                 String provider = choice.provider();
                 var match = addresses.im().stream().filter(t -> provider == null || provider.equals(t.provider())).findFirst();

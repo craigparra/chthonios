@@ -74,6 +74,7 @@ class ChannelPlannerTest {
         var out = plan(List.of(), both, optOut, true);
         assertTrue(out.channels().isEmpty());
         assertEquals("opted-out", only(out.skipped()).reason());
+        assertEquals(Skip.ALL, out.skipped().get(0).transport());
         assertFalse(out.floorUnmet());
 
         var outFloor = plan(List.of("sms"), both, optOut, true);
@@ -94,15 +95,35 @@ class ChannelPlannerTest {
     }
 
     @Test
+    void optedOutUsersStillGetTheFloor() {
+        var optOut = new TypePreference(List.of(), true);
+        var smsOnly = plan(List.of("sms", "im"), card(List.of("+61400000000"), List.of()), optOut, true);
+        assertEquals(List.of("sms"), transports(smsOnly));
+        assertFalse(smsOnly.floorUnmet());
+
+        var none = plan(List.of("sms", "im"), card(List.of(), List.of()), optOut, true);
+        assertTrue(none.channels().isEmpty());
+        assertTrue(none.floorUnmet());
+        assertEquals(List.of(new Skip("sms", "no-address"), new Skip("im", "no-verified-link")), none.skipped());
+
+        var incomplete = plan(List.of("sms", "im"), card(List.of(), List.of()), optOut, false);
+        assertTrue(incomplete.floorUnmet());
+        assertEquals(List.of(new Skip("sms", "no-address"), new Skip("im", "lookup-failed")), incomplete.skipped());
+    }
+
+    @Test
     void missingAddressesAndOddChoicesAreSkipped() {
         var bare = new Addresses(List.of(), List.of(), List.of(), List.of());
-        var p = plan(List.of(), bare, pref("mail", "sms", "pigeon", "inbox"), true);
+        var p = plan(List.of(), bare, pref("mail", "sms", "pigeon"), true);
         assertTrue(p.channels().isEmpty());
-        assertEquals(4, p.skipped().size());
+        assertEquals(3, p.skipped().size());
         assertTrue(p.skipped().stream().allMatch(s -> s.reason().equals("no-address")));
 
         var inbox = plan(List.of(), card(List.of(), List.of()), pref("inbox"), true);
         assertEquals("user:alice", inbox.channels().get(0).target());
+        // an empty resolved inbox list still plans user:<subject>
+        var emptyInbox = plan(List.of(), new Addresses(List.of(), List.of(), List.of(), List.of()), pref("inbox"), true);
+        assertEquals(new PlannedChannel("inbox", null, "user:alice"), emptyInbox.channels().get(0));
 
         // duplicates collapse
         assertEquals(List.of("mail"), transports(plan(List.of(), card(List.of(), List.of()), pref("mail", "mail"), true)));

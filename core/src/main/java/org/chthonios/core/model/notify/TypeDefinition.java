@@ -1,8 +1,12 @@
 package org.chthonios.core.model.notify;
 
+import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonProperty;
+
 import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -15,7 +19,21 @@ import java.util.function.UnaryOperator;
 public record TypeDefinition(Map<String, List<String>> defaults, Map<String, Set<String>> floors) {
     public TypeDefinition {
         defaults = copy(defaults, values -> List.copyOf(present(values)));
-        floors = copy(floors, values -> Set.copyOf(present(values)));
+        floors = copy(floors, values -> Collections.unmodifiableSet(new LinkedHashSet<>(present(values))));
+    }
+
+    /** Reads floors as arrays so their order is kept; Jackson would otherwise build an unordered set. */
+    @JsonCreator
+    static TypeDefinition of(@JsonProperty("defaults") Map<String, List<String>> defaults,
+                             @JsonProperty("floors") Map<String, List<String>> floors) {
+        Map<String, Set<String>> ordered = null;
+        if (floors != null) {
+            ordered = new LinkedHashMap<>();
+            for (var entry : floors.entrySet()) {
+                ordered.put(entry.getKey(), entry.getValue() == null ? null : new LinkedHashSet<>(entry.getValue()));
+            }
+        }
+        return new TypeDefinition(defaults, ordered);
     }
 
     private static <V> Map<String, V> copy(Map<String, V> source, UnaryOperator<V> inner) {
