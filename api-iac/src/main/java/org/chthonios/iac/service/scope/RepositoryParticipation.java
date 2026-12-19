@@ -273,12 +273,20 @@ public final class RepositoryParticipation {
     void capture(Change change) throws Exception {
         var operation = coordinator.current();
         operation.record(change);
+        // Before anything below can read the schemas or kinds that this change replaces.
+        change.before().ifPresent(this::forget);
+        change.after().ifPresent(this::forget);
         boolean declaration = java.util.stream.Stream.concat(change.before().stream(), change.after().stream())
                 .anyMatch(image -> ScopeCatalog.administrative(image.address().type()));
         if (declaration && declarations == null) throw new BadRequestException("Unavailable scope admission");
         catalog.apply(declaration ? declarations.compile(change, this) : change);
         change.before().ifPresent(old -> invalidate(old, "delete"));
         change.after().ifPresent(next -> invalidate(next, "update"));
+    }
+
+    private void forget(Image image) {
+        var type = image.address().type();
+        cache.onUncommittedChange(type.apiVersion(), type.kind());
     }
 
     private void invalidate(Image image, String verb) {

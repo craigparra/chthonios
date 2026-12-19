@@ -53,6 +53,7 @@ final class ScopeOperation implements TransactionSynchronization {
     private final List<Runnable> policyEdits = new ArrayList<>();
     private final List<Runnable> invalidations = new ArrayList<>();
     private final List<RepositoryParticipation.AfterCommit> effects = new ArrayList<>();
+    private final Map<Object, Object> values = new IdentityHashMap<>();
     private TransactionStatus status;
     private ConditionalCommit.Attempt condition;
     /** A change to scope configuration that waits until the operation has been checked. */
@@ -161,6 +162,9 @@ final class ScopeOperation implements TransactionSynchronization {
     /** Applies the held policy changes. */
     void applyPolicies() { policyEdits.forEach(Runnable::run); }
 
+    /** Returns the values held for reuse by {@link OperationValues}. */
+    Map<Object, Object> values() { return values; }
+
     /** Adds a cache invalidation to run after the commit. */
     void invalidate(Runnable callback) { invalidations.add(Objects.requireNonNull(callback)); }
     /** Adds work to run after the commit. */
@@ -169,6 +173,7 @@ final class ScopeOperation implements TransactionSynchronization {
     @Override public void afterCompletion(int result) {
         completion = result;
         status = null;
+        values.clear();
         if (result != STATUS_COMMITTED) {
             invalidations.clear();
             effects.clear();

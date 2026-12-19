@@ -1,5 +1,6 @@
 package org.chthonios.iac.service;
 
+import com.networknt.schema.JsonSchema;
 import org.chthonios.iac.model.core.*;
 import org.chthonios.iac.service.publication.PublicationDirectory;
 import org.chthonios.iac.model.rbac.Role;
@@ -13,6 +14,7 @@ import org.springframework.stereotype.Component;
 
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
 
 /**
  * In-memory cache for frequently accessed IAC resource types.
@@ -44,11 +46,27 @@ public class ResourceLocalCache {
     private record ResourceIndexPolicies(Map<String, ResourceIndexPolicy> byKey, Map<String, String> columns) {}
 
     // Nothing stored yet isn't kept, except where every request would otherwise query again.
+    /** One load of the schemas, with what has been compiled from it. Compiling follows every reference, so it's slow. */
+    private static final class ResourceSchemas {
+        private final List<ResourceSchema> items;
+        private final Map<String, JsonSchema> compiled = new HashMap<>();
+        private Function<String, JsonSchema> compiler;
+
+        private ResourceSchemas(List<ResourceSchema> items) {
+            this.items = items;
+        }
+
+        private synchronized JsonSchema compile(String schema, Function<List<ResourceSchema>, Function<String, JsonSchema>> compilers) {
+            if (compiler == null) compiler = compilers.apply(items);
+            return compiled.computeIfAbsent(schema, compiler);
+        }
+    }
+
     private final Snapshot<Map<String, ApiGroup>> apiGroups = new Snapshot<>(ConcurrentHashMap::new, groups -> true);
     private final Snapshot<Map<String, String>> aliases = new Snapshot<>(this::loadAliases, ObjectUtils::isNotEmpty);
     private final Snapshot<Map<String, Namespace>> namespaces = new Snapshot<>(this::loadNamespaces, ObjectUtils::isNotEmpty);
-    private final Snapshot<CustomResourceDefinitions> customResourceDefinitions = new Snapshot<>(this::loadCustomResourceDefinitions, crds -> true);
-    private final Snapshot<List<ResourceSchema>> resourceSchemas = new Snapshot<>(() -> query(ResourceSchema.class), ObjectUtils::isNotEmpty);
+    private final Snapshot<CustomResourceDefinitions> customResourceDefinitions = new Snapshot<>(this::loadCustomResourceDefinitions, crds -> true, this::reusable);
+    private final Snapshot<ResourceSchemas> resourceSchemas = new Snapshot<>(() -> new ResourceSchemas(query(ResourceSchema.class)), schemas -> !schemas.items.isEmpty(), this::reusable);
     private final Snapshot<Map<String, Cryptograph>> cryptographs = new Snapshot<>(() -> byName(Cryptograph.class), ObjectUtils::isNotEmpty);
     private final Snapshot<Map<String, Role>> roles = new Snapshot<>(() -> byName(Role.class), ObjectUtils::isNotEmpty);
     private final Snapshot<Map<String, List<RoleBinding>>> roleBindings = new Snapshot<>(this::loadRoleBindings, bindings -> true);
@@ -137,6 +155,24 @@ public class ResourceLocalCache {
             case "rbac.chthonios.org/v1/rolebinding" -> roleBindings.clear();
             default -> { }
         }
+    }
+
+    /**
+     * Drops what the scope operation on this thread holds for reuse and its own change makes out of date. Other
+     * callers see the change through {@link #onChange} once it's committed.
+     *
+     * @param apiVersion the API version of the changed resource
+     * @param kind       the kind of the changed resource
+     */
+    public void onUncommittedChange(String apiVersion, String kind) {
+        if (!"iac.chthonios.org/v1".equalsIgnoreCase(apiVersion)) return;
+        if ("CustomResourceDefinition".equalsIgnoreCase(kind)) customResourceDefinitions.forget();
+        if ("ResourceSchema".equalsIgnoreCase(kind)) resourceSchemas.forget();
+    }
+
+    /** An authority view isn't told about changes, so an operation must not reuse what one loads. */
+    private boolean reusable() {
+        return authorityLimit == 0;
     }
 
     /**
@@ -310,7 +346,17 @@ public class ResourceLocalCache {
     }
 
     public List<ResourceSchema> getResourceSchemas() throws Exception {
-        return resourceSchemas.get();
+        return resourceSchemas.get().items;
+    }
+
+    /**
+     * Returns a compiled schema, compiling it once for each load of the schemas that it can refer to.
+     *
+     * @param schema    the text of the schema, which must be one that a resource holds, as each is kept
+     * @param compilers returns the compiler for a list of schemas
+     */
+    JsonSchema getCompiledSchema(String schema, Function<List<ResourceSchema>, Function<String, JsonSchema>> compilers) throws Exception {
+        return resourceSchemas.get().compile(schema, compilers);
     }
 
     public ResourceSchema getResourceSchema(String name) throws Exception {

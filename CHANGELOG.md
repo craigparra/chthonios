@@ -409,6 +409,9 @@ ends that branch because `boundedObject` is false.
 
 ### Fixed
 
+- Creating or updating resources is fast again on a server with many `ResourceSchema`s and custom kinds. Each write used
+  to load all of them from the database several times, and to compile the schema it checked. A request now loads them
+  once, again only after it changes one, and compiles each schema once.
 - A cache list index outside the list, and an attachment or document upload without its file, now return 400 instead
   of 500.
 - `api-encryption` encrypts and decrypts with the AES algorithms it lists (`PBEWITHHMACSHA…ANDAES_…`). Every call that

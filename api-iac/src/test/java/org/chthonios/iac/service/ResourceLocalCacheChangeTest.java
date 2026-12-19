@@ -1,7 +1,9 @@
 package org.chthonios.iac.service;
 
+import com.networknt.schema.JsonSchema;
 import org.chthonios.iac.model.core.CustomResourceDefinition;
 import org.chthonios.iac.model.core.Resource;
+import org.chthonios.iac.model.core.ResourceSchema;
 import org.chthonios.iac.model.rbac.Role;
 import org.chthonios.iac.model.rbac.RoleBinding;
 import org.chthonios.iac.model.rbac.RoleBindingSpec;
@@ -12,12 +14,16 @@ import tools.jackson.dataformat.yaml.YAMLMapper;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -69,6 +75,31 @@ class ResourceLocalCacheChangeTest {
                   subjects: [{kind: User, name: bob, apiGroup: rbac.chthonios.org}]
                   roleRef: {kind: Role, name: %s, apiGroup: rbac.chthonios.org}
                 """.formatted(name, role);
+    }
+
+    @Test
+    void aSchemaIsCompiledOnceForEachLoadOfTheSchemas() throws Exception {
+        var stored = yaml.readValue("""
+                apiVersion: iac.chthonios.org/v1
+                kind: ResourceSchema
+                metadata: {name: compiled}
+                spec: {schema: {type: string}}
+                """, ResourceSchema.class);
+        when(repository.queryKindredResources(ResourceSchema.class)).thenAnswer(i -> List.of(stored));
+        var compilations = new AtomicInteger();
+        var schema = "{\"type\":\"string\"}";
+        Callable<JsonSchema> read = () -> cache.getCompiledSchema(schema, schemas -> text -> {
+            compilations.incrementAndGet();
+            return mock(JsonSchema.class);
+        });
+
+        var first = read.call();
+        assertSame(first, read.call());
+        assertEquals(1, compilations.get());
+
+        cache.onChange(stored, "update");
+        assertNotSame(first, read.call());
+        assertEquals(2, compilations.get());
     }
 
     @Test

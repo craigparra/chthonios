@@ -1,7 +1,9 @@
 package org.chthonios.iac.service;
 
+import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 import org.chthonios.iac.service.scope.IndexTrust;
+import org.chthonios.iac.service.scope.OperationValues;
 
 /**
  * A value loaded on first use and replaced whole, so readers see all of one load or all of another.
@@ -25,6 +27,7 @@ final class Snapshot<T> {
 
     private final Loader<T> loader;
     private final Predicate<T> keep;
+    private final BooleanSupplier reusable;
     private volatile T value;
     private long version;
 
@@ -33,8 +36,19 @@ final class Snapshot<T> {
      * @param keep   whether to keep a loaded value, or load again on the next read
      */
     Snapshot(Loader<T> loader, Predicate<T> keep) {
+        this(loader, keep, () -> false);
+    }
+
+    /**
+     * @param loader   loads the value
+     * @param keep     whether to keep a loaded value, or load again on the next read
+     * @param reusable whether a scope operation may load the value once and read it again. Every change that an
+     *                 operation makes to the value's rows must then {@link #forget} it.
+     */
+    Snapshot(Loader<T> loader, Predicate<T> keep, BooleanSupplier reusable) {
         this.loader = loader;
         this.keep = keep;
+        this.reusable = reusable;
     }
 
     private boolean frozen;
@@ -49,13 +63,15 @@ final class Snapshot<T> {
 
     /**
      * Returns the held value, loading it if needed. A load that overlaps an invalidation is repeated a limited number
-     * of times and is not kept. A protected operation always loads.
+     * of times and is not kept. A scope operation never uses the shared value: it loads its own, every time unless the
+     * snapshot is reusable.
      */
     T get() throws Exception {
         if (frozen) return value;
         // A fenced operation can read its own uncommitted writes. Never
         // publish those objects (including mutable maps) to another caller.
-        if (IndexTrust.protectedOperation()) return loader.load();
+        if (IndexTrust.protectedOperation())
+            return reusable.getAsBoolean() ? OperationValues.reuse(this, loader::load, keep) : loader.load();
         T loaded = null;
         for (int i = 0; i < MAX_LOADS; i++) {
             long before;
@@ -80,8 +96,16 @@ final class Snapshot<T> {
     }
 
     /** Discards the value, so that a load already running is not kept. */
-    synchronized void clear() {
-        version++;
-        value = null;
+    void clear() {
+        forget();
+        synchronized (this) {
+            version++;
+            value = null;
+        }
+    }
+
+    /** Discards only the value that the scope operation on this thread holds. */
+    void forget() {
+        OperationValues.forget(this);
     }
 }
