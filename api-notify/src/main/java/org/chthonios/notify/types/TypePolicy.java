@@ -27,7 +27,7 @@ public final class TypePolicy {
     }
 
     private static String known(String severity) {
-        if (!TypeCatalog.SEVERITIES.contains(severity)) throw new IllegalArgumentException("Unknown severity");
+        if (severity == null || !TypeCatalog.SEVERITIES.contains(severity)) throw new IllegalArgumentException("Unknown severity");
         return severity;
     }
 

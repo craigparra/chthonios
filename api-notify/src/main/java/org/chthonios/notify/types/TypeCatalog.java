@@ -3,6 +3,8 @@ package org.chthonios.notify.types;
 import org.chthonios.core.model.notify.TypeDefinition;
 import org.chthonios.core.model.user.ChannelChoice;
 import org.chthonios.notify.conf.NotifySettings;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -33,6 +35,7 @@ public class TypeCatalog {
     static final int MAX_DEFAULTS = 8;
     private static final Pattern TYPE = Pattern.compile("[a-z][a-z0-9-]{0,62}/[a-z][a-z0-9-]{0,62}");
     private static final Pattern PROVIDER = Pattern.compile("[a-z][a-z0-9-]{0,62}");
+    private static final Logger LOG = LoggerFactory.getLogger(TypeCatalog.class);
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     private final Map<String, Map<String, TypeDefinition>> configured;
@@ -60,22 +63,48 @@ public class TypeCatalog {
 
     /** The policy for the type in the realm, if the realm has such a type. */
     public Optional<TypePolicy> find(String realm, String type) {
-        return Optional.ofNullable(list(realm).get(type)).map(TypeCatalog::policy);
+        realm(realm);
+        if (type == null) throw new IllegalArgumentException("Invalid type name");
+        var stored = jdbc.query("select definition from notify_type_overrides where realm = ? and type = ?",
+                (rs, row) -> rs.getString("definition"), realm, type);
+        if (!stored.isEmpty()) {
+            var override = usable(type, stored.getFirst());
+            if (override.isPresent()) return override.map(TypeCatalog::policy);
+        }
+        return Optional.ofNullable(configured.getOrDefault(realm, Map.of()).get(type)).map(TypeCatalog::policy);
     }
 
     /** The realm's types, configured ones with overrides applied. */
     public Map<String, TypeDefinition> list(String realm) {
+        realm(realm);
         var types = new LinkedHashMap<>(configured.getOrDefault(realm, Map.of()));
-        jdbc.query("select type, definition from notify_type_overrides where realm = ?",
-                rs -> {
-                    types.put(rs.getString("type"), JSON.readValue(rs.getString("definition"), TypeDefinition.class));
-                }, realm);
+        jdbc.query("select type, definition from notify_type_overrides where realm = ?", rs -> {
+            String type = rs.getString("type");
+            usable(type, rs.getString("definition")).ifPresent(definition -> types.put(type, definition));
+        }, realm);
         return Map.copyOf(types);
+    }
+
+    /** A stored override that still parses and validates; otherwise skipped with a warning that names nothing of it. */
+    private static Optional<TypeDefinition> usable(String type, String text) {
+        try {
+            var definition = JSON.readValue(text, TypeDefinition.class);
+            validate(type, definition);
+            policy(definition);
+            return Optional.of(definition);
+        } catch (RuntimeException unusable) {
+            LOG.warn("Ignoring a stored notification type override that cannot be used");
+            return Optional.empty();
+        }
+    }
+
+    private static void realm(String realm) {
+        if (realm == null || realm.isBlank()) throw new IllegalArgumentException("Invalid realm");
     }
 
     /** Replace the type for the realm with the definition, recording who did it. */
     public void override(String realm, String type, TypeDefinition definition, String actor) {
-        if (realm == null || realm.isBlank()) throw new IllegalArgumentException("Invalid realm");
+        realm(realm);
         if (actor == null || actor.isBlank()) throw new IllegalArgumentException("Invalid actor");
         validate(type, definition);
         String text = JSON.writeValueAsString(definition);
@@ -93,6 +122,8 @@ public class TypeCatalog {
 
     /** Remove the realm's override of the type; false when it had none. */
     public boolean clear(String realm, String type) {
+        realm(realm);
+        if (type == null) throw new IllegalArgumentException("Invalid type name");
         return jdbc.update("delete from notify_type_overrides where realm = ? and type = ?", realm, type) > 0;
     }
 

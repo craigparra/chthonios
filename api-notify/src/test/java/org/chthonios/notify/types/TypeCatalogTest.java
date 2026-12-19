@@ -136,6 +136,48 @@ class TypeCatalogTest {
         assertEquals(0, jdbc.queryForObject("select count(*) from notify_type_overrides", Integer.class));
         assertEquals(Map.of("deploy/failed", configured), catalog.list("default"));
 
+        // Null inputs are rejected with IllegalArgumentException, never NullPointerException.
+        assertThrows(IllegalArgumentException.class, () -> catalog.find(null, "deploy/failed"));
+        assertThrows(IllegalArgumentException.class, () -> catalog.find("default", null));
+        assertThrows(IllegalArgumentException.class, () -> catalog.list(null));
+        assertThrows(IllegalArgumentException.class, () -> catalog.override(null, "deploy/failed", configured, "admin"));
+        assertThrows(IllegalArgumentException.class, () -> catalog.clear(null, "deploy/failed"));
+        assertThrows(IllegalArgumentException.class, () -> catalog.clear("default", null));
+        assertThrows(IllegalArgumentException.class, () -> policy.defaults(null));
+        assertThrows(IllegalArgumentException.class, () -> policy.floor(null));
+        var nullKey = new java.util.HashMap<String, List<String>>();
+        nullKey.put(null, List.of("mail"));
+        assertThrows(IllegalArgumentException.class, () -> new TypeDefinition(nullKey, Map.of()));
+        var nullFloorKey = new java.util.HashMap<String, Set<String>>();
+        nullFloorKey.put(null, Set.of("sms"));
+        assertThrows(IllegalArgumentException.class, () -> new TypeDefinition(Map.of(), nullFloorKey));
+        var nullValue = new java.util.HashMap<String, List<String>>();
+        nullValue.put("info", null);
+        assertThrows(IllegalArgumentException.class, () -> new TypeDefinition(nullValue, Map.of()));
+        assertThrows(IllegalArgumentException.class, () -> new TypeDefinition(
+                Map.of("info", java.util.Arrays.asList("mail", null)), Map.of()));
+        assertThrows(IllegalArgumentException.class, () -> new TypeDefinition(
+                Map.of(), Map.of("info", new java.util.HashSet<>(java.util.Arrays.asList("sms", null)))));
+
+        // A corrupt or no-longer-valid stored override is skipped for its type only.
+        catalog.override("default", "deploy/good", replacement, "admin");
+        for (String bad : List.of("{not json", "{\"defaults\":{\"sev1\":[\"mail\"]}}", "null",
+                "{\"defaults\":{\"info\":[\"mail\",\"mail\"]}}")) {
+            jdbc.update("delete from notify_type_overrides where type = 'deploy/failed'");
+            jdbc.update("insert into notify_type_overrides values ('default', 'deploy/failed', ?, 'admin', ?)",
+                    bad, java.sql.Timestamp.from(NOW));
+            assertEquals(Set.of("sms", "im"), catalog.find("default", "deploy/failed").orElseThrow().floor("critical"));
+            assertEquals(Map.of("deploy/failed", configured, "deploy/good", replacement), catalog.list("default"));
+            assertTrue(catalog.find("default", "deploy/good").isPresent());
+            // With no configuration to fall back on, the type is absent.
+            jdbc.update("insert into notify_type_overrides values ('partner', 'x/broken', ?, 'admin', ?)",
+                    bad, java.sql.Timestamp.from(NOW));
+            assertTrue(catalog.find("partner", "x/broken").isEmpty());
+            assertEquals(Map.of(), catalog.list("partner"));
+            jdbc.update("delete from notify_type_overrides where type = 'x/broken'");
+        }
+        jdbc.update("delete from notify_type_overrides");
+
         // Configuration is validated at startup with the same rules.
         assertThrows(IllegalArgumentException.class, () -> new TypeCatalog(new NotifySettings(Map.of("default",
                 new NotifySettings.Realm(Map.of("deploy/failed", withSeverity("sev1"))))), jdbc, Clock.systemUTC()));
