@@ -59,8 +59,8 @@ status, and `x-chth-correlation-id`. A refusal's body is `{}` and never echoes t
 | 403 | Wrong audience, a missing scope, or a realm with no configured types. |
 | 404 | `DELETE` of a type the realm has not overridden. |
 | 415 | A form or multipart body. |
+| 500 | An unexpected failure, including a report that could not be written. **The outcome is unknown**: it may have come after sending. The SDK throws `Notification outcome unknown` for a notification. |
 | 503 | The recipients could not be resolved. Nothing was sent. |
-| 500 | An unexpected failure. **The outcome is unknown**: it may have come after sending. The SDK throws `Notification outcome unknown` for a notification. |
 
 The correlation ID you send (or the one the service assigns) is carried by the resolve call and by every api-message
 request for the notification, so one ID traces it end to end.
@@ -81,8 +81,8 @@ The body is a JSON object with these fields and no others, up to **256 KiB**:
   "type": "deploy/failed",
   "severity": "critical",
   "content": {
-    "text": "Deploy 412 of checkout failed",
-    "extensions": {"mail": {"subject": "Deploy failed", "html": "<p>Deploy 412 of checkout failed</p>"}}
+    "text": "<p>Deploy 412 of checkout <b>failed</b></p>",
+    "extensions": {"mail": {"subject": "Deploy failed", "html": true}}
   },
   "users": ["alice", "bob"],
   "groups": [{"name": "ops", "expand": false}, {"name": "release-managers", "expand": true}]
@@ -92,12 +92,16 @@ The body is a JSON object with these fields and no others, up to **256 KiB**:
 * `type` and `severity` are required. The type must exist in the caller's realm, and the severity is `info`,
   `warning` or `critical`.
 * `content.text` is required and not blank. `content.extensions` is optional. It is keyed by transport and allows only
-  these fields: `mail` takes `subject` and `html`, `inbox` takes `subject` and `data`, and `sms` and `im` take none.
-  Any other transport or field, including `to`, `cc`, `bcc`, `from` and `replyTo`, gives 400: callers never choose
-  destinations or senders. Each transport's fields go into that transport's branch of every api-message request.
+  these fields: `mail` takes `subject` (a string) and `html` (a boolean: `true` sends `content.text` as HTML), `inbox`
+  takes `subject` (a string) and `data` (any JSON value), and `sms` and `im` take none. Any other transport or field,
+  including `to`, `cc`, `bcc`, `from` and `replyTo`, gives 400: callers never choose destinations or senders. So does
+  an allowed field of the wrong type. Each transport's fields go into that transport's branch of every api-message request.
 * `users` and `groups` default to empty, but together they must name at least one recipient (else 400) and at most
-  2000. Each group has both `name` and `expand`. `expand: true` notifies each member. `expand: false` notifies the
+  2000. A blank user name, one with leading or trailing white space, or a group named twice (ignoring case) gives 400.
+  Each group has both `name` and `expand`. `expand: true` notifies each member. `expand: false` notifies the
   group's own channel: its mail, or a group link such as a Slack channel.
+* The people that expanded groups reach count toward the same limit of 2000, but only api-user knows that number:
+  a notification whose groups expand past it is refused during resolve, so it is **503** and nothing is sent.
 
 The body is parsed strictly: a duplicate key, a trailing token, an unknown field, a value of the wrong type or a null
 entry gives 400.
@@ -166,8 +170,10 @@ reply, or one whose units do not match the request, leaves its lines `unknown`.
   floor delivery ended `failed`. An `unknown` floor delivery does not set it. A `critical` notification with a floor
   always reaches a floor transport or reports `floorUnmet`; an opt-out never swallows it.
 * `refused` is api-user's refusals, with the names as the request gave them.
-* `successful` is true only when there is at least one recipient, **nothing was refused**, and every recipient has an
-  `accepted` delivery. Naming one unknown user among many makes it false even though the rest were delivered.
+* `successful` is true only when there is at least one recipient, **nothing was refused**, every recipient has an
+  `accepted` delivery, and **no recipient has `floorUnmet`**. Naming one unknown user among many makes it false even
+  though the rest were delivered, and so does a recipient whose preferred channel was accepted but whose floor
+  deliveries all failed.
 
 ### Skip reasons
 
@@ -206,7 +212,9 @@ A type definition gives, per severity, the default channels in order and the flo
 ```
 
 * A channel is a transport (`mail`, `sms`, `im` or `inbox`), optionally with a provider instance:
-  `im:slack-ops`. At most 8 per severity, with no duplicates.
+  `im:slack-ops` or `mail:smtp-alerts`. The instance is used for that transport, and a channel without one goes to
+  `default-providers`. Two instances of one transport, such as `mail:a` then `mail:b`, are two channels, so the
+  fallback can move from one to the other. At most 8 per severity, with no duplicates.
 * A floor lists transports, of which at least one must be reached. Floor transports that a recipient's channels lack
   are added after them in this order.
 * A severity with no defaults has no channels unless a preference supplies them.
@@ -247,7 +255,7 @@ All properties in this table are relative to `chthonios.service.notify`.
 | `single-target-transports` | `mail,sms`. Transports sent as one request per recipient. |
 | `max-in-flight` | 16. api-message requests in flight across all notifications. |
 | `queue.uri`, `queue.uri.sdk` | Consumer and SDK producer on `PRIVILEGED.QUEUE.SERVICE.NOTIFY.REQ.V1`. Standalone and in-memory use direct routes. AMQ uses JMS. The exclusive reply profile uses `PRIVILEGED.QUEUE.SERVICE.NOTIFY.REP.V1.<suffix>` with a unique `chthonios.service.replyto.suffix` per instance. Over HTTP, peers use `POST /notify/exchange/notify` with the cluster passphrase. |
-| `reply-timeout-ms` | 900000. How long the SDK waits for a reply: a notification may take two api-message rounds, each bounded by api-message's own wait. A timeout is a lost reply. |
+| `reply-timeout-ms` | 900000. How long the SDK waits for a reply: a notification may take two api-message rounds, each bounded by api-message's own wait. A timeout is a lost reply. The wait can expire while the service is still sending a large notification, and the SDK then reports the outcome unknown. |
 
 `chthonios.service.message.audience` (default `https://service-message-v1.dev.chthonios.org`) is the audience of the
 send client's bearer. The override store uses `spring.datasource.notify.*`, an H2 file under `chthonios.home` by

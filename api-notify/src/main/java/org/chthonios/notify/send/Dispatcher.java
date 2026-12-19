@@ -247,6 +247,11 @@ public final class Dispatcher {
                 return all(batch, "unknown", null);
             }
         }
+        // Every slot must have its own unit number in the reply.
+        if (byUnit.size() != batch.slots().size()
+                || batch.slots().stream().anyMatch(slot -> !byUnit.containsKey(slot.unit()))) {
+            return all(batch, "unknown", null);
+        }
         var lines = new LinkedHashMap<Attempt, DeliveryLine>();
         for (var slot : batch.slots()) {
             var result = byUnit.get(slot.unit());

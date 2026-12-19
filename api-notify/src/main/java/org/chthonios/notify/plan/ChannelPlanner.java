@@ -51,13 +51,14 @@ public final class ChannelPlanner {
                                 Set<PlannedChannel> channels, Set<Skip> skipped) {
         String transport = choice.transport();
         if (transport == null || transport.isBlank()) return;
+        // A named provider instance is kept for every transport; null leaves the choice to default-providers.
+        String provider = choice.provider();
         switch (transport) {
-            case "mail" -> first(addresses.mail(), "mail", null, channels, skipped);
-            case "sms" -> first(addresses.sms(), "sms", null, channels, skipped);
-            case "inbox" -> channels.add(new PlannedChannel("inbox", null,
+            case "mail" -> first(addresses.mail(), "mail", provider, channels, skipped);
+            case "sms" -> first(addresses.sms(), "sms", provider, channels, skipped);
+            case "inbox" -> channels.add(new PlannedChannel("inbox", provider,
                     addresses.inbox().isEmpty() ? "user:" + recipient.subject() : addresses.inbox().get(0)));
             case "im" -> {
-                String provider = choice.provider();
                 var match = addresses.im().stream().filter(t -> provider == null || provider.equals(t.provider())).findFirst();
                 if (match.isPresent()) channels.add(new PlannedChannel("im", match.get().provider(), match.get().target()));
                 else skipped.add(new Skip("im", recipient.imComplete() ? "no-verified-link" : "lookup-failed"));

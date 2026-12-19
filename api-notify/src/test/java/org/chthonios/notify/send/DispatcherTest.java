@@ -374,6 +374,31 @@ class DispatcherTest {
     }
 
     @Test
+    void replyLackingASlotsUnitIsUnknown() throws Exception {
+        // Three inbox targets in one request; the reply numbers only units 1 and 3.
+        var messages = new FakeMessages(sent -> status(200, new DeliveryReport(true, List.of(
+                new DeliveryResult(1, "inbox", sent.provider(), null, "accepted", "r1", null),
+                new DeliveryResult(3, "inbox", sent.provider(), null, "accepted", "r3", null)))));
+        var report = dispatcher(messages, DEFAULT_PROVIDERS).send("default", List.of(
+                person("a", Set.of(), ch("inbox", null, "user:a"), ch("mail", null, "a@example.org")),
+                person("b", Set.of(), ch("inbox", null, "user:b"), ch("mail", null, "b@example.org")),
+                person("c", Set.of(), ch("inbox", null, "user:c"), ch("mail", null, "c@example.org"))), TEXT, "corr-u");
+        for (String subject : List.of("a", "b", "c")) assertEquals(List.of("unknown"), statuses(report, subject));
+        assertEquals(1, messages.requests.size());
+    }
+
+    @Test
+    void fallbackMovesBetweenInstancesOfOneTransport() throws Exception {
+        var messages = new FakeMessages(sent -> reply(sent, t -> "smtp-a".equals(sent.provider()) ? "failed" : "accepted"));
+        var report = dispatcher(messages, DEFAULT_PROVIDERS).send("default", List.of(
+                person("a", Set.of(), ch("mail", "smtp-a", "a@example.org"), ch("mail", "smtp-b", "a@example.org"))),
+                TEXT, "corr-i");
+        assertEquals(List.of("smtp-a", "smtp-b"), lines(report, "a").stream().map(DeliveryLine::provider).toList());
+        assertEquals(List.of("failed", "accepted"), statuses(report, "a"));
+        assertTrue(lines(report, "a").get(1).fallback());
+    }
+
+    @Test
     void refusalFailsAndFallsBack() throws Exception {
         var messages = new FakeMessages(sent -> "mail".equals(sent.transport())
                 ? status(400, new DeliveryReport(false, List.of())) : reply(sent, t -> "accepted"));

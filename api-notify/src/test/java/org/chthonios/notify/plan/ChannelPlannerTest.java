@@ -130,6 +130,33 @@ class ChannelPlannerTest {
     }
 
     @Test
+    void namedProvidersArePlannedForEveryTransport() {
+        var both = card(List.of("+61400000000"), List.of(SLACK));
+        var mail = plan(List.of(), both, pref("mail:smtp-alerts"), true);
+        assertEquals(List.of(new PlannedChannel("mail", "smtp-alerts", "a@example.org")), mail.channels());
+        var sms = plan(List.of(), both, pref("sms:telstra-b"), true);
+        assertEquals(List.of(new PlannedChannel("sms", "telstra-b", "+61400000000")), sms.channels());
+        var inbox = plan(List.of(), both, pref("inbox:native-2"), true);
+        assertEquals(List.of(new PlannedChannel("inbox", "native-2", "user:alice")), inbox.channels());
+        // No provider named: the dispatcher's default-providers choose (P4-R15).
+        assertNull(plan(List.of(), both, pref("mail"), true).channels().get(0).provider());
+
+        // Two instances of one transport are two channels, in order, so the fallback can move between them.
+        var two = plan(List.of(), both, pref("mail:a", "mail:b"), true);
+        assertEquals(List.of(new PlannedChannel("mail", "a", "a@example.org"),
+                new PlannedChannel("mail", "b", "a@example.org")), two.channels());
+        // The same instance twice still collapses.
+        assertEquals(1, plan(List.of(), both, pref("mail:a", "mail:a"), true).channels().size());
+
+        // Type defaults naming instances do the same.
+        var reply = new ResolveReply(List.of(new Recipient("alice", "user", both, null, true)), List.of(), List.of(),
+                Instant.EPOCH, false);
+        var defaults = ChannelPlanner.plan(TestPolicies.of("critical",
+                List.of(new ChannelChoice("mail", "a"), new ChannelChoice("mail", "b")), List.of()), "critical", reply);
+        assertEquals(List.of("a", "b"), defaults.get(0).channels().stream().map(PlannedChannel::provider).toList());
+    }
+
+    @Test
     void groupChannels() {
         var reply = new ResolveReply(List.of(), List.of(
                 new GroupChannel("ops", "mail", null, "ops@example.org"),

@@ -19,7 +19,9 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
 /**
@@ -28,8 +30,10 @@ import java.util.Set;
  * <p>
  * An unknown type (in the realm), an unknown severity or more than {@value #MAX_RECIPIENTS} named users and groups is
  * an {@link IllegalArgumentException} with a fixed message, before anything is resolved, as is a request naming no
- * users and no groups. A resolve that fails or answers anything but a reply is a {@link ServiceUnavailableException},
- * before anything is sent; the warning it logs gives a fixed-form reason (such as api-user's status) and nothing else. When resolve refuses
+ * users and no groups, a blank or padded user name, or a group named twice ignoring case. People reached through
+ * expanded groups count toward api-user's limit too, but only resolve knows that number, so exceeding it is the
+ * {@link ServiceUnavailableException} of a failed resolve (P4-R28). A resolve that fails or answers anything but a
+ * reply is a {@link ServiceUnavailableException}, before anything is sent; the warning it logs gives a fixed-form reason (such as api-user's status) and nothing else. When resolve refuses
  * an expanded group over the member limit or a group with no channel, nothing is sent at all and the report carries
  * only the refusals. Other refusals (an unknown or non-person name) are reported and the rest are notified. A stale
  * snapshot is used as it is.
@@ -41,6 +45,8 @@ import java.util.Set;
 public class NotifyService {
     public static final int MAX_RECIPIENTS = 2000;
     public static final String UNKNOWN_TYPE = "Unknown notification type";
+    public static final String INVALID_USER = "Invalid notification user";
+    public static final String REPEATED_GROUP = "Repeated notification group";
     static final Set<String> STOPS_ALL_SENDS = Set.of(Refusal.TOO_MANY_MEMBERS, Refusal.NO_CHANNEL);
     private static final Logger LOG = LoggerFactory.getLogger(NotifyService.class);
 
@@ -109,6 +115,13 @@ public class NotifyService {
         }
         if (request.users().size() + request.groups().size() > MAX_RECIPIENTS) {
             throw new IllegalArgumentException("Too many notification recipients");
+        }
+        for (String user : request.users()) {
+            if (user.isBlank() || !user.equals(user.strip())) throw new IllegalArgumentException(INVALID_USER);
+        }
+        var named = new HashSet<String>();
+        for (var group : request.groups()) {
+            if (!named.add(group.name().toLowerCase(Locale.ROOT))) throw new IllegalArgumentException(REPEATED_GROUP);
         }
 
         var groups = request.groups().stream().map(g -> new GroupSelector(g.name(), g.expand())).toList();

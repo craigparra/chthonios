@@ -51,6 +51,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class NotifyServiceTest {
     private static final String TYPE = "deploy/failed";
+    private static final String PAGED = "deploy/paged";
     private static final Instant SNAPSHOT = Instant.parse("2026-12-18T02:00:00Z");
     private static final NotifyContent CONTENT = new NotifyContent("Deploy of secret-project failed", Map.of());
 
@@ -109,7 +110,9 @@ class NotifyServiceTest {
         new NotifyDatabase().notifyFlyway(ds);
         var type = new TypeDefinition(Map.of("critical", List.of("mail"), "info", List.of("inbox")),
                 Map.of("critical", Set.of("sms")));
-        var settings = new NotifySettings(Map.of("partner", new NotifySettings.Realm(Map.of(TYPE, type))), null,
+        var paged = new TypeDefinition(Map.of("critical", List.of("mail")),
+                Map.of("critical", new java.util.LinkedHashSet<>(List.of("sms", "im"))));
+        var settings = new NotifySettings(Map.of("partner", new NotifySettings.Realm(Map.of(TYPE, type, PAGED, paged))), null,
                 Map.of("mail", "smtp", "sms", "telstra", "inbox", "native"), null);
         var catalog = new TypeCatalog(settings, new JdbcTemplate(ds), Clock.systemUTC());
         messages = new FakeMessages();
@@ -225,6 +228,44 @@ class NotifyServiceTest {
         assertTrue(warnings.get(3).contains("reason=no-grant"), warnings.get(3));
         assertTrue(events.list.stream().noneMatch(e -> e.getFormattedMessage().contains("down")
                 || e.getFormattedMessage().contains("alice") || e.getThrowableProxy() != null));
+    }
+
+    @Test
+    void badNamesRefusedBeforeResolve() {
+        // P4-R28: a blank or padded user name, or a group named twice ignoring case, is refused before resolve.
+        for (var users : List.of(List.of("alice", " "), List.of(""), List.of(" alice"), List.of("alice\t"))) {
+            var thrown = assertThrows(IllegalArgumentException.class, () -> service.notify("partner",
+                    request(TYPE, "critical", users, List.of()), "corr-1"), users.toString());
+            assertEquals("Invalid notification user", thrown.getMessage());
+        }
+        for (var groups : List.of(List.of(new GroupTarget("ops", false), new GroupTarget("ops", true)),
+                List.of(new GroupTarget("Ops", true), new GroupTarget("dev", true), new GroupTarget("oPS", true)))) {
+            var thrown = assertThrows(IllegalArgumentException.class, () -> service.notify("partner",
+                    request(TYPE, "critical", List.of("alice"), groups), "corr-1"));
+            assertEquals("Repeated notification group", thrown.getMessage());
+        }
+        assertEquals(0, resolver.calls.size());
+        assertEquals(0, messages.calls());
+    }
+
+    @Test
+    void acceptedPreferenceWithUnmetFloorIsNotSuccessful() throws Exception {
+        // P4-R27: mail (the preference) is accepted, but both floor transports fail.
+        var alice = new Recipient("alice", "user", new Addresses(List.of("alice@example.org"), List.of("+61400000001"),
+                List.of(new org.chthonios.core.model.user.ImTarget("slack-ops", "U1")), List.of()),
+                new org.chthonios.core.model.user.TypePreference(
+                        List.of(new org.chthonios.core.model.user.ChannelChoice("mail", null)), false), true);
+        resolver.reply = resolved(List.of(alice), List.of(), false);
+        messages.statusOf = target -> target.contains("@") ? "accepted" : "failed";
+
+        var report = service.notify("partner", request(PAGED, "critical", List.of("alice"), List.of()), "corr-p");
+
+        var only = only(report.recipients());
+        assertEquals(List.of("mail:accepted", "sms:failed", "im:failed"),
+                only.deliveries().stream().map(d -> d.transport() + ":" + d.status()).toList());
+        assertTrue(only.floorUnmet());
+        assertFalse(report.successful());
+        assertTrue(report.refused().isEmpty());
     }
 
     @Test

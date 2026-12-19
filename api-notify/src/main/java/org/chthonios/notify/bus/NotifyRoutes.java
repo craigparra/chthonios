@@ -44,7 +44,8 @@ import static org.chthonios.notify.service.NotifyAccess.Operation.SEND;
  * Notifications and type administration over the bus and HTTP. The caller's identity comes only from its token, never
  * from identity headers, and the realm only from that identity. A request that is malformed, names an unknown type or
  * severity, or names no one is 400 with a fixed reply that never echoes the body. Recipients that cannot be resolved
- * are 503, and then nothing was sent. Clearing a type that has no override is 404.
+ * are 503, and then nothing was sent. Clearing a type that has no override is 404. A reply that cannot be written is
+ * 500: by then a notification may have been sent.
  */
 @Component
 public final class NotifyRoutes extends RouteBuilder {
@@ -143,8 +144,16 @@ public final class NotifyRoutes extends RouteBuilder {
     public Reply execute(AuthenticationDetails caller, String operation, byte[] body, String correlation) {
         if (caller == null) return Reply.refused(401);
         if (body.length > limit(operation)) return Reply.refused(400);
+        JsonNode request;
         try {
-            return new Reply(200, JSON.writeValueAsString(dispatch(caller, operation, JSON.readTree(body), correlation)));
+            request = JSON.readTree(body);
+        } catch (JacksonException unreadable) {
+            return Reply.refused(400);
+        }
+        try {
+            Object result = dispatch(caller, operation, request, correlation);
+            // After dispatch a notification may have been sent: a reply that cannot be written is 500, not 400.
+            return new Reply(200, JSON.writeValueAsString(result));
         } catch (InvalidCredentialException invalid) {
             return Reply.refused(401);
         } catch (UnauthorisedAccessException denied) {
@@ -153,7 +162,7 @@ public final class NotifyRoutes extends RouteBuilder {
             return Reply.refused(404);
         } catch (ServiceUnavailableException unavailable) {
             return Reply.refused(503);
-        } catch (IllegalArgumentException | JacksonException invalid) {
+        } catch (IllegalArgumentException invalid) {
             return Reply.refused(400);
         } catch (RuntimeException failure) {
             return Reply.refused(500);
