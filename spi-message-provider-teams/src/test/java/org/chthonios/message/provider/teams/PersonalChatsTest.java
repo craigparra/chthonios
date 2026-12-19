@@ -275,12 +275,18 @@ class PersonalChatsTest {
         var chats = new PersonalChats(adapters.get("teams-graph"), APP,
                 new ChatCache(10, Duration.ofHours(1), System::nanoTime), Duration.ofMillis(200));
         var leader = CompletableFuture.supplyAsync(() -> chats.conversation(OID, "leader"));
-        // The leader claims the lookup before its first Graph call, which takes 800 ms.
-        Thread.sleep(100);
+        // The leader has claimed the lookup once its first listing reaches Graph, which then takes 800 ms to answer.
+        long deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos();
+        while (graphServer.countRequestsMatching(graph.list().build()).getCount() == 0) {
+            assertTrue(System.nanoTime() < deadline, "the leader's listing never reached Graph");
+            Thread.sleep(5);
+        }
         long started = System.nanoTime();
         assertNull(chats.conversation(OID, "waiter"));
         long waited = Duration.ofNanos(System.nanoTime() - started).toMillis();
-        assertTrue(waited >= 150 && waited < 700, "waited " + waited + " ms");
+        assertTrue(waited >= 150, "waited " + waited + " ms");
+        // The waiter gave up on its own bound, not because the leader finished.
+        assertFalse(leader.isDone());
         assertEquals(CHAT, leader.get(10, TimeUnit.SECONDS));
     }
 
