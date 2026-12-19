@@ -68,6 +68,8 @@ A namespace also holds one list, separate from its keys.
 | `GET /size/{ns}` | Returns the number of values |
 | `GET /list/{ns}` | Returns every value |
 
+Reading from an empty list returns `200` with an empty body. An index that does not exist is an error.
+
 **List values do not expire.** A time to live sent with `push` has no effect. Use `clear` to remove them.
 
 `remove`, `evict`, `clear`, `pop` and `dequeue` change data although they are `GET` requests. Do not let a proxy cache

@@ -394,6 +394,10 @@ ends that branch because `boundedObject` is false.
 
 ### Fixed
 
+- `api-encryption` encrypts and decrypts with the AES algorithms it lists (`PBEWITHHMACSHA…ANDAES_…`). Every call that
+  named one used to fail. The default algorithm and values already encrypted are unchanged.
+- `pop`, `dequeue`, `first` and `last` on an empty cache list return an empty body instead of a 500.
+- The `count` and `size` of an IAC list leave out resources on the page that the caller may not read.
 - `ctl get KIND NAME` no longer looks up NAME as a kind as well, and `ctl apply -i yaml` reads text as YAML.
 - Long Slack replies from `ctl` are split into sections Slack accepts, and resource text can no longer alter the message.
 - `chth encrypt`, `decrypt` and `digest` with a `.json` or `.yaml` file use its content as JSON. They used Java's own

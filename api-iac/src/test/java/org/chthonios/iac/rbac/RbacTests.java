@@ -21,7 +21,9 @@ import java.util.Base64;
 
 import static org.chthonios.core.bus.Headers.IAM_PASSPHRASE;
 import static org.chthonios.core.bus.Headers.IAM_TOKEN;
+import static org.hamcrest.Matchers.contains;
 import static org.springframework.boot.test.context.SpringBootTest.WebEnvironment.MOCK;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
@@ -73,6 +75,62 @@ public class RbacTests extends AbstractIacServiceTest {
                             .header(IAM_TOKEN, reader))
                     .andExpect(status().isForbidden());
         }
+    }
+
+    @Test
+    void listMetadataLeavesOutWithheldResources() throws Exception {
+        // Anonymous callers may list the gadget "shown" and no other.
+        for (String yaml : new String[]{"""
+                apiVersion: iac.chthonios.org/v1
+                kind: CustomResourceDefinition
+                metadata: {name: Gadget}
+                spec:
+                  apiVersion: count.test/v1
+                  kind: Gadget
+                  verbs: [create, update, get, list]
+                """, """
+                apiVersion: count.test/v1
+                kind: Gadget
+                metadata: {namespace: count-test, name: shown}
+                spec: {}
+                ---
+                apiVersion: count.test/v1
+                kind: Gadget
+                metadata: {namespace: count-test, name: withheld}
+                spec: {}
+                ---
+                apiVersion: rbac.chthonios.org/v1
+                kind: Role
+                metadata: {namespace: count-test, name: gadget-reader}
+                spec:
+                  rules:
+                    - {apiGroups: [count.test], resources: [Gadget], resourceNames: [shown], verbs: [list]}
+                ---
+                apiVersion: rbac.chthonios.org/v1
+                kind: RoleBinding
+                metadata: {namespace: count-test, name: gadget-reader}
+                spec:
+                  subjects: [{kind: Group, name: 'system:unauthenticated', apiGroup: rbac.chthonios.org}]
+                  roleRef: {kind: Role, name: gadget-reader, apiGroup: rbac.chthonios.org}
+                """}) {
+            mvc.perform(MockMvcRequestBuilders.post("/resources").content(yaml).contentType("application/yaml")
+                    .header(IAM_PASSPHRASE, "changeit")).andExpect(status().isOk());
+        }
+
+        mvc.perform(MockMvcRequestBuilders.get("/kinds/Gadget").header(IAM_PASSPHRASE, "changeit"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.metadata.count").value(2))
+                .andExpect(jsonPath("$.metadata.size").value(2));
+        mvc.perform(MockMvcRequestBuilders.get("/kinds/Gadget"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.spec.items[*].metadata.name", contains("shown")))
+                .andExpect(jsonPath("$.metadata.count").value(1))
+                .andExpect(jsonPath("$.metadata.size").value(1))
+                .andExpect(jsonPath("$.metadata.continue").value(false));
+        // A page that loses a resource must still say that another page follows.
+        mvc.perform(MockMvcRequestBuilders.get("/kinds/Gadget").queryParam("limit", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.metadata.continue").value(true));
     }
 
     @Test

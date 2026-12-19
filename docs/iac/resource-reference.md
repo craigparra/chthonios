@@ -41,9 +41,9 @@ A request for one resource returns it. Requests that can return several return a
 
 | Field | Holds |
 | --- | --- |
-| `metadata.count` | How many the query found, before field and label selectors and access checks |
+| `metadata.count` | How many the query found, before field and label selectors. Leaves out resources on this page that you may not read. |
 | `metadata.offset` | Where this page starts |
-| `metadata.size` | How many the query returned for this page |
+| `metadata.size` | How many the query returned for this page, without those you may not read |
 | `metadata.continue` | `true` if there are more pages |
 | `spec.items` | The resources |
 

@@ -48,11 +48,8 @@ the same digest.
 Headers win over query parameters. Send secrets in headers, because URLs are logged. Decrypt with the algorithm that
 encrypted the text. An algorithm that the server does not have is refused with the list of those it has.
 
-**The default algorithms are weak.** `encrypt` uses `PBEWithMD5AndDES` and `digest` uses `MD5`. For a digest, name a
-stronger one such as `SHA-256`.
-
-For `encrypt`, only the `PBEWITHMD5…` and `PBEWITHSHA1…` algorithms work. The `PBEWITHHMAC…` (AES) algorithms are
-listed, but every call that names one fails with `401`.
+**The default algorithms are weak.** `encrypt` uses `PBEWithMD5AndDES` and `digest` uses `MD5`. Name a stronger one, such
+as `PBEWITHHMACSHA512ANDAES_256` or `SHA-256`, for anything that must stay secret.
 
 ## Settings
 

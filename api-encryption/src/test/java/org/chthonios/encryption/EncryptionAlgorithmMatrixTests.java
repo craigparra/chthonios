@@ -2,6 +2,7 @@ package org.chthonios.encryption;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import org.jasypt.registry.AlgorithmRegistry;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -23,14 +24,13 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.boot.test.context.SpringBootTest.WebEnvironment.MOCK;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
  * Parameterised matrix tests for encryption and digest algorithm coverage.
- * Tests use only algorithms confirmed to work under the standard JDK JCE policy
- * without an external provider (PBEWITHHMACSHA*ANDAES_* algorithms require
- * BouncyCastle and are excluded from the matrix).
+ * Every algorithm the service lists for encryption must work.
  *
  * @since 1.0.0
  */
@@ -47,17 +47,10 @@ public class EncryptionAlgorithmMatrixTests {
 
     // -----------------------------------------------------------------------
     // PBE algorithm matrix — encrypt → decrypt roundtrip
-    // Standard JDK JCE algorithms only (no BouncyCastle required).
     // -----------------------------------------------------------------------
 
     static Stream<String> pbeAlgorithms() {
-        return Stream.of(
-                "PBEWITHMD5ANDDES",
-                "PBEWITHSHA1ANDDESEDE",
-                "PBEWITHSHA1ANDRC2_40",
-                "PBEWITHMD5ANDTRIPLEDES",
-                "PBEWITHSHA1ANDRC2_128"
-        );
+        return AlgorithmRegistry.getAllPBEAlgorithms().stream().map(Object::toString);
     }
 
     /**
@@ -99,6 +92,17 @@ public class EncryptionAlgorithmMatrixTests {
         String decrypted = objectMapper.readValue(decryptedJson, String.class);
         assertEquals(rawPlaintext, decrypted,
                 "Decrypted value must equal original plaintext for algorithm: " + algorithm);
+    }
+
+    /** The default algorithm must keep reading values that were encrypted by earlier versions. */
+    @Test
+    public void decryptsValuesFromEarlierVersions() throws Exception {
+        mvc.perform(MockMvcRequestBuilders.post("/decrypt")
+                        .content("2z9J/d8v10jBJpDSV/p9HVDUwORj4uaX")
+                        .contentType("text/plain").accept("text/plain")
+                        .header(ENCRYPTION_PASSPHRASE, "s3cret"))
+                .andExpect(status().isOk())
+                .andExpect(content().string("hi there"));
     }
 
     // -----------------------------------------------------------------------

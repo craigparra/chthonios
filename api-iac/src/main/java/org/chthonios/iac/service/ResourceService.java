@@ -778,6 +778,13 @@ public class ResourceService {
                 }
             }
         }
+        // Do not count what was withheld. The continue flag stays as the query set it, so paging still works.
+        int withheld = resources.getSpec().getItems().size() - listedResources.size();
+        var metadata = resources.getMetadata();
+        if (metadata != null) {
+            metadata.setCount(metadata.getCount() - withheld);
+            metadata.setSize(metadata.getSize() - withheld);
+        }
         resources.getSpec().setItems(listedResources);
         return resources;
     }

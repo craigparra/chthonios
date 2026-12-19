@@ -17,6 +17,7 @@ import org.springframework.stereotype.Component;
 
 import java.security.SecureRandom;
 import java.util.*;
+import java.util.concurrent.Callable;
 import java.util.concurrent.TimeUnit;
 
 import static org.chthonios.core.bus.Headers.CORRELATION_ID;
@@ -579,11 +580,11 @@ public class CacheService {
      * @param passphrase the passphrase used to decrypt the value
      * @param salt       the salt used to derive the namespace digest
      * @param iterations the number of digest iterations as a string
-     * @return the decrypted plaintext value at index 0
+     * @return the decrypted plaintext value at index 0, or an empty string if the list is empty
      * @throws Exception if namespace leasing, decryption, or Hazelcast access fails
      */
     public String first(String namespace, String passphrase, String salt, String iterations) throws Exception {
-        return this.get(namespace, passphrase, salt, iterations, 0);
+        return emptyIfNone(() -> this.get(namespace, passphrase, salt, iterations, 0));
     }
 
     /**
@@ -593,12 +594,12 @@ public class CacheService {
      * @param passphrase the passphrase used to decrypt the value
      * @param salt       the salt used to derive the namespace digest
      * @param iterations the number of digest iterations as a string
-     * @return the decrypted plaintext value at the last index
+     * @return the decrypted plaintext value at the last index, or an empty string if the list is empty
      * @throws Exception if namespace leasing, decryption, or Hazelcast access fails
      */
     public String last(String namespace, String passphrase, String salt, String iterations) throws Exception {
         int size = this.size(namespace, passphrase, salt, iterations);
-        return this.get(namespace, passphrase, salt, iterations, size - 1);
+        return emptyIfNone(() -> this.get(namespace, passphrase, salt, iterations, size - 1));
     }
 
     /**
@@ -626,12 +627,12 @@ public class CacheService {
      * @param passphrase the passphrase used to decrypt the popped value
      * @param salt       the salt used to derive the namespace digest
      * @param iterations the number of digest iterations as a string
-     * @return the decrypted plaintext value that was removed from the end of the list
+     * @return the decrypted plaintext value that was removed from the end of the list, or an empty string if it is empty
      * @throws Exception if namespace leasing, decryption, or Hazelcast access fails
      */
     public String pop(String namespace, String passphrase, String salt, String iterations) throws Exception {
         int size = this.size(namespace, passphrase, salt, iterations);
-        return this.remove(namespace, passphrase, salt, iterations, size - 1);
+        return emptyIfNone(() -> this.remove(namespace, passphrase, salt, iterations, size - 1));
     }
 
     /**
@@ -660,10 +661,19 @@ public class CacheService {
      * @param passphrase the passphrase used to decrypt the dequeued value
      * @param salt       the salt used to derive the namespace digest
      * @param iterations the number of digest iterations as a string
-     * @return the decrypted plaintext value that was removed from the front of the list
+     * @return the decrypted plaintext value that was removed from the front of the list, or an empty string if it is empty
      * @throws Exception if namespace leasing, decryption, or Hazelcast access fails
      */
     public String dequeue(String namespace, String passphrase, String salt, String iterations) throws Exception {
-        return this.remove(namespace, passphrase, salt, iterations, 0);
+        return emptyIfNone(() -> this.remove(namespace, passphrase, salt, iterations, 0));
+    }
+
+    /** Gives an empty value when the list has no entry, including when another caller takes the last one first. */
+    private static String emptyIfNone(Callable<String> read) throws Exception {
+        try {
+            return read.call();
+        } catch (IndexOutOfBoundsException e) {
+            return "";
+        }
     }
 }

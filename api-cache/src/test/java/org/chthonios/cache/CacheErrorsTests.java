@@ -2,6 +2,8 @@ package org.chthonios.cache;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -58,6 +60,15 @@ public class CacheErrorsTests {
         mvc.perform(MockMvcRequestBuilders.get("/get/ns/key"))
                 .andExpect(status().isOk())
                 .andExpect(content().json(payload));
+    }
+
+    /** An empty list gives an empty reply, as a missing key does. */
+    @ParameterizedTest
+    @ValueSource(strings = {"pop", "dequeue", "first", "last"})
+    public void readingAnEmptyListIsEmpty(String operation) throws Exception {
+        mvc.perform(MockMvcRequestBuilders.get("/" + operation + "/ns").accept("text/plain"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(""));
     }
 
     @Test

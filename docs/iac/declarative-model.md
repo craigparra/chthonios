@@ -174,8 +174,8 @@ selectors do not. They differ in what they do to paging.
 | Pages | Are full until the last | Can be short, or empty, with more to come |
 | Unknown name | `400` | Depends on the expression |
 
-Resources you may not read are also left out after the page is cut, so a count can be higher than the number of items
-you receive.
+Resources you may not read are also left out after the page is cut. `metadata.count` leaves out those on this page, but
+still includes any on other pages. Go by `metadata.continue`, not the count, to know when to stop.
 
 ## Events
 

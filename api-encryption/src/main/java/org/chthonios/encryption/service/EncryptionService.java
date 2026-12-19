@@ -7,6 +7,7 @@ import org.jasypt.digest.StandardStringDigester;
 import org.jasypt.digest.StringDigester;
 import org.jasypt.encryption.StringEncryptor;
 import org.jasypt.encryption.pbe.StandardPBEStringEncryptor;
+import org.jasypt.iv.RandomIvGenerator;
 import org.jasypt.registry.AlgorithmRegistry;
 import org.jasypt.salt.StringFixedSaltGenerator;
 import org.springframework.beans.factory.annotation.Value;
@@ -154,6 +155,8 @@ public class EncryptionService {
         if (StringUtils.isNotEmpty(algorithm)) {
             if (AlgorithmRegistry.getAllPBEAlgorithms().contains(algorithm)) {
                 encryptor.setAlgorithm(algorithm);
+                // AES needs an initialisation vector. Jasypt stores it in front of the encrypted value.
+                if (algorithm.toUpperCase(Locale.ROOT).contains("AES")) encryptor.setIvGenerator(new RandomIvGenerator());
             } else {
                 throw new BadRequestException(String.format("Unsupported encryptor algorithm: %s. Supported algorithms are %s.", algorithm, AlgorithmRegistry.getAllPBEAlgorithms().toString()));
             }
