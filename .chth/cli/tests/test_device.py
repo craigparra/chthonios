@@ -23,7 +23,7 @@ class DeviceTests(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.home = Path(temp.name)
         self.script = self.home / "link"
-        self.script.symlink_to(Path(__file__).resolve().parents[2] / "chth")
+        self.script.symlink_to(Path(__file__).resolve().parents[3] / "chth")
         (self.home / "chth_auth.py").write_text("raise SystemExit(45)")
         self.requests = []
         self.output = []

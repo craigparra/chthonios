@@ -9,10 +9,10 @@ while [[ -L "$script" ]]; do
     script=$(dirname "$script")/$link
   fi
 done
-helper=$(CDPATH= cd -P "$(dirname "$script")/cli" && pwd)/chth_auth.py
+helper=$(CDPATH= cd -P "$(dirname "$script")/.chth/cli" && pwd)/chth_auth.py
 if ! command -v python3 >/dev/null || ! command -v curl >/dev/null || [[ ! -r "$helper" ]] ||
     ! python3 -ISB -c 'import sys; sys.exit(sys.version_info < (3, 9))'; then
-  echo 'chth requires Python 3.9+, curl and the installed cli/ helpers.' >&2
+  echo 'chth requires Python 3.9+, curl and the installed .chth/cli/ helpers.' >&2
   exit 1
 fi
 # Ignore PYTHONPATH, site hooks and the caller's working directory.

@@ -27,13 +27,12 @@ import picocli.CommandLine.Command;
         },
         name = "control",
         aliases = {"ctl", "iac"},
-        description = "Apply and manage resources.",
+        description = "Find and manage resources.",
         sortOptions = false,
         mixinStandardHelpOptions = true,
         usageHelpWidth = 256,
         usageHelpAutoWidth = false,
-        scope = CommandLine.ScopeType.INHERIT,
-        hidden = true)
+        scope = CommandLine.ScopeType.INHERIT)
 
 /**
  * Slack-channel variant of the {@code control} (ctl) command.

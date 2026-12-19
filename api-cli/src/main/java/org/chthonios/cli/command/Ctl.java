@@ -10,8 +10,7 @@ import picocli.CommandLine.ScopeType;
         mixinStandardHelpOptions = true,
         usageHelpWidth = 256,
         usageHelpAutoWidth = false,
-        scope = ScopeType.INHERIT,
-        hidden = true)
+        scope = ScopeType.INHERIT)
 
 /**
  * Base picocli command for the {@code control} (ctl / iac) command group.

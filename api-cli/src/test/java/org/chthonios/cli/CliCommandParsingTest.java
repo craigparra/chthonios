@@ -10,8 +10,10 @@ import org.junit.jupiter.api.Test;
 import picocli.CommandLine;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Pure picocli command-tree parsing tests — no Spring context.
@@ -292,5 +294,16 @@ class CliCommandParsingTest {
                 () -> cli.parseArgs("unknowncmd"),
                 "Unknown sub-command should throw UnmatchedArgumentException"
         );
+    }
+
+    @Test
+    void slackHelpListsCtlAndOnlyWhatSlackSupports() {
+        var slack = new CommandLine(new SlackCli());
+        assertTrue(slack.getUsageMessage(CommandLine.Help.Ansi.OFF).contains("control, ctl, iac"));
+        String help = slack.getSubcommands().get("ctl").getUsageMessage(CommandLine.Help.Ansi.OFF);
+        for (String command : new String[]{"get", "history", "children", "parent", "delete", "label", "annotate", "move", "run"}) {
+            assertTrue(help.matches("(?s).*\\n  " + command + "\\b.*"), command);
+        }
+        assertFalse(help.toLowerCase().contains("apply"));
     }
 }

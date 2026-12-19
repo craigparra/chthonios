@@ -20,7 +20,7 @@ sessions in this realm. CLI logins, PATs and already issued access tokens have s
 
 ## Use the CLI
 
-Install the Bash launcher `chth` and its sibling directory `cli/` together. Include
+Install the Bash launcher `chth` and its sibling directory `.chth/cli/` together. Include
 `chth_auth.py`, `chth_context.py`, `chth_native.py` and `chth_store.py`. Use Python 3.9+
 and curl. The Python helpers use the standard library. Stdin uploads with `-f -` require
 POSIX `/dev/fd`. The CLI stores context metadata in `~/.chth` or `X_CHTH_HOME`.
