@@ -9,7 +9,20 @@ import java.util.Map;
  * the secret nor the token is ever logged.
  */
 public record ClientGrant(Iam iam, String correlationId) {
+    /** An access token and its lifetime in seconds. The token is never printed. */
+    public record Bearer(String token, long expiresIn) {
+        public Bearer {
+            if (token == null || token.isBlank() || expiresIn <= 0) throw new IllegalArgumentException("Invalid bearer");
+        }
+
+        @Override public String toString() { return "Bearer[expiresIn=" + expiresIn + "]"; }
+    }
+
     public String bearer(String realm, String client, String secret, String audience, String scope) throws Exception {
+        return grant(realm, client, secret, audience, scope).token();
+    }
+
+    public Bearer grant(String realm, String client, String secret, String audience, String scope) throws Exception {
         var reply = iam.call(realm, "token", Iam.basic(client, secret),
                 Map.of("grant_type", "client_credentials", "resource", audience, "scope", scope), correlationId);
         var body = reply.body();
@@ -23,7 +36,7 @@ public record ClientGrant(Iam iam, String correlationId) {
                 || !expires.isIntegralNumber() || !expires.canConvertToLong() || expires.longValue() <= 0) {
             throw new IllegalStateException("Invalid client grant");
         }
-        return token.stringValue();
+        return new Bearer(token.stringValue(), expires.longValue());
     }
 
     @Override public String toString() { return "ClientGrant"; }

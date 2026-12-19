@@ -40,6 +40,11 @@ class ClientGrantTest {
                 "https://message.example", "message:send");
 
         assertEquals("tok-1", bearer);
+        var grant = new ClientGrant(iam, "corr-1").grant("partner", "notify-message", "s3cret",
+                "https://message.example", "message:send");
+        assertEquals(300, grant.expiresIn());
+        assertFalse(grant.toString().contains("tok-1"));
+        iam.calls.remove(1);
         assertEquals(List.of(List.of("partner", "token", Iam.basic("notify-message", "s3cret"),
                 Map.of("grant_type", "client_credentials", "resource", "https://message.example", "scope", "message:send"),
                 "corr-1")), iam.calls);

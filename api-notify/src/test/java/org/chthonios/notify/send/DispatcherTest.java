@@ -14,13 +14,20 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.JsonNodeFactory;
 
 import java.io.IOException;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.stream.IntStream;
 
@@ -36,7 +43,8 @@ class DispatcherTest {
         final List<Map<String, String>> headers = Collections.synchronizedList(new ArrayList<>());
         final AtomicInteger inFlight = new AtomicInteger();
         final AtomicInteger maxInFlight = new AtomicInteger();
-        volatile long pauseMs;
+        volatile CountDownLatch arrived = new CountDownLatch(0);
+        volatile CountDownLatch release = new CountDownLatch(0);
         final Reply reply;
 
         FakeMessages(Reply reply) { this.reply = reply; }
@@ -48,7 +56,8 @@ class DispatcherTest {
             int now = inFlight.incrementAndGet();
             maxInFlight.accumulateAndGet(now, Math::max);
             try {
-                if (pauseMs > 0) Thread.sleep(pauseMs);
+                arrived.countDown();
+                assertTrue(release.await(10, TimeUnit.SECONDS), "released");
                 return reply.apply(new Sent(request));
             } finally {
                 inFlight.decrementAndGet();
@@ -105,8 +114,8 @@ class DispatcherTest {
     }
 
     static Dispatcher dispatcher(FakeMessages messages, Map<String, String> defaultProviders) {
-        var settings = new NotifySettings(Map.of(), null, defaultProviders);
-        return new Dispatcher(messages, (realm, correlation) -> "token-" + realm, settings);
+        var settings = new NotifySettings(Map.of(), null, defaultProviders, null);
+        return new Dispatcher(messages, (realm, correlation) -> new ClientGrant.Bearer("token-" + realm, 300), settings);
     }
 
     static RecipientPlan person(String subject, Set<String> floor, PlannedChannel... channels) {
@@ -217,19 +226,127 @@ class DispatcherTest {
         assertEquals(List.of("user:bob"), inbox.to());
     }
 
+    static List<RecipientPlan> mailPlans(String prefix, int count) {
+        return IntStream.range(0, count).mapToObj(i -> person(prefix + i, Set.of(),
+                ch("mail", null, prefix + i + "@example.org"))).toList();
+    }
+
     @Test
     void atMostFourInFlight() throws Exception {
         var messages = new FakeMessages(sent -> reply(sent, t -> "accepted"));
-        messages.pauseMs = 40;
-        var plans = IntStream.range(0, 12).mapToObj(i -> person("p" + i, Set.of(),
-                ch("mail", null, "p" + i + "@example.org"))).toList();
+        messages.arrived = new CountDownLatch(4);
+        messages.release = new CountDownLatch(1);
+        var dispatch = CompletableFuture.supplyAsync(() ->
+                dispatcher(messages, DEFAULT_PROVIDERS).send("default", mailPlans("p", 12), TEXT, "corr-3"));
 
-        var report = dispatcher(messages, DEFAULT_PROVIDERS).send("default", plans, TEXT, "corr-3");
+        assertTrue(messages.arrived.await(10, TimeUnit.SECONDS), "four requests run at once");
+        assertEquals(4, messages.inFlight.get());
+        messages.release.countDown();
+        var report = dispatch.get(10, TimeUnit.SECONDS);
 
         assertEquals(12, messages.requests.size());
-        assertTrue(messages.maxInFlight.get() <= 4, "in flight: " + messages.maxInFlight.get());
-        assertTrue(messages.maxInFlight.get() > 1, "rounds run concurrently");
+        assertEquals(4, messages.maxInFlight.get());
         assertEquals(12, report.size());
+    }
+
+    @Test
+    void sharedLimitAcrossNotifications() throws Exception {
+        var messages = new FakeMessages(sent -> reply(sent, t -> "accepted"));
+        messages.arrived = new CountDownLatch(6);
+        messages.release = new CountDownLatch(1);
+        var dispatcher = new Dispatcher(messages, (realm, correlation) -> new ClientGrant.Bearer("t", 300),
+                new NotifySettings(Map.of(), null, DEFAULT_PROVIDERS, 6));
+        var dispatches = IntStream.range(0, 3).mapToObj(n -> CompletableFuture.supplyAsync(() ->
+                dispatcher.send("default", mailPlans("n" + n + "-", 8), TEXT, "corr-" + n))).toList();
+
+        assertTrue(messages.arrived.await(10, TimeUnit.SECONDS), "the shared limit is reached");
+        assertEquals(6, messages.inFlight.get());
+        messages.release.countDown();
+        for (var dispatch : dispatches) assertEquals(8, dispatch.get(10, TimeUnit.SECONDS).size());
+
+        assertEquals(24, messages.requests.size());
+        assertEquals(6, messages.maxInFlight.get());
+    }
+
+    @Test
+    void maxInFlightMustBePositive() {
+        assertEquals(16, new NotifySettings(Map.of()).maxInFlight());
+        assertThrows(IllegalArgumentException.class, () -> new NotifySettings(Map.of(), null, null, 0));
+    }
+
+    @Test
+    void oneBearerPerRound() throws Exception {
+        var messages = new FakeMessages(sent -> reply(sent, t -> t.startsWith("f") ? "failed" : "accepted"));
+        var calls = new AtomicInteger();
+        var dispatcher = new Dispatcher(messages, (realm, correlation) ->
+                new ClientGrant.Bearer("t" + calls.incrementAndGet(), 300), new NotifySettings(Map.of(), null, DEFAULT_PROVIDERS, null));
+        var plans = new ArrayList<>(mailPlans("p", 6));
+        plans.add(person("f", Set.of(), ch("mail", null, "f@example.org"), ch("sms", null, "+61400000001")));
+
+        dispatcher.send("default", plans, TEXT, "corr-13");
+
+        assertEquals(8, messages.requests.size());
+        assertEquals(2, calls.get(), "one bearer for each of the two rounds");
+        assertEquals(7, messages.headers.stream().filter(h -> "Bearer t1".equals(h.get("Authorization"))).count());
+        assertEquals("Bearer t2", messages.headers.get(7).get("Authorization"));
+    }
+
+    @Test
+    void bearerRefetchedWhenItExpiresDuringTheRound() throws Exception {
+        var now = new AtomicReference<>(Instant.parse("2026-12-19T00:00:00Z"));
+        var clock = new Clock() {
+            @Override public ZoneOffset getZone() { return ZoneOffset.UTC; }
+            @Override public Clock withZone(java.time.ZoneId zone) { return this; }
+            @Override public Instant instant() { return now.get(); }
+        };
+        var messages = new FakeMessages(sent -> {
+            now.updateAndGet(t -> t.plusSeconds(40));   // each request takes 40 seconds
+            return reply(sent, t -> "accepted");
+        });
+        var calls = new AtomicInteger();
+        var dispatcher = new Dispatcher(messages, (realm, correlation) ->
+                new ClientGrant.Bearer("t" + calls.incrementAndGet(), 60),
+                new NotifySettings(Map.of(), null, DEFAULT_PROVIDERS, 1), clock);
+
+        dispatcher.send("default", mailPlans("p", 3), TEXT, "corr-14");
+
+        // t1 at 0s (valid to 60s), still used at 40s; at 80s it has expired, so t2.
+        assertEquals(List.of("Bearer t1", "Bearer t1", "Bearer t2"),
+                messages.headers.stream().map(h -> h.get("Authorization")).toList());
+    }
+
+    @Test
+    void targetMismatchLeavesReplyUnknown() throws Exception {
+        var messages = new FakeMessages(sent -> {
+            var to = sent.to();
+            var results = new ArrayList<DeliveryResult>();
+            for (int i = 0; i < to.size(); i++) {   // swaps the targets of units 1 and 2
+                String target = to.get(to.size() - 1 - i);
+                results.add(new DeliveryResult(i + 1, sent.transport(), sent.provider(), target, "accepted", "r", null));
+            }
+            return status(200, new DeliveryReport(true, results));
+        });
+        var report = dispatcher(messages, DEFAULT_PROVIDERS).send("default", List.of(
+                person("a", Set.of(), ch("im", "slack-ops", "U1"), ch("mail", null, "a@example.org")),
+                person("b", Set.of(), ch("im", "slack-ops", "U2"))), TEXT, "corr-15");
+
+        assertEquals(List.of("unknown"), statuses(report, "a"));
+        assertEquals(List.of("unknown"), statuses(report, "b"));
+        assertEquals(1, messages.requests.size());
+
+        // A matching non-null target is accepted.
+        var matching = new FakeMessages(sent -> {
+            var results = new ArrayList<DeliveryResult>();
+            for (int i = 0; i < sent.to().size(); i++) {
+                results.add(new DeliveryResult(i + 1, sent.transport(), sent.provider(), sent.to().get(i), "accepted", "r", null));
+            }
+            return status(200, new DeliveryReport(true, results));
+        });
+        var ok = dispatcher(matching, DEFAULT_PROVIDERS).send("default", List.of(
+                person("a", Set.of(), ch("im", "slack-ops", "U1")), person("b", Set.of(), ch("im", "slack-ops", "U2"))),
+                TEXT, "corr-16");
+        assertEquals(List.of("accepted"), statuses(ok, "a"));
+        assertEquals(List.of("accepted"), statuses(ok, "b"));
     }
 
     @Test
@@ -271,7 +388,7 @@ class DispatcherTest {
     void grantFailureFailsWithoutSending() throws Exception {
         var messages = new FakeMessages(sent -> reply(sent, t -> "accepted"));
         var dispatcher = new Dispatcher(messages, (realm, correlation) -> { throw new IOException("down"); },
-                new NotifySettings(Map.of(), null, DEFAULT_PROVIDERS));
+                new NotifySettings(Map.of(), null, DEFAULT_PROVIDERS, null));
         var report = dispatcher.send("default", List.of(person("a", Set.of(), ch("mail", null, "a@example.org"))),
                 TEXT, "corr-6");
 

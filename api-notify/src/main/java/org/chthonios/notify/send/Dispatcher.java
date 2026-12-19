@@ -12,6 +12,8 @@ import org.chthonios.notify.plan.RecipientPlan;
 import org.chthonios.notify.send.MessageBatches.Attempt;
 import org.chthonios.notify.send.MessageBatches.Batch;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -23,6 +25,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.Semaphore;
 
 import static org.chthonios.core.bus.Headers.CORRELATION_ID;
 import static org.chthonios.core.bus.Headers.MESSAGE_STATUS;
@@ -34,9 +37,12 @@ import static org.chthonios.core.bus.Headers.MESSAGE_STATUS;
  * channel as well (the floor delivery). Round 2 runs once: after a {@code failed} primary, the next channel not yet
  * attempted; after a {@code failed} floor delivery (or a failed primary whose transport is in the floor), the next floor
  * channel not yet attempted. When both rules pick the same channel it is sent once. Nothing follows {@code unknown}.
- * Within a round at most {@value #CONCURRENCY} requests are in flight.
+ * Within a round at most {@value #CONCURRENCY} requests are in flight, and across all notifications at most
+ * {@code max-in-flight}. Each round fetches one bearer, shared by its requests, and fetches another only when that one
+ * is about to expire.
  * <p>
- * A lost reply leaves every unit of its request {@code unknown}, as does a reply whose units do not match the request.
+ * A lost reply leaves every unit of its request {@code unknown}, as does a reply whose units (count, numbers,
+ * transport, provider or a reported target) do not match the request.
  * A refusal before dispatch, a refused grant and a channel with no provider instance are {@code failed}. Addresses,
  * content, tokens and references are never logged.
  */
@@ -45,6 +51,7 @@ public final class Dispatcher {
     static final String NO_PROVIDER = "no-provider";
     static final String NO_GRANT = "no-grant";
     static final String REFUSED = "refused";
+    static final long EXPIRY_MARGIN_SECONDS = 10;
     // api-message statuses that mean nothing was dispatched (docs/api-message.md "Replies and duplicate risk").
     private static final Set<String> BEFORE_DISPATCH = Set.of("400", "401", "403", "503");
 
@@ -54,10 +61,10 @@ public final class Dispatcher {
         RemoteExchange<DeliveryReport> send(MessageRequest request, Map<String, String> headers) throws Exception;
     }
 
-    /** A bearer token for api-message ({@code message:send}) in the realm, fetched for each request. */
+    /** A bearer token for api-message ({@code message:send}) in the realm, such as {@link ClientGrant#grant}. */
     @FunctionalInterface
     public interface Tokens {
-        String bearer(String realm, String correlationId) throws Exception;
+        ClientGrant.Bearer bearer(String realm, String correlationId) throws Exception;
     }
 
     /**
@@ -74,13 +81,23 @@ public final class Dispatcher {
     private final Tokens tokens;
     private final Set<String> singleTargetTransports;
     private final Map<String, String> defaultProviders;
+    private final Semaphore inFlight;
+    private final Clock clock;
 
     public Dispatcher(Sender sender, Tokens tokens, NotifySettings settings) {
-        if (sender == null || tokens == null || settings == null) throw new IllegalArgumentException("Missing dispatcher dependency");
+        this(sender, tokens, settings, Clock.systemUTC());
+    }
+
+    Dispatcher(Sender sender, Tokens tokens, NotifySettings settings, Clock clock) {
+        if (sender == null || tokens == null || settings == null || clock == null) {
+            throw new IllegalArgumentException("Missing dispatcher dependency");
+        }
         this.sender = sender;
         this.tokens = tokens;
         this.singleTargetTransports = settings.singleTargetTransports();
         this.defaultProviders = settings.defaultProviders();
+        this.inFlight = new Semaphore(settings.maxInFlight(), true);
+        this.clock = clock;
     }
 
     public Map<RecipientKey, Outcome> send(String realm, List<RecipientPlan> plans, NotifyContent content,
@@ -138,9 +155,10 @@ public final class Dispatcher {
         }
         var batches = MessageBatches.build(sendable, content, singleTargetTransports);
         if (batches.isEmpty()) return lines;
+        var bearer = new RoundBearer(realm, correlationId);
         var futures = new ArrayList<Future<Map<Attempt, DeliveryLine>>>();
         try (var pool = Executors.newFixedThreadPool(Math.min(CONCURRENCY, batches.size()))) {
-            for (var batch : batches) futures.add(pool.submit(() -> deliver(realm, batch, correlationId)));
+            for (var batch : batches) futures.add(pool.submit(() -> deliver(bearer, batch, correlationId)));
         }
         for (int i = 0; i < batches.size(); i++) {
             var future = futures.get(i);
@@ -150,27 +168,67 @@ public final class Dispatcher {
         return lines;
     }
 
-    private Map<Attempt, DeliveryLine> deliver(String realm, Batch batch, String correlationId) {
-        String token;
+    private Map<Attempt, DeliveryLine> deliver(RoundBearer bearer, Batch batch, String correlationId) {
         try {
-            token = tokens.bearer(realm, correlationId);
-        } catch (InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
-            return all(batch, "failed", NO_GRANT);
-        } catch (Exception unavailable) {
-            return all(batch, "failed", NO_GRANT);
-        }
-        if (token == null || token.isBlank()) return all(batch, "failed", NO_GRANT);
-        RemoteExchange<DeliveryReport> reply;
-        try {
-            reply = sender.send(batch.request(), Map.of("Authorization", "Bearer " + token, CORRELATION_ID, correlationId));
+            inFlight.acquire();
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             return all(batch, "unknown", null);
-        } catch (Exception lost) {
-            return all(batch, "unknown", null);
         }
-        return outcomes(batch, reply);
+        try {
+            String token = bearer.token();
+            if (token == null) return all(batch, "failed", NO_GRANT);
+            RemoteExchange<DeliveryReport> reply;
+            try {
+                reply = sender.send(batch.request(), Map.of("Authorization", "Bearer " + token, CORRELATION_ID, correlationId));
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                return all(batch, "unknown", null);
+            } catch (Exception lost) {
+                return all(batch, "unknown", null);
+            }
+            return outcomes(batch, reply);
+        } finally {
+            inFlight.release();
+        }
+    }
+
+    /**
+     * One round's bearer, shared by its requests. It is fetched on first use and again only when it is within
+     * {@value #EXPIRY_MARGIN_SECONDS} seconds (or half its lifetime, if shorter) of expiring. A refused grant is not
+     * retried within the round.
+     */
+    private final class RoundBearer {
+        private final String realm;
+        private final String correlationId;
+        private String token;
+        private Instant renewAt;
+        private boolean refused;
+
+        RoundBearer(String realm, String correlationId) {
+            this.realm = realm;
+            this.correlationId = correlationId;
+        }
+
+        /** The token, or null when the grant was refused. */
+        synchronized String token() {
+            if (refused) return null;
+            if (token != null && clock.instant().isBefore(renewAt)) return token;
+            token = null;
+            try {
+                var bearer = tokens.bearer(realm, correlationId);
+                if (bearer == null) throw new IllegalStateException("Missing bearer");
+                long margin = Math.min(EXPIRY_MARGIN_SECONDS, bearer.expiresIn() / 2);
+                renewAt = clock.instant().plusSeconds(bearer.expiresIn() - margin);
+                token = bearer.token();
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                refused = true;
+            } catch (Exception unavailable) {
+                refused = true;
+            }
+            return token;
+        }
     }
 
     /** Maps a reply to the batch's slots by unit number, or leaves them all unknown when it does not match. */
@@ -183,7 +241,9 @@ public final class Dispatcher {
         var byUnit = new HashMap<Integer, DeliveryResult>();
         for (var result : report.deliveries()) {
             if (result.unit() > batch.slots().size() || byUnit.putIfAbsent(result.unit(), result) != null
-                    || !batch.transport().equals(result.transport()) || !batch.provider().equals(result.provider())) {
+                    || !batch.transport().equals(result.transport()) || !batch.provider().equals(result.provider())
+                    || result.target() != null
+                    && !result.target().equals(batch.slots().get(result.unit() - 1).attempt().planned().target())) {
                 return all(batch, "unknown", null);
             }
         }

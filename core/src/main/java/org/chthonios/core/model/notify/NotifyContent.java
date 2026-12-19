@@ -7,13 +7,17 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * The text of a notification and, per transport ({@code mail}, {@code sms}, {@code im}, {@code inbox}), extra message
- * fields for that transport. Callers never choose destinations, so an extension may not carry {@code to},
- * {@code transports} or {@code providers}.
+ * The text of a notification and, per transport, extra message fields for that transport from an allow-list:
+ * {@code mail} takes {@code subject} and {@code html}, {@code inbox} takes {@code subject} and {@code data}, and
+ * {@code sms} and {@code im} take none. Callers never choose destinations or senders, so anything else (such as
+ * {@code to}, {@code cc}, {@code bcc}, {@code from} or {@code replyTo}) is refused.
  */
 public record NotifyContent(String text, Map<String, JsonNode> extensions) {
-    private static final Set<String> TRANSPORTS = Set.of("mail", "sms", "im", "inbox");
-    private static final Set<String> DESTINATIONS = Set.of("to", "transports", "providers");
+    private static final Map<String, Set<String>> ALLOWED = Map.of(
+            "mail", Set.of("subject", "html"),
+            "inbox", Set.of("subject", "data"),
+            "sms", Set.of(),
+            "im", Set.of());
 
     public NotifyContent {
         if (text == null || text.isBlank()) throw new IllegalArgumentException("Missing notification text");
@@ -25,15 +29,15 @@ public record NotifyContent(String text, Map<String, JsonNode> extensions) {
         var copy = new LinkedHashMap<String, JsonNode>();
         for (var entry : source.entrySet()) {
             var value = entry.getValue();
-            if (entry.getKey() == null || !TRANSPORTS.contains(entry.getKey())) {
+            if (entry.getKey() == null || !ALLOWED.containsKey(entry.getKey())) {
                 throw new IllegalArgumentException("Unknown transport in notification extensions");
             }
             if (value == null || !value.isObject()) {
                 throw new IllegalArgumentException("Notification extensions must be JSON objects");
             }
             for (String name : value.propertyNames()) {
-                if (DESTINATIONS.contains(name)) {
-                    throw new IllegalArgumentException("Notification extensions may not choose destinations");
+                if (!ALLOWED.get(entry.getKey()).contains(name)) {
+                    throw new IllegalArgumentException("Unsupported field in notification extensions");
                 }
             }
             copy.put(entry.getKey(), value.deepCopy());

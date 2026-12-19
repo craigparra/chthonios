@@ -71,9 +71,25 @@ class NotifyWireTest {
         }
         assertThrows(IllegalArgumentException.class,
                 () -> new NotifyContent("x", Map.of("fax", mapper.readTree("{}"))));
-        for (String ok : List.of("mail", "sms", "im", "inbox")) {
-            new NotifyContent("x", Map.of(ok, mapper.readTree("{\"a\":1}")));
+        // Allow-list per transport: callers never choose destinations or senders.
+        for (String bad : List.of("cc", "bcc", "from", "replyTo", "zz")) {
+            var node = mapper.createObjectNode().put(bad, "x@example.org");
+            var e = assertThrows(IllegalArgumentException.class, () -> new NotifyContent("x", Map.of("mail", node)), bad);
+            assertFalse(e.getMessage().contains(bad), e.getMessage());
         }
+        for (String transport : List.of("sms", "im")) {
+            for (String key : List.of("subject", "a", "to")) {
+                var node = mapper.createObjectNode().put(key, "x");
+                assertThrows(IllegalArgumentException.class, () -> new NotifyContent("x", Map.of(transport, node)),
+                        transport + "." + key);
+            }
+            new NotifyContent("x", Map.of(transport, mapper.createObjectNode()));
+        }
+        assertThrows(IllegalArgumentException.class,
+                () -> new NotifyContent("x", Map.of("inbox", mapper.readTree("{\"html\":\"<p/>\"}"))));
+        var mail = new NotifyContent("x", Map.of("mail", mapper.readTree("{\"subject\":\"S\",\"html\":\"<p>x</p>\"}")));
+        assertEquals("S", mail.extensions().get("mail").get("subject").stringValue());
+        new NotifyContent("x", Map.of("inbox", mapper.readTree("{\"subject\":\"S\",\"data\":{\"k\":1}}")));
         var map = new java.util.HashMap<String, tools.jackson.databind.JsonNode>();
         map.put("mail", null);
         assertThrows(IllegalArgumentException.class, () -> new NotifyContent("x", map));
@@ -104,7 +120,7 @@ class NotifyWireTest {
     }
 
     @Test void toStringHidesSensitiveData() {
-        var content = new NotifyContent("secret-body", Map.of("mail", mapper.readTree("{\"k\":\"secret-ext\"}")));
+        var content = new NotifyContent("secret-body", Map.of("mail", mapper.readTree("{\"subject\":\"secret-ext\"}")));
         var line = new DeliveryLine("mail", "smtp", "failed", "secret-ref", "secret-error", false);
         var recipient = new RecipientReport("secret-subject", null, List.of(line), List.of(), false);
         var request = new NotifyRequest("secret/type", "info", content, List.of("secret-user"),

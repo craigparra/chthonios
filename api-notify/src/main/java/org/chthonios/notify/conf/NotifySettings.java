@@ -15,23 +15,27 @@ import java.util.Set;
  * <p>
  * {@code single-target-transports} (default {@code mail,sms}) are sent as one api-message request per recipient,
  * because their providers prepare one unit for the whole message. {@code default-providers.<transport>} names the
- * provider instance used for a channel that does not name one.
+ * provider instance used for a channel that does not name one. {@code max-in-flight} (default 16) caps api-message
+ * requests in flight across all notifications, on top of at most 4 per dispatch round.
  */
 @ConfigurationProperties("chthonios.service.notify")
 public record NotifySettings(Map<String, Realm> realms, Set<String> singleTargetTransports,
-                             Map<String, String> defaultProviders) {
+                             Map<String, String> defaultProviders, Integer maxInFlight) {
     private static final Set<String> SINGLE_TARGET_DEFAULT = Set.of("mail", "sms");
+    private static final int MAX_IN_FLIGHT_DEFAULT = 16;
 
     @ConstructorBinding
     public NotifySettings {
         realms = realms == null ? Map.of() : Map.copyOf(realms);
         singleTargetTransports = singleTargetTransports == null ? SINGLE_TARGET_DEFAULT : Set.copyOf(singleTargetTransports);
         defaultProviders = defaultProviders == null ? Map.of() : Map.copyOf(defaultProviders);
+        if (maxInFlight == null) maxInFlight = MAX_IN_FLIGHT_DEFAULT;
+        if (maxInFlight < 1) throw new IllegalArgumentException("Invalid notify max-in-flight");
     }
 
     /** Types only, with the default send settings. */
     public NotifySettings(Map<String, Realm> realms) {
-        this(realms, null, null);
+        this(realms, null, null, null);
     }
 
     @Override public String toString() { return "NotifySettings"; }
