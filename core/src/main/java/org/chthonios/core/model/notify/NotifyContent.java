@@ -4,20 +4,22 @@ import tools.jackson.databind.JsonNode;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.Set;
+import java.util.function.Predicate;
 
 /**
  * The text of a notification and, per transport, extra message fields for that transport from an allow-list:
- * {@code mail} takes {@code subject} and {@code html}, {@code inbox} takes {@code subject} and {@code data}, and
- * {@code sms} and {@code im} take none. Callers never choose destinations or senders, so anything else (such as
- * {@code to}, {@code cc}, {@code bcc}, {@code from} or {@code replyTo}) is refused.
+ * {@code mail} takes {@code subject} (a string) and {@code html} (a boolean: {@code true} sends the text as HTML),
+ * {@code inbox} takes {@code subject} (a string) and {@code data} (any JSON value), and {@code sms} and {@code im} take
+ * none. Callers never choose destinations or senders, so anything else (such as {@code to}, {@code cc}, {@code bcc},
+ * {@code from} or {@code replyTo}) is refused, as is an allowed field of the wrong type.
  */
 public record NotifyContent(String text, Map<String, JsonNode> extensions) {
-    private static final Map<String, Set<String>> ALLOWED = Map.of(
-            "mail", Set.of("subject", "html"),
-            "inbox", Set.of("subject", "data"),
-            "sms", Set.of(),
-            "im", Set.of());
+    private static final Predicate<JsonNode> STRING = JsonNode::isString;
+    private static final Map<String, Map<String, Predicate<JsonNode>>> ALLOWED = Map.of(
+            "mail", Map.of("subject", STRING, "html", JsonNode::isBoolean),
+            "inbox", Map.of("subject", STRING, "data", node -> true),
+            "sms", Map.of(),
+            "im", Map.of());
 
     public NotifyContent {
         if (text == null || text.isBlank()) throw new IllegalArgumentException("Missing notification text");
@@ -35,9 +37,13 @@ public record NotifyContent(String text, Map<String, JsonNode> extensions) {
             if (value == null || !value.isObject()) {
                 throw new IllegalArgumentException("Notification extensions must be JSON objects");
             }
-            for (String name : value.propertyNames()) {
-                if (!ALLOWED.get(entry.getKey()).contains(name)) {
+            var allowed = ALLOWED.get(entry.getKey());
+            for (var field : value.properties()) {
+                if (!allowed.containsKey(field.getKey())) {
                     throw new IllegalArgumentException("Unsupported field in notification extensions");
+                }
+                if (!allowed.get(field.getKey()).test(field.getValue())) {
+                    throw new IllegalArgumentException("Invalid field in notification extensions");
                 }
             }
             copy.put(entry.getKey(), value.deepCopy());

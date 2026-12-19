@@ -43,6 +43,10 @@ class NotifyWireTest {
         assertTrue(new NotifyReport(false, List.of(person(accepted())), List.of()).successful());
 
         assertFalse(new NotifyReport(true, List.of(person(accepted()), person(failed())), List.of()).successful());
+        // P4-R27: an accepted delivery does not make up for an unmet floor.
+        var floorUnmet = new RecipientReport("alice", null, List.of(accepted(), failed()), List.of(), true);
+        assertFalse(new NotifyReport(true, List.of(floorUnmet), List.of()).successful());
+        assertFalse(new NotifyReport(true, List.of(person(accepted()), floorUnmet), List.of()).successful());
         assertFalse(new NotifyReport(true, List.of(person()), List.of()).successful());
         assertFalse(new NotifyReport(true, List.of(), List.of()).successful());
         assertFalse(mapper.readValue("{\"successful\":true}", NotifyReport.class).successful());
@@ -87,9 +91,24 @@ class NotifyWireTest {
         }
         assertThrows(IllegalArgumentException.class,
                 () -> new NotifyContent("x", Map.of("inbox", mapper.readTree("{\"html\":\"<p/>\"}"))));
-        var mail = new NotifyContent("x", Map.of("mail", mapper.readTree("{\"subject\":\"S\",\"html\":\"<p>x</p>\"}")));
+        var mail = new NotifyContent("<p>x</p>", Map.of("mail", mapper.readTree("{\"subject\":\"S\",\"html\":true}")));
         assertEquals("S", mail.extensions().get("mail").get("subject").stringValue());
+        assertTrue(mail.extensions().get("mail").get("html").booleanValue());
         new NotifyContent("x", Map.of("inbox", mapper.readTree("{\"subject\":\"S\",\"data\":{\"k\":1}}")));
+        for (String data : List.of("1", "\"s\"", "[1]", "true", "null")) {
+            new NotifyContent("x", Map.of("inbox", mapper.readTree("{\"data\":" + data + "}")));
+        }
+        // Each allowed field has its type: api-message's mail html is a boolean, and the subjects are strings.
+        for (String[] bad : List.of(new String[]{"mail", "{\"html\":\"<p>x</p>\"}"},
+                new String[]{"mail", "{\"html\":null}"}, new String[]{"mail", "{\"html\":1}"},
+                new String[]{"mail", "{\"subject\":1}"}, new String[]{"mail", "{\"subject\":null}"},
+                new String[]{"mail", "{\"subject\":{}}"}, new String[]{"inbox", "{\"subject\":true}"},
+                new String[]{"inbox", "{\"subject\":[\"s\"]}"})) {
+            var node = mapper.readTree(bad[1]);
+            var e = assertThrows(IllegalArgumentException.class, () -> new NotifyContent("x", Map.of(bad[0], node)),
+                    bad[0] + bad[1]);
+            assertEquals("Invalid field in notification extensions", e.getMessage());
+        }
         var map = new java.util.HashMap<String, tools.jackson.databind.JsonNode>();
         map.put("mail", null);
         assertThrows(IllegalArgumentException.class, () -> new NotifyContent("x", map));

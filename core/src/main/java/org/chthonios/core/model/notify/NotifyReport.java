@@ -5,14 +5,15 @@ import org.chthonios.core.model.user.Refusal;
 import java.util.List;
 
 /**
- * The outcome of a notification. {@code successful} is computed: there is at least one recipient, nothing was refused
- * and every recipient has an accepted delivery. Any value supplied for it is ignored.
+ * The outcome of a notification. {@code successful} is computed: there is at least one recipient, nothing was refused,
+ * every recipient has an accepted delivery and no recipient's floor is unmet. Any value supplied for it is ignored.
  */
 public record NotifyReport(boolean successful, List<RecipientReport> recipients, List<Refusal> refused) {
     public NotifyReport {
         recipients = copy(recipients);
         refused = copy(refused);
-        successful = !recipients.isEmpty() && refused.isEmpty() && recipients.stream().allMatch(RecipientReport::reached);
+        successful = !recipients.isEmpty() && refused.isEmpty() && recipients.stream().allMatch(RecipientReport::reached)
+                && recipients.stream().noneMatch(RecipientReport::floorUnmet);
     }
 
     private static <E> List<E> copy(List<E> source) {
