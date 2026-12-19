@@ -443,17 +443,17 @@ public class CacheService {
     /**
      * Removes and returns a stashed value. A key works once.
      *
-     * @param key the key returned by {@link #stash(String, String)}
+     * @param key the key returned by {@link #stash(String, String)}; surrounding whitespace is ignored
      * @return the plaintext value
      * @throws BadRequestException       if the key is empty
      * @throws ResourceNotFoundException if the key is unknown, expired or already used
      * @throws Exception                 if decryption or Hazelcast access fails
      */
     public String unstash(String key) throws Exception {
-        if (StringUtils.isEmpty(key)) {
+        if (StringUtils.isBlank(key)) {
             throw new BadRequestException("Stash key is empty or null.");
         }
-        String value = remove(stashNamespace, stashPassphrase, null, null, key);
+        String value = remove(stashNamespace, stashPassphrase, null, null, key.strip());
         if (value == null) {
             throw new ResourceNotFoundException("Stash key is unknown, expired or already used.");
         }

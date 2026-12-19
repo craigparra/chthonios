@@ -166,7 +166,7 @@ public class CacheApi extends AbstractMessageApi {
                 @RequestParam(required = false, name = "ttl") String ttl,
                 @RequestBody(required = false) String content) throws Exception {
         String selectedTtl = headerOrParameter(request, CACHE_TTL, ttl);
-        return formatResponseContent(request, response, withRequestContext(response, getHeaders(request),
+        return stashReply(request, response, withRequestContext(response, getHeaders(request),
                 () -> cacheService.stash(content, selectedTtl)));
     }
 
@@ -193,8 +193,17 @@ public class CacheApi extends AbstractMessageApi {
     @io.swagger.v3.oas.annotations.parameters.RequestBody (description = "key of the stashed value",content = @Content(mediaType = "text/plain", schema = @Schema(type = "string", example ="Zk3vT0c5m1QwX8yRb2LhN7dGf4sJpA9uEi6oKtVxC-_")))
     public String postUnstash(HttpServletRequest request, HttpServletResponse response,
                 @RequestBody(required = false) String key) throws Exception {
-        return formatResponseContent(request, response, withRequestContext(response, getHeaders(request),
+        return stashReply(request, response, withRequestContext(response, getHeaders(request),
                 () -> cacheService.unstash(key)));
+    }
+
+    /** Formats a stash reply, declaring UTF-8 on text: a client that guesses wrongly cannot read it again. */
+    private String stashReply(HttpServletRequest request, HttpServletResponse response, String text) throws Exception {
+        String content = formatResponseContent(request, response, text);
+        if ("text/plain".equals(response.getHeader("Content-Type"))) {
+            response.setHeader("Content-Type", "text/plain;charset=UTF-8");
+        }
+        return content;
     }
 
     /**

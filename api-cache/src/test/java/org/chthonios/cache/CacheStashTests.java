@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.test.context.ActiveProfiles;
@@ -17,14 +18,21 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
+import static org.chthonios.core.bus.Headers.CACHE_OPERATION;
+import static org.chthonios.core.bus.Headers.CACHE_OPERATION_STASH;
+import static org.chthonios.core.bus.Headers.EXCEPTION;
+import static org.chthonios.core.conf.Properties.CACHE_QUEUE_URI_SDK;
 import static org.chthonios.core.conf.Properties.PROFILE_IN_MEMORY;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -32,6 +40,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.boot.test.context.SpringBootTest.WebEnvironment.MOCK;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest(webEnvironment = MOCK, properties = "chthonios.service.cache.default.idle.seconds=1")
@@ -42,6 +51,7 @@ public class CacheStashTests {
     @Autowired private CacheService service;
     @Autowired private Cache sdk;
     @Autowired private MockMvc mvc;
+    @Value(CACHE_QUEUE_URI_SDK) private String uri;
 
     @Test
     void aKeyWorksOnce() throws Exception {
@@ -160,5 +170,25 @@ public class CacheStashTests {
     @Test
     void httpHasNoGet() throws Exception {
         assertNotEquals(200, mvc.perform(get("/unstash")).andReturn().getResponse().getStatus());
+    }
+
+    @Test
+    void aMalformedBusValueIsNotRepeatedInTheError() throws Exception {
+        var headers = new HashMap<String, Object>();
+        String body = sdk.requestRaw(uri, Map.of(CACHE_OPERATION, CACHE_OPERATION_STASH), "hunter2", headers::putAll);
+        assertEquals(BadRequestException.class.getName(), headers.get(EXCEPTION));
+        assertFalse((headers + body).contains("hunter2"));
+    }
+
+    @Test
+    void textRepliesDeclareUtf8() throws Exception {
+        mvc.perform(send("/unstash", service.stash("wörd", null), "text/plain"))
+                .andExpect(header().string("Content-Type", "text/plain;charset=UTF-8"));
+    }
+
+    @Test
+    void aPastedKeyMayHaveSurroundingWhitespace() throws Exception {
+        assertEquals("value", service.unstash(" " + service.stash("value", null) + "\r\n"));
+        assertThrows(BadRequestException.class, () -> service.unstash(" \n"));
     }
 }

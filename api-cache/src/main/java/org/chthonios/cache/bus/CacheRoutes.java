@@ -6,6 +6,8 @@ import org.chthonios.cache.service.CacheService;
 import org.chthonios.cache.sdk.Cache;
 import org.chthonios.core.bus.Headers;
 import org.apache.camel.Exchange;
+import org.chthonios.core.lang.BadRequestException;
+import tools.jackson.core.JacksonException;
 import tools.jackson.core.type.TypeReference;
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
@@ -303,7 +305,7 @@ public class CacheRoutes extends AbstractProcessor {
                 case CACHE_OPERATION_STASH:
                     // Stashed values are text: the reply must never turn one into a JSON object.
                     result = cacheService.stash(
-                            getBody(exchange, new TypeReference<String>() {}),
+                            stashValue(exchange),
                             (String)exchange.getMessage().getHeader(CACHE_TTL)
                     );
                     setBody(exchange,result);
@@ -332,6 +334,18 @@ public class CacheRoutes extends AbstractProcessor {
             exchange.getMessage().setHeader(EXCEPTION,"CacheOperationNotSet");
             exchange.getMessage().setHeader(EXCEPTION_MESSAGE,String.format("Header %s not set",CACHE_OPERATION));
             exchange.getMessage().setBody(exchange.getMessage().getHeader(EXCEPTION_MESSAGE));
+        }
+    }
+
+    /**
+     * Reads the text to stash. The parser's exception quotes the body, so it is replaced, without its
+     * cause, to keep the secret out of logs and replies.
+     */
+    private String stashValue(Exchange exchange) throws Exception {
+        try {
+            return getBody(exchange, new TypeReference<String>() {});
+        } catch (JacksonException e) {
+            throw new BadRequestException("Stash value must be a JSON string.");
         }
     }
 
