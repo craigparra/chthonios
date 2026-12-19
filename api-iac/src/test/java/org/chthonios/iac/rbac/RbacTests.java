@@ -79,56 +79,57 @@ public class RbacTests extends AbstractIacServiceTest {
 
     @Test
     void listMetadataLeavesOutWithheldResources() throws Exception {
-        // Anonymous callers may list the gadget "shown" and no other.
+        // Anonymous callers may list the tally "shown" and no other. The kind is this test's own: another
+        // API group with the same kind, in a class that shares this context, would make /kinds/Tally ambiguous.
         for (String yaml : new String[]{"""
                 apiVersion: iac.chthonios.org/v1
                 kind: CustomResourceDefinition
-                metadata: {name: Gadget}
+                metadata: {name: Tally}
                 spec:
                   apiVersion: count.test/v1
-                  kind: Gadget
+                  kind: Tally
                   verbs: [create, update, get, list]
                 """, """
                 apiVersion: count.test/v1
-                kind: Gadget
+                kind: Tally
                 metadata: {namespace: count-test, name: shown}
                 spec: {}
                 ---
                 apiVersion: count.test/v1
-                kind: Gadget
+                kind: Tally
                 metadata: {namespace: count-test, name: withheld}
                 spec: {}
                 ---
                 apiVersion: rbac.chthonios.org/v1
                 kind: Role
-                metadata: {namespace: count-test, name: gadget-reader}
+                metadata: {namespace: count-test, name: tally-reader}
                 spec:
                   rules:
-                    - {apiGroups: [count.test], resources: [Gadget], resourceNames: [shown], verbs: [list]}
+                    - {apiGroups: [count.test], resources: [Tally], resourceNames: [shown], verbs: [list]}
                 ---
                 apiVersion: rbac.chthonios.org/v1
                 kind: RoleBinding
-                metadata: {namespace: count-test, name: gadget-reader}
+                metadata: {namespace: count-test, name: tally-reader}
                 spec:
                   subjects: [{kind: Group, name: 'system:unauthenticated', apiGroup: rbac.chthonios.org}]
-                  roleRef: {kind: Role, name: gadget-reader, apiGroup: rbac.chthonios.org}
+                  roleRef: {kind: Role, name: tally-reader, apiGroup: rbac.chthonios.org}
                 """}) {
             mvc.perform(MockMvcRequestBuilders.post("/resources").content(yaml).contentType("application/yaml")
                     .header(IAM_PASSPHRASE, "changeit")).andExpect(status().isOk());
         }
 
-        mvc.perform(MockMvcRequestBuilders.get("/kinds/Gadget").header(IAM_PASSPHRASE, "changeit"))
+        mvc.perform(MockMvcRequestBuilders.get("/kinds/Tally").header(IAM_PASSPHRASE, "changeit"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.metadata.count").value(2))
                 .andExpect(jsonPath("$.metadata.size").value(2));
-        mvc.perform(MockMvcRequestBuilders.get("/kinds/Gadget"))
+        mvc.perform(MockMvcRequestBuilders.get("/kinds/Tally"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.spec.items[*].metadata.name", contains("shown")))
                 .andExpect(jsonPath("$.metadata.count").value(1))
                 .andExpect(jsonPath("$.metadata.size").value(1))
                 .andExpect(jsonPath("$.metadata.continue").value(false));
         // A page that loses a resource must still say that another page follows.
-        mvc.perform(MockMvcRequestBuilders.get("/kinds/Gadget").queryParam("limit", "1"))
+        mvc.perform(MockMvcRequestBuilders.get("/kinds/Tally").queryParam("limit", "1"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.metadata.continue").value(true));
     }

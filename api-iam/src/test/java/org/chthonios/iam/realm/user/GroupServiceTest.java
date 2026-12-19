@@ -414,10 +414,11 @@ class GroupServiceTest {
             calls.incrementAndGet();
             Set<String> answer = groups;
             boolean gated = blockUser == null || blockUser.equals(user.username());
+            // Read before the test is told, because it may then take the gate away for later calls.
+            CountDownLatch gate = gated ? release : null;
             if (started != null && gated) {
                 started.countDown();
             }
-            CountDownLatch gate = gated ? release : null;
             if (gate != null) {
                 try {
                     gate.await(5, TimeUnit.SECONDS);
