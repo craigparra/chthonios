@@ -37,8 +37,9 @@ class NotifyWireTest {
         var report = new NotifyReport(false, List.of(person(accepted()),
                 new RecipientReport(null, "ops", List.of(accepted()), List.of(), true)),
                 List.of(new Refusal("bob", Refusal.UNKNOWN)));
-        assertTrue(report.successful());
+        assertFalse(report.successful());
         assertEquals(report, mapper.readValue(mapper.writeValueAsString(report), NotifyReport.class));
+        assertTrue(new NotifyReport(false, List.of(person(accepted())), List.of()).successful());
 
         assertFalse(new NotifyReport(true, List.of(person(accepted()), person(failed())), List.of()).successful());
         assertFalse(new NotifyReport(true, List.of(person()), List.of()).successful());
@@ -101,7 +102,10 @@ class NotifyWireTest {
         var content = new NotifyContent("secret-body", Map.of("mail", mapper.readTree("{\"k\":\"secret-ext\"}")));
         var line = new DeliveryLine("mail", "smtp", "failed", "secret-ref", "secret-error", false);
         var recipient = new RecipientReport("secret-subject", null, List.of(line), List.of(), false);
-        for (Object o : List.of(content, line, recipient)) {
+        var request = new NotifyRequest("secret/type", "info", content, List.of("secret-user"),
+                List.of(new GroupTarget("secret-group", false)));
+        var report = new NotifyReport(true, List.of(recipient), List.of(new Refusal("secret-name", Refusal.UNKNOWN)));
+        for (Object o : List.of(content, line, recipient, request, report)) {
             assertFalse(o.toString().contains("secret"), o.toString());
         }
     }

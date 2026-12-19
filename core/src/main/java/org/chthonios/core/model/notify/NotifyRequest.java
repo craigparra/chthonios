@@ -23,4 +23,9 @@ public record NotifyRequest(String type, String severity, NotifyContent content,
         }
         return List.copyOf(source);
     }
+
+    @Override public String toString() {
+        return "NotifyRequest[users=" + users.size() + ", groups=" + groups.size() + ", content="
+                + (content != null) + "]";
+    }
 }

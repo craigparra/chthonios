@@ -5,14 +5,14 @@ import org.chthonios.core.model.user.Refusal;
 import java.util.List;
 
 /**
- * The outcome of a notification. {@code successful} is computed: there is at least one recipient and every recipient
- * has an accepted delivery. Any value supplied for it is ignored.
+ * The outcome of a notification. {@code successful} is computed: there is at least one recipient, nothing was refused
+ * and every recipient has an accepted delivery. Any value supplied for it is ignored.
  */
 public record NotifyReport(boolean successful, List<RecipientReport> recipients, List<Refusal> refused) {
     public NotifyReport {
         recipients = copy(recipients);
         refused = copy(refused);
-        successful = !recipients.isEmpty() && recipients.stream().allMatch(RecipientReport::reached);
+        successful = !recipients.isEmpty() && refused.isEmpty() && recipients.stream().allMatch(RecipientReport::reached);
     }
 
     private static <E> List<E> copy(List<E> source) {
@@ -21,5 +21,10 @@ public record NotifyReport(boolean successful, List<RecipientReport> recipients,
             if (element == null) throw new IllegalArgumentException("Missing report entry");
         }
         return List.copyOf(source);
+    }
+
+    @Override public String toString() {
+        return "NotifyReport[successful=" + successful + ", recipients=" + recipients.size() + ", refused="
+                + refused.size() + "]";
     }
 }
