@@ -8,7 +8,7 @@ import static org.chthonios.core.conf.Components.*;
 
 /** Notification service entry point. */
 @SpringBootApplication(scanBasePackages = {
-        "org.chthonios.notify.conf", "org.chthonios.notify.types",
+        "org.chthonios.notify.conf", "org.chthonios.notify.service", "org.chthonios.notify.types",
         PACKAGE_CORE_API, PACKAGE_CORE_BUS, PACKAGE_CORE_CONF_JACKSON, PACKAGE_CORE_SDK
 })
 @Component("notifyApplication")
