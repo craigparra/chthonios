@@ -189,6 +189,14 @@ class AttributeLinkTest {
             assertEquals(List.of("default/alice"), List.copyOf(Fixtures.ASKED), "asked for the token's own subject");
             assertEquals(200, link("pat-alice", "teams").statusCode(), "linking again re-verifies");
 
+            // A suspended link is re-verified by its own subject, whoever suspended it.
+            server.getBean(LinkService.class).suspend("default", "alice", "teams", "admin");
+            assertEquals("suspended", store.find("default", "alice", "teams").orElseThrow().status());
+            var again = link("pat-alice", "teams");
+            assertEquals(200, again.statusCode());
+            assertEquals("verified", JSON.readTree(again.body()).get("status").stringValue());
+            assertEquals("verified", store.find("default", "alice", "teams").orElseThrow().status());
+
             // gina signed in only through Google, so IAM vouches for nothing.
             var none = link("pat-gina", "teams");
             assertEquals(409, none.statusCode());

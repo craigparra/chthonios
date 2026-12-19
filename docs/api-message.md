@@ -109,6 +109,81 @@ reference. An explicit `ok: false` fails even on HTTP 200. A lost reply or
 malformed success gives `unknown`. Direct HTTP SDK calls still return the
 underlying HTTP result.
 
+### Microsoft Teams
+
+Add `spi-message-provider-teams` alongside `api-message`. It sends plain text through the Bot Framework connector to
+a channel of a team that has the app, or to a person's own chat with the bot. `deployment-all` includes it, with no
+instance configured.
+
+#### Register the bot
+
+1. In Microsoft Entra, register an application as **single tenant** and create a client secret. Its application
+   (client) ID is the bot's app ID.
+2. In Azure, create an **Azure Bot** resource of type *Single Tenant* with that app ID and tenant ID, and add the
+   *Microsoft Teams* channel. The bot only sends, so the gateway serves no messaging endpoint.
+3. On the Entra application, add these Microsoft Graph **application** permissions and grant admin consent.
+
+   | Permission | For |
+   | --- | --- |
+   | [`TeamsAppInstallation.ReadWriteSelfForUser.All`](https://learn.microsoft.com/graph/api/userteamwork-post-installedapps) | Finding this app's installation for a person, installing it, and reading the chat it opens |
+   | [`User.Read.All`](https://learn.microsoft.com/graph/api/user-get) | Only the [link type](api-user.md#teams-links): showing a linked account's name in a profile with `GET /users/{id}` |
+
+   The connector needs no Graph permission.
+4. Build the Teams app manifest with a `bots` entry for the app ID and the scopes `personal` and `team`, and a
+   `webApplicationInfo` with a `resource` URL. **`webApplicationInfo.id` must be the bot's app ID.** If it is missing
+   or differs, Graph [lists no installation](https://learn.microsoft.com/graph/api/userteamwork-list-installedapps)
+   even for people who have the app, so every personal message fails with `no-chat`.
+5. Publish the app to the organisation's app catalog and allow it for the people it should reach. Graph can install
+   only a published app. Take `app-catalog-id` from the catalog: it is the `id` that
+   `GET /appCatalogs/teamsApps?$filter=externalId eq '<manifest ID>'` returns, not the manifest's own ID. That lookup
+   needs `AppCatalog.Read.All`, which the gateway itself does not.
+6. For channel messages, add the app to the team.
+
+#### Configure the instance
+
+Configure the [two adapters](bus-http.md#microsoft-teams), then the instance. All settings are required.
+
+```yaml
+chthonios.service.message.transports.im.providers:
+  teams:
+    type: teams
+    adapter: teams-connector
+    graph-adapter: teams-graph
+    service-url: https://smba.trafficmanager.net/teams/
+    bot-id: ${TEAMS_BOT_ID}
+    tenant-id: ${TEAMS_TENANT_ID}
+    app-catalog-id: ${TEAMS_APP_CATALOG_ID}
+```
+
+| Setting | Meaning |
+| --- | --- |
+| `adapter` | The connector adapter. Its `base-url` must be the origin of `service-url`. |
+| `graph-adapter` | The Microsoft Graph adapter, with base path `/v1.0`. |
+| `service-url` | The connector's base URL for the tenant. HTTPS. Prefer the `serviceUrl` of an activity Teams sent the bot. Without one, Microsoft's [public endpoint](https://learn.microsoft.com/microsoftteams/platform/bots/how-to/conversations/send-proactive-messages) is `https://smba.trafficmanager.net/teams/`. |
+| `bot-id` | The bot's app ID. |
+| `tenant-id` | The Entra tenant's GUID. A [Teams link](api-user.md#teams-links) that delivers here must name the same tenant. |
+| `app-catalog-id` | The app's ID in the organisation's catalog. |
+
+Address each message to `channel:<channel ID>`, such as `channel:19:abc@thread.tacv2`, or `user:<Entra object ID>`.
+Anything else fails preflight. Each target is one delivery.
+
+A 2xx reply with an activity ID is `accepted` and the ID becomes the reference. A refusal such as 401, 403 or 404 is
+`failed` with `rejected`. A timeout, a lost reply, a 408 or a server error is `unknown`, and the gateway never sends
+again. The error `no-chat` means Graph gave no chat for the person and nothing was posted.
+
+#### The first message to a person
+
+The first message to a person looks for the app's installation, installs the app if it is absent, looks again and
+reads the chat. The chat is then remembered for 24 hours on that replica.
+
+* **The first delivery right after an install can fail with `no-chat` and work the next time**, when Graph does not
+  list the new installation yet. The provider does not wait for it.
+* Deliveries to one person at the same time share one lookup. One that waits for another's lookup gives up after 60
+  seconds with `no-chat`. That bound is four Graph calls at `bus-http`'s default timeouts (5 s admission and 10 s
+  response). It does not follow longer timeouts, so do not raise them on the Graph adapter.
+* The gateway's `unit-timeout-ms` (30 seconds) covers the whole delivery, lookup included, and ends it as `unknown`.
+  The [example adapters](bus-http.md#microsoft-teams) allow 5 seconds a call, so four Graph calls and the post fit.
+
 ### SMS through Telstra Messaging v3
 
 Add `spi-message-provider-telstra` alongside `api-message`. It brings

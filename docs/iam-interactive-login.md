@@ -259,7 +259,7 @@ when every effective profile is a development profile. Review the default realm'
 [shipped grants](iam-realms.md#grants-and-scopes) and all `system:authenticated`
 bindings before admitting users. Local group memberships apply only after admission.
 
-IAM uses the OIDC authorization code flow. It requests `openid` and expects an RS256 ID token with the required claims. Check
+IAM uses the OIDC authorization code flow. It requests `openid`, and from [Entra](iam-realms.md#entra-object-ids) also `profile`, and expects an RS256 ID token with the required claims. Check
 discovery for an exact issuer and query-free endpoints, S256 support, trusted signing
 keys and compatible token authentication. With a secret, IAM uses `client_secret_post`
 when advertised and HTTP Basic otherwise. Back-channel requests do not follow redirects.

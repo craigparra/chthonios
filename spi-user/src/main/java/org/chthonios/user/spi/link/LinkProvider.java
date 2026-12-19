@@ -37,7 +37,11 @@ public interface LinkProvider {
     /** A display summary of the external account. */
     JsonNode summary(String externalId) throws LinkUnavailableException;
 
-    /** Accounts that appear to belong to the principal, for {@link LinkMethod#ATTRIBUTE} linking. */
+    /**
+     * Accounts that appear to belong to the principal, as unverified suggestions for a profile. Nothing is linked
+     * from them, and they may rest on weak evidence such as an email address. {@link LinkMethod#ATTRIBUTE} linking
+     * uses {@link #attribute} instead.
+     */
     default List<LinkCandidate> match(SourcePrincipal principal) throws LinkUnavailableException {
         return List.of();
     }

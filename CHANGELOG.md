@@ -192,6 +192,16 @@ ends that branch because `boundedObject` is false.
   database, the `notify` datasource; `db-schemas` creates the PostgreSQL database `notify` with roles
   `notify_blue`/`notify_green`, and the Compose profiles use the published development password `notify`. See
   [Notifications](docs/api-notify.md).
+- Microsoft Teams. The `teams` message provider (`spi-message-provider-teams`) posts to a channel or to a person's own
+  chat as a single-tenant Azure Bot, through two `bus-http` adapters, and installs the app for a person when needed.
+  The `teams` link type (`spi-user-link-teams`) links people to Teams by Entra object ID. People link themselves with
+  the new `POST /user/me/links/{instance}/attribute`, which uses the account they signed in to IAM with, never an email
+  address. `deployment-all` includes both, with no instance configured; the development profiles carry the settings
+  commented out. See [Microsoft Teams](docs/api-message.md#microsoft-teams) and
+  [Teams links](docs/api-user.md#teams-links).
+- IAM records the Microsoft Entra object ID (`oid`) of people who sign in through an Entra provider. Services read it
+  with `GET /realms/{realm}/identities`, which needs IAM's audience and the new scope `iam:identities`. See
+  [Entra object IDs](docs/iam-realms.md#entra-object-ids).
 
 ### Changed
 
@@ -519,5 +529,13 @@ Follow these steps in order for IAM and IAC.
    (api-message's audience, `message:send`) in every realm that sends notifications, and supply their secrets as
    `NOTIFY_USER_SECRET` and `NOTIFY_MESSAGE_SECRET`. Until then every notification is refused with 503. See
    [In deployment-all](docs/api-notify.md#in-deployment-all).
+13. **Expect Entra providers to ask for the `profile` scope.** IAM now requests `openid profile` from a provider whose
+   issuer is `https://login.microsoftonline.com/<tenant ID>/v2.0`, because Entra sends `oid` only with `profile`.
+   People may see it at consent, and a tenant that restricts user consent may need an administrator to grant it. This
+   also repairs providers with `groups-from=graph`, which refused every sign-in without `oid`. Other providers are
+   still asked for `openid` alone. Existing links gain their object ID at the person's next sign-in.
+14. **To offer Teams links, register a client with `iam:identities`** and IAM's audience in each realm that offers
+   them. It can read the Entra object ID of anyone in the realm, so grant the scope only to services. Teams links also
+   need the Entra provider to use `ldap.link=true`. See [Teams links](docs/api-user.md#teams-links).
 
 [Unreleased]: https://github.com/craigparra/chthonios/commits/HEAD

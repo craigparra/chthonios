@@ -201,7 +201,9 @@ public final class ExternalIdentities implements ExternalGroups {
      * The Entra object IDs a subject signed in with, for services that address people in Microsoft 365. A link
      * gains its object ID at its first sign-in after it is recorded, so an older link has none until then.
      * A link made through a directory mapping is listed only while that mapping is configured and still leads to
-     * the same account, because a username can pass to another person.
+     * the same account, because a username can pass to another person. Admission is deliberately not checked again:
+     * a link whose sign-ins the provider's admission rule now refuses is still listed, because it still names the
+     * subject's own Entra account.
      *
      * @param realm the realm
      * @param subject the realm subject exactly as tokens name it

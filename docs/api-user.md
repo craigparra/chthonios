@@ -14,14 +14,16 @@ refused with 403. See [IAM grants and scopes](iam-realms.md#grants-and-scopes).
 
 | Scope | Allows |
 | --- | --- |
-| `user:self` | `GET /user/me`, `GET /user/me/links` and `/user/me/preferences`, the caller's own profile, links and notification preferences. Only a person has them: a client credential gets 403. |
+| `user:self` | `GET /user/me`, `GET /user/me/links`, `POST /user/me/links/{instance}/attribute` and `/user/me/preferences`: the caller's own profile, links and notification preferences, and linking an account their sign-in vouches for. Only a person has them: a client credential gets 403. |
 | `user:directory` | Search, facets, cards and the organisation tree. |
 | `user:profile` | Anyone's profile with `GET /user/profiles/{subject}`, including service and privileged accounts, their links and unverified matches. |
 | `user:links:admin` | Asserting, suspending and revoking anyone's links, including owner links. A client credential may hold it. |
 | `user:resolve` | `POST /user/resolve`, which turns users and groups into addresses. Only a client credential (subject `client:<id>`) may use it: a person token that holds it gets 403. Grant it only to notification services. See [Resolving recipients](#resolving-recipients). |
 
 Each scope allows only its own routes. `user:self` does not open `/user/profiles/{subject}`, even for the caller's
-own subject, and does not let a person change their own links. Unverified matches appear in a profile, including the
+own subject. It lets a person link only an account they have proved, by [connecting it](#connecting-an-account) or
+through [their sign-in](#linking-the-account-you-signed-in-with). They cannot name an account, suspend a link or
+revoke one. Unverified matches appear in a profile, including the
 caller's own `GET /user/me`, only when the caller holds `user:profile`. The default realm grants `user:self` on the user audience to `system:authenticated` unless its settings
 hold grants of their own. Grant `user:directory`, `user:profile` and `user:links:admin` explicitly, for example:
 
@@ -61,6 +63,7 @@ Send `Authorization: Bearer <token>` with each request. Do not send identity or 
 | `GET /user/profiles/{subject}` | `user:profile` | A profile: kind, card (people only), groups and section outcomes. |
 | `GET /user/me` | `user:self` | The caller's profile. |
 | `GET /user/me/links` | `user:self` | The caller's links. |
+| `POST /user/me/links/{instance}/attribute` | `user:self` | Links the caller's own account that their IAM sign-in vouches for. No body. |
 | `GET /user/me/preferences` | `user:self` | The caller's preferences, with their version as the `ETag`. |
 | `PUT /user/me/preferences` | `user:self` | Replaces the caller's preferences. Needs `If-Match`. The body is `{"types": {...}}`. |
 | `DELETE /user/me/preferences` | `user:self` | Resets the caller's preferences to the defaults. |
@@ -85,10 +88,10 @@ Send `Authorization: Bearer <token>` with each request. Do not send identity or 
 | 401 | Missing, unknown or expired credential, or a token from a realm the service does not trust. |
 | 403 | Wrong audience or a missing scope. |
 | 404 | The caller's realm has no such subject, link instance or stored link. A subject that exists only in another realm is also 404, so a reply never discloses that it exists. |
-| 409 | Another subject's verified or suspended link already holds the external account. |
+| 409 | Another subject's verified or suspended link already holds the external account, with body `{}`. Or the caller's sign-in vouches for no account, with body `{"code":"no-vouched-identity"}`. |
 | 412 | `If-Match` is not the stored version of the preferences, or a reset kept losing races with concurrent writes. |
 | 428 | A preferences write has no `If-Match`. |
-| 503 | The caller's realm has never loaded a snapshot, or a resolve could not read the link store. Replies never say why. |
+| 503 | The caller's realm has never loaded a snapshot, a resolve could not read the link store, or IAM could not say which account the caller signed in with. Replies never say why. |
 
 Each profile section reports `ok`, `failed` or `unknown`, with a short fixed reason for the last two. A failed section
 never fails the profile. The shipped `directory` section is `ok` for a fresh snapshot and `unknown` for a stale one.
@@ -209,6 +212,31 @@ the gateway's IAM client (`chthonios.service.user.client.id`), connecting answer
 The page says only `Linked`, `Expired` or `Failed`, never provider text or identifiers. Another subject's `verified`
 or `suspended` link to the same account gives 409. Every cookie is `__Host-` prefixed, `Secure`, `HttpOnly` and
 `SameSite=Lax`, so serve the gateway over HTTPS; browsers accept `Secure` cookies over plain HTTP only on loopback.
+
+### Linking the account you signed in with
+
+`POST /user/me/links/{instance}/attribute` links the account that IAM recorded when the caller signed in through the
+instance's identity provider. The caller names no account and sends no body. The [`teams` type](#teams-links) offers
+it.
+
+```bash
+printf 'Authorization: Bearer %s\n' "$TOKEN" |
+  curl -sS -H @- -X POST https://chthonios.example.org/user/me/links/teams/attribute
+```
+
+| Reply | Meaning |
+| --- | --- |
+| 200 | Linked. The body is the link, with `method` `attribute` and `status` `verified`. |
+| 400 | The instance does not link this way. |
+| 404 | The realm has no such instance, or its directory does not list the caller. |
+| 409 `{"code":"no-vouched-identity"}` | IAM vouches for no account, or for more than one. Sign in through the provider first. |
+| 409 `{}` | Another subject's `verified` or `suspended` link holds the account. |
+| 503 | IAM could not answer. Nothing is stored. |
+
+Calling it again re-verifies the link under the caller's current anchor. **This includes a suspended link, whoever
+suspended it**, as connecting again does for OAuth. A suspension or revocation therefore does not stop a person from
+linking their own account again, even if they can no longer sign in at the identity provider. To prevent that, remove
+them from the directory.
 
 ## Resolving recipients
 
@@ -391,6 +419,50 @@ chthonios.service.user:
       issuer: https://gitlab.example.org
 ```
 
+### Teams links
+
+Type `teams` (module `spi-user-link-teams`) links people to their Microsoft Teams account by Entra object ID, so that
+notifications reach their personal chat. People [link themselves](#linking-the-account-you-signed-in-with) with the
+object ID IAM recorded when they signed in through Entra, never by email address. An administrator can also assert
+one. Profiles show the account's `displayName` and `userPrincipalName`.
+
+| Setting | Meaning |
+| --- | --- |
+| `iam-provider` | Required. The name of the realm's [Entra provider](iam-realms.md#entra-object-ids) in IAM. |
+| `tenant-id` | Required. The Entra tenant's GUID. **It must be the tenant of `message-provider`.** Nothing checks that; with another tenant, linked people get no messages. |
+| `graph-adapter` | Required. The [`bus-http` adapter](bus-http.md#microsoft-teams) for Microsoft Graph. Reading the account for a profile needs the application permission `User.Read.All`. |
+| `message-provider` | Required. The api-message [`teams` instance](api-message.md#microsoft-teams) that delivers to linked people. |
+| `client-id`, `client-secret` | Required. A confidential client registered in each realm that offers the instance, with IAM's audience and the scope `iam:identities`. Supply the secret through protected settings. |
+
+```yaml
+chthonios.service.user:
+  realms:
+    default:
+      links: [teams]
+  links:
+    teams:
+      type: teams
+      iam-provider: entra
+      tenant-id: ${TEAMS_TENANT_ID}
+      graph-adapter: teams-graph
+      message-provider: teams
+      client-id: user-identities
+      client-secret: ${USER_IDENTITIES_SECRET}
+```
+
+**Only people the realm's directory lists can link.** Map the Entra provider to the directory with
+[`ldap.link=true`](iam-interactive-login.md#configure-a-provider), so that an Entra sign-in has the person's
+directory username as its subject. Without it IAM gives them an `external-…` subject, which no directory lists, and
+linking replies 404.
+
+* **No object ID yet.** Someone who last signed in through Entra before IAM recorded object IDs gets 409 until they
+  sign in through it again.
+* **A recreated Entra account.** When a person's Entra account is deleted and created again, IAM holds two object IDs
+  for them and cannot tell which is current, so linking gives 409. An administrator can assert the new object ID with
+  `PUT /user/links/{subject}/{instance}`.
+* **Admission is not checked again.** A person whom the provider's admission rule now refuses, but who can still sign
+  in another way, can link their own Entra account.
+
 ## In deployment-all
 
 The bundle runs the user directory with realm `default` reading `[iam, ldap]`, as in the example above.
@@ -410,6 +482,11 @@ The bundle runs the user directory with realm `default` reading `[iam, ldap]`, a
   `db-schemas` creates the database and the roles `user_blue` and `user_green`, with passwords from
   `chthonios.service.dbschemas.db.flyway.placeholders.user.password.{blue,green}`.
 * The bundle includes the `gitlab` link type. No profile configures a GitLab instance; add one as above.
+* The bundle includes the `teams` link type and message provider, and no profile enables them. The development profiles
+  carry the settings commented out, in `application-standalone.properties` and `compose-platform.properties`: the
+  client `user-identities` with the published secret `user-identities-dev-secret`, the Entra provider, both instances
+  and their adapters. Uncomment the whole block and supply a real tenant's values. `in-memory` uses the standalone
+  block.
 * The development profiles (`standalone`, `in-memory`, `compose`, `ide-to-compose`) register the gateway in IAM as
   browser application `user` with `scopes=user:self`, public root `base-url` (`chthonios.base-url` + `/user`, by
   default `http://localhost:8080/user`), and the machine client `user-gateway` with the published secret
@@ -418,9 +495,9 @@ The bundle runs the user directory with realm `default` reading `[iam, ldap]`, a
 * The development profiles also register the client `user-notify` with the published secret `user-notify-dev-secret`,
   the user audience and `user:resolve`, for a notification service to [resolve recipients](#resolving-recipients).
   Because it reads people's addresses, keep these profiles private. Every other profile registers no such client.
-* Preferences and group channels share the `user` datasource with linked accounts. The bundle includes no link type
-  that offers addresses yet, so recipients get IM addresses and groups get chat channels only from a link type added
-  to the bundle.
+* Preferences and group channels share the `user` datasource with linked accounts. Only the `teams` link type offers
+  addresses, for people and not for groups, so recipients get IM addresses once a Teams instance is configured, and
+  groups get chat channels only from a link type added to the bundle.
 
 ## Anchors
 
@@ -438,4 +515,4 @@ some directory changes **suspend links in bulk**, because every affected subject
   search filter: every missing subject counts as having left, and the guard suspends their verified links.
 
 Suspension does not delete anything. Once the directory is right again, people who connected through OAuth can
-connect again, and an administrator must re-assert administrator and `owner` links.
+connect again, people who linked through their sign-in can link again, and an administrator must re-assert administrator and `owner` links.

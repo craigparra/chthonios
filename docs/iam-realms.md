@@ -218,7 +218,7 @@ separately.
 
 ### The development client
 
-The `standalone`, `in-memory`, `compose` and `ide-to-compose` profiles register these clients in `default`.
+The `standalone`, `in-memory`, `compose` and `ide-to-compose` profiles register these clients in `default`. One more, `user-identities` with IAM's audience and `iam:identities`, ships commented out with the rest of the [Teams settings](api-user.md#in-deployment-all).
 
 | ID | Secret | Audience | Scopes | Acts for users |
 | --- | --- | --- | --- | --- |
@@ -297,14 +297,14 @@ IAM asks an Entra provider for the scopes `openid profile`, because Entra puts `
 A service with IAM's audience and `iam:identities` reads them:
 
 ```sh
-bearer "$SERVICE" "$REALM/identities?subject=external-0f8fad5b-d9cb-469f-a165-70867728950e"
+bearer "$SERVICE" "$REALM/identities?subject=alice"
 ```
 
 ```json
 [{"provider": "entra", "issuer": "https://login.microsoftonline.com/<tenant ID>/v2.0", "tenant": "<tenant ID>", "oid": "<object ID>"}]
 ```
 
-`subject` is the realm subject exactly as tokens name it. The list has one entry for each link through an enabled Entra provider that has an object ID. It is empty for a user with none, and for a name the realm does not know. A link made through an `ldap` mapping is listed only while that mapping is unchanged and the directory still gives the same account for it, so a reused username never shows its previous holder's object ID, and the reply is a 503 while the directory cannot answer. The tenant is in lower case. A missing, empty or repeated `subject` is a 400 `invalid_request`. IAM never logs object IDs.
+`subject` is the realm subject exactly as tokens name it. With [`ldap.link=true`](iam-interactive-login.md#configure-a-provider) that is the directory username, as here. Without it IAM gives the person a separate subject, `external-<UUID>`, which this endpoint also answers for but which no [user directory](api-user.md) lists, so that person cannot [link Teams](api-user.md#teams-links). The list has one entry for each link through an enabled Entra provider that has an object ID. It is empty for a user with none, and for a name the realm does not know. A link made through an `ldap` mapping is listed only while that mapping is unchanged and the directory still gives the same account for it, so a reused username never shows its previous holder's object ID, and the reply is a 503 while the directory cannot answer. Admission is not checked again: someone whom `admission.allowed-groups` has since shut out is still listed, because the entry still names their own Entra account. The tenant is in lower case. A missing, empty or repeated `subject` is a 400 `invalid_request`. IAM never logs object IDs.
 
 ### Errors
 
