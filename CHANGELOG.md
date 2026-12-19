@@ -534,8 +534,14 @@ Follow these steps in order for IAM and IAC.
    People may see it at consent, and a tenant that restricts user consent may need an administrator to grant it. This
    also repairs providers with `groups-from=graph`, which refused every sign-in without `oid`. Other providers are
    still asked for `openid` alone. Existing links gain their object ID at the person's next sign-in.
+   **Stop every old IAM replica before starting new ones, and back up IAM's database first.** Once a new replica
+   records an object ID, an old replica refuses that user's sign-in, deletes their browser session and revokes their
+   refresh tokens. This affects Entra providers whose groups do not come from Graph. Going back needs the backup;
+   without it those users stay locked out. Sign-in references issued earlier keep working once every replica is
+   upgraded.
 14. **To offer Teams links, register a client with `iam:identities`** and IAM's audience in each realm that offers
    them. It can read the Entra object ID of anyone in the realm, so grant the scope only to services. Teams links also
-   need the Entra provider to use `ldap.link=true`. See [Teams links](docs/api-user.md#teams-links).
+   need the Entra provider to use `ldap.link=true`, and the Entra app to send the `employee_number` claim, or every
+   sign-in through that provider is denied. See [Teams links](docs/api-user.md#teams-links).
 
 [Unreleased]: https://github.com/craigparra/chthonios/commits/HEAD

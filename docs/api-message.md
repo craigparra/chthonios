@@ -132,7 +132,7 @@ instance configured.
 4. Build the Teams app manifest with a `bots` entry for the app ID and the scopes `personal` and `team`, and a
    `webApplicationInfo` with a `resource` URL. **`webApplicationInfo.id` must be the bot's app ID.** If it is missing
    or differs, Graph [lists no installation](https://learn.microsoft.com/graph/api/userteamwork-list-installedapps)
-   even for people who have the app, so every personal message fails with `no-chat`.
+   even for people who have the app, so every personal message fails with `rejected` (see [diagnosing](#the-first-message-to-a-person)).
 5. Publish the app to the organisation's app catalog and allow it for the people it should reach. Graph can install
    only a published app. Take `app-catalog-id` from the catalog: it is the `id` that
    `GET /appCatalogs/teamsApps?$filter=externalId eq '<manifest ID>'` returns, not the manifest's own ID. That lookup
@@ -167,22 +167,41 @@ chthonios.service.message.transports.im.providers:
 Address each message to `channel:<channel ID>`, such as `channel:19:abc@thread.tacv2`, or `user:<Entra object ID>`.
 Anything else fails preflight. Each target is one delivery.
 
-A 2xx reply with an activity ID is `accepted` and the ID becomes the reference. A refusal such as 401, 403 or 404 is
-`failed` with `rejected`. A timeout, a lost reply, a 408 or a server error is `unknown`, and the gateway never sends
-again. The error `no-chat` means Graph gave no chat for the person and nothing was posted.
+A 2xx reply with an activity ID is `accepted` and the ID becomes the reference. The reference can be absent on an
+accepted delivery: api-message drops an activity ID its reference pattern refuses, for example one with a colon. A
+refusal such as 401, 403 or 404 is `failed` with `rejected`. A timeout, a lost reply, a 408 or a server error is
+`unknown`, and the gateway never sends again.
+
+Callers never see `no-chat`. When Graph gives no chat for a person, the provider posts nothing and reports `failed`
+with a provider code that api-message replaces with `rejected`, the same as a refusal by the connector. To tell them
+apart, read the log (below).
 
 #### The first message to a person
 
 The first message to a person looks for the app's installation, installs the app if it is absent, looks again and
 reads the chat. The chat is then remembered for 24 hours on that replica.
 
-* **The first delivery right after an install can fail with `no-chat` and work the next time**, when Graph does not
+* **The first delivery right after an install can fail with `rejected` and work the next time**, when Graph does not
   list the new installation yet. The provider does not wait for it.
-* Deliveries to one person at the same time share one lookup. One that waits for another's lookup gives up after 60
-  seconds with `no-chat`. That bound is four Graph calls at `bus-http`'s default timeouts (5 s admission and 10 s
-  response). It does not follow longer timeouts, so do not raise them on the Graph adapter.
-* The gateway's `unit-timeout-ms` (30 seconds) covers the whole delivery, lookup included, and ends it as `unknown`.
-  The [example adapters](bus-http.md#microsoft-teams) allow 5 seconds a call, so four Graph calls and the post fit.
+* Deliveries to one person at the same time share one lookup. One that waits for another's lookup gives up after 20
+  seconds and fails without posting, which callers also see as `rejected`.
+* **Keep the Graph adapter's timeouts at the [example](bus-http.md#microsoft-teams) values** (`capacity-timeout`
+  `PT1S`, `response-timeout` `PT4S`). A lookup makes up to four Graph calls (list, install, list, chat). `bus-http`'s
+  defaults allow 60 seconds for those alone, and the gateway's `unit-timeout-ms` (30 seconds) then ends the delivery
+  as `unknown`, with no fallback to another provider. The 30 seconds cover the whole delivery: the lookup, the post,
+  and when the cached chat is stale (the connector answers 404) a second lookup and post. With 5 second calls the
+  lookup is at most 20 seconds, and the wait of 20 seconds matches it. With slower timeouts a waiter can give up
+  while the first lookup still runs.
+
+##### Diagnosing a setup mistake
+
+When a lookup fails, the provider logs one `WARN` from `PersonalChats`: `Teams chat lookup failed at step <step>
+(HTTP status <status>)`, where the step is `list`, `install` or `chat`, and the status is the HTTP status Graph
+answered, or `no HTTP status` for a timeout or a lost reply. Deliveries that wait on that lookup log nothing. The
+line never holds an object ID, a chat or installation ID, a body, a token or an exception message. A 403 at `list`
+or `install` means the Graph permission or its admin consent is missing, and a `list` or `chat` failure with a 200
+means the manifest's `webApplicationInfo.id` is not the bot's app ID or the app is not in the catalog. Expect one
+line per failed lookup, so a Graph outage logs often.
 
 ### SMS through Telstra Messaging v3
 

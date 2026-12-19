@@ -171,7 +171,8 @@ chthonios.adapter.http.adapters.teams-graph:
 * **Graph needs `base-path: /v1.0`.** The provider and the link type name paths without the version.
 * A single-tenant bot gets its tokens from its own tenant, not from `botframework.com`.
 * The short timeouts keep a Graph call inside a profile section's `PT5S` and a first personal message inside the
-  gateway's `unit-timeout-ms`. See [timing](api-message.md#the-first-message-to-a-person).
+  gateway's `unit-timeout-ms` (30 seconds). `bus-http`'s defaults allow 60 seconds for the Graph lookup alone, which
+  api-message ends as `unknown`. See [timing](api-message.md#the-first-message-to-a-person).
 
 ### Equivalent Spring properties
 

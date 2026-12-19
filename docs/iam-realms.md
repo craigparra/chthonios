@@ -292,7 +292,9 @@ At each sign-in through an Entra provider, IAM:
 
 IAM asks an Entra provider for the scopes `openid profile`, because Entra puts `oid` in an ID token only with `profile`. Users may see the profile scope when they consent. Every other provider is asked for `openid` alone.
 
-**Links made before IAM recorded object IDs gain one at their next sign-in.** Until then `GET /identities` leaves them out. Sign-in references issued before that keep working.
+**Upgrade with every IAM replica stopped, and back up IAM's database first.** Once a new replica records an object ID, an old replica refuses that user's sign-in, deletes their browser session and revokes their refresh tokens. This hits Entra providers whose groups do not come from Graph. Stop every old replica before starting new ones. Going back needs the backup, or the Entra users stay locked out.
+
+**Links made before IAM recorded object IDs gain one at their next sign-in.** Until then `GET /identities` leaves them out. Sign-in references issued before that keep working once every IAM replica runs the new version. Stop every old replica first, as above.
 
 A service with IAM's audience and `iam:identities` reads them:
 

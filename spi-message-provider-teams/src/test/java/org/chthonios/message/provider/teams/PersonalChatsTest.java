@@ -1,5 +1,9 @@
 package org.chthonios.message.provider.teams;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.http.Fault;
 import com.github.tomakehurst.wiremock.matching.RequestPatternBuilder;
@@ -21,6 +25,7 @@ import org.chthonios.message.transport.im.InstantMessage;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import org.springframework.mock.env.MockEnvironment;
 
 import java.time.Duration;
@@ -268,6 +273,104 @@ class PersonalChatsTest {
         connectorReturns(CHAT, 201);
         assertEquals("accepted", send().status());
         assertEquals(2, graph.chatRefetches());
+    }
+
+    private ListAppender<ILoggingEvent> captureLog() {
+        var appender = new ListAppender<ILoggingEvent>();
+        appender.start();
+        ((Logger) LoggerFactory.getLogger(PersonalChats.class)).addAppender(appender);
+        return appender;
+    }
+
+    private static void releaseLog(ListAppender<ILoggingEvent> appender) {
+        ((Logger) LoggerFactory.getLogger(PersonalChats.class)).detachAppender(appender);
+    }
+
+    private static void assertNoIdentifiers(List<ILoggingEvent> events) {
+        for (var event : events) {
+            var line = event.getFormattedMessage() + " " + event.getThrowableProxy();
+            for (var secret : List.of(OID, APP, INSTALLATION, "request-1", "secret text", "Bearer", "token")) {
+                assertFalse(line.contains(secret), line);
+            }
+        }
+    }
+
+    @Test void aWaiterGivesUpAfterTwentySeconds() {
+        // Under api-message's 30 s unit timeout, which also has to cover the post and a stale-chat retry.
+        assertEquals(Duration.ofSeconds(20), TeamsFactory.LOOKUP_WAIT);
+    }
+
+    @Test void aFailedListingLogsOneWarnWithTheStepAndStatusOnly() {
+        var log = captureLog();
+        try {
+            graphServer.stubFor(get(urlPathEqualTo(APPS)).willReturn(aResponse().withStatus(403)
+                    .withBody("{\"error\":\"" + OID + " " + INSTALLATION + "\"}")));
+            assertEquals(NO_CHAT, send());
+            assertEquals(1, log.list.size());
+            assertEquals(Level.WARN, log.list.getFirst().getLevel());
+            assertEquals("Teams chat lookup failed at step list (HTTP status 403)",
+                    log.list.getFirst().getFormattedMessage());
+            assertNoIdentifiers(log.list);
+        } finally {
+            releaseLog(log);
+        }
+    }
+
+    @Test void aFailedInstallAndAFailedChatReadLogTheirSteps() {
+        var log = captureLog();
+        try {
+            graph.notInstalled(0);
+            graph.installReturns(403);
+            assertEquals(NO_CHAT, send());
+            assertEquals("Teams chat lookup failed at step install (HTTP status 403)",
+                    log.list.getFirst().getFormattedMessage());
+
+            log.list.clear();
+            graphServer.resetAll();
+            graph.notInstalled(0);
+            graphServer.setScenarioState("app", "installed");
+            graphServer.stubFor(get(urlPathEqualTo(CHAT_PATH)).willReturn(aResponse().withStatus(404)));
+            assertEquals(NO_CHAT, send());
+            assertEquals(1, log.list.size());
+            assertEquals("Teams chat lookup failed at step chat (HTTP status 404)",
+                    log.list.getFirst().getFormattedMessage());
+            assertNoIdentifiers(log.list);
+        } finally {
+            releaseLog(log);
+        }
+    }
+
+    @Test void aLostReplyLogsAFixedWordInsteadOfAStatus() {
+        var log = captureLog();
+        try {
+            graphServer.stubFor(get(urlPathEqualTo(APPS)).willReturn(aResponse().withFault(Fault.CONNECTION_RESET_BY_PEER)));
+            assertEquals(NO_CHAT, send());
+            assertEquals(1, log.list.size());
+            assertEquals("Teams chat lookup failed at step list (no HTTP status)",
+                    log.list.getFirst().getFormattedMessage());
+            assertNoIdentifiers(log.list);
+        } finally {
+            releaseLog(log);
+        }
+    }
+
+    @Test void waitersOnASharedFailedLookupDoNotLogAgain() throws Exception {
+        var log = captureLog();
+        try {
+            graphServer.stubFor(get(urlPathEqualTo(APPS)).willReturn(aResponse().withStatus(500).withFixedDelay(400)));
+            var ready = new CountDownLatch(3);
+            var go = new CountDownLatch(1);
+            var all = List.of(CompletableFuture.supplyAsync(() -> await(ready, go)),
+                    CompletableFuture.supplyAsync(() -> await(ready, go)),
+                    CompletableFuture.supplyAsync(() -> await(ready, go)));
+            assertTrue(ready.await(5, TimeUnit.SECONDS));
+            go.countDown();
+            for (var one : all) assertEquals(NO_CHAT, outcome(one));
+            assertEquals(1, graphServer.countRequestsMatching(graph.list().build()).getCount());
+            assertEquals(1, log.list.size());
+        } finally {
+            releaseLog(log);
+        }
     }
 
     @Test void aWaiterOnAStuckLookupGivesUpWithinItsBound() throws Exception {

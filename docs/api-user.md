@@ -167,7 +167,8 @@ the built-in `owner` instance and the instances its settings list. A subject has
 * **Reuse.** Each read compares a link's stored anchor with the subject's current anchor. A mismatch suspends the link.
   `GET /user/me/links` and profiles show only the caller's links under their current anchor, so a person who receives
   a reused username never sees the earlier holder's links. An administrator can re-verify by asserting again, or
-  revoke.
+  revoke. The subject can also link again through OAuth or [attribute linking](#linking-the-account-you-signed-in-with),
+  which clears a suspension.
 
 ### Group channels
 
@@ -449,6 +450,10 @@ chthonios.service.user:
       client-id: user-identities
       client-secret: ${USER_IDENTITIES_SECRET}
 ```
+
+**The Entra app must send the claim that maps people to the directory.** The example provider uses
+`ldap.claim=employee_number`. Configure the Entra application registration to send `employee_number` in its ID
+token, or every sign-in through the provider is denied.
 
 **Only people the realm's directory lists can link.** Map the Entra provider to the directory with
 [`ldap.link=true`](iam-interactive-login.md#configure-a-provider), so that an Entra sign-in has the person's

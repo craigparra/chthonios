@@ -21,9 +21,11 @@ record TeamsFactory(HttpAdapters adapters) implements MessageProviderFactory<Ins
     private static final Pattern IDENTIFIER = Pattern.compile("[A-Za-z0-9:._-]{1,128}");
     private static final int CACHED_CHATS = 10_000;
     private static final Duration CACHE_TTL = Duration.ofHours(24);
-    // A lookup makes at most four Graph calls; with bus-http's default 5 s admission and 10 s response timeouts
-    // that is 60 s. A delivery waiting on someone else's lookup gives up after that and fails without posting.
-    private static final Duration LOOKUP_WAIT = Duration.ofSeconds(60);
+    // A delivery waiting on someone else's lookup gives up after 20 s and fails without posting. api-message ends a
+    // whole delivery as unknown after 30 s (lookup, post, and on a stale chat a second lookup and post), so a longer
+    // wait would always lose to it; with the example adapters' 5 s calls, four Graph calls fit in 20 s. With slower
+    // Graph timeouts the waiter may give up while the first lookup still runs.
+    static final Duration LOOKUP_WAIT = Duration.ofSeconds(20);
     private static final Pattern SERVICE_PATH = Pattern.compile("(/[A-Za-z0-9._~-]+)*/?");
 
     @Override public String type() { return "teams"; }

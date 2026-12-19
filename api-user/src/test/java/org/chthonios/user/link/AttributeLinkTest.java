@@ -228,4 +228,24 @@ class AttributeLinkTest {
             assertFalse(output.getAll().toLowerCase(java.util.Locale.ROOT).contains(OID));
         }
     }
+
+    @Test void aRevokedLinkIsLinkedAgainBySubject() throws Exception {
+        try (var server = start()) {
+            var store = server.getBean(LinkStore.class);
+            assertEquals(200, link("pat-alice", "teams").statusCode());
+
+            // An administrator revokes the link, which frees the account.
+            server.getBean(LinkService.class).revoke("default", "alice", "teams", "admin");
+            assertEquals("revoked", store.find("default", "alice", "teams").orElseThrow().status());
+
+            // Its subject can link again by attribute.
+            var again = link("pat-alice", "teams");
+            assertEquals(200, again.statusCode());
+            assertEquals("verified", JSON.readTree(again.body()).get("status").stringValue());
+            var stored = store.find("default", "alice", "teams").orElseThrow();
+            assertEquals("verified", stored.status());
+            assertEquals("attribute", stored.method());
+            assertEquals(OID, stored.externalId());
+        }
+    }
 }
