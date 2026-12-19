@@ -1,7 +1,7 @@
 # The `ctl` commands
 
 `ctl` manages resources from Slack, the terminal (`chth`) and the web console. IAC checks the caller's permissions
-for every command. The CLI also has [commands for other services](../cli.md).
+for every command. The CLI also has [commands for other services](../cli-commands.md).
 
 | Command | Does | Slack | Terminal | Web |
 |---|---|---|---|---|

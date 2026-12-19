@@ -31,7 +31,7 @@ and every push to `main` publishes an `unstable` Docker image.
 - The CLI now covers the cache, datastore and JWT clients with `cache`, `datastore` and `jwt`, on every channel. It also
   gets `health`, `versions` and `algorithms`, and `encrypt`, `decrypt` and `digest` take `--algorithm`. `ctl history`
   takes revision and time ranges, `ctl apply` takes `--parent`, and `ctl transform` rewrites a resource. See
-  [the commands](docs/cli.md).
+  [the commands](docs/cli-commands.md).
 
 - The JWT service can issue and verify unsigned tokens with the `none` algorithm, only when a request
   asks for it by name. IAM never issues an unsigned token or accepts one as a credential.
