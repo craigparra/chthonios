@@ -45,6 +45,7 @@
         <module>spi-user-link-gitlab</module>
         <module>spi-user-link-teams</module>
         <module>spi-user-link-slack</module>
+        <module>spi-user-link-jira</module>
         <module>spi-user-directory-iam</module>
         <module>spi-user-directory-graph</module>
         <module>spi-message-transport-mail</module>
