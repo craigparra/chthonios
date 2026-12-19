@@ -78,6 +78,12 @@ public class ClusterPassphrases implements HttpClientConfigurer {
         return mailClusterPassphrases();
     }
 
+    /** A notification is a single attempt: a lost reply can mean it was already sent. */
+    @Bean
+    public HttpClientConfigurer notifyClusterPassphrases() {
+        return mailClusterPassphrases();
+    }
+
     /** Both mail and gateway requests may already have delivered when a peer returns a retryable status. */
     @Bean
     public HttpClientConfigurer messageClusterPassphrases() {
@@ -150,7 +156,7 @@ public class ClusterPassphrases implements HttpClientConfigurer {
                         ENCRYPTION_QUEUE_URI_SDK, HEALTH_QUEUE_URI_SDK, IAC_QUEUE_URI_SDK,
                         IAC_QUEUE_URI_PRIVILEGED_SDK, IAC_QUEUE_URI_PRIVILEGED_FWD, IAC_QUEUE_URI_PRIVILEGED_FWD_IAC,
                         IAM_QUEUE_URI_REALMS_SDK, INBOX_QUEUE_URI_SDK, JWT_QUEUE_URI_SDK, LDAP_QUEUE_URI_SDK,
-                        MESSAGE_QUEUE_URI_SDK, USER_QUEUE_URI_SDK, VERSIONS_QUEUE_URI_SDK)
+                        MESSAGE_QUEUE_URI_SDK, NOTIFY_QUEUE_URI_SDK, USER_QUEUE_URI_SDK, VERSIONS_QUEUE_URI_SDK)
                 .map(environment::resolveRequiredPlaceholders)
                 .filter(uri -> uri.startsWith("http://") || uri.startsWith("https://"))
                 .map(ClusterPassphrases::endpointAddress);

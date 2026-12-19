@@ -37,6 +37,8 @@ public class Properties {
     public static final String AUDIENCE_IAM = "${chthonios.service.iam.audience:https://service-iam-v1.dev.chthonios.org}";
     public static final String AUDIENCE_JWT = "${chthonios.service.jwt.audience:https://service-jwt-v1.dev.chthonios.org}";
     public static final String AUDIENCE_USER = "${chthonios.service.user.audience:https://service-user-v1.dev.chthonios.org}";
+    /** Notification callers use the user gateway's audience unless the deployment sets a separate one. */
+    public static final String AUDIENCE_NOTIFY = "${chthonios.service.notify.audience:" + AUDIENCE_USER + "}";
 
     /** Optional common public base from which individual service roots are derived. */
     public static final String BASE_URL = "${chthonios.base-url:}";
@@ -256,6 +258,10 @@ public class Properties {
     public static final String INBOX_QUEUE = "PRIVILEGED.QUEUE.SERVICE.INBOX.REQ.V1";
     public static final String INBOX_QUEUE_URI = "${chthonios.service.inbox.queue.uri:jms:queue:" + INBOX_QUEUE + "}";
     public static final String INBOX_QUEUE_URI_SDK = "${chthonios.service.inbox.queue.uri.sdk:}";
+
+    public static final String NOTIFY_QUEUE = "PRIVILEGED.QUEUE.SERVICE.NOTIFY.REQ.V1";
+    public static final String NOTIFY_QUEUE_URI = "${chthonios.service.notify.queue.uri:jms:queue:" + NOTIFY_QUEUE + "}";
+    public static final String NOTIFY_QUEUE_URI_SDK = "${chthonios.service.notify.queue.uri.sdk:}";
 
     public static final String USER_QUEUE = "PRIVILEGED.QUEUE.SERVICE.USER.REQ.V1";
     public static final String USER_QUEUE_URI = "${chthonios.service.user.queue.uri:jms:queue:" + USER_QUEUE + "}";
