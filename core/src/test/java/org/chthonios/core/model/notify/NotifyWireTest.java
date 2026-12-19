@@ -10,6 +10,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -83,6 +84,10 @@ class NotifyWireTest {
         assertThrows(IllegalArgumentException.class, () -> new RecipientReport("a", "g", List.of(), List.of(), false));
         assertThrows(IllegalArgumentException.class, () -> new DeliveryLine("mail", "smtp", "sent", null, null, false));
         assertThrows(IllegalArgumentException.class, () -> new DeliveryLine(null, "smtp", "accepted", null, null, false));
+        assertNull(new DeliveryLine("mail", null, "failed", null, "no-provider", false).provider());
+        assertThrows(IllegalArgumentException.class, () -> new DeliveryLine("mail", null, "accepted", null, null, false));
+        assertThrows(IllegalArgumentException.class, () -> new DeliveryLine("mail", null, "unknown", null, null, false));
+        assertThrows(IllegalArgumentException.class, () -> new DeliveryLine("mail", " ", "failed", null, null, false));
         for (String reason : List.of("no-address", "opted-out", "no-verified-link", "lookup-failed")) {
             new Skip("im", reason);
         }
