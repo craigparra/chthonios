@@ -72,14 +72,24 @@ public class NotifyClients {
         return (realm, correlationId) -> client.grant(iam, realm, SEND_SCOPE, correlationId);
     }
 
-    /** Fetches a resolve bearer for each call; anything but a 200 with a reply throws. */
+    /**
+     * Fetches a resolve bearer for each call. A refused grant, no reply, or anything but a 200 with a reply throws a
+     * {@link NotifyService.ResolveFailure} naming only the cause and api-user's status.
+     */
     static NotifyService.Resolver resolver(Iam iam, ResolveCall users, Client client) {
         return (realm, request, correlationId) -> {
-            String token = client.grant(iam, realm, RESOLVE_SCOPE, correlationId).token();
-            var reply = users.resolve(request, Map.of("Authorization", "Bearer " + token, CORRELATION_ID, correlationId));
-            if (reply == null || !"200".equals(reply.getHeader(USER_STATUS)) || reply.getBody() == null) {
-                throw new IllegalStateException("Resolve refused");
+            String token;
+            try {
+                token = client.grant(iam, realm, RESOLVE_SCOPE, correlationId).token();
+            } catch (InterruptedException interrupted) {
+                throw interrupted;
+            } catch (Exception refused) {
+                throw NotifyService.ResolveFailure.noGrant();
             }
+            var reply = users.resolve(request, Map.of("Authorization", "Bearer " + token, CORRELATION_ID, correlationId));
+            if (reply == null) throw NotifyService.ResolveFailure.noReply();
+            String status = reply.getHeader(USER_STATUS);
+            if (!"200".equals(status) || reply.getBody() == null) throw NotifyService.ResolveFailure.status(status);
             return reply.getBody();
         };
     }

@@ -164,6 +164,10 @@ class NotifyServiceTest {
         var severity = assertThrows(IllegalArgumentException.class, () -> service.notify("partner",
                 request(TYPE, "sev1", List.of("alice"), List.of()), "corr-1"));
         assertFalse(severity.getMessage().contains("sev1"));
+        // A request naming nobody is refused too.
+        var nobody = assertThrows(IllegalArgumentException.class, () -> service.notify("partner",
+                request(TYPE, "critical", List.of(), List.of()), "corr-1"));
+        assertEquals("No notification recipients", nobody.getMessage());
         assertEquals(0, resolver.calls.size());
         assertEquals(0, messages.calls());
 
@@ -184,6 +188,7 @@ class NotifyServiceTest {
                 List.of(new GroupTarget("quiet", false))), "corr-3");
         assertEquals(0, messages.calls());
         assertEquals("no-channel", only(report.refused()).reason());
+        assertEquals(List.of(), report.recipients());
         assertFalse(report.successful());
 
         // A stale snapshot still notifies.
@@ -202,8 +207,24 @@ class NotifyServiceTest {
         assertThrows(ServiceUnavailableException.class, () -> service.notify("partner",
                 request(TYPE, "critical", List.of("alice"), List.of()), "corr-6"));
         assertEquals(sent, messages.calls());
+
+        // A refusal from api-user is the same 503 to the caller, but the warning names its status (and nothing else).
+        resolver.outage = NotifyService.ResolveFailure.status("403");
+        assertThrows(ServiceUnavailableException.class, () -> service.notify("partner",
+                request(TYPE, "critical", List.of("alice"), List.of()), "corr-7"));
+        resolver.outage = NotifyService.ResolveFailure.noGrant();
+        assertThrows(ServiceUnavailableException.class, () -> service.notify("partner",
+                request(TYPE, "critical", List.of("alice"), List.of()), "corr-8"));
+        assertEquals(sent, messages.calls());
+        var warnings = events.list.stream().filter(e -> e.getLevel() == Level.WARN)
+                .map(ILoggingEvent::getFormattedMessage).toList();
+        assertEquals(4, warnings.size());
+        assertTrue(warnings.get(0).contains("reason=unavailable"), warnings.get(0));
+        assertTrue(warnings.get(1).contains("reason=no-reply"), warnings.get(1));
+        assertTrue(warnings.get(2).contains("reason=status-403"), warnings.get(2));
+        assertTrue(warnings.get(3).contains("reason=no-grant"), warnings.get(3));
         assertTrue(events.list.stream().noneMatch(e -> e.getFormattedMessage().contains("down")
-                || e.getThrowableProxy() != null));
+                || e.getFormattedMessage().contains("alice") || e.getThrowableProxy() != null));
     }
 
     @Test
@@ -213,6 +234,7 @@ class NotifyServiceTest {
                 request(TYPE, "critical", users, List.of(new GroupTarget("ops", false))), "corr-1"));
         assertEquals("Too many notification recipients", thrown.getMessage());
         assertEquals(0, resolver.calls.size());
+        assertEquals(0, messages.calls());
     }
 
     @Test

@@ -4,6 +4,7 @@ import org.chthonios.core.model.RemoteExchange;
 import org.chthonios.core.model.user.ResolveReply;
 import org.chthonios.core.model.user.ResolveRequest;
 import org.chthonios.core.sdk.Iam;
+import org.chthonios.notify.service.NotifyService;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -77,10 +78,36 @@ class NotifyClientsTest {
     void refusedResolveThrows() {
         var client = new NotifyClients.Client("user-notify", "u-secret", "https://user.example");
         var request = new ResolveRequest(List.of("alice"), List.of(), null);
-        for (var answer : List.of(reply("403", null), reply("503", null), reply("200", null))) {
+        var answers = new java.util.LinkedHashMap<RemoteExchange<ResolveReply>, String>();
+        answers.put(reply("403", null), "status-403");
+        answers.put(reply("503", null), "status-503");
+        answers.put(reply("200", null), "status-200");
+        answers.put(reply(null, EMPTY), "status-none");
+        answers.put(reply("4xx\nforged", null), "status-invalid");
+        answers.forEach((answer, reason) -> {
             var resolver = NotifyClients.resolver(new StubIam(), (sent, headers) -> answer, client);
-            assertThrows(IllegalStateException.class, () -> resolver.resolve("partner", request, "corr-1"));
-        }
+            var thrown = assertThrows(NotifyService.ResolveFailure.class, () -> resolver.resolve("partner", request, "corr-1"));
+            assertEquals(reason, thrown.reason());
+            assertEquals("Resolve failed: " + reason, thrown.getMessage());
+        });
+        var nullReply = NotifyClients.resolver(new StubIam(), (sent, headers) -> null, client);
+        assertEquals("no-reply", assertThrows(NotifyService.ResolveFailure.class,
+                () -> nullReply.resolve("partner", request, "corr-1")).reason());
+    }
+
+    @Test
+    void refusedResolveGrantSaysSo() {
+        var client = new NotifyClients.Client("user-notify", "u-secret", "https://user.example");
+        var refusing = new Iam() {
+            @Override public Reply call(String realm, String operation, String authorization, Map<String, ?> parameters,
+                                        String correlationId) {
+                return new Reply(401, null);
+            }
+        };
+        var resolver = NotifyClients.resolver(refusing, (sent, headers) -> fail("no resolve without a bearer"), client);
+        var thrown = assertThrows(NotifyService.ResolveFailure.class,
+                () -> resolver.resolve("partner", new ResolveRequest(List.of("alice"), List.of(), null), "corr-1"));
+        assertEquals("no-grant", thrown.reason());
     }
 
     @Test

@@ -27,8 +27,9 @@ import java.util.Set;
  * channels and send through api-message.
  * <p>
  * An unknown type (in the realm), an unknown severity or more than {@value #MAX_RECIPIENTS} named users and groups is
- * an {@link IllegalArgumentException} with a fixed message, before anything is resolved. A resolve that fails or
- * answers anything but a reply is a {@link ServiceUnavailableException}, before anything is sent. When resolve refuses
+ * an {@link IllegalArgumentException} with a fixed message, before anything is resolved, as is a request naming no
+ * users and no groups. A resolve that fails or answers anything but a reply is a {@link ServiceUnavailableException},
+ * before anything is sent; the warning it logs gives a fixed-form reason (such as api-user's status) and nothing else. When resolve refuses
  * an expanded group over the member limit or a group with no channel, nothing is sent at all and the report carries
  * only the refusals. Other refusals (an unknown or non-person name) are reported and the rest are notified. A stale
  * snapshot is used as it is.
@@ -43,7 +44,39 @@ public class NotifyService {
     static final Set<String> STOPS_ALL_SENDS = Set.of(Refusal.TOO_MANY_MEMBERS, Refusal.NO_CHANNEL);
     private static final Logger LOG = LoggerFactory.getLogger(NotifyService.class);
 
-    /** api-user's resolve in the realm, authenticated as the notification service. Throws when it cannot answer. */
+    /**
+     * Why resolve gave no reply, in a fixed form safe to log: {@code status-<nnn>} (api-user's status),
+     * {@code status-none}, {@code status-invalid}, {@code no-grant} or {@code no-reply}. It never carries a body,
+     * subject or token.
+     */
+    public static final class ResolveFailure extends RuntimeException {
+        private static final java.util.regex.Pattern STATUS = java.util.regex.Pattern.compile("[0-9]{3}");
+        private final String reason;
+
+        private ResolveFailure(String reason) {
+            super("Resolve failed: " + reason, null, false, false);
+            this.reason = reason;
+        }
+
+        /** api-user answered with this status (and no usable reply). */
+        public static ResolveFailure status(String status) {
+            if (status == null) return new ResolveFailure("status-none");
+            return new ResolveFailure(STATUS.matcher(status).matches() ? "status-" + status : "status-invalid");
+        }
+
+        /** No {@code user:resolve} bearer could be had. */
+        public static ResolveFailure noGrant() { return new ResolveFailure("no-grant"); }
+
+        /** api-user answered nothing at all. */
+        public static ResolveFailure noReply() { return new ResolveFailure("no-reply"); }
+
+        public String reason() { return reason; }
+    }
+
+    /**
+     * api-user's resolve in the realm, authenticated as the notification service. Throws when it cannot answer,
+     * preferably a {@link ResolveFailure} saying why.
+     */
     @FunctionalInterface
     public interface Resolver {
         ResolveReply resolve(String realm, ResolveRequest request, String correlationId) throws Exception;
@@ -71,23 +104,30 @@ public class NotifyService {
         var policy = catalog.find(realm, request.type()).orElseThrow(() -> new IllegalArgumentException(UNKNOWN_TYPE));
         String severity = request.severity();
         policy.floor(severity); // an unknown severity is refused here, before resolve
+        if (request.users().isEmpty() && request.groups().isEmpty()) {
+            throw new IllegalArgumentException("No notification recipients");
+        }
         if (request.users().size() + request.groups().size() > MAX_RECIPIENTS) {
             throw new IllegalArgumentException("Too many notification recipients");
         }
 
         var groups = request.groups().stream().map(g -> new GroupSelector(g.name(), g.expand())).toList();
-        ResolveReply resolved;
+        ResolveReply resolved = null;
+        String failure;
         try {
             resolved = resolver.resolve(realm, new ResolveRequest(request.users(), groups, request.type()), correlationId);
+            failure = "no-reply";
+        } catch (ResolveFailure refused) {
+            failure = refused.reason();
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
-            resolved = null;
+            failure = "interrupted";
         } catch (Exception unavailable) {
-            resolved = null;
+            failure = "unavailable";
         }
         if (resolved == null) {
-            LOG.warn("Notification recipients could not be resolved realm={} type={} correlation={}",
-                    realm, request.type(), correlationId);
+            LOG.warn("Notification recipients could not be resolved realm={} type={} reason={} correlation={}",
+                    realm, request.type(), failure, correlationId);
             throw new ServiceUnavailableException("Recipients could not be resolved");
         }
 
