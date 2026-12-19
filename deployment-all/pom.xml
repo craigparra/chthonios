@@ -61,6 +61,11 @@
         </dependency>
         <dependency>
             <groupId>org.chthonios</groupId>
+            <artifactId>spi-user-link-teams</artifactId>
+            <version>${revision}${changelist}${sha1}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.chthonios</groupId>
             <artifactId>spi-message-provider-inbox</artifactId>
             <version>${revision}${changelist}${sha1}</version>
         </dependency>
@@ -72,6 +77,11 @@
         <dependency>
             <groupId>org.chthonios</groupId>
             <artifactId>spi-message-provider-slack</artifactId>
+            <version>${revision}${changelist}${sha1}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.chthonios</groupId>
+            <artifactId>spi-message-provider-teams</artifactId>
             <version>${revision}${changelist}${sha1}</version>
         </dependency>
         <dependency>

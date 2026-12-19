@@ -37,9 +37,25 @@ public interface LinkProvider {
     /** A display summary of the external account. */
     JsonNode summary(String externalId) throws LinkUnavailableException;
 
-    /** Accounts that appear to belong to the principal, for {@link LinkMethod#ATTRIBUTE} linking. */
+    /**
+     * Accounts that appear to belong to the principal, as unverified suggestions for a profile. Nothing is linked
+     * from them, and they may rest on weak evidence such as an email address. {@link LinkMethod#ATTRIBUTE} linking
+     * uses {@link #attribute} instead.
+     */
     default List<LinkCandidate> match(SourcePrincipal principal) throws LinkUnavailableException {
         return List.of();
+    }
+
+    /**
+     * The external ID of the subject's own account that the identity provider vouches for, for
+     * {@link LinkMethod#ATTRIBUTE} linking, or empty when it vouches for none. It must be a stable identifier, never
+     * an email address.
+     *
+     * @param subject the realm subject, spelt as tokens name it
+     * @throws LinkUnavailableException the identity provider could not be asked, so nothing is known
+     */
+    default Optional<String> attribute(String realm, String subject) throws LinkUnavailableException {
+        return Optional.empty();
     }
 
     /** Where messages for the account go, when the provider can deliver to it. */

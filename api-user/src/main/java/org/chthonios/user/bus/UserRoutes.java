@@ -18,6 +18,7 @@ import org.chthonios.user.conf.UserSecurity;
 import org.chthonios.user.directory.DirectoryService;
 import org.chthonios.user.link.GroupLinkService;
 import org.chthonios.user.link.LinkService;
+import org.chthonios.user.link.NoVouchedIdentityException;
 import org.chthonios.user.preference.PreferenceService;
 import org.chthonios.user.profile.ProfileSection.Viewer;
 import org.chthonios.user.profile.ProfileService;
@@ -53,7 +54,7 @@ import static org.chthonios.user.service.UserAccess.Operation.*;
  * Directory reads and link administration over the bus and HTTP. A subject the caller's realm does not know is 404,
  * whether or not another realm knows it. A realm that has never loaded a snapshot is 503; one serving an old snapshot
  * answers and says so. A link reply never carries an external ID, and an external ID held by another subject's link is
- * 409.
+ * 409. So is linking an account the identity provider does not vouch for, with the code {@code no-vouched-identity}.
  */
 @Component
 public final class UserRoutes extends RouteBuilder {
@@ -182,6 +183,8 @@ public final class UserRoutes extends RouteBuilder {
             return Reply.refused(404);
         } catch (LinkConflictException conflict) {
             return Reply.refused(409);
+        } catch (NoVouchedIdentityException none) {
+            return new Reply(409, "{\"code\":\"no-vouched-identity\"}");
         } catch (VersionConflictException stale) {
             return Reply.refused(412);
         } catch (PreconditionRequiredException required) {
@@ -257,6 +260,11 @@ public final class UserRoutes extends RouteBuilder {
                 return links.links(realm, caller.subject()).stream()
                         .filter(link -> anchor.equals(link.anchor()) && !"revoked".equals(link.status()))
                         .map(UserRoutes::view).toList();
+            }
+            case "linkAttribute" -> {
+                String realm = access.require(caller, SELF, null);
+                fields(request, "instance");
+                return view(links.linkAttribute(realm, caller.subject(), text(request, "instance")));
             }
             case "preferences" -> {
                 String realm = access.require(caller, SELF, null);

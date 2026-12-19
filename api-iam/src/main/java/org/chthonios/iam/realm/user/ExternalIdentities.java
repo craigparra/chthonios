@@ -20,12 +20,15 @@ import java.net.URI;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 
 import static org.chthonios.core.conf.Components.JDBC_TEMPLATE_IAM;
 import static org.chthonios.iam.realm.browser.BrowserSecrets.digest;
@@ -39,6 +42,8 @@ import static org.chthonios.iam.realm.browser.BrowserSecrets.digest;
 public final class ExternalIdentities implements ExternalGroups {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final String PREFIX = "external-";
+    private static final String GUID = "(?i)[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}";
+    private static final Pattern ENTRA = Pattern.compile("https://login\\.microsoftonline\\.com/(" + GUID + ")/v2\\.0");
     private final Clock clock;
     private final JdbcTemplate jdbc;
     private final RealmProperties properties;
@@ -78,7 +83,7 @@ public final class ExternalIdentities implements ExternalGroups {
 
     static boolean reserved(String username) {
         return username != null && username.regionMatches(true, 0, PREFIX, 0, PREFIX.length())
-                && username.substring(PREFIX.length()).matches("(?i)[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}");
+                && username.substring(PREFIX.length()).matches(GUID);
     }
 
     /**
@@ -98,14 +103,26 @@ public final class ExternalIdentities implements ExternalGroups {
         if (subject == null || subject.isBlank() || subject.chars().anyMatch(Character::isISOControl)) {
             throw new Denied();
         }
+        String tenant = tenant(provider);
+        if (tenant != null && claims.containsKey("tid")
+                && !(claims.get("tid") instanceof String tid && tid.equalsIgnoreCase(tenant))) {
+            throw new Denied();
+        }
         var snapshot = provider.groupsFrom() == GroupsFrom.CLAIM
                 ? ExternalGroups.snapshot(claims, provider.groupsClaim()) : Set.<String>of();
         var mapping = provider.ldap();
         String stable = mapping == null ? null : claim(claims, mapping.claim());
         String account = mapping == null ? null : match(realm, mapping, stable).user().username();
-        String oid = provider.groupsFrom() == GroupsFrom.GRAPH ? claim(claims, "oid") : null;
-        if (oid != null && !oid.matches("(?i)[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")) {
-            throw new Denied();
+        String oid;
+        if (provider.groupsFrom() == GroupsFrom.GRAPH) {
+            oid = claim(claims, "oid");
+            if (!oid.matches(GUID)) {
+                throw new Denied();
+            }
+        } else {
+            // Recorded for every Entra provider so services can address the user. A missing or malformed one is
+            // left out rather than refused, since nothing at sign-in depends on it.
+            oid = tenant != null && claims.get("oid") instanceof String value && value.matches(GUID) ? value : null;
         }
         var binding = new Binding(mapping, stable, account, oid);
         String key = digest(subject);
@@ -127,6 +144,25 @@ public final class ExternalIdentities implements ExternalGroups {
                 }
                 existing = find(realm, issuer.toString(), key);
             }
+            if (existing != null && registration.getKey().equals(existing.provider())
+                    && gainsOid(existing.binding(), binding) && validSubject(existing, binding)) {
+                // A link made before object IDs were recorded gains its own once. The update only applies to the
+                // binding it was read with, so of two sign-ins racing with different object IDs one is refused.
+                // An update count of 0 means another sign-in changed the link first: the re-read and the equality
+                // check below then decide, so the count itself is not needed.
+                int updated = jdbc.update("update external_identities set binding = ? where id = ? and binding = ?",
+                        secrets.encrypt("link/" + existing.id() + "/" + key, JSON.writeValueAsBytes(binding)),
+                        existing.id(), existing.stored());
+                if (updated == 1 && audit != null) audit.record("link.oid", realm, existing.subject(), null, "success", null);
+                existing = find(realm, issuer.toString(), key);
+            }
+            if (existing != null && tenant != null && provider.groupsFrom() != GroupsFrom.GRAPH
+                    && binding.oid() == null && existing.binding().oid() != null
+                    && existing.binding().withoutOid().equals(binding)) {
+                // The upstream subject already identifies the link, so a sign-in without the optional object ID
+                // keeps the recorded one. A different object ID still fails the comparison below.
+                binding = existing.binding();
+            }
             if (existing == null || !registration.getKey().equals(existing.provider())
                     || !existing.binding().equals(binding) || !validSubject(existing, binding)) {
                 throw new Denied();
@@ -142,8 +178,93 @@ public final class ExternalIdentities implements ExternalGroups {
                 select id, provider, subject, binding from external_identities
                 where realm = ? and issuer = ? and upstream_digest = ?
                 """, (rs, n) -> new Link(rs.getString("id"), rs.getString("provider"), rs.getString("subject"),
-                read("link/" + rs.getString("id") + "/" + key, rs.getString("binding"), Binding.class)),
-                realm, issuer, key).stream().findFirst().orElse(null);
+                read("link/" + rs.getString("id") + "/" + key, rs.getString("binding"), Binding.class),
+                rs.getString("binding")), realm, issuer, key).stream().findFirst().orElse(null);
+    }
+
+    private static boolean gainsOid(Binding stored, Binding fresh) {
+        return stored.oid() == null && fresh.oid() != null && stored.equals(fresh.withoutOid());
+    }
+
+    /**
+     * A provider is Microsoft Entra exactly when its issuer is {@code https://login.microsoftonline.com/<tenant>/v2.0}.
+     *
+     * @param provider a registration
+     * @return the Entra tenant its issuer names, in lower case, or null when it is not an Entra issuer
+     */
+    public static String tenant(Provider provider) {
+        var matcher = provider.issuerUri() == null ? null : ENTRA.matcher(provider.issuerUri().toString());
+        return matcher != null && matcher.matches() ? matcher.group(1).toLowerCase(Locale.ROOT) : null;
+    }
+
+    /**
+     * The Entra object IDs a subject signed in with, for services that address people in Microsoft 365. A link
+     * gains its object ID at its first sign-in after it is recorded, so an older link has none until then.
+     * A link made through a directory mapping is listed only while that mapping is configured and still leads to
+     * the same account, because a username can pass to another person. Admission is deliberately not checked again:
+     * a link whose sign-ins the provider's admission rule now refuses is still listed, because it still names the
+     * subject's own Entra account.
+     *
+     * @param realm the realm
+     * @param subject the realm subject exactly as tokens name it
+     * @return one entry per link through an enabled Entra provider that has an object ID, in provider order
+     * @throws SourceUnavailableException when the database, the directory of a mapped link or the protection of
+     *         stored links fails
+     */
+    public List<EntraIdentity> entra(String realm, String subject) {
+        var settings = properties.realms().get(realm);
+        if (settings == null || subject == null) {
+            return List.of();
+        }
+        List<Listed> links;
+        try {
+            links = jdbc.query("""
+                    select id, provider, issuer, upstream_digest, binding from external_identities
+                    where realm = ? and subject = ?
+                    """, (rs, n) -> {
+                var provider = settings.providers().get(rs.getString("provider"));
+                String tenant = provider == null || !provider.enabled() ? null : tenant(provider);
+                if (tenant == null || !provider.issuerUri().toString().equals(rs.getString("issuer"))) {
+                    return null;
+                }
+                var binding = read("link/" + rs.getString("id") + "/" + rs.getString("upstream_digest"),
+                        rs.getString("binding"), Binding.class);
+                return binding.oid() == null || !Objects.equals(binding.mapping(), provider.ldap()) ? null
+                        : new Listed(new EntraIdentity(rs.getString("provider"), rs.getString("issuer"), tenant,
+                        binding.oid()), binding);
+            }, realm, subject);
+        } catch (DataAccessException failure) {
+            throw unavailable();
+        }
+        // The directory is asked only now, when no database connection is held.
+        return links.stream().filter(Objects::nonNull).filter(link -> current(realm, link.binding()))
+                .map(Listed::identity)
+                .sorted(Comparator.comparing(EntraIdentity::provider).thenComparing(EntraIdentity::oid)).toList();
+    }
+
+    private boolean current(String realm, Binding binding) {
+        try {
+            verify(realm, binding);
+            return true;
+        } catch (Denied stale) {
+            return false;
+        }
+    }
+
+    /**
+     * @return the directory's entry for a mapped link, or null when the link has no mapping
+     * @throws Denied when the stable identifier no longer leads to the account the link was made with
+     * @throws SourceUnavailableException when the directory cannot answer
+     */
+    private LdapLink.Match verify(String realm, Binding binding) {
+        if (binding.mapping() == null) {
+            return null;
+        }
+        var match = match(realm, binding.mapping(), binding.stable());
+        if (!binding.account().equals(match.user().username())) {
+            throw new Denied();
+        }
+        return match;
     }
 
     private static boolean validSubject(Link link, Binding binding) {
@@ -192,14 +313,7 @@ public final class ExternalIdentities implements ExternalGroups {
 
     @Override
     public Set<String> load(LinkedUser user) {
-        var binding = user.binding;
-        LdapLink.Match match = null;
-        if (binding.mapping() != null) {
-            match = match(user.realm(), binding.mapping(), binding.stable());
-            if (!binding.account().equals(match.user().username())) {
-                throw new Denied();
-            }
-        }
+        var match = verify(user.realm(), user.binding);
         return switch (user.settings.groupsFrom()) {
             case CLAIM -> user.snapshot;
             case LDAP -> match.groups().get();
@@ -252,7 +366,7 @@ public final class ExternalIdentities implements ExternalGroups {
                 var data = read("groups/" + version + "/" + rs.getLong("expires_at"),
                         rs.getString("snapshot"), Snapshot.class);
                 var user = new LinkedUser(id, realm, key, rs.getString("subject"), settings, binding, data.groups(), null);
-                if (!data.fingerprint().equals(fingerprint(user)) || !Objects.equals(binding.mapping(), settings.ldap())) {
+                if (!matches(data, user) || !Objects.equals(binding.mapping(), settings.ldap())) {
                     throw new Denied();
                 }
                 return new Stored(user, new MembershipEvidence(key, version, Instant.ofEpochSecond(rs.getLong("expires_at"))));
@@ -260,6 +374,22 @@ public final class ExternalIdentities implements ExternalGroups {
         } catch (DataAccessException failure) {
             throw unavailable();
         }
+    }
+
+    /**
+     * Whether a snapshot was taken of this link. Evidence issued before a non-Graph Entra link gained its object ID
+     * was fingerprinted without one, so it also matches that link without its object ID. This only matters for such
+     * evidence, and only until it expires; a fingerprint without the object ID cannot be issued after the upgrade.
+     */
+    private boolean matches(Snapshot data, LinkedUser user) {
+        if (data.fingerprint().equals(fingerprint(user))) {
+            return true;
+        }
+        var settings = user.settings;
+        var binding = user.binding;
+        return binding.oid() != null && tenant(settings) != null && settings.groupsFrom() != GroupsFrom.GRAPH
+                && data.fingerprint().equals(fingerprint(new LinkedUser(user.id(), user.realm(), user.provider(),
+                user.subject(), settings, binding.withoutOid(), null, null)));
     }
 
     private String fingerprint(LinkedUser user) {
@@ -282,8 +412,25 @@ public final class ExternalIdentities implements ExternalGroups {
         return new SourceUnavailableException("External identity unavailable");
     }
 
-    private record Link(String id, String provider, String subject, Binding binding) {}
-    record Binding(DirectoryMapping mapping, String stable, String account, String oid) {}
+    private record Link(String id, String provider, String subject, Binding binding, String stored) {}
+
+    private record Listed(EntraIdentity identity, Binding binding) {}
+
+    record Binding(DirectoryMapping mapping, String stable, String account, String oid) {
+        Binding withoutOid() {
+            return new Binding(mapping, stable, account, null);
+        }
+    }
+
+    /**
+     * A link through an Entra provider.
+     *
+     * @param provider the registration's name in the realm
+     * @param issuer   its exact issuer
+     * @param tenant   the Entra tenant ID its issuer names
+     * @param oid      the user's object ID in that tenant
+     */
+    public record EntraIdentity(String provider, String issuer, String tenant, String oid) {}
     private record Snapshot(String fingerprint, Set<String> groups) {}
     record Stored(LinkedUser user, MembershipEvidence evidence) {}
 }

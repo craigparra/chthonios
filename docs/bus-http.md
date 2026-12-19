@@ -135,6 +135,45 @@ Each GitLab call must finish inside the user profile section's `PT5S` deadline. 
 `PT1S` and `response-timeout` at most `PT4S`, a slow GitLab leaves the section `unknown` rather than holding the
 profile, and the adapter abandons the call. Over JMS, also keep the producer's request timeout near these values.
 
+### Microsoft Teams
+
+The [`teams` message provider](api-message.md#microsoft-teams) and the [`teams` link type](api-user.md#teams-links)
+use two adapters with the bot's own app ID and secret. They differ in origin and token scope.
+
+```yaml
+chthonios.adapter.http.adapters.teams-connector:
+  base-url: https://smba.trafficmanager.net
+  capacity-timeout: PT1S
+  response-timeout: PT4S
+  authentication:
+    type: oauth2-client-credentials
+    token-url: https://login.microsoftonline.com/${TEAMS_TENANT_ID}/oauth2/v2.0/token
+    client-id: ${TEAMS_BOT_ID}
+    client-secret: ${TEAMS_BOT_SECRET}
+    scope: https://api.botframework.com/.default
+chthonios.adapter.http.adapters.teams-graph:
+  base-url: https://graph.microsoft.com
+  base-path: /v1.0
+  capacity-timeout: PT1S
+  response-timeout: PT4S
+  authentication:
+    type: oauth2-client-credentials
+    token-url: https://login.microsoftonline.com/${TEAMS_TENANT_ID}/oauth2/v2.0/token
+    client-id: ${TEAMS_BOT_ID}
+    client-secret: ${TEAMS_BOT_SECRET}
+    scope: https://graph.microsoft.com/.default
+```
+
+* **The connector's `base-url` must be the origin of the provider's `service-url`**, here
+  `https://smba.trafficmanager.net` for `https://smba.trafficmanager.net/teams/`. The provider adds the path itself,
+  so set no `base-path`. Nothing checks that the two agree: a different origin receives the message and the bot's
+  token.
+* **Graph needs `base-path: /v1.0`.** The provider and the link type name paths without the version.
+* A single-tenant bot gets its tokens from its own tenant, not from `botframework.com`.
+* The short timeouts keep a Graph call inside a profile section's `PT5S` and a first personal message inside the
+  gateway's `unit-timeout-ms` (30 seconds). `bus-http`'s defaults allow 60 seconds for the Graph lookup alone, which
+  api-message ends as `unknown`. See [timing](api-message.md#the-first-message-to-a-person).
+
 ### Equivalent Spring properties
 
 ```properties

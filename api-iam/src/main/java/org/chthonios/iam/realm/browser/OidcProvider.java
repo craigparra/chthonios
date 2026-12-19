@@ -2,6 +2,7 @@ package org.chthonios.iam.realm.browser;
 
 import org.chthonios.iam.realm.PublicOrigin;
 import org.chthonios.iam.realm.RealmProperties.Provider;
+import org.chthonios.iam.realm.user.ExternalIdentities;
 import org.chthonios.iam.realm.user.ProviderAdmission.Denied;
 import org.chthonios.iam.realm.user.SourceUnavailableException;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -42,6 +43,15 @@ final class OidcProvider {
 
     OidcProvider(@Qualifier("iamBrowserClock") Clock clock) {
         this.clock = clock;
+    }
+
+    /**
+     * @param provider a registration
+     * @return the scopes to ask it for: Entra issues {@code oid} only with {@code profile}, and others need only
+     *         {@code openid}
+     */
+    static String scope(Provider provider) {
+        return ExternalIdentities.tenant(provider) == null ? "openid" : "openid profile";
     }
 
     JsonNode discover(Provider provider) {
@@ -95,7 +105,7 @@ final class OidcProvider {
         var registration = ClientRegistration.withRegistrationId(attempt.client()).clientId(provider.clientId())
                 .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE).issuerUri(attempt.issuer())
                 .authorizationUri(endpoint(provider, metadata, "authorization_endpoint").toString())
-                .tokenUri(endpoint.toString()).redirectUri(attempt.callback()).scope("openid").build();
+                .tokenUri(endpoint.toString()).redirectUri(attempt.callback()).scope(scope(provider).split(" ")).build();
         var validator = new OidcIdTokenValidator(registration);
         validator.setClock(clock);
         validator.setClockSkew(Duration.ZERO);

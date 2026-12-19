@@ -124,6 +124,13 @@ public final class UserApi {
         read(response, principal, "links", JSON.createObjectNode());
     }
 
+    /** Links the caller's own account that the identity provider vouches for. There is no body. */
+    @PostMapping("/user/me/links/{instance}/attribute")
+    public void linkAttribute(HttpServletResponse response, Authentication principal,
+                              @PathVariable("instance") String instance) throws IOException {
+        read(response, principal, "linkAttribute", JSON.createObjectNode().put("instance", instance));
+    }
+
     /** The preferences and their version as the {@code ETag}: {@code "0"} when none are stored. */
     @GetMapping("/user/me/preferences")
     public void preferences(HttpServletResponse response, Authentication principal) throws IOException {

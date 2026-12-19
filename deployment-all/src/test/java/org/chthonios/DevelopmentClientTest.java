@@ -9,10 +9,16 @@ import org.springframework.boot.test.context.ConfigDataApplicationContextInitial
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.core.ResolvableType;
 import org.springframework.core.env.Environment;
+import org.springframework.core.io.ClassPathResource;
 
+import java.io.IOException;
+import java.io.StringReader;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import java.util.Properties;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -103,6 +109,36 @@ class DevelopmentClientTest {
             assertFalse("user-notify-dev-secret".equals(
                     environment.getProperty("chthonios.service.notify.clients.user.secret")));
         });
+    }
+
+    /** Teams ships commented out: nothing of it is live, and uncommenting the block registers the next client. */
+    @ParameterizedTest
+    @ValueSource(strings = {"application-standalone.properties", "compose-platform.properties"})
+    void teamsIsCommentedOut(String file) throws IOException {
+        var text = new ClassPathResource(file).getContentAsString(StandardCharsets.UTF_8);
+        var live = new Properties();
+        live.load(new StringReader(text));
+        assertTrue(live.stringPropertyNames().stream().noneMatch(key -> key.contains("teams")));
+        assertFalse(live.containsValue("user-identities"));
+        long clients = live.stringPropertyNames().stream().filter(key -> key.matches("\\Q" + CLIENTS + "\\E\\[\\d+]\\.id")).count();
+
+        var block = new Properties();
+        block.load(new StringReader(text.lines().filter(line -> line.startsWith("#chthonios."))
+                .map(line -> line.substring(1)).collect(Collectors.joining("\n"))));
+        String client = CLIENTS + "[" + clients + "].";
+        assertEquals("user-identities", block.getProperty(client + "id"));
+        assertEquals("iam:identities", block.getProperty(client + "scopes"));
+        assertTrue(PasswordHashes.matches("user-identities-dev-secret", block.getProperty(client + "secret")));
+        String link = "chthonios.service.user.links.teams.";
+        assertEquals("user-identities", block.getProperty(link + "client-id"));
+        assertEquals("user-identities-dev-secret", block.getProperty(link + "client-secret"));
+        String provider = "chthonios.service.message.transports.im.providers." + block.getProperty(link + "message-provider") + ".";
+        assertEquals("teams", block.getProperty(provider + "type"));
+        assertEquals(block.getProperty(link + "tenant-id"), block.getProperty(provider + "tenant-id"));
+        assertTrue(block.getProperty(provider + "service-url").startsWith(block.getProperty(
+                "chthonios.adapter.http.adapters." + block.getProperty(provider + "adapter") + ".base-url") + "/"));
+        assertEquals("/v1.0", block.getProperty(
+                "chthonios.adapter.http.adapters." + block.getProperty(link + "graph-adapter") + ".base-path"));
     }
 
     private static void withProfiles(String profile, Consumer<Environment> check) {
