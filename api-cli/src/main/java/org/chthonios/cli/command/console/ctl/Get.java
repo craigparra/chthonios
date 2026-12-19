@@ -4,7 +4,6 @@ import picocli.CommandLine;
 
 @CommandLine.Command(
         name = "get",
-        version = {"Chthonios Control (get) 1.0.0"},
         description = "Get resources.",
         sortOptions = false,
         mixinStandardHelpOptions = true,
@@ -27,4 +26,8 @@ public class Get extends org.chthonios.cli.command.ctl.Get {
     @CommandLine.Option(names = {"-o", "--output"}, description = "specifies the format of the output", paramLabel = "output format", required = false)
     public String outputFormat;
 
+    @Override
+    public String format() {
+        return outputFormat;
+    }
 }

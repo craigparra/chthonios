@@ -66,7 +66,7 @@ class CliSignInTest {
 
     @Test
     void aBearerTokenIsPassedOn() throws Exception {
-        when(resources.list(anyMap(), isNull(), isNull(), eq("Namespace"), any())).thenAnswer(call -> {
+        when(resources.list(anyMap(), isNull(), isNull(), eq("Namespace"), any(), isNull(), isNull())).thenAnswer(call -> {
             Map<String, String> headers = call.getArgument(0);
             assertTrue("opaque".equals(headers.get(IAM_TOKEN)));
             assertFalse(headers.containsKey(IAM_AUTH_SUBJECT));
@@ -144,7 +144,10 @@ class CliSignInTest {
                     .header(CLI_ARGS + 1, "decrypt").header(CLI_ARGS + 2, encrypted)
                     .header(CLI_ARGS + 3, "-p").header(CLI_ARGS + 4, "example")).andReturn().getResponse();
             assertFalse(html.getContentAsString().contains("<em>"));
-            assertTrue(html.getContentAsString().contains("&lt;em&gt;one &amp; two&lt;/em&gt;"));
+            // Slack text is already escaped for Slack, and the page shows that payload literally.
+            String literal = "slack".equals(channel) ? "&amp;lt;em&amp;gt;one &amp;amp; two&amp;lt;/em&amp;gt;"
+                    : "&lt;em&gt;one &amp; two&lt;/em&gt;";
+            assertTrue(html.getContentAsString().contains(literal));
         }
     }
 
@@ -158,7 +161,7 @@ class CliSignInTest {
 
     @Test
     void webFormTreatsResourceTextAndRemoteRefusalsAsData() throws Exception {
-        when(resources.list(anyMap(), isNull(), isNull(), eq("Namespace"), any()))
+        when(resources.list(anyMap(), isNull(), isNull(), eq("Namespace"), any(), isNull(), isNull()))
                 .thenReturn(new RemoteExchange<>("<em>item</em>"))
                 .thenThrow(new RemoteException(UnauthorisedAccessException.class.getName(), "<em>denied</em>", null, null));
         var response = mvc.perform(form("ctl get Namespace")).andReturn().getResponse();
@@ -182,7 +185,7 @@ class CliSignInTest {
 
     @Test
     void structuredResourcesStayJsonEvenWhenHtmlIsRequested() throws Exception {
-        when(resources.list(anyMap(), isNull(), isNull(), eq("Namespace"), any()))
+        when(resources.list(anyMap(), isNull(), isNull(), eq("Namespace"), any(), isNull(), isNull()))
                 .thenReturn(new RemoteExchange<>(Map.of("name", "<em>item</em>")));
         for (var accept : new String[]{"application/json", "text/html"}) {
             var response = mvc.perform(command("ctl", "get", "Namespace", "-o", "json").accept(accept))
@@ -202,7 +205,7 @@ class CliSignInTest {
         for (var refusal : Map.of(InvalidCredentialException.class, 401, UnauthorisedAccessException.class, 403,
                 ServiceUnavailableException.class, 503).entrySet()) {
             doThrow(new RemoteException(refusal.getKey().getName(), "Refused", null, null))
-                    .when(resources).list(anyMap(), isNull(), isNull(), eq("Namespace"), any());
+                    .when(resources).list(anyMap(), isNull(), isNull(), eq("Namespace"), any(), isNull(), isNull());
             var response = mvc.perform(command("ctl", "get", "Namespace")
                     .header(IAM_TOKEN, "opaque")).andReturn().getResponse();
             assertEquals(refusal.getValue(), response.getStatus());
@@ -213,7 +216,7 @@ class CliSignInTest {
     @Test
     void theBusReplyDoesNotEchoCredentials(@Autowired ProducerTemplate producer) throws Exception {
         doThrow(new RemoteException(InvalidCredentialException.class.getName(), "Refused", null, null))
-                .when(resources).list(anyMap(), isNull(), isNull(), eq("Namespace"), any());
+                .when(resources).list(anyMap(), isNull(), isNull(), eq("Namespace"), any(), isNull(), isNull());
         var commands = Map.of("{\"args\":[\"help\"]}", false, "{\"args\":[\"ctl\",\"get\",\"Namespace\"]}", true);
         for (var command : commands.entrySet()) {
             var reply = producer.request("direct:cli-sign-in", exchange -> {

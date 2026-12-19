@@ -7,7 +7,6 @@ import picocli.CommandLine.Parameters;
 
 @Command(name = "encrypt",
         aliases = {"enc"},
-        version = {"Chthonios Encryption (encrypt) 1.2.6"},
         description = "Encrypt a value with a passphrase.",
         sortOptions = false,
         mixinStandardHelpOptions = true,

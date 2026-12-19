@@ -13,7 +13,6 @@ import picocli.CommandLine.HelpCommand;
 //        Jwt.class
         },
  name = "ctl",
- version = {"1.0.3"},
  footer = "\n<strong style=\"color:cyan\">Chthonios </strong>",
  description = "Execute <strong style=\"color:cyan\">Chthonios</strong> commands from the&nbsp;console.",
  usageHelpWidth = 256,

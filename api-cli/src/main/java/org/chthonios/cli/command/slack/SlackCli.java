@@ -13,7 +13,6 @@ import picocli.CommandLine.HelpCommand;
 //        Jwt.class
         },
  name = "ctl",
- version = {"1.0.3"},
  footer = "Chthonios",
  description = "Execute Chthonios commands from Slack.",
  usageHelpWidth = 256,

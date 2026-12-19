@@ -4,7 +4,6 @@ import picocli.CommandLine;
 import picocli.CommandLine.Parameters;
 
 @CommandLine.Command(name = "cache",
-        version = {"Chthonios Cache 1.9.0"},
         description = "Distributed memory cache with map and list semantics.",
         sortOptions = false,
         mixinStandardHelpOptions = true,

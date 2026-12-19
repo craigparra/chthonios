@@ -252,7 +252,7 @@ public class CliController extends AbstractApi {
                         break;
                     case "text":
                     case "text/plain":
-                        res = content.toString();
+                        res = content instanceof String text ? text : toJson(content);
                         response.setHeader("Content-Type", "text/plain");
                         break;
                     case "text/html":

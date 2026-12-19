@@ -1,30 +1,38 @@
 package org.chthonios.cli.bus;
 
-import org.chthonios.cli.command.*;
 import tools.jackson.core.type.TypeReference;
 import org.chthonios.cli.command.*;
 import org.chthonios.cli.command.console.ConsoleCli;
+import org.chthonios.cli.command.ctl.Annotate;
 import org.chthonios.cli.command.ctl.Apply;
+import org.chthonios.cli.command.ctl.Children;
+import org.chthonios.cli.command.ctl.Delete;
 import org.chthonios.cli.command.ctl.Get;
+import org.chthonios.cli.command.ctl.History;
+import org.chthonios.cli.command.ctl.Label;
+import org.chthonios.cli.command.ctl.Move;
+import org.chthonios.cli.command.ctl.Parent;
+import org.chthonios.cli.command.ctl.Run;
 import org.chthonios.cli.command.slack.SlackCli;
 import org.chthonios.cli.command.web.WebCli;
 import org.chthonios.cli.model.CliRequest;
 import org.chthonios.cli.style.HtmlStyle;
 import org.chthonios.cli.style.MrkdwnStyle;
+import org.chthonios.core.lang.BadRequestException;
 import org.chthonios.core.lang.RemoteException;
+import org.chthonios.core.sdk.BuildVersion;
 import org.apache.camel.Exchange;
 import org.apache.camel.Processor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.core.io.Resource;
 import org.springframework.stereotype.Component;
 import picocli.CommandLine;
 
 import java.io.ByteArrayOutputStream;
 import java.io.PrintWriter;
+import java.util.LinkedHashMap;
 import java.util.Locale;
+import java.util.Map;
 
 import static org.chthonios.core.bus.Headers.CLI_ARGS;
 import static org.chthonios.core.bus.Headers.CLI_CHANNEL;
@@ -46,20 +54,55 @@ public class CliProcessor extends AbstractCliProcessor implements Processor {
 
     Logger logger = LoggerFactory.getLogger(CliProcessor.class);
 
-    @Autowired
-    HelpCliProcessor helpCliProcessor;
-    @Autowired
-    EncryptionCliProcessor encryptionCliProcessor;
-    @Autowired
-    JwtCliProcessor jwtCliProcessor;
-    @Autowired
-    CtlCliProcessor ctlCliProcessor;
+    /** Runs one parsed command and returns the reply for its channel. */
+    @FunctionalInterface
+    private interface Handler<T> {
+        Object execute(CommandLine.ParseResult parsed, T command, Object content, Exchange exchange, String channel)
+                throws Exception;
+    }
 
-    @Value("classpath:examples/profile-1.json")
-    Resource resourceProfile1;
+    private final HelpCliProcessor helpCliProcessor;
+    private final BuildVersion version;
+    private final Map<Class<?>, Handler<?>> handlers = new LinkedHashMap<>();
 
-    @Value("classpath:examples/directory-1.json")
-    Resource resourceDirectory1;
+    CliProcessor(HelpCliProcessor help, EncryptionCliProcessor encryption, JwtCliProcessor jwt, CtlCliProcessor ctl,
+                 BuildVersion version) {
+        this.helpCliProcessor = help;
+        this.version = version;
+        on(Encrypt.class, (parsed, command, content, exchange, channel) -> encryption.execute(parsed, command, content, channel));
+        on(Decrypt.class, (parsed, command, content, exchange, channel) -> encryption.execute(parsed, command, content, channel));
+        on(Digest.class, (parsed, command, content, exchange, channel) -> encryption.execute(parsed, command, content, channel));
+        on(Jwt.class, (parsed, command, content, exchange, channel) -> jwt.execute(parsed, command, content, channel));
+        on(Apply.class, ctl::apply);
+        on(Get.class, ctl::get);
+        on(History.class, ctl::history);
+        on(Children.class, ctl::children);
+        on(Parent.class, ctl::parent);
+        on(Delete.class, ctl::delete);
+        on(Label.class, ctl::label);
+        on(Annotate.class, ctl::annotate);
+        on(Move.class, ctl::move);
+        on(Run.class, ctl::run);
+    }
+
+    /** Registers the handler for a shared command class and its channel variants. */
+    private <T> void on(Class<T> command, Handler<T> handler) {
+        handlers.put(command, handler);
+    }
+
+    @SuppressWarnings("unchecked")
+    private Handler<Object> handler(Object command) {
+        return (Handler<Object>) handlers.entrySet().stream().filter(entry -> entry.getKey().isInstance(command))
+                .map(Map.Entry::getValue).findFirst().orElse(null);
+    }
+
+    /** Every command reports the running build, named as the caller types it. */
+    private void stampVersion(CommandLine commandLine) {
+        String name = commandLine.getCommandName();
+        boolean root = "ctl".equals(name) || "control".equals(name);
+        commandLine.getCommandSpec().version((root ? "ctl " : "ctl " + name + " ") + version);
+        commandLine.getSubcommands().values().forEach(this::stampVersion);
+    }
 
     /**
      * Processes an incoming CLI request from the Camel exchange.
@@ -101,122 +144,82 @@ public class CliProcessor extends AbstractCliProcessor implements Processor {
      * @throws Exception if dispatch or execution fails
      */
     public Object execute(Exchange exchange, String[] args, Object content) throws Exception {
-        ConsoleCli consoleCli = new ConsoleCli();
-        SlackCli slackCli = new SlackCli();
-        WebCli webCli = new WebCli();
-
         var outStream = new ByteArrayOutputStream();
-        var errStream = new ByteArrayOutputStream();
-        PrintWriter out = new PrintWriter(outStream);
-        PrintWriter err = new PrintWriter(errStream);
+        PrintWriter out = new PrintWriter(outStream, true);
 
         CommandLine.Help.Ansi ansi = CommandLine.Help.Ansi.ON;  // Force ANSI colour support
-        CommandLine commandLine = null;
+        CommandLine commandLine;
         var channel = exchange.getIn().getHeader(CLI_CHANNEL, String.class);
-        if ("console".equalsIgnoreCase(channel)) {
-            commandLine = new CommandLine(consoleCli);
+        boolean console = "console".equalsIgnoreCase(channel);
+        if (console) {
+            commandLine = new CommandLine(new ConsoleCli());
             commandLine.setColorScheme(CommandLine.Help.defaultColorScheme(ansi));
             // ANSI style support is limited, so we do variant command classes for slack and web (non-console)
         } else if ("slack".equalsIgnoreCase(channel)) {
-            commandLine = new CommandLine(slackCli);
+            commandLine = new CommandLine(new SlackCli());
             commandLine.setColorScheme(MrkdwnStyle.defaultHtmlColorScheme(ansi));
         } else {
-            commandLine = new CommandLine(webCli);
+            commandLine = new CommandLine(new WebCli());
             commandLine.setColorScheme(HtmlStyle.defaultHtmlColorScheme(ansi));
         }
-        commandLine.setOut(out).setErr(err);
+        stampVersion(commandLine);
+        commandLine.setOut(out).setErr(out);
 
         try {
-            CommandLine.ParseResult parseResult = commandLine.parseArgs(args);
-
-            if (commandLine.isUsageHelpRequested()) {
-                return formatChannelResponse(channel, commandLine.getUsageMessage(), true);
-            } else if (commandLine.isVersionHelpRequested()) {
-                commandLine.printVersionHelp(out);
-                return formatChannelResponse(channel, (new String(outStream.toByteArray())), true);
+            // The command that was asked for is the innermost one on the line.
+            CommandLine.ParseResult parsed = commandLine.parseArgs(args);
+            boolean help = parsed.isUsageHelpRequested();
+            boolean versionHelp = parsed.isVersionHelpRequested();
+            while (!help && !versionHelp && parsed.hasSubcommand()) {
+                parsed = parsed.subcommand();
+                help = parsed.isUsageHelpRequested();
+                versionHelp = parsed.isVersionHelpRequested();
             }
-
-            // invoke the command logic
-            CommandLine.ParseResult sub = parseResult.subcommand();
-            if (sub != null) {
-                var clazz = sub.commandSpec().userObject().getClass();
-
-                if (sub.isUsageHelpRequested()) {
-                    return formatChannelResponse(channel, sub.commandSpec().commandLine().getUsageMessage(), true);
-                }
-                if (sub.isVersionHelpRequested()) {
-                    sub.commandSpec().commandLine().printVersionHelp(out);
-                    return formatChannelResponse(channel, new String(outStream.toByteArray()), true);
-                }
-
-                // Check for nested subcommands
-                CommandLine.ParseResult nestedSub = sub.subcommand();
-                if (nestedSub != null) {
-                    if (nestedSub.isUsageHelpRequested()) {
-                        return formatChannelResponse(channel, nestedSub.commandSpec().commandLine().getUsageMessage(), true);
-                    }
-                    if (nestedSub.isVersionHelpRequested()) {
-                        nestedSub.commandSpec().commandLine().printVersionHelp(out);
-                        return formatChannelResponse(channel, new String(outStream.toByteArray()), true);
-                    }
-
-                    if (nestedSub.commandSpec().userObject() instanceof CommandLine.HelpCommand) {
-                        return helpCliProcessor.execute(commandLine, out, err, args, outStream, (CommandLine.HelpCommand) nestedSub.commandSpec().userObject(), channel);
-                    }
-
-                    if (sub.commandSpec().userObject() instanceof Ctl && nestedSub.commandSpec().userObject() instanceof Apply) {
-                        return ctlCliProcessor.execute(sub, (Apply) nestedSub.commandSpec().userObject(), content, exchange, channel);
-                    }
-                    if (sub.commandSpec().userObject() instanceof Ctl && nestedSub.commandSpec().userObject() instanceof Get) {
-                        return ctlCliProcessor.execute(sub, (Get) nestedSub.commandSpec().userObject(), content, exchange, channel);
-                    }
-                }
-
-                if (sub.commandSpec().userObject() instanceof CommandLine.HelpCommand) {
-                    return helpCliProcessor.execute(commandLine, out, err, args, outStream, (CommandLine.HelpCommand) sub.commandSpec().userObject(), channel);
-                }
-
-                if (sub.commandSpec().userObject() instanceof Encrypt) {
-                    return encryptionCliProcessor.execute(sub, (Encrypt) sub.commandSpec().userObject(), content, channel);
-                }
-                if (sub.commandSpec().userObject() instanceof Decrypt) {
-                    return encryptionCliProcessor.execute(sub, (Decrypt) sub.commandSpec().userObject(), content, channel);
-                }
-                if (sub.commandSpec().userObject() instanceof Digest) {
-                    return encryptionCliProcessor.execute(sub, (Digest) sub.commandSpec().userObject(), content, channel);
-                }
-                if (sub.commandSpec().userObject() instanceof Jwt) {
-                    return jwtCliProcessor.execute(sub, (Jwt) sub.commandSpec().userObject(), content, channel);
-                }
-
-            } else {
-                return formatChannelResponse(channel, commandLine.getUsageMessage(), true);
+            CommandLine target = parsed.commandSpec().commandLine();
+            Object command = parsed.commandSpec().userObject();
+            if (command instanceof CommandLine.HelpCommand helpCommand) {
+                return helpCliProcessor.execute(commandLine, out, out, args, outStream, helpCommand, channel);
             }
-
+            if (versionHelp) {
+                target.printVersionHelp(out);
+                return formatChannelResponse(channel, outStream.toString(), true);
+            }
+            var handler = handler(command);
+            // A command group on its own has nothing to run, so it describes itself.
+            if (help || handler == null) return formatChannelResponse(channel, target.getUsageMessage(), true);
+            return handler.execute(parsed, command, content, exchange, channel);
         } catch (CommandLine.ParameterException ex) {
-            commandLine.getErr().println(ex.getMessage());
-            if (!CommandLine.UnmatchedArgumentException.printSuggestions(ex, commandLine.getErr())) {
-                err.flush();
-                return formatChannelResponse(channel, new String(errStream.toByteArray()));
-            }
-            return formatChannelResponse(channel, new String(errStream.toByteArray()));
+            out.println(ex.getMessage());
+            CommandLine.UnmatchedArgumentException.printSuggestions(ex, out);
+            // A console caller is often a script, so it must see a failed status.
+            if (console) throw new BadRequestException(outStream.toString().strip());
+            return formatChannelResponse(channel, outStream.toString());
         } catch (RemoteException re) {
-            return switch (re.getRemoteExceptionName()) {
-                case "org.springframework.security.authentication.BadCredentialsException",
-                     "org.springframework.security.authentication.LockedException",
-                     "org.springframework.security.authentication.DisabledException",
-                     "java.lang.IllegalAccessException", "org.chthonios.core.lang.InvalidCredentialException",
-                     "org.chthonios.core.lang.UnauthenticatedAccessException",
-                     "org.chthonios.core.lang.UnauthorisedAccessException",
-                     "org.chthonios.core.lang.ServiceUnavailableException",
-                     "io.jsonwebtoken.security.SignatureException", "io.jsonwebtoken.ExpiredJwtException",
-                     "io.jsonwebtoken.PrematureJwtException" -> throw re;
-                default -> formatChannelResponse(channel, re.getMessage());
-            };
-
+            if (console || refused(re)) throw re;
+            return formatChannelResponse(channel, message(re));
         } catch (Exception ex) {
-            return formatChannelResponse(channel, ex.getMessage());
+            if (console) throw ex;
+            return formatChannelResponse(channel, message(ex));
         }
-        return "Unable to process command.";
+    }
+
+    private static String message(Exception ex) {
+        return ex.getMessage() == null ? "The command failed." : ex.getMessage();
+    }
+
+    /** Refused credentials and unavailable services keep their HTTP status on every channel. */
+    private static boolean refused(RemoteException re) {
+        return switch (re.getRemoteExceptionName()) {
+            case "org.springframework.security.authentication.BadCredentialsException",
+                 "org.springframework.security.authentication.LockedException",
+                 "org.springframework.security.authentication.DisabledException",
+                 "java.lang.IllegalAccessException", "org.chthonios.core.lang.InvalidCredentialException",
+                 "org.chthonios.core.lang.UnauthenticatedAccessException",
+                 "org.chthonios.core.lang.UnauthorisedAccessException",
+                 "org.chthonios.core.lang.ServiceUnavailableException",
+                 "io.jsonwebtoken.security.SignatureException", "io.jsonwebtoken.ExpiredJwtException",
+                 "io.jsonwebtoken.PrematureJwtException" -> true;
+            default -> false;
+        };
     }
 }

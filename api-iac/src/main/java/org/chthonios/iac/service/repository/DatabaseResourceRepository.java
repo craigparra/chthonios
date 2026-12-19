@@ -1034,6 +1034,7 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
                 if (col != null && col.trim().length() > 0) parts.add(String.format("%s %s", col, direction));
             }
         }
+        if (parts.isEmpty()) throw new BadRequestException("Unknown sort field: " + String.join(", ", sorts));
         clause = " order by " + String.join(", ", parts);
         return clause;
     }

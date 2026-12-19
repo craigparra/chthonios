@@ -8,14 +8,11 @@ import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.BeansException;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.boot.ansi.Ansi8BitColor;
 import org.springframework.boot.ansi.AnsiOutput;
-import org.springframework.boot.info.BuildProperties;
-import org.springframework.boot.info.GitProperties;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.ApplicationContextAware;
 import org.springframework.core.annotation.Order;
@@ -39,12 +36,8 @@ public class Ready implements ApplicationContextAware, CommandLineRunner  {
 
     @Value(VERSIONS_AUDIENCE) private String audience;
     @Value(VERSIONS_AUDIENCE_INTERNAL) private String audienceInternal;
-    @Value(VERSIONS_DEPLOY_IMAGE) private String deployImage;
     @Value(BANNER_MODE) private String bannerMode;
-    /** From META-INF/build-info.properties, written by the Maven build; absent when run from IDE-compiled classes. */
-    @Autowired private ObjectProvider<BuildProperties> buildProperties;
-    /** From git.properties, written by the Maven build; absent without one. */
-    @Autowired private ObjectProvider<GitProperties> gitProperties;
+    @Autowired private BuildVersion version;
 
     private CamelClusterService camelClusterService;
     private ApplicationContext applicationContext;
@@ -61,7 +54,7 @@ public class Ready implements ApplicationContextAware, CommandLineRunner  {
      */
     public void check () throws ServiceUnavailableException {
         if (!ready) {
-            throw new ServiceUnavailableException(format("Chthonios component %s, version (%s) is unavailable.", audience,version()));
+            throw new ServiceUnavailableException(format("Chthonios component %s, version (%s) is unavailable.", audience,version));
         }
     }
 
@@ -125,25 +118,6 @@ public class Ready implements ApplicationContextAware, CommandLineRunner  {
         }
      }
 
-    /**
-     * The component's version: the Maven build's version with its git commit as build metadata
-     * ({@code v0.0.0-RC+57e0b06}, {@code +57e0b06.dirty} for uncommitted changes); otherwise the deployed
-     * image's tag ({@code X_CHTH_VERSION_DEPLOY_IMAGE}); otherwise {@code development}.
-     */
-    private String version(){
-        var build = buildProperties.getIfAvailable();
-        if (build != null && StringUtils.isNotEmpty(build.getVersion())) {
-            var git = gitProperties.getIfAvailable();
-            if (git == null || StringUtils.isEmpty(git.getShortCommitId())) {
-                return build.getVersion();
-            }
-            if (!build.getVersion().contains("-")) return "v" + build.getVersion();
-            return "v" + build.getVersion() + "+" + git.getShortCommitId() + ("true".equals(git.get("dirty")) ? ".dirty" : "");
-        }
-        var version = StringUtils.substringAfterLast(deployImage, ":");
-        return StringUtils.isNotEmpty(version) ? version : "development";
-    }
-
     private String audience(){
         return StringUtils.isNotEmpty(audience) ? audience : audienceInternal;
     }
@@ -175,14 +149,14 @@ public class Ready implements ApplicationContextAware, CommandLineRunner  {
                 // ":: Chthonios ::" in a muted red (xterm 131, #af5f5f), when the console takes ANSI colour
                 // (spring.output.ansi.enabled); AnsiOutput resets the colour after it.
                 System.out.println(format(banner+"\n %s %s :: (%s)\n",
-                        AnsiOutput.toString(Ansi8BitColor.foreground(131), ":: Chthonios ::"), audience(), version()));
+                        AnsiOutput.toString(Ansi8BitColor.foreground(131), ":: Chthonios ::"), audience(), version));
                 break;
             case "log" :
-                logger.info("{}\n :: Chthonios :: {} :: ({})\n", banner, audience(), version());
+                logger.info("{}\n :: Chthonios :: {} :: ({})\n", banner, audience(), version);
                 break;
         }
 
-        logger.info("Chthonios component {}, version ({}) is ready.", audience(), version());
+        logger.info("Chthonios component {}, version ({}) is ready.", audience(), version);
     }
 
     /**

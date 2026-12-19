@@ -5,7 +5,6 @@ import picocli.CommandLine.ScopeType;
 
 @Command (name = "control",
         aliases = {"ctl", "iac"},
-        version = {"Chthonios Control (Integration as Code) 1.3.1"},
         description = "Apply and manage resources.",
         sortOptions = false,
         mixinStandardHelpOptions = true,

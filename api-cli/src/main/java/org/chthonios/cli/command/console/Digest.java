@@ -8,7 +8,6 @@ import picocli.CommandLine.Parameters;
 
 @Command(name = "digest",
         aliases = {"dig"},
-        version = {"Chthonios Encryption (digest) 1.2.6"},
         description = "Hash a digest from a value with a passphrase.",
         sortOptions = false,
         mixinStandardHelpOptions = true,

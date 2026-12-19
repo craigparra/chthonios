@@ -5,8 +5,7 @@ import picocli.CommandLine;
 import java.util.List;
 
 @CommandLine.Command(name = "get",
-        version = {"Chthonios Control (get) 1.0.0"},
-        description = "Display on or many resources.",
+        description = "Display one or many resources.",
         sortOptions = false,
         mixinStandardHelpOptions = true,
         usageHelpWidth = 256,
@@ -21,15 +20,9 @@ import java.util.List;
  * @author Chthonios
  * @since 1.0.0
  */
-public class Get {
+public class Get extends PagedCommand {
 
-    @CommandLine.Option(names = {"-p","--passphrase"}, paramLabel = "passphrase", description = "passphrase", required = false, defaultValue = "default")
-    public String passphrase;
-
-    @CommandLine.Option(names = {"-n", "--namespace"}, description = "specifies the namespace", paramLabel = "namespace", required = false)
-    public String namespace;
-
-    @CommandLine.Option(names = {"-A", "--all-namespaces"}, description = "If present, list the requested object(s) across all namespaces.", paramLabel = "output format", required = false)
+    @CommandLine.Option(names = {"-A", "--all-namespaces"}, description = "If present, list the requested object(s) across all namespaces.", required = false)
     public boolean allNamespaces;
 
     @CommandLine.Option(names = {"-l", "--selector"}, description = "Selector (label query) to filter on, supports '=', '==', and '!='.(e.g. -l key1=value1,key2=value2). Matching\n" +
@@ -40,7 +33,9 @@ public class Get {
             "\tobjects must satisfy all of the specified field expressions.", paramLabel = "selector", required = false)
     public List<String> fieldSelectors;
 
-    // paramLabel = "TYPE[.VERSION][.GROUP] [NAME] | TYPE[.VERSION][.GROUP]/NAME ...",
-    @CommandLine.Parameters(arity = "1..*",description = "resources to get")
+    @CommandLine.Option(names = {"--sort"}, description = "Sort by name, kind, state, revision, created_at, created_by, modified_at, modified_by or an indexed field. Add :desc to reverse.", paramLabel = "field[:desc]", required = false)
+    public List<String> sorts;
+
+    @CommandLine.Parameters(arity = "1..*", paramLabel = "RESOURCE", description = "KIND[,KIND], KIND NAME..., KIND/NAME... or all for everything in a namespace")
     public String[] resources;
 }

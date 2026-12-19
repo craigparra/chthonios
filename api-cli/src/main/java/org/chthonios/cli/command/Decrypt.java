@@ -6,7 +6,6 @@ import picocli.CommandLine.ScopeType;
 
 @Command (name = "decrypt",
         aliases = {"dec"},
-        version = {"Chthonios Encryption (decrypt) 1.2.6"},
         description = "Decrypt a value with a passphrase.",
         sortOptions = false,
         mixinStandardHelpOptions = true,

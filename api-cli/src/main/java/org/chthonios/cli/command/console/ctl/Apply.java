@@ -5,7 +5,6 @@ import picocli.CommandLine;
 @CommandLine.Command(
         name = "apply",
         aliases = {"create","update"},
-        version = {"Chthonios Control (apply) 1.0.0"},
         description = "Apply a resource (upsert)",
         sortOptions = false,
         mixinStandardHelpOptions = true,

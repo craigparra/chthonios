@@ -84,26 +84,43 @@ public abstract class AbstractCliProcessor extends AbstractProcessor {
      * @throws Exception if template processing fails
      */
     protected String formatChannelResponse(String channel, String text, boolean help) throws Exception {
-        if ("console".equalsIgnoreCase(channel)) {
-            return text;
-        } else if ("slack".equalsIgnoreCase(channel)) {
+        String output = text == null ? "" : text;
+        if ("console".equalsIgnoreCase(channel)) return output;
+        output = output.replace("\u001B[0m", "");
+        if ("slack".equalsIgnoreCase(channel)) {
             // return json as-is, assume is a slack block-kit from template
-            if (text.trim().startsWith("{")) {
-                return text.replace("\u001B[0m", "");
-            }
-            // return json wrapped in a block-kit expression
-            Context context = new Context();
-            var ticks = "";
-            if (help) ticks = "```";
-            context.setVariable("text", toJSON(ticks + text.replace("\u001B[0m", "") + ticks));
-            var out = this.templateEngine.process("json/index.json.txt", context);
-            out = out.replace(">.\n", "").replace(">.", "");
-            return out;
+            if (!help && output.trim().startsWith("{")) return output;
+            return slack(help ? output.replace(">.\n", "").replace(">.", "") : output, help);
         }
+        return web(help ? output : HtmlUtils.htmlEscape(output, StandardCharsets.UTF_8.name()));
+    }
 
+    /**
+     * Formats resource text, which is untrusted, in a fixed-width layout.
+     *
+     * @param channel the target channel ({@code console}, {@code slack}, or web)
+     * @param text    the resource text
+     * @return the formatted channel response string
+     * @throws Exception if template processing fails
+     */
+    protected String formatData(String channel, String text) throws Exception {
+        if ("console".equalsIgnoreCase(channel)) return text;
+        return "slack".equalsIgnoreCase(channel) ? slack(text, true)
+                : web(HtmlUtils.htmlEscape(text, StandardCharsets.UTF_8.name()));
+    }
+
+    private String web(String html) {
         Context context = new Context();
-        String output = text == null ? "" : text.replace("\u001B[0m", "");
-        context.setVariable("html", help ? output : HtmlUtils.htmlEscape(output, StandardCharsets.UTF_8.name()));
+        context.setVariable("html", html);
         return templateEngine.process("html/index.html.txt", context);
+    }
+
+    private String slack(String text, boolean fixedWidth) throws Exception {
+        var blocks = SlackText.sections(text, fixedWidth).stream()
+                .map(section -> Map.of("type", "section", "text", Map.of("type", "mrkdwn", "text", section)))
+                .toList();
+        Context context = new Context();
+        context.setVariable("blocks", toJSON(blocks));
+        return templateEngine.process("json/index.json.txt", context);
     }
 }

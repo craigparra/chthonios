@@ -1,6 +1,14 @@
 package org.chthonios.cli.command.slack;
 
 import org.chthonios.cli.command.web.ctl.Get;
+import org.chthonios.cli.command.ctl.Annotate;
+import org.chthonios.cli.command.ctl.Children;
+import org.chthonios.cli.command.ctl.Delete;
+import org.chthonios.cli.command.ctl.History;
+import org.chthonios.cli.command.ctl.Label;
+import org.chthonios.cli.command.ctl.Move;
+import org.chthonios.cli.command.ctl.Parent;
+import org.chthonios.cli.command.ctl.Run;
 import picocli.CommandLine;
 import picocli.CommandLine.Command;
 
@@ -8,10 +16,17 @@ import picocli.CommandLine.Command;
         subcommands = {
         CommandLine.HelpCommand.class,
         Get.class,
+        History.class,
+        Children.class,
+        Parent.class,
+        Delete.class,
+        Label.class,
+        Annotate.class,
+        Move.class,
+        Run.class,
         },
         name = "control",
         aliases = {"ctl", "iac"},
-        version = {"Chthonios Control (Integration as Code) 1.3.1"},
         description = "Apply and manage resources.",
         sortOptions = false,
         mixinStandardHelpOptions = true,
@@ -24,7 +39,7 @@ import picocli.CommandLine.Command;
  * Slack-channel variant of the {@code control} (ctl) command.
  *
  * <p>Extends the base {@link org.chthonios.cli.command.Ctl} exposing
- * only the {@code get} sub-command for read-only resource queries from Slack.
+ * every sub-command that needs no file.
  *
  * @author Chthonios
  * @since 1.0.0

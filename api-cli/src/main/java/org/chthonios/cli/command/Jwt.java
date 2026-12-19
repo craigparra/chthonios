@@ -13,7 +13,7 @@ import picocli.CommandLine.Option;
  * @author Chthonios
  * @since 1.0.0
  */
-@Command (name = "jwt",  version = {"Chthonios JSON Web Tokens (jwt) 1.1.5"}, description = "Issue and verify JSON web tokens.", sortOptions = false, usageHelpWidth = 256, usageHelpAutoWidth = false)
+@Command (name = "jwt", description = "Issue and verify JSON web tokens.", sortOptions = false, usageHelpWidth = 256, usageHelpAutoWidth = false)
 public class Jwt {
 
     @Option(names = { "-h", "--help" }, usageHelp = true, description = "display a help message")

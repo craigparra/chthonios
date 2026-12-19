@@ -3,7 +3,6 @@ package org.chthonios.cli.command.ctl;
 import picocli.CommandLine;
 
 @CommandLine.Command(name = "apply",
-        version = {"Chthonios Control (apply) 1.0.0"},
         description = "Apply a resource (upsert)",
         sortOptions = false,
         mixinStandardHelpOptions = true,
@@ -43,7 +42,10 @@ public class Apply {
     @CommandLine.Option(names = {"-o", "--output"}, description = "specifies the content-type of the output", paramLabel = "output format", required = false)
     public String outputFormat;
 
-    @CommandLine.Option(names = {"-i", "--input"}, description = "specifies the content-type of the input", paramLabel = "content-type", required = false)
+    @CommandLine.Option(names = {"-i", "--input"}, description = "specifies the content-type of the input, json or yaml", paramLabel = "content-type", required = false)
     public String contentType;
+
+    @CommandLine.Option(names = {"--dry-run"}, description = "check the request without changing anything")
+    public boolean dryRun;
 
 }

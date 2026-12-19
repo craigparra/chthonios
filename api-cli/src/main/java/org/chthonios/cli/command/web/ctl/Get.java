@@ -4,7 +4,6 @@ import picocli.CommandLine;
 
 @CommandLine.Command(
         name = "get",
-        version = {"Chthonios Control (get) 1.0.0"},
         description = "Get resources.",
         sortOptions = false,
         mixinStandardHelpOptions = true,

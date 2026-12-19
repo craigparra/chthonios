@@ -185,6 +185,91 @@ class StandaloneRealmsTest {
             observer.stop();
         }
     }
+
+    private String cli(int status, String channel, String content, String... args) {
+        return RestClient.builder().requestFactory(new JdkClientHttpRequestFactory()).build().post()
+                .uri("http://localhost:" + port + "/cli/").contentType(MediaType.TEXT_PLAIN).accept(MediaType.TEXT_PLAIN)
+                .headers(headers -> {
+                    headers.setBasicAuth("chthonios", "chthonios");
+                    headers.set(CLI_CHANNEL, channel);
+                    for (int i = 0; i < args.length; i++) headers.set(CLI_ARGS + (i + 1), args[i]);
+                })
+                .body(content)
+                .exchange((sent, response) -> {
+                    String body = new String(response.getBody().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+                    assertEquals(status, response.getStatusCode().value(), String.join(" ", args) + ": " + body);
+                    return body;
+                });
+    }
+
+    private String ctl(String... args) {
+        return cli(200, "console", "-", args);
+    }
+
+    @Test
+    void ctlManagesResourcesThroughIac() {
+        // IAC records revisions only where a policy says so.
+        cli(200, "console", """
+                apiVersion: iac.chthonios.org/v1
+                kind: ResourceLogPolicy
+                metadata: {namespace: cli-lab, name: keep}
+                spec: {duration: 7d}
+                ---
+                apiVersion: iac.chthonios.org/v1
+                kind: ResourceLogPolicyBinding
+                metadata: {namespace: cli-lab, name: keep}
+                spec:
+                  rules:
+                    - {apiGroups: [iac.chthonios.org], resources: [Resource], verbs: [create, update, delete]}
+                  policyRef: {kind: ResourceLogPolicy, name: keep, apiGroup: iac.chthonios.org}
+                """, "ctl", "apply", "-f", "-", "-i", "yaml");
+        String resources = """
+                apiVersion: iac.chthonios.org/v1
+                kind: Resource
+                metadata: {namespace: cli-lab, name: one}
+                spec: {width: 1}
+                ---
+                apiVersion: iac.chthonios.org/v1
+                kind: Resource
+                metadata:
+                  namespace: cli-lab
+                  name: child
+                  annotations: {iac.chthonios.org/parent-resource: iac.chthonios.org/v1/cli-lab/Resource/one}
+                spec: {width: 2}
+                """;
+        cli(200, "console", resources, "ctl", "apply", "-f", "-", "-i", "yaml", "--dry-run");
+        assertFalse(ctl("ctl", "get", "Resource", "-n", "cli-lab").contains("/one"));
+        cli(200, "console", resources, "ctl", "apply", "-f", "-", "-i", "yaml");
+
+        assertTrue(ctl("ctl", "get", "Resource", "one", "-n", "cli-lab").contains("/one"));
+        String page = ctl("ctl", "get", "Resource", "-n", "cli-lab", "--sort", "name:desc", "--limit", "1");
+        assertTrue(page.contains("/one") && !page.contains("/child"), page);
+        assertTrue(ctl("ctl", "get", "all", "-n", "cli-lab").contains("Resource/child"));
+        assertTrue(ctl("ctl", "children", "Resource/one", "Resource", "-n", "cli-lab").contains("/child"));
+        assertTrue(ctl("ctl", "parent", "Resource/child", "-n", "cli-lab").contains("/one"));
+        cli(400, "console", "-", "ctl", "get", "Resource", "-n", "cli-lab", "--sort", "nonsense");
+        cli(404, "console", "-", "ctl", "get", "Resource/missing", "-n", "cli-lab");
+
+        ctl("ctl", "label", "Resource/one", "team=a", "tier=b", "-n", "cli-lab", "--dry-run");
+        assertFalse(ctl("ctl", "get", "Resource", "-l", "team=a", "-n", "cli-lab").contains("/one"));
+        assertTrue(cli(200, "slack", "-", "ctl", "label", "Resource/one", "team=a", "tier=b", "-n", "cli-lab")
+                .contains("Labelled Resource/one"));
+        assertTrue(ctl("ctl", "get", "Resource", "-l", "team=a,tier=b", "-n", "cli-lab").contains("/one"));
+        ctl("ctl", "annotate", "Resource/one", "note=x=y", "-n", "cli-lab");
+        assertTrue(ctl("ctl", "get", "Resource/one", "-n", "cli-lab", "-o", "json").contains("x=y"));
+        String history = ctl("ctl", "history", "Resource/one", "-n", "cli-lab");
+        assertTrue(history.startsWith("REVISION") && history.lines().count() >= 3, history);
+
+        ctl("ctl", "move", "Resource/one", "two", "-n", "cli-lab");
+        cli(404, "console", "-", "ctl", "get", "Resource/one", "-n", "cli-lab");
+        assertTrue(ctl("ctl", "delete", "Resource", "-n", "cli-lab", "-l", "team=a").contains("/two"));
+        assertTrue(ctl("ctl", "delete", "Resource", "-n", "cli-lab", "-l", "team=a", "--yes").contains("/two"));
+        cli(404, "console", "-", "ctl", "get", "Resource/two", "-n", "cli-lab");
+        // The child followed its parent through the move, so it went with it.
+        cli(404, "console", "-", "ctl", "get", "Resource/child", "-n", "cli-lab");
+        assertTrue(ctl("ctl", "delete", "all", "-n", "cli-lab").contains("ResourceLogPolicy/keep"));
+        assertTrue(ctl("ctl", "delete", "ResourceLogPolicyBinding/keep", "-n", "cli-lab").startsWith("Deleted"));
+    }
 }
 
 /** The combined deployment also serves IAM and IAC alongside the receiver. */

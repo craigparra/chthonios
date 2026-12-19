@@ -2,6 +2,8 @@ package org.chthonios.cli;
 
 import org.chthonios.cli.bus.CliProcessor;
 import org.chthonios.cli.conf.TestConf;
+import org.chthonios.core.lang.BadRequestException;
+import org.chthonios.core.sdk.BuildVersion;
 import org.apache.camel.CamelContext;
 import org.apache.camel.Exchange;
 import org.apache.camel.support.DefaultExchange;
@@ -13,6 +15,7 @@ import org.springframework.test.context.ActiveProfiles;
 import static org.chthonios.core.bus.Headers.CLI_CHANNEL;
 import static org.chthonios.core.conf.Properties.PROFILE_IN_MEMORY;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * Integration tests for {@link CliProcessor#execute(Exchange, String[], Object)}.
@@ -34,6 +37,9 @@ class CliProcessorTest {
 
     @Autowired
     CamelContext camelContext;
+
+    @Autowired
+    BuildVersion buildVersion;
 
     // -----------------------------------------------------------------------
     // Helpers
@@ -181,8 +187,7 @@ class CliProcessorTest {
         assertThat(result).isNotNull().isInstanceOf(String.class);
         String version = (String) result;
         assertThat(version).isNotBlank();
-        // ConsoleCli version is "1.0.3"
-        assertThat(version).contains("1.0.3");
+        assertThat(version.strip()).isEqualTo("ctl " + buildVersion);
     }
 
     // -----------------------------------------------------------------------
@@ -190,16 +195,14 @@ class CliProcessorTest {
     // -----------------------------------------------------------------------
 
     @Test
-    void unknownCommand_returnsErrorOrUsageMessage() throws Exception {
-        Exchange exchange = exchangeWithChannel("console");
-        String[] args = {"unknownxyz"};
-
-        Object result = cliProcessor.execute(exchange, args, null);
-
-        assertThat(result).isNotNull().isInstanceOf(String.class);
-        String response = (String) result;
-        // Should contain an error hint or usage text — not null/blank
-        assertThat(response).isNotBlank();
+    void unknownCommand_failsOnTheConsoleAndIsReadableElsewhere() throws Exception {
+        // A console caller needs a failure it can detect; chat and web callers need text they can read.
+        assertThatThrownBy(() -> cliProcessor.execute(exchangeWithChannel("console"), new String[]{"unknownxyz"}, null))
+                .isInstanceOf(BadRequestException.class).hasMessageContaining("unknownxyz");
+        for (String channel : new String[]{"slack", "web"}) {
+            assertThat((String) cliProcessor.execute(exchangeWithChannel(channel), new String[]{"unknownxyz"}, null))
+                    .contains("unknownxyz");
+        }
     }
 
     // -----------------------------------------------------------------------
@@ -225,16 +228,10 @@ class CliProcessorTest {
     // -----------------------------------------------------------------------
 
     @Test
-    void jwt_command_returnsUsageMessage() throws Exception {
-        // Jwt is NOT in the picocli command tree (commented out) so it will
-        // be treated as an unknown command and return an error/usage response.
-        Exchange exchange = exchangeWithChannel("console");
-        String[] args = {"jwt"};
-
-        Object result = cliProcessor.execute(exchange, args, null);
-
-        assertThat(result).isNotNull().isInstanceOf(String.class);
-        assertThat((String) result).isNotBlank();
+    void jwt_command_isUnknown() throws Exception {
+        // Jwt is NOT in the picocli command tree (commented out), so it is an unknown command.
+        assertThatThrownBy(() -> cliProcessor.execute(exchangeWithChannel("console"), new String[]{"jwt"}, null))
+                .isInstanceOf(BadRequestException.class);
     }
 
     // -----------------------------------------------------------------------
@@ -242,19 +239,9 @@ class CliProcessorTest {
     // -----------------------------------------------------------------------
 
     @Test
-    void encrypt_missingRequiredArg_returnsErrorMessage() throws Exception {
-        // Console encrypt requires an exclusive ArgGroup (value or -f); omitting both
-        // causes a picocli ParameterException which CliProcessor catches and formats.
-        Exchange exchange = exchangeWithChannel("console");
-        String[] args = {"encrypt"};
-
-        Object result = cliProcessor.execute(exchange, args, null);
-
-        assertThat(result).isNotNull().isInstanceOf(String.class);
-        String response = (String) result;
-        // The error path returns a non-empty message (either the ParameterException message
-        // or the usage text)
-        assertThat(response).isNotBlank();
+    void encrypt_missingRequiredArg_fails() throws Exception {
+        assertThatThrownBy(() -> cliProcessor.execute(exchangeWithChannel("console"), new String[]{"encrypt"}, null))
+                .isInstanceOf(BadRequestException.class).hasMessageContaining("value");
     }
 
     // -----------------------------------------------------------------------
@@ -293,5 +280,21 @@ class CliProcessorTest {
         assertThat(result).isNotNull().isInstanceOf(String.class);
         String response = (String) result;
         assertThat(response).containsIgnoringCase("<html");
+    }
+
+    @Test
+    void aMistypedCommandSuggestsTheRightOne() throws Exception {
+        assertThatThrownBy(() -> cliProcessor.execute(exchangeWithChannel("console"), new String[]{"encrpt"}, null))
+                .hasMessageContaining("encrypt");
+    }
+
+    @Test
+    void everyCommandReportsTheBuildVersion() throws Exception {
+        for (String channel : new String[]{"console", "slack", "web"}) {
+            assertThat((String) cliProcessor.execute(exchangeWithChannel(channel), new String[]{"digest", "-V"}, null))
+                    .contains("ctl digest " + buildVersion);
+            assertThat((String) cliProcessor.execute(exchangeWithChannel(channel),
+                    new String[]{"ctl", "get", "--version"}, null)).contains("ctl get " + buildVersion);
+        }
     }
 }

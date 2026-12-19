@@ -15,7 +15,6 @@ import picocli.CommandLine.HelpCommand;
 //        Jwt.class
         },
  name = "ctl",
- version = {"1.0.3"},
  footer = "\n@|bold,fg(0;3;5) Chthonios Limited|@",
  description = "Execute @|bold,fg(0;3;5) Chthonios Limited|@ commands from the console.",
  usageHelpWidth = 256,

@@ -2,6 +2,14 @@ package org.chthonios.cli.command.console;
 
 import org.chthonios.cli.command.console.ctl.Apply;
 import org.chthonios.cli.command.console.ctl.Get;
+import org.chthonios.cli.command.console.ctl.Annotate;
+import org.chthonios.cli.command.console.ctl.Children;
+import org.chthonios.cli.command.console.ctl.Delete;
+import org.chthonios.cli.command.console.ctl.History;
+import org.chthonios.cli.command.console.ctl.Label;
+import org.chthonios.cli.command.console.ctl.Move;
+import org.chthonios.cli.command.console.ctl.Parent;
+import org.chthonios.cli.command.console.ctl.Run;
 import picocli.CommandLine;
 import picocli.CommandLine.Command;
 
@@ -10,10 +18,17 @@ import picocli.CommandLine.Command;
         CommandLine.HelpCommand.class,
         Apply.class,
         Get.class,
+        History.class,
+        Children.class,
+        Parent.class,
+        Delete.class,
+        Label.class,
+        Annotate.class,
+        Move.class,
+        Run.class,
         },
         name = "control",
         aliases = {"ctl", "iac"},
-        version = {"Chthonios Control (Integration as Code) 1.3.1"},
         description = "Apply and manage resources.",
         sortOptions = false,
         mixinStandardHelpOptions = true,
@@ -26,7 +41,7 @@ import picocli.CommandLine.Command;
  * Console-channel variant of the {@code control} (ctl) command.
  *
  * <p>Extends the base {@link org.chthonios.cli.command.Ctl} with console-specific
- * sub-commands ({@code apply} and {@code get}) for managing IAC resources from the terminal.
+ * sub-commands for managing IAC resources from the terminal, including file input.
  *
  * @author Chthonios
  * @since 1.0.0
