@@ -1,10 +1,21 @@
 # Notifications
 
-`api-notify` sends a notification of a named type to users and groups in a realm. It resolves the recipients through
-[`api-user`](api-user.md#resolving-recipients), chooses each recipient's channels from the type's policy and their
-preferences, and sends through [`api-message`](api-message.md). It answers with a report per recipient. It keeps no
+`api-notify` sends a notification of a named type to users and groups in a realm.
+
+It resolves the recipients through
+[`api-user`](users.md#resolving-recipients), chooses each recipient's channels from the type's policy and their
+preferences, and sends through [`api-message`](message.md). It answers with a report per recipient. It keeps no
 notification jobs: there is no queue, no retry beyond one fallback, no scheduling and no delivery receipts. **A lost
 reply can mean the notification was sent.**
+
+- [Identity and scopes](#identity-and-scopes)
+- [Sending a notification](#sending-a-notification)
+- [The report](#the-report)
+- [Types](#types)
+- [HTTP operations](#http-operations)
+- [Settings](#settings)
+- [How it uses the message gateway](#how-it-uses-the-message-gateway)
+- [In deployment-all](#in-deployment-all)
 
 ## Identity and scopes
 
@@ -38,39 +49,6 @@ refused.
 The service calls two services of its own. It resolves with a client holding `user:resolve` on the user audience
 (the development client `user-notify`), and sends with a client holding `message:send` on the message audience. A
 bearer for each is fetched from IAM in the notification's realm, so each client must exist in every realm that sends.
-
-## HTTP operations
-
-Send `Authorization: Bearer <token>` with each request. Do not send identity or realm headers: they are ignored, and on
-the bus a request with identity headers and no token gets 401. Every reply carries `x-chth-notify-status` with its
-status, and `x-chth-correlation-id`. A refusal's body is `{}` and never echoes the request.
-
-| Method and path | Scope | Result |
-| --- | --- | --- |
-| `POST /notify` | `user:notify` | Sends a notification. The reply is the [report](#the-report). |
-| `GET /notify/types` | `user:notify:admin` | The realm's effective types: configured ones with the realm's overrides applied. |
-| `PUT /notify/types/{service}/{event}` | `user:notify:admin` | Replaces the type `<service>/<event>` for the realm, or defines one the configuration lacks. The body is a [type definition](#types). The reply is the realm's effective types. |
-| `DELETE /notify/types/{service}/{event}` | `user:notify:admin` | Removes the realm's override, returning the type to configuration. The reply is the realm's effective types. |
-
-| Status | Meaning |
-| --- | --- |
-| 400 | An invalid request, including a body over its limit (256 KiB for a notification, 64 KiB for a type). Nothing was sent. See [Sending a notification](#sending-a-notification). |
-| 401 | Missing, unknown or expired credential, or a token from a realm the service does not trust. |
-| 403 | Wrong audience, a missing scope, or a realm with no configured types. |
-| 404 | `DELETE` of a type the realm has not overridden. |
-| 415 | A form or multipart body. |
-| 500 | An unexpected failure, including a report that could not be written. **The outcome is unknown**: it may have come after sending. The SDK throws `Notification outcome unknown` for a notification. |
-| 503 | The recipients could not be resolved. Nothing was sent. |
-
-The correlation ID you send (or the one the service assigns) is carried by the resolve call and by every api-message
-request for the notification, so one ID traces it end to end.
-
-The core `Notifications` SDK has `notify(NotifyRequest, headers)`, `types(headers)`,
-`overrideType(type, TypeDefinition, headers)` and `clearType(type, headers)`. Each takes optional headers as its last
-argument: a raw `x-chth-iam-token` or Bearer authorization, and `x-chth-correlation-id`. Check
-`x-chth-notify-status` on the reply. A refusal has a null body. A lost reply, a reply for another correlation, a
-reply that cannot be read, or a 5xx other than 503 to `notify` throws `IOException` with the message
-`Notification outcome unknown` (see [Lost replies](#lost-replies)). The SDK never retries.
 
 ## Sending a notification
 
@@ -239,6 +217,39 @@ type the configuration lacks. It records the administrator's subject and the tim
 an unknown severity or transport, a duplicate floor entry or a bad type name gives 400. `DELETE` removes the override.
 A stored override that no longer validates is skipped with a warning, and the configured type, if any, applies.
 
+## HTTP operations
+
+Send `Authorization: Bearer <token>` with each request. Do not send identity or realm headers: they are ignored, and on
+the bus a request with identity headers and no token gets 401. Every reply carries `x-chth-notify-status` with its
+status, and `x-chth-correlation-id`. A refusal's body is `{}` and never echoes the request.
+
+| Method and path | Scope | Result |
+| --- | --- | --- |
+| `POST /notify` | `user:notify` | Sends a notification. The reply is the [report](#the-report). |
+| `GET /notify/types` | `user:notify:admin` | The realm's effective types: configured ones with the realm's overrides applied. |
+| `PUT /notify/types/{service}/{event}` | `user:notify:admin` | Replaces the type `<service>/<event>` for the realm, or defines one the configuration lacks. The body is a [type definition](#types). The reply is the realm's effective types. |
+| `DELETE /notify/types/{service}/{event}` | `user:notify:admin` | Removes the realm's override, returning the type to configuration. The reply is the realm's effective types. |
+
+| Status | Meaning |
+| --- | --- |
+| 400 | An invalid request, including a body over its limit (256 KiB for a notification, 64 KiB for a type). Nothing was sent. See [Sending a notification](#sending-a-notification). |
+| 401 | Missing, unknown or expired credential, or a token from a realm the service does not trust. |
+| 403 | Wrong audience, a missing scope, or a realm with no configured types. |
+| 404 | `DELETE` of a type the realm has not overridden. |
+| 415 | A form or multipart body. |
+| 500 | An unexpected failure, including a report that could not be written. **The outcome is unknown**: it may have come after sending. The SDK throws `Notification outcome unknown` for a notification. |
+| 503 | The recipients could not be resolved. Nothing was sent. |
+
+The correlation ID you send (or the one the service assigns) is carried by the resolve call and by every api-message
+request for the notification, so one ID traces it end to end.
+
+The core `Notifications` SDK has `notify(NotifyRequest, headers)`, `types(headers)`,
+`overrideType(type, TypeDefinition, headers)` and `clearType(type, headers)`. Each takes optional headers as its last
+argument: a raw `x-chth-iam-token` or Bearer authorization, and `x-chth-correlation-id`. Check
+`x-chth-notify-status` on the reply. A refusal has a null body. A lost reply, a reply for another correlation, a
+reply that cannot be read, or a 5xx other than 503 to `notify` throws `IOException` with the message
+`Notification outcome unknown` (see [Lost replies](#lost-replies)). The SDK never retries.
+
 ## Settings
 
 All properties in this table are relative to `chthonios.service.notify`.
@@ -263,6 +274,22 @@ default.
 
 One INFO line per notification gives the realm, type, severity, counts and correlation ID. Subjects, group names,
 addresses, content, tokens and references are never logged.
+
+## How it uses the message gateway
+
+api-notify signs in as its own
+client, `chthonios.service.notify.clients.message` (`notify-message` in the
+development profiles), with `message:send` and the gateway's audience. It
+fetches the bearer in each notification's realm, so register the client in
+every realm that sends notifications and list those realms in `realms`.
+It always names the provider instance, from the notification channel or
+from `chthonios.service.notify.default-providers.<transport>`, so the
+gateway's default transports and providers never choose for it. Inbox and
+IM requests carry up to 100 units each. Mail and SMS go as one request per
+recipient with a single `to`, so no recipient sees another's address.
+Every request for one notification carries its correlation ID. After
+`failed` api-notify tries the recipient's next channel once. It never
+resends after `unknown`.
 
 ## In deployment-all
 

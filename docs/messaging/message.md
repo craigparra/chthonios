@@ -1,0 +1,264 @@
+# Message gateway
+
+`api-message` sends one message through the transports and providers you select, and reports on each delivery.
+
+- [What a send does](#what-a-send-does)
+- [Choose providers](#choose-providers)
+- [Authorize senders](#authorize-senders)
+- [Send a request](#send-a-request)
+- [Replies and duplicate risk](#replies-and-duplicate-risk)
+- [Capacity and wait budgets](#capacity-and-wait-budgets)
+- [Transport and access controls](#transport-and-access-controls)
+
+## What a send does
+
+`POST /message/send` prepares every selected delivery before calling any
+provider. A send waits for an ordered report. The gateway has no durable job
+store, rollback, fallback or automatic retry. **A lost reply can mean the
+message was sent.** Investigate before resubmitting.
+
+## Choose providers
+
+Build with Java 25 and Maven. Include `api-message` and the desired provider
+libraries in the Spring Boot application. For mail, include
+`spi-message-provider-smtp`, which brings `spi-message-transport-mail`, and configure
+the [named mail adapters](mail.md) locally or in another process. An
+installed plugin stays inactive until the deployment names a provider
+instance. An empty catalog can start and rejects sends.
+
+For example, given mail adapters named `corporate` and `internal`, the
+following catalog sends through `primary` by default. A caller can select
+either or both instances.
+
+```yaml
+chthonios.service.message:
+  default-transports: [mail]
+  transports:
+    mail:
+      default-providers: [primary]
+      providers:
+        primary: { type: smtp, adapter: corporate }
+        secondary: { type: smtp, adapter: internal }
+```
+
+Keep backend endpoints and credentials on the adapter. When `type` is omitted it defaults to the
+instance name. Type and instance names follow `[a-z][a-z0-9-]{0,62}`.
+Restart to change the catalog. Duplicate registrations, incompatible types,
+ambiguous headers and unresolved defaults fail startup.
+
+## Authorize senders
+
+Each request needs a bearer token from a trusted IAM realm with the gateway
+as its sole audience and the exact scope `message:send`. This grants access
+to **every enabled destination** in that gateway. Separate deployments,
+catalogs and credentials where permissions differ. IAC access grants no
+message rights.
+
+Set `chthonios.service.iam.base-url` to IAM's public base URL with no trailing
+slash. Configure the IAM SDK transport for key retrieval and, if enabled,
+introspection. Under `chthonios.service.message`, `realms` is an indexed or comma-separated
+list of trusted realm names (default `default`), and `audience` defaults to
+`https://service-message-v1.dev.chthonios.org`. Issuers are
+`<base-url>/realms/<realm>`. JWT validation needs no gateway secret.
+To accept personal access tokens, supply both `client.id` and `client.secret`
+from protected settings for a dedicated confidential introspection client in
+each trusted realm. Without this pair the gateway rejects PATs.
+
+Register the machine sending messages as a separate confidential client.
+Add this entry to the existing `chthonios.service.iam.realms.default.clients`
+list. Preserve the other registrations when replacing a Spring list.
+
+```yaml
+- id: release-sender
+  secret: "${RELEASE_SENDER_HASH}"
+  audiences: [https://service-message-v1.dev.chthonios.org]
+  scopes: ["message:send"]
+```
+
+Use an [IAM-supported password hash](../iam/index.md) for the registration.
+For personal access, grant the same audience and scope explicitly to the
+user or group and use the site's approved bearer issuance process. Leave
+password exchange disabled wherever it is disabled today.
+
+## Send a request
+
+This example uses Bash, curl and jq. Curl prompts for the sender's secret.
+Keep shell tracing off. Send the bearer header through stdin and use HTTPS.
+
+```bash
+REALM=https://iam.example.org/iam/realms/default
+GATEWAY=https://notify.example.org/message
+TOKEN=$(curl -fsS -u release-sender "$REALM/oauth2/token" \
+  -d grant_type=client_credentials \
+  --data-urlencode resource=https://service-message-v1.dev.chthonios.org \
+  --data-urlencode scope=message:send | jq -er .access_token) || exit 1
+printf 'Authorization: Bearer %s\n' "$TOKEN" |
+  curl -sS -H @- -H 'Content-Type: text/plain; charset=UTF-8' \
+    -H 'x-chth-message-to: ops@example.org' \
+    --data-binary 'Deployment succeeded' "$GATEWAY/send"
+unset TOKEN
+```
+
+Public HTTP accepts literal UTF-8 `text/plain` and `application/json`.
+A JSON string is literal text even if it looks like an object. For a
+structured request, send the following object as JSON.
+
+```json
+{
+  "content": "Deployment succeeded",
+  "subject": "Release 42",
+  "transports": {
+    "mail": {
+      "to": ["ops@example.org"],
+      "providers": {
+        "primary": {},
+        "secondary": {"to": ["team@example.org"], "content": "Release 42 is live"}
+      }
+    }
+  }
+}
+```
+
+* `x-chth-message-transports: mail` and
+  `x-chth-message-mail-providers: secondary,primary` replace the corresponding
+  map selections while retaining matching metadata. A field override cannot
+  select a destination. Omission uses configured defaults. An empty selector,
+  unknown destination, duplicate name, repeated header, duplicate JSON key,
+  null field or conflicting alias is invalid.
+* Apply configured `defaults` at the common, transport and instance levels,
+  then request fields in that same order. At each request level headers win
+  over body fields. For example, `x-chth-message-mail-secondary-to` overrides
+  `x-chth-message-mail-to`, which overrides `x-chth-message-to`. Each value
+  replaces the whole field, including lists. Use comma lists for simple
+  recipients or JSON arrays in the body. `x-chth-attachments-id` aliases
+  mail's `attachmentsId`. Treat attachment IDs and Bcc as sensitive.
+* Only declared fields are accepted. Shared fields apply to selected branches
+  that understand them. Metadata on a known, deselected branch is ignored.
+  Explicit lists keep their order. Maps use lexical key order.
+
+### Java and the request/reply bus
+
+Inject `org.chthonios.core.sdk.Messages`. This example uses the SDK's text
+overload. Pass a `MessageRequest` instead for a structured root field map.
+
+```java
+var result = messages.send("Deployment succeeded", Map.of(
+        "Authorization", "Bearer " + token,
+        "x-chth-correlation-id", UUID.randomUUID().toString(),
+        "x-chth-message-to", "ops@example.org"));
+String status = result.getHeader("x-chth-message-status");
+DeliveryReport report = result.getBody();
+```
+
+The SDK sets `x-chth-message-operation: send` and sends a single JSON
+string or object. Bus and peer callers supply the raw bearer in
+`x-chth-iam-token` and an opaque `x-chth-correlation-id`. Use a fresh
+non-sensitive correlation ID for each call. The SDK can generate one.
+Caller-provided identity headers have no authority. The gateway emits
+`MessageSecurity.SendAudit` with checked realm, subject and correlation to
+in-process listeners on authorization. Register only protected audit sinks.
+No sender credentials pass to plugins.
+
+## Replies and duplicate risk
+
+Public HTTP status and `x-chth-message-status` carry the application result.
+The bus returns that status and correlation. For an authenticated cluster
+hop, HTTP 200 carries the same application status in the header. A failed
+hop or missing or mismatched reply leaves the overall outcome uncertain.
+
+| Status | Meaning |
+| --- | --- |
+| 400 | Invalid input or plan. The JSON `errors` list contains safe field descriptions. |
+| 401 / 403 | Missing or invalid bearer, or insufficient audience or scope. |
+| 503 | IAM unavailable or admission refused before dispatch. |
+| 500 | Internal failure, including unexpected plugin preparation errors. |
+| 200 | Completed attempt. Inspect each unit, even for a single delivery. |
+
+On a refusal the SDK returns an unsuccessful report with an empty delivery
+list. For 400 it also supplies the JSON array in `x-chth-message-errors`.
+A completed report can look like this.
+
+```json
+{
+  "successful": false,
+  "deliveries": [
+    {"unit":1,"transport":"mail","provider":"primary","status":"accepted"},
+    {"unit":2,"transport":"mail","provider":"secondary","status":"unknown","error":"timeout"}
+  ]
+}
+```
+
+Ordinals start at one in plan order. Only all accepted yields success.
+Acceptance records backend acceptance. A definite rejection or known
+non-submission is `failed`. An uncertain effect is `unknown`. One failure
+leaves siblings eligible. Camel redelivery is disabled on the gateway
+route. Broker redelivery, a caller retry or a proxy replay can still
+duplicate side effects. Correlation IDs do not deduplicate sends.
+
+## Capacity and wait budgets
+
+The gateway limits input to 8 MiB of UTF-8 wire bytes before decoding,
+including JSON quoting on the bus. Larger inputs return 400. Align broker,
+server and proxy size limits. The following positive settings live under
+`chthonios.service.message`.
+
+| Setting | Default | Scope |
+| --- | ---: | --- |
+| `max-units` | 100 | Prepared deliveries per request |
+| `concurrency` | 8 | Concurrent provider calls per replica |
+| `max-plans` | 16 | Admitted requests per replica |
+| `max-outstanding` | 100 | Running and queued units together, at least `max-units` |
+| `unit-timeout-ms` | 30000 | One provider call |
+| `reply-timeout-ms` | 450000 | SDK wait for JMS or peer HTTP |
+
+Admission reserves the whole plan. The dispatch deadline is
+`ceil(max-outstanding / concurrency) × unit-timeout-ms` from admission.
+The defaults allow 13 waves or 390000 ms, plus 60000 ms for authorization,
+planning and transport. Configure the same reply budget on callers and
+gateway. It must exceed the dispatch deadline. Allow additional time for
+pre-admission queueing on proxies and external clients. Explicit endpoint
+timeouts take precedence. Direct calls wait synchronously.
+
+Give each remote adapter a finite timeout that fits the unit budget,
+including attachment retrieval. The [mail defaults](mail.md) can exceed
+30 seconds. Increase the unit and reply budgets together where needed.
+A timed-out running call can still complete and occupies capacity until it
+exits. Unstarted work that expires is skipped.
+
+## Transport and access controls
+
+When combining `standalone`, `http`, `amq` and `amq-exclusive-reply-to`, list
+the desired transport last. Its defaults apply to both ends of the exchange.
+Explicit destination settings take precedence.
+
+The request destination is `PRIVILEGED.QUEUE.SERVICE.MESSAGE.REQ.V1`.
+Set `chthonios.service.message.queue.uri` on the server and
+`chthonios.service.message.queue.uri.sdk` on clients to override addresses
+independently. Match the transport and destination. Keep these queues
+distinct from all other requests and replies, including mail and HTTP adapters.
+Startup checks cover JMS destinations declared in the same application for
+the gateway, inbox and these adapters. Coordinate queue names across deployments
+for destinations the application cannot see.
+
+| Profile | Request and reply |
+| --- | --- |
+| `standalone`, `in-memory` | Local `direct:` consumer. |
+| `amq` | JMS `jms:queue:` consumer with a temporary reply queue. |
+| `amq-exclusive-reply-to` | JMS with `PRIVILEGED.QUEUE.SERVICE.MESSAGE.REP.V1.<suffix>`. Give each caller a unique `chthonios.service.replyto.suffix`. |
+| `http` | SDK posts to `/message/exchange/message`. The server relays to its local `direct:` consumer. |
+
+Restrict JMS send, consume, browse and reply rights with broker ACLs,
+including temporary queue creation. Protect broker storage, expiry queues,
+dead letters and backups. Only trusted callers and the gateway should
+access requests carrying tokens and full recipient envelopes.
+
+In HTTP mode set `chthonios.service.message.http.url` to a trusted HTTPS
+service root ending in `/message`. The default appends `/message` to
+`chthonios.service.http.url`. Configure `chthonios.cluster.passphrase` on
+both sides. Senders use the first key and receivers accept any configured
+key during rotation. Limit relay access to trusted peers. A cluster key
+admits only that hop. The gateway independently checks the bearer.
+Provision platform messaging for the versions topic even in HTTP mode.
+Keep credentials out of URLs, forms and configuration dumps. Disable
+payload, header, broker message and wire logging. Protect management
+endpoints and use opaque identifiers in telemetry.

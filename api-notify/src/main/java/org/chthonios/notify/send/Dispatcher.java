@@ -52,7 +52,7 @@ public final class Dispatcher {
     static final String NO_GRANT = "no-grant";
     static final String REFUSED = "refused";
     static final long EXPIRY_MARGIN_SECONDS = 10;
-    // api-message statuses that mean nothing was dispatched (docs/api-message.md "Replies and duplicate risk").
+    // api-message statuses that mean nothing was dispatched (docs/messaging/message.md "Replies and duplicate risk").
     private static final Set<String> BEFORE_DISPATCH = Set.of("400", "401", "403", "503");
 
     /** api-message's send, as {@code Messages.send(MessageRequest, Map)}. */

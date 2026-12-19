@@ -1,4 +1,17 @@
-# Operating bus-mail
+# Mail
+
+`bus-mail` sends mail through named SMTP adapters. `api-message` uses it for the `mail` transport, and you can also call
+it directly.
+
+- [How adapters work](#how-adapters-work)
+- [Set up mail in one process](#set-up-mail-in-one-process)
+- [Run a separate mail service](#run-a-separate-mail-service)
+- [Send mail through the gateway](#send-mail-through-the-gateway)
+- [Call from the SDK](#call-from-the-sdk)
+- [Addresses and access](#addresses-and-access)
+- [Wire contract and outcomes](#wire-contract-and-outcomes)
+
+## How adapters work
 
 Each local declaration under `chthonios.adapter.mail.adapters` installs one
 Camel send route. With no declarations the bundle has no SMTP consumers,
@@ -6,9 +19,7 @@ credentials or mail relay. Client settings under `chthonios.adapter.mail.clients
 only control outbound addresses. Choose names matching `[a-z][a-z0-9-]{0,62}`.
 Restart after configuration changes.
 
-## Two deployment examples
-
-### Send within the bundle
+## Set up mail in one process
 
 Run `deployment-all` with its standalone profile and the following settings.
 The SDK and both adapters share the JVM. Use the embedded development profile
@@ -38,7 +49,7 @@ CA in the adapter's trust store when using a private CA. The adapter does
 not fall back to plaintext. SMTP connect, read and write timeouts are
 10, 30 and 30 seconds respectively.
 
-### Run a separate mail service
+## Run a separate mail service
 
 Run the executable `bus-mail-<version>-exec.jar` with the corporate declaration
 above and the following server settings. Configure the shared cache service
@@ -65,47 +76,10 @@ Alternatively set `chthonios.service.http.url` to a shared cluster base URL
 Register only trusted peer URLs. The SDK attaches the cluster key to configured
 POST targets, disables redirects and suppresses automatic HTTP retries.
 
-## Addresses and access
+## Send mail through the gateway
 
-The last applicable transport profile wins, using Spring's default profiles
-when none are active. The fallback is `amq`. For `corporate` the service name
-is `adapter-mail-corporate`, the route ID is `corporate - Mail` and the request
-destination is `PRIVILEGED.QUEUE.ADAPTER.MAIL.CORPORATE.REQ.V1`.
-
-| Profile | Request and reply |
-| --- | --- |
-| `standalone` | Prefix the destination with `direct:` for an in-process request. |
-| `amq` | Prefix it with `jms:queue:` and allow temporary reply queues. |
-| `amq-exclusive-reply-to` | Use JMS and set `chthonios.service.replyto.suffix` uniquely per caller instance. For `node.1` the reply queue is `PRIVILEGED.QUEUE.ADAPTER.MAIL.CORPORATE.REP.V1.node.1`. |
-| `http` | POST to the cluster relay. The server dispatches to its local `direct:` consumer. |
-
-For custom addresses set `service-name`, `route-id` or `consumer-uri` under the
-server declaration, and `service-name` or `sdk-uri` independently under the
-client name. Match the transport and destination on both sides. For example,
-a custom JMS queue and caller timeout use the following settings.
-
-```properties
-chthonios.adapter.mail.adapters.corporate.consumer-uri=jms:queue:CORPORATE.MAIL.REQ
-chthonios.adapter.mail.clients.corporate.sdk-uri=jms:queue:CORPORATE.MAIL.REQ?requestTimeout=120000
-```
-
-Keep request queues separate from replies, including those of
-[bus-http](bus-http.md), and reserve exclusive replies per adapter and
-instance. Coordinate addresses across deployments. The conventional JMS
-request wait is 180,000 ms. HTTP uses the cluster response timeout, normally
-180,000 ms. Allow time for queueing, attachment retrieval and SMTP submission.
-
-Anyone able to submit a request can use that SMTP identity and override the
-sender. Enforce permitted senders and recipients at the SMTP server. Protect
-request and reply queues with broker ACLs. The cluster key authorizes every
-local adapter on that relay. Separate deployments and credentials for
-different trust boundaries. Restrict network access, broker management,
-cache access and observability tools. Disable payload, header, protocol
-and wire logging. Keep credentials, addresses, bodies, attachment IDs and
-raw exceptions out of logs. Use opaque correlation IDs.
-
-Rotate cluster keys by rolling `old,new`, then `new,old`, then `new`. Receivers
-accept any configured key. Senders use only the first.
+Add `spi-message-provider-smtp` beside `api-message`, and name an adapter in each provider instance. `deployment-all`
+includes it. See [Choose providers](message.md#choose-providers).
 
 ## Call from the SDK
 
@@ -157,6 +131,48 @@ unsafe filenames, invalid contents, more than 32 files or over 10 MiB total
 decoded data fail before SMTP. Account for Base64 and MIME overhead separately.
 Use unguessable IDs, restrict access to the attachment and cache services
 and never supply a URL or local path.
+
+## Addresses and access
+
+The last applicable transport profile wins, using Spring's default profiles
+when none are active. The fallback is `amq`. For `corporate` the service name
+is `adapter-mail-corporate`, the route ID is `corporate - Mail` and the request
+destination is `PRIVILEGED.QUEUE.ADAPTER.MAIL.CORPORATE.REQ.V1`.
+
+| Profile | Request and reply |
+| --- | --- |
+| `standalone` | Prefix the destination with `direct:` for an in-process request. |
+| `amq` | Prefix it with `jms:queue:` and allow temporary reply queues. |
+| `amq-exclusive-reply-to` | Use JMS and set `chthonios.service.replyto.suffix` uniquely per caller instance. For `node.1` the reply queue is `PRIVILEGED.QUEUE.ADAPTER.MAIL.CORPORATE.REP.V1.node.1`. |
+| `http` | POST to the cluster relay. The server dispatches to its local `direct:` consumer. |
+
+For custom addresses set `service-name`, `route-id` or `consumer-uri` under the
+server declaration, and `service-name` or `sdk-uri` independently under the
+client name. Match the transport and destination on both sides. For example,
+a custom JMS queue and caller timeout use the following settings.
+
+```properties
+chthonios.adapter.mail.adapters.corporate.consumer-uri=jms:queue:CORPORATE.MAIL.REQ
+chthonios.adapter.mail.clients.corporate.sdk-uri=jms:queue:CORPORATE.MAIL.REQ?requestTimeout=120000
+```
+
+Keep request queues separate from replies, including those of
+[bus-http](../platform/http-adapters.md), and reserve exclusive replies per adapter and
+instance. Coordinate addresses across deployments. The conventional JMS
+request wait is 180,000 ms. HTTP uses the cluster response timeout, normally
+180,000 ms. Allow time for queueing, attachment retrieval and SMTP submission.
+
+Anyone able to submit a request can use that SMTP identity and override the
+sender. Enforce permitted senders and recipients at the SMTP server. Protect
+request and reply queues with broker ACLs. The cluster key authorizes every
+local adapter on that relay. Separate deployments and credentials for
+different trust boundaries. Restrict network access, broker management,
+cache access and observability tools. Disable payload, header, protocol
+and wire logging. Keep credentials, addresses, bodies, attachment IDs and
+raw exceptions out of logs. Use opaque correlation IDs.
+
+Rotate cluster keys by rolling `old,new`, then `new,old`, then `new`. Receivers
+accept any configured key. Senders use only the first.
 
 ## Wire contract and outcomes
 

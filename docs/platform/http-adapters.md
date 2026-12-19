@@ -1,43 +1,22 @@
-# Operating bus-http
+# HTTP adapters
+
+`bus-http` calls other systems' HTTP APIs through named adapters.
+
+- [How adapters work](#how-adapters-work)
+- [Declare adapters](#declare-adapters)
+- [OAuth 2.0 client credentials](#oauth-20-client-credentials)
+- [Call from the SDK](#call-from-the-sdk)
+- [Deploy and protect it](#deploy-and-protect-it)
+- [Addresses and profiles](#addresses-and-profiles)
+- [Raw exchange](#raw-exchange)
+- [Limits, deadlines and outcomes](#limits-deadlines-and-outcomes)
+
+## How adapters work
 
 An adapter maps a logical name to a fixed backend origin and identity.
 Every declaration accepts one relative HTTP request or an ordered batch.
 The adapter treats vendor payloads as data. For example, Slack's
 `{"ok":false}` in an HTTP 200 response is still a 200.
-
-## Choose a deployment and protect it
-
-* Build with Java 25 and `mvn -pl bus-http -am package`. Run the independent
-  executable with `java -jar bus-http/target/bus-http-*-exec.jar --spring.profiles.active=amq`
-  and provide the broker and adapter settings through Spring configuration.
-  Use one deployment per backend or group backends with equivalent access
-  requirements. Account for the platform's health and versions routes too.
-  The versions topic still needs messaging infrastructure in HTTP mode.
-* `deployment-all` already includes the library. Its `standalone` profile
-  runs the adapters in the same JVM as callers. Use the same declarations
-  in either deployment. One Spring builder installs three Camel routes per
-  adapter at startup. Without `adapters` there are no adapter routes or HTTP
-  relay. Startup validates the declarations together without probing backends.
-* **Access to an adapter grants the authority of its configured identity.**
-  Limit access to request and reply destinations with broker ACLs. In HTTP
-  mode a shared cluster passphrase grants access to all local adapters at
-  the relay. Use TLS and restrict network access. Separate deployments and
-  peer credentials or separately secured JMS destinations are needed for
-  different trust boundaries. Separate names alone provide no authorization.
-* Use least-privilege identities and restrict backend egress. The API owner
-  must constrain alternative login, impersonation and credential selection
-  through paths, query parameters, forms, bodies and ordinary headers.
-  Register only backends that will never echo secrets in payloads or ordinary
-  response fields. Opaque content is relayed faithfully. There is no vendor
-  inspection or per-method or per-path access policy.
-* Supply secrets from protected deployment settings. Keep credentials out of
-  URIs, messages, route IDs, logs, tracing and configuration dumps. Restrict
-  access to management endpoints and disable wire and payload logging.
-  Changes require restart. For backend rotation provision the replacement,
-  roll all instances with the new secret, then revoke the old one. Rotate
-  the separate `chthonios.cluster.passphrase` by rolling first `old,new`,
-  then `new,old`, then `new`. Receivers accept either configured key during
-  overlap and peers send only the first.
 
 ## Declare adapters
 
@@ -104,75 +83,8 @@ chthonios.adapter.http.adapters.slack:
     Authorization: "Bearer ${SLACK_TOKEN}"
 ```
 
-### GitLab links
-
-The [`gitlab` link type](api-user.md#gitlab-links) uses two adapters: one for the API with an admin token that can
-read users, and one for GitLab's OAuth token endpoint, which carries the GitLab application's credentials as HTTP
-Basic (`client_secret_basic`). `GITLAB_LINK_BASIC` is the Base64 of `<client-id>:<client-secret>`.
-
-```yaml
-chthonios.adapter.http.adapters.gitlab-api:
-  base-url: https://gitlab.example.org
-  base-path: /api/v4
-  headers:
-    PRIVATE-TOKEN: "${GITLAB_READ_USERS_TOKEN}"
-  # A profile section has PT5S: keep admission and the call inside it.
-  capacity-timeout: PT1S
-  response-timeout: PT4S
-chthonios.adapter.http.adapters.gitlab-oauth:
-  base-url: https://gitlab.example.org
-  headers:
-    Authorization: "Basic ${GITLAB_LINK_BASIC}"
-```
-
-**Both `base-url`s must be HTTPS.** The link provider trusts GitLab's ID token without checking its signature,
-because it fetched the token itself over TLS. When `bus-http` runs in the same process, the provider refuses to start
-unless both origins are HTTPS, or HTTP on a loopback host for local fixtures. When `bus-http` runs in another service,
-the provider cannot see their origins and cannot refuse plain HTTP, so the deployment must declare HTTPS.
-A plain HTTP origin lets anyone on the path forge a person's GitLab account.
-
-Each GitLab call must finish inside the user profile section's `PT5S` deadline. With `capacity-timeout` at most
-`PT1S` and `response-timeout` at most `PT4S`, a slow GitLab leaves the section `unknown` rather than holding the
-profile, and the adapter abandons the call. Over JMS, also keep the producer's request timeout near these values.
-
-### Microsoft Teams
-
-The [`teams` message provider](api-message.md#microsoft-teams) and the [`teams` link type](api-user.md#teams-links)
-use two adapters with the bot's own app ID and secret. They differ in origin and token scope.
-
-```yaml
-chthonios.adapter.http.adapters.teams-connector:
-  base-url: https://smba.trafficmanager.net
-  capacity-timeout: PT1S
-  response-timeout: PT4S
-  authentication:
-    type: oauth2-client-credentials
-    token-url: https://login.microsoftonline.com/${TEAMS_TENANT_ID}/oauth2/v2.0/token
-    client-id: ${TEAMS_BOT_ID}
-    client-secret: ${TEAMS_BOT_SECRET}
-    scope: https://api.botframework.com/.default
-chthonios.adapter.http.adapters.teams-graph:
-  base-url: https://graph.microsoft.com
-  base-path: /v1.0
-  capacity-timeout: PT1S
-  response-timeout: PT4S
-  authentication:
-    type: oauth2-client-credentials
-    token-url: https://login.microsoftonline.com/${TEAMS_TENANT_ID}/oauth2/v2.0/token
-    client-id: ${TEAMS_BOT_ID}
-    client-secret: ${TEAMS_BOT_SECRET}
-    scope: https://graph.microsoft.com/.default
-```
-
-* **The connector's `base-url` must be the origin of the provider's `service-url`**, here
-  `https://smba.trafficmanager.net` for `https://smba.trafficmanager.net/teams/`. The provider adds the path itself,
-  so set no `base-path`. Nothing checks that the two agree: a different origin receives the message and the bot's
-  token.
-* **Graph needs `base-path: /v1.0`.** The provider and the link type name paths without the version.
-* A single-tenant bot gets its tokens from its own tenant, not from `botframework.com`.
-* The short timeouts keep a Graph call inside a profile section's `PT5S` and a first personal message inside the
-  gateway's `unit-timeout-ms` (30 seconds). `bus-http`'s defaults allow 60 seconds for the Graph lookup alone, which
-  api-message ends as `unknown`. See [timing](api-message.md#the-first-message-to-a-person).
+The adapters for [GitLab links](../messaging/gitlab-links.md) and
+[Teams](../messaging/teams.md#2-configure-the-adapters) are with their setup.
 
 ### Equivalent Spring properties
 
@@ -204,6 +116,8 @@ chthonios.adapter.http.adapters.slack.base-path=/api
 chthonios.adapter.http.adapters.slack.headers.Authorization=Bearer ${SLACK_TOKEN}
 ```
 
+### How paths and headers match
+
 Match the request path exactly before prefixing, excluding query. A missing
 leading slash is added. The bridge percent-encodes raw non-ASCII characters in
 configured and requested paths as UTF-8 before matching. It preserves existing
@@ -215,7 +129,7 @@ a map to remove all headers even when a property source drops empty maps.
 Names from all variants stay reserved. Duplicate paths, conflicting local
 addresses or route IDs, unresolved credentials and invalid limits fail startup.
 
-### OAuth 2.0 client credentials
+## OAuth 2.0 client credentials
 
 Use an HTTPS origin in `base-url` and put the API prefix in `base-path`.
 Set `token-url` to the complete HTTPS token endpoint, which may have a
@@ -253,6 +167,72 @@ A backend 401 invalidates only the grant used for that request if it
 is still current. The caller receives the original HTTP result under
 the usual body limits. The adapter never replays the request. The next
 call can obtain a new token.
+
+## Call from the SDK
+
+A caller needs `org.chthonios:core`, the managed Camel transport, Jackson
+configuration and the `org.chthonios.core.sdk` beans, including
+`HttpAdapters`, `HttpAddresses` and `ClusterPassphrases`. Inject
+`HttpAdapters adapters`. You can resolve a valid name without a local
+adapter declaration, the server library or a network call. An unavailable
+destination fails at exchange time.
+
+```java
+var gitlab = adapters.get("gitlab");
+var project = new HttpRequestContext(null, null, "GET", "/projects/group%2Frepo", null);
+RemoteExchange<HttpResponseContext> one = gitlab.request(project);
+RemoteExchange<List<HttpResponseContext>> batch =
+        adapters.parallelRequest("gitlab", List.of(project, project));
+
+// Either entry point supports both shapes.
+var sameSingle = adapters.request("gitlab", project);
+var sameBatch = gitlab.parallelRequest(List.of(project));
+```
+
+When migrating from string replies, recompile callers and change the
+`RemoteExchange` body type to `HttpResponseContext` or a list of them.
+Read `getBody().failure()` first, then `status()`, `headers()`, `contentType()`,
+`encoding()` and `body()`. The body is a Jackson `JsonNode`. Test for Java
+`null` before calling `isNull()`. Use `stringValue()` for text and Base64.
+The five-argument request constructor still accepts pre-serialized text,
+including JSON text. The `parallelRequest(template, List<String>)` overload
+sends those strings as text too. Use `withJson(node)`, `withText(value)`
+or `withBytes(bytes)` to choose the representation. Set the HTTP media type
+separately when required.
+
+## Deploy and protect it
+
+* Build with Java 25 and `mvn -pl bus-http -am package`. Run the independent
+  executable with `java -jar bus-http/target/bus-http-*-exec.jar --spring.profiles.active=amq`
+  and provide the broker and adapter settings through Spring configuration.
+  Use one deployment per backend or group backends with equivalent access
+  requirements. Account for the platform's health and versions routes too.
+  The versions topic still needs messaging infrastructure in HTTP mode.
+* `deployment-all` already includes the library. Its `standalone` profile
+  runs the adapters in the same JVM as callers. Use the same declarations
+  in either deployment. One Spring builder installs three Camel routes per
+  adapter at startup. Without `adapters` there are no adapter routes or HTTP
+  relay. Startup validates the declarations together without probing backends.
+* **Access to an adapter grants the authority of its configured identity.**
+  Limit access to request and reply destinations with broker ACLs. In HTTP
+  mode a shared cluster passphrase grants access to all local adapters at
+  the relay. Use TLS and restrict network access. Separate deployments and
+  peer credentials or separately secured JMS destinations are needed for
+  different trust boundaries. Separate names alone provide no authorization.
+* Use least-privilege identities and restrict backend egress. The API owner
+  must constrain alternative login, impersonation and credential selection
+  through paths, query parameters, forms, bodies and ordinary headers.
+  Register only backends that will never echo secrets in payloads or ordinary
+  response fields. Opaque content is relayed faithfully. There is no vendor
+  inspection or per-method or per-path access policy.
+* Supply secrets from protected deployment settings. Keep credentials out of
+  URIs, messages, route IDs, logs, tracing and configuration dumps. Restrict
+  access to management endpoints and disable wire and payload logging.
+  Changes require restart. For backend rotation provision the replacement,
+  roll all instances with the new secret, then revoke the old one. Rotate
+  the separate `chthonios.cluster.passphrase` by rolling first `old,new`,
+  then `new,old`, then `new`. Receivers accept either configured key during
+  overlap and peers send only the first.
 
 ## Addresses and profiles
 
@@ -305,38 +285,6 @@ single operation on one adapter and instance. Keep all reply queues separate
 from request queues. The bridge checks configured clients and local consumers
 at startup and checks conventional addresses against them at lookup. Coordinate
 queue names across deployments. Never put reply options on direct URIs.
-
-## Call from the SDK
-
-A caller needs `org.chthonios:core`, the managed Camel transport, Jackson
-configuration and the `org.chthonios.core.sdk` beans, including
-`HttpAdapters`, `HttpAddresses` and `ClusterPassphrases`. Inject
-`HttpAdapters adapters`. You can resolve a valid name without a local
-adapter declaration, the server library or a network call. An unavailable
-destination fails at exchange time.
-
-```java
-var gitlab = adapters.get("gitlab");
-var project = new HttpRequestContext(null, null, "GET", "/projects/group%2Frepo", null);
-RemoteExchange<HttpResponseContext> one = gitlab.request(project);
-RemoteExchange<List<HttpResponseContext>> batch =
-        adapters.parallelRequest("gitlab", List.of(project, project));
-
-// Either entry point supports both shapes.
-var sameSingle = adapters.request("gitlab", project);
-var sameBatch = gitlab.parallelRequest(List.of(project));
-```
-
-When migrating from string replies, recompile callers and change the
-`RemoteExchange` body type to `HttpResponseContext` or a list of them.
-Read `getBody().failure()` first, then `status()`, `headers()`, `contentType()`,
-`encoding()` and `body()`. The body is a Jackson `JsonNode`. Test for Java
-`null` before calling `isNull()`. Use `stringValue()` for text and Base64.
-The five-argument request constructor still accepts pre-serialized text,
-including JSON text. The `parallelRequest(template, List<String>)` overload
-sends those strings as text too. Use `withJson(node)`, `withText(value)`
-or `withBytes(bytes)` to choose the representation. Set the HTTP media type
-separately when required.
 
 ## Raw exchange
 

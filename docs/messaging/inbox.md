@@ -1,10 +1,27 @@
-# Native inbox
+# Inbox
 
-`api-inbox` stores notifications, private interactions, shared acknowledgments and a replay log. The service runs independently of the message gateway. A delivery receipt confirms a committed insert. It says nothing about whether a user has seen the message.
+`api-inbox` keeps personal and shared inboxes that people read over HTTP or as a stream.
+
+- [What it stores](#what-it-stores)
+- [Identity and grants](#identity-and-grants)
+- [Send to the inbox from the gateway](#send-to-the-inbox-from-the-gateway)
+- [HTTP operations](#http-operations)
+- [Streaming and recovery](#streaming-and-recovery)
+- [Storage, retention and transport](#storage-retention-and-transport)
+- [Deployment examples](#deployment-examples)
+
+## What it stores
+
+`api-inbox` stores notifications, private interactions, shared acknowledgments and a replay log. The service runs
+independently of the message gateway. A delivery receipt confirms a committed insert. It says nothing about whether a
+user has seen the message.
 
 ## Identity and grants
 
-Set `chthonios.service.iam.base-url` to the trusted issuer base, including `/iam` (local default `http://localhost:8080/iam`). Use TLS outside loopback. The checked bearer supplies the realm and exact, case-sensitive subject. Request a **single** service audience with `resource` and the required space-separated `scope` at the realm's `/oauth2/token` endpoint. See [IAM grants and scopes](iam-realms.md#grants-and-scopes).
+Set `chthonios.service.iam.base-url` to the trusted issuer base, including `/iam` (local default
+`http://localhost:8080/iam`). Use TLS outside loopback. The checked bearer supplies the realm and exact,
+case-sensitive subject. Request a **single** service audience with `resource` and the required space-separated `scope`
+at the realm's `/oauth2/token` endpoint. See [IAM grants and scopes](../iam/users-and-grants.md#grants-and-scopes).
 
 * Register a dedicated confidential client per sending realm with the inbox audience and `inbox:deliver`. Use `grant_type=client_credentials` with its own credentials. Grant its subject `client:<id>` access to specific targets. The service records that subject as the source. Treat any author field in notification data as unverified content.
 * Give readers an explicit inbox audience grant with `inbox:read`. Add `inbox:ack` for acknowledgment. Existing IAC grants confer no inbox access. For a private development realm already allowing directory sign-in, a development account with this grant can request a personal token using the existing password exchange. Never enable password exchange to install the service. Otherwise use an approved personal bearer issuance flow.
@@ -39,7 +56,9 @@ chthonios.service.inbox:
     cursor-key: ${INBOX_CURSOR_KEY}
 ```
 
-`realms` and `audience` above show the defaults. Grant lists default to empty. Deploy identical settings on every replica and restart them all to apply grant changes. Removing a named inbox hides its history. Restoring the same realm, name and grants can expose retained history again.
+`realms` and `audience` above show the defaults. Grant lists default to empty. Deploy identical settings on every
+replica and restart them all to apply grant changes. Removing a named inbox hides its history. Restoring the same
+realm, name and grants can expose retained history again.
 
 | Operation | Scope | Required access in that realm |
 | --- | --- | --- |
@@ -47,21 +66,105 @@ chthonios.service.inbox:
 | List, get, subscribe, see, dismiss or restore | `inbox:read` | Personal owner, named owner or named reader |
 | Acknowledge | `inbox:read inbox:ack` | Personal owner, named owner or named reader also listed as acknowledger |
 
-Named inboxes have unique realm and name pairs. Names match `[A-Za-z0-9_-][A-Za-z0-9_.-]*`. Personal inboxes have separate keys even if the text matches. In a personal grant specify exact IAM usernames in `subjects`, or replace that field with `all-subjects: true` to allow delivery to every user in the realm. A username must be nonblank, with no colon, control character or surrounding whitespace. Use the canonical spelling IAM issues. Delivery can precede first sign-in and performs no account lookup.
+Named inboxes have unique realm and name pairs. Names match `[A-Za-z0-9_-][A-Za-z0-9_.-]*`. Personal inboxes have
+separate keys even if the text matches. In a personal grant specify exact IAM usernames in `subjects`, or replace that
+field with `all-subjects: true` to allow delivery to every user in the realm. A username must be nonblank, with no
+colon, control character or surrounding whitespace. Use the canonical spelling IAM issues. Delivery can precede first
+sign-in and performs no account lookup.
 
 **Do not reassign usernames while retained state survives.** Deleting an IAM account leaves its realm and subject key intact. Stop delivery to retired accounts. Before reuse, ensure old credentials have expired and cleanup has removed content, interactions, acknowledgments and replay history, including subsequent expiry events. Otherwise a new holder may read the previous holder's data.
 
+## Send to the inbox from the gateway
+
+Add `spi-message-provider-inbox` to the gateway. It brings `spi-message-transport-inbox`
+and the core SDK. Run the inbox service locally or on a
+peer. Configure IAM and inbox SDK routes for that deployment.
+
+1. Register a dedicated confidential client in the sending realm. Append
+   the following entry to `chthonios.service.iam.realms.default.clients`
+   for this example. Supply an IAM-supported hash of the secret on IAM.
+
+   ```yaml
+   - id: inbox-sender
+     secret: "${INBOX_SENDER_HASH}"
+     audiences: [https://service-inbox-v1.dev.chthonios.org]
+     scopes: ["inbox:deliver"]
+   ```
+
+2. On the inbox service, explicitly grant `client:inbox-sender` permission
+   to send to the named inbox and personal subjects in that realm.
+   The [inbox example](#identity-and-grants) grants both
+   destinations below. Neither client registration nor gateway configuration
+   creates any inbox grants.
+3. On the gateway, supply the client secret from protected deployment
+   settings. Use a separate provider and credential for each realm.
+   Each provider must match exactly one `inbox-clients` entry by
+   `realm` and client `id`. Missing, blank and unresolved secrets fail
+   startup. Keep sender credentials separate from PAT introspection credentials.
+
+```yaml
+chthonios.service.message:
+  default-transports: [inbox]
+  inbox-clients:
+    - realm: default
+      id: inbox-sender
+      secret: "${INBOX_SENDER_SECRET}"
+  transports:
+    inbox:
+      default-providers: [native]
+      providers:
+        native: { type: chthonios, realm: default, client: inbox-sender }
+```
+
+Send this JSON to `POST /message/send`. For a text request, use
+`x-chth-message-inbox-to: user:Alice,operations` with the same defaults.
+
+```json
+{
+  "content": "Release 42 is live",
+  "subject": "Deployment",
+  "transports": {
+    "inbox": {"to": ["user:Alice", "operations"], "data": {"release": 42}}
+  }
+}
+```
+
+* Use exact case. A bare name, even `me`, addresses a named inbox.
+  `user:Alice` addresses Alice's personal inbox. Each provider prepares
+  one delivery per distinct target in first occurrence order. `Alice` and
+  `user:Alice` are different targets.
+* Nonblank `content` is required. Optional `subject` is text and `data`
+  can hold structured JSON. The canonical notification must fit **64 KiB**
+  of UTF-8 including JSON punctuation and escaping. Oversize messages fail
+  preflight. Inbox has no attachment, author, realm or credential fields.
+  An author label inside `data` is unverified content.
+* At execution each unit requests `client_credentials` with `inbox:deliver`
+  and the single resource `chthonios.service.inbox.audience`. Its default
+  is `https://service-inbox-v1.dev.chthonios.org`. Match the audience on IAM,
+  the gateway and the inbox. Budget for both SDK calls in the unit timeout.
+  The inbox sees the authenticated client as the source. Only the gateway
+  audit links correlation to the original sender.
+* A committed insert returns the message UUID as the delivery reference.
+  Grant failures and explicit 4xx refusals give `failed`. A lost reply,
+  malformed receipt or server error leaves the unit `unknown`. The
+  gateway never retries it.
+
 ## HTTP operations
 
-Send `Authorization: Bearer <token>` with each request. Keep credentials out of URLs, logs and shell history. Do not supply identity or realm headers. A missing or expired credential gives 401. Insufficient access gives 403.
+Send `Authorization: Bearer <token>` with each request. Keep credentials out of URLs, logs and shell history. Do not
+supply identity or realm headers. A missing or expired credential gives 401. Insufficient access gives 403.
 
-`POST /inbox/deliver` accepts `application/json` and returns a receipt with a UUID `id`. Use a bare named target (including `me` for a named inbox literally called me) or `user:<subject>` for personal delivery.
+`POST /inbox/deliver` accepts `application/json` and returns a receipt with a UUID `id`. Use a bare named target
+(including `me` for a named inbox literally called me) or `user:<subject>` for personal delivery.
 
 ```json
 {"target":"operations","message":{"content":"Build complete","subject":"Build","data":{"build":42}}}
 ```
 
-Only nonblank `content` is required within `message`. Neither `content` nor `subject` may contain U+0000. The canonical notification JSON has a **64 KiB** UTF-8 limit including subject, data, punctuation and escaping. The separate raw request envelope cap is 8 MiB. An oversized notification is rejected with 400 before insertion. Attachments are unsupported.
+Only nonblank `content` is required within `message`. Neither `content` nor `subject` may contain U+0000. The
+canonical notification JSON has a **64 KiB** UTF-8 limit including subject, data, punctuation and escaping. The
+separate raw request envelope cap is 8 MiB. An oversized notification is rejected with 400 before insertion.
+Attachments are unsupported.
 
 Use either `/inbox/me` for self or `/inbox/inboxes/{name}` as the root for these paths.
 
@@ -77,7 +180,8 @@ Actions require no body and return the current view. Only effective changes prod
 
 ## Streaming and recovery
 
-Use a streaming HTTP client that supports bearer headers. For example, with a protected environment and curl reading the header from standard input, start a fresh snapshot as follows.
+Use a streaming HTTP client that supports bearer headers. For example, with a protected environment and curl reading
+the header from standard input, start a fresh snapshot as follows.
 
 ```sh
 printf 'Authorization: Bearer %s\n' "$INBOX_TOKEN" |
@@ -93,7 +197,10 @@ printf 'Authorization: Bearer %s\n' "$INBOX_TOKEN" |
 
 ## Storage, retention and transport
 
-Configure `spring.datasource.inbox.jdbc-url`, `username` and `password` for the inbox database. Standalone H2 defaults to `jdbc:h2:file:${chthonios.home}/data/inbox/inbox;DB_CLOSE_ON_EXIT=FALSE` with user `sa` and empty password. Use shared PostgreSQL for replicas. Flyway maintains `inbox_schema_history`. Replicas poll the same committed log, so reconnects can use another listener. Keep replica clocks synchronized.
+Configure `spring.datasource.inbox.jdbc-url`, `username` and `password` for the inbox database. Standalone H2 defaults
+to `jdbc:h2:file:${chthonios.home}/data/inbox/inbox;DB_CLOSE_ON_EXIT=FALSE` with user `sa` and empty password. Use
+shared PostgreSQL for replicas. Flyway maintains `inbox_schema_history`. Replicas poll the same committed log, so
+reconnects can use another listener. Keep replica clocks synchronized.
 
 All remaining properties in this table are relative to `chthonios.service.inbox`.
 
@@ -111,7 +218,9 @@ All remaining properties in this table are relative to `chthonios.service.inbox`
 | `http.url` | HTTP profile defaults to `chthonios.service.http.url` plus `/inbox`. Protect `/inbox/exchange/inbox` as a cluster-only hop with `chthonios.cluster.passphrase`. The hop still needs the caller's IAM token. |
 | `reply-timeout-ms` | 30000 for HTTP and JMS. A lost reply leaves delivery uncertain. Do not automatically retry. |
 
-The core `Inbox.deliver` and `Inbox.call` SDK methods accept a raw `x-chth-iam-token` or Bearer authorization and an optional `x-chth-correlation-id`. Use `me` or `named:<name>` for read and action targets. Check `x-chth-inbox-status` on the reply. A refusal has a null SDK body. Streaming uses the public HTTP routes.
+The core `Inbox.deliver` and `Inbox.call` SDK methods accept a raw `x-chth-iam-token` or Bearer authorization and an
+optional `x-chth-correlation-id`. Use `me` or `named:<name>` for read and action targets. Check `x-chth-inbox-status`
+on the reply. A refusal has a null SDK body. Streaming uses the public HTTP routes.
 
 ## Deployment examples
 
@@ -121,20 +230,11 @@ as IAM and the gateway. It opens a separate H2 file under
 a disposable database. No inbox permissions or outbound targets are
 enabled by default.
 
-For `compose` and `ide-to-compose`, provision the **inbox** database
-before starting the bundle. The existing database bootstrap for IAM,
-IAC and datastore leaves this step to the operator. For example, in
-`psql` as a PostgreSQL administrator on a new development instance,
-create a dedicated login and set its password at the prompt.
+For `compose` and `ide-to-compose`, run `db-schemas` before starting the bundle. It creates the `inbox` database and its
+`inbox_blue` role, along with those of the other services. Set `SPRING_DATASOURCE_INBOX_PASSWORD` if the role's password
+is not the development one.
 
-```sql
-CREATE ROLE inbox_blue LOGIN;
-\password inbox_blue
-CREATE DATABASE inbox OWNER inbox_blue;
-```
-
-Supply `SPRING_DATASOURCE_INBOX_PASSWORD` through protected configuration
-to the bundle. Compose uses `jdbc:postgresql://postgres:5432/inbox`.
+Compose uses `jdbc:postgresql://postgres:5432/inbox`.
 The desktop profile uses `jdbc:postgresql://127.0.0.1:5432/inbox`.
 Both use `inbox_blue`. Override all three datasource properties when using
 another database. The login needs permission to run inbox migrations.
@@ -156,7 +256,7 @@ chthonios.service.replyto.suffix=inbox.1
 chthonios.service.iam.base-url=https://identity.example.org/iam
 ```
 
-Choose a unique suffix per instance. See [separate processes](api-message.md#separate-processes)
+Choose a unique suffix per instance. See [separate processes](deploy.md#run-separate-processes)
 for the matching gateway configuration. To give the example account a reader
 token, append this grant to `chthonios.service.iam.realms.default.grants`,
 preserving existing grants. The account must already exist on IAM to sign in.

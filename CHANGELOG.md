@@ -16,10 +16,10 @@ and every push to `main` publishes an `unstable` Docker image.
 - IAM realms. Each realm is an OAuth provider under `/realms/{realm}`, with its own issuer, signing keys, users, groups,
   grants and clients. It issues, checks and describes tokens, looks up groups, manages personal access tokens (PATs) and
   has an administration API. The same operations work over the bus, with the `org.chthonios.core.sdk.Iam` client. See
-  [IAM realms](docs/iam-realms.md) and the [upgrade notes](#upgrade-notes).
+  [IAM realms](docs/iam/index.md) and the [upgrade notes](#upgrade-notes).
 - A user or service account can swap a directory password for an access token with a standard OAuth request.
   `chthonios.service.iam.password-for-token` decides who may: `nobody`, `service-accounts` (the default) or `everyone`.
-  See [directory-backed client credentials](docs/directory-client-credentials.md).
+  See [directory-backed client credentials](docs/iam/clients.md#exchange-a-password-for-a-token).
 - The local development profiles `standalone`, `in-memory`, `compose` and `ide-to-compose` register an `iac` client
   for group lookups. Its published secret gives it access to anyone's groups. It cannot act for users.
 - `api-cache` can stash a secret for a one-time key. `POST /stash` takes text and returns the key, and `POST /unstash`
@@ -151,7 +151,7 @@ ends that branch because `boundedObject` is false.
   across namespaces and checks list permission before using a resource to reach another.
 - **Seed filters.** Use `where` (or `w`) for database-evaluated filters. Combining `expand` with
   a label or field selector returns HTTP 400, including at depth zero, because those selectors
-  run after SQL pagination. [Policy examples and list semantics](docs/list-expansion.md)
+  run after SQL pagination. [Policy examples and list semantics](docs/iac/list-expansion.md)
 
 - User directory (`api-user`): search, facets, cards, an organisation tree and profiles for the people of the
   caller's realm, over HTTP under `/user` and the bus with the `org.chthonios.core.sdk.Users` client. It merges
@@ -159,7 +159,7 @@ ends that branch because `boundedObject` is false.
   The `ldap` source (`spi-user-directory-ldap`) reads the shared directory. The `iam` source (`spi-user-directory-iam`) lists
   a realm's own file and database users through IAM's new `GET /realms/{realm}/directory`, which needs IAM's audience
   and the new scope `iam:directory`. Scopes `user:self`, `user:directory` and `user:profile` control access.
-  `deployment-all` includes it, with realm `default` reading `[iam, ldap]`, the order IAM signs users in. See [User directory](docs/api-user.md).
+  `deployment-all` includes it, with realm `default` reading `[iam, ldap]`, the order IAM signs users in. See [User directory](docs/messaging/users.md).
 - IAM database users get a stable `user_id`. Migration `V1.0.0.009` adds and backfills it.
 - The development profiles register a second client, `user-directory`, with the published secret
   `user-directory-dev-secret`, IAM's audience and `iam:directory`. It can list the file and database users of
@@ -172,12 +172,12 @@ ends that branch because `boundedObject` is false.
   instance's summary. People connect their own GitLab account in a browser at `/user/connect/<realm>/gitlab`
   after an IAM sign-in as browser application `user`. The `gitlab` link type (`spi-user-link-gitlab`) reaches GitLab through two `bus-http` adapters,
   which must use HTTPS. `deployment-all` includes it, with no instance configured. See
-  [Linked accounts](docs/api-user.md#linked-accounts) and [GitLab links](docs/bus-http.md#gitlab-links).
+  [Linked accounts](docs/messaging/linked-accounts.md) and [GitLab links](docs/messaging/gitlab-links.md#1-configure-the-adapters).
 - IAM browser applications other than IAC: an application registration can declare `scopes`, the most its browser
   sign-ins carry (default `iac:read,iac:write`). Declaring only non-IAC applications keeps the implicit `iac` one.
   The development profiles register the user gateway as application `user` with `user:self`, its browser client
   `iac-browser-user` and the machine client `user-gateway` with the published secret `user-gateway-dev-secret`. See
-  [Applications other than IAC](docs/iam-interactive-login.md#applications-other-than-iac).
+  [Applications other than IAC](docs/iam/login.md#applications-other-than-iac).
 - Linked accounts keep their own database, the `user` datasource. `db-schemas` creates the PostgreSQL databases
   `inbox` and `user` with roles `inbox_blue`/`inbox_green` and `user_blue`/`user_green`; the Compose profiles use the
   published development passwords `inbox` and `user`.
@@ -187,8 +187,8 @@ ends that branch because `boundedObject` is false.
   `POST /user/resolve` turns users and groups into people with addresses and preferences, group channels and
   refusals; it needs the new scope `user:resolve`, which only a client may use. The development profiles register
   the client `user-notify` with the published secret `user-notify-dev-secret` and `user:resolve`. Migration
-  `V1.0.0.003` adds the tables to the `user` datasource. See [Preferences](docs/api-user.md#preferences),
-  [Group channels](docs/api-user.md#group-channels) and [Resolving recipients](docs/api-user.md#resolving-recipients).
+  `V1.0.0.003` adds the tables to the `user` datasource. See [Preferences](docs/messaging/users.md#preferences),
+  [Group channels](docs/messaging/linked-accounts.md#group-channels) and [Resolving recipients](docs/messaging/users.md#resolving-recipients).
 - Notifications (`api-notify`). A service sends a notification of a named type (`<service>/<event>`) and severity
   (`info`, `warning` or `critical`) to users and groups in its realm with `POST /notify` and the new scope
   `user:notify`. api-notify resolves the recipients through the user directory, chooses each person's channels from
@@ -201,17 +201,17 @@ ends that branch because `boundedObject` is false.
   `message:send`, resolve as `user-notify`, and configure an example type, `deploy/failed`. Overrides keep their own
   database, the `notify` datasource; `db-schemas` creates the PostgreSQL database `notify` with roles
   `notify_blue`/`notify_green`, and the Compose profiles use the published development password `notify`. See
-  [Notifications](docs/api-notify.md).
+  [Notifications](docs/messaging/notify.md).
 - Microsoft Teams. The `teams` message provider (`spi-message-provider-teams`) posts to a channel or to a person's own
   chat as a single-tenant Azure Bot, through two `bus-http` adapters, and installs the app for a person when needed.
   The `teams` link type (`spi-user-link-teams`) links people to Teams by Entra object ID. People link themselves with
   the new `POST /user/me/links/{instance}/attribute`, which uses the account they signed in to IAM with, never an email
   address. `deployment-all` includes both, with no instance configured; the development profiles carry the settings
-  commented out. See [Microsoft Teams](docs/api-message.md#microsoft-teams) and
-  [Teams links](docs/api-user.md#teams-links).
+  commented out. See [Microsoft Teams](docs/messaging/teams.md) and
+  [Teams links](docs/messaging/teams.md#5-link-people-to-their-teams-accounts).
 - IAM records the Microsoft Entra object ID (`oid`) of people who sign in through an Entra provider. Services read it
   with `GET /realms/{realm}/identities`, which needs IAM's audience and the new scope `iam:identities`. See
-  [Entra object IDs](docs/iam-realms.md#entra-object-ids).
+  [Entra object IDs](docs/iam/identity-providers.md#entra-object-ids).
 
 ### Changed
 
@@ -227,10 +227,10 @@ ends that branch because `boundedObject` is false.
 - **Name `resource` when you request a token for IAC.** A `default` realm with no grants of its own now also grants
   every user `user:self` on the user directory's audience. A token requested without `resource` therefore also
   carries that audience, and IAC refuses tokens with audiences other than its own and IAM's. The `chth` CLI already
-  names `resource`. See [Grants and scopes](docs/iam-realms.md#grants-and-scopes).
+  names `resource`. See [Grants and scopes](docs/iam/users-and-grants.md#grants-and-scopes).
 - IAC checks realm access tokens and PATs over HTTP and the bus. `get` and `list` need `iac:read` or `iac:write`.
   All other verbs need `iac:write`, even without a RoleBinding. Write previews also require this scope on a token.
-  Anonymous and passphrase requests still use RoleBindings. See [Service authentication](docs/service-authentication.md).
+  Anonymous and passphrase requests still use RoleBindings. See [Service authentication](docs/iam/iac-access.md).
 - Basic sign-in at IAC and the CLI is off by default. The four development profiles enable it and set IAM's
   `password-for-token` to `everyone`.
 - **Nested directory groups now count in RoleBindings.** A binding to a parent group may give more users access.
@@ -383,11 +383,11 @@ ends that branch because `boundedObject` is false.
 ### Removed
 
 - IAC no longer exposes LDAP-backed `User` or `Group` resources or supplies their aliases.
-  These names remain valid [RoleBinding subjects](docs/service-authentication.md#scopes-and-rolebindings).
+  These names remain valid [RoleBinding subjects](docs/iam/iac-access.md#scopes-and-rolebindings).
   IAM resolves group membership. Custom resources with either name use the database.
 
 - The policy gateway (`bus-policy`), IAM's `/auth/*` paths, UUID session tokens and the trusted IAM queue.
-  Use [IAM realms](docs/iam-realms.md) over HTTP or the bus. There is no compatibility endpoint.
+  Use [IAM realms](docs/iam/index.md) over HTTP or the bus. There is no compatibility endpoint.
 - The `x-chth-iam-auth-roles` header. Events and custom advice calls no longer carry group memberships.
 
 - Custom resource advice rules can no longer reference the Drools `knative` global. Update rules
@@ -509,12 +509,12 @@ standalone home. Back up any data you need before a reset.
 Follow these steps in order for IAM and IAC.
 
 1. **If you use Entra tokens, wait for stage 4 before upgrading.** This release removes the gateway that accepted
-   them. Complete the [IAM first-start checks](docs/iam-realms.md#before-the-first-start) before starting any new
+   them. Complete the [IAM first-start checks](docs/iam/set-up.md#before-others-can-reach-it) before starting any new
    instance. Set `chthonios.service.iam.base-url` on both services and the same `chthonios.service.iam.keys.passphrase`
    on all IAM instances. Check LDAP search bases and set `chthonios.adapter.ldap.active-directory=false` for
    OpenLDAP. Keep the development profiles private.
    `deployment-all` defaults to `standalone`.
-2. [Register IAC's client](docs/service-authentication.md#configure-iac) in every trusted realm with IAM's audience
+2. [Register IAC's client](docs/iam/iac-access.md#configure-iac) in every trusted realm with IAM's audience
    and `iam:groups`. Set `chthonios.service.iac.client.id` and `chthonios.service.iac.client.secret` on every IAC
    instance. Both are required at startup.
 3. If people need new tokens before the stage 4 sign-in page, set `chthonios.service.iam.password-for-token=everyone`
@@ -524,22 +524,22 @@ Follow these steps in order for IAM and IAC.
 5. Enable Basic where you use it with `chthonios.service.iac.basic-auth=true` for IAC or
    `chthonios.service.cli.basic-auth=true` for the CLI. Check that the first trusted realm allows password
    exchange for those users.
-6. Update [advice and event handlers](docs/service-authentication.md#events-and-custom-advice) that read roles.
+6. Update [advice and event handlers](docs/iam/iac-access.md#events-and-custom-advice) that read roles.
    Look up groups only when needed and honour PAT limits. External advice gets an empty limit for restricted PATs.
 7. Review RoleBindings naming parent directory groups before nested membership takes effect. Check
-   `system:authenticated` too if you add trusted realms. Match [client subjects](docs/service-authentication.md#scopes-and-rolebindings)
+   `system:authenticated` too if you add trusted realms. Match [client subjects](docs/iam/iac-access.md#scopes-and-rolebindings)
    exactly, including capitals. IAC ignores memberships in `default` groups whose names contain `:`. Rename those
    groups, update RoleBindings and grants, and replace PATs limited to the old names.
 8. **Upgrade IAC instances together.** An old instance refuses group-based access for an event written by a new
    one. New realm tokens fail on old instances and old sessions fail on new ones. IAM creates its schema at startup.
 9. **Sign in again.** Old sessions end at the upgrade. Issue new PATs after resetting IAM.
    The top-level `./chth login` still uses the removed UUID endpoint. Use the
-   [credential file](docs/iam-realms.md#upgrade) with a realm token or PAT until stage 4.
+   [credential file](docs/iam/operations.md#upgrade) with a realm token or PAT until stage 4.
 10. **Configure the user directory before starting `deployment-all` outside the development profiles.** Supply
    `USER_CACHE_SECRET`, `USER_CACHE_SALT` and `USER_CACHE_ITERATIONS` through protected settings, the same on every
    replica; the bundle does not start without them. Also register a `user-directory`
    client in each realm with IAM's audience and `iam:directory`, and supply its secret as
-   `USER_DIRECTORY_IAM_SECRET`. See [User directory](docs/api-user.md#in-deployment-all).
+   `USER_DIRECTORY_IAM_SECRET`. See [User directory](docs/messaging/users.md#in-deployment-all).
 11. **Give the user directory its database outside the development profiles.** Linked accounts read
    `spring.datasource.user.*`, by default `jdbc:postgresql://127.0.0.1:5432/user` as `user_blue`; supply the password
    through protected settings. Run `db-schemas` (migration `V1.0.0.005`) or create the database yourself; its name
@@ -550,7 +550,7 @@ Follow these steps in order for IAM and IAC.
    Register the clients `user-notify` (the user directory's audience, `user:resolve`) and `notify-message`
    (api-message's audience, `message:send`) in every realm that sends notifications, and supply their secrets as
    `NOTIFY_USER_SECRET` and `NOTIFY_MESSAGE_SECRET`. Until then every notification is refused with 503. See
-   [In deployment-all](docs/api-notify.md#in-deployment-all).
+   [In deployment-all](docs/messaging/notify.md#in-deployment-all).
 13. **Expect Entra providers to ask for the `profile` scope.** IAM now requests `openid profile` from a provider whose
    issuer is `https://login.microsoftonline.com/<tenant ID>/v2.0`, because Entra sends `oid` only with `profile`.
    People may see it at consent, and a tenant that restricts user consent may need an administrator to grant it. This
@@ -564,6 +564,6 @@ Follow these steps in order for IAM and IAC.
 14. **To offer Teams links, register a client with `iam:identities`** and IAM's audience in each realm that offers
    them. It can read the Entra object ID of anyone in the realm, so grant the scope only to services. Teams links also
    need the Entra provider to use `ldap.link=true`, and the Entra app to send the `employee_number` claim, or every
-   sign-in through that provider is denied. See [Teams links](docs/api-user.md#teams-links).
+   sign-in through that provider is denied. See [Teams links](docs/messaging/teams.md#5-link-people-to-their-teams-accounts).
 
 [Unreleased]: https://github.com/craigparra/chthonios/commits/HEAD
