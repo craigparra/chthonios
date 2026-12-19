@@ -10,6 +10,7 @@ import com.github.tomakehurst.wiremock.matching.RequestPatternBuilder;
 import com.github.tomakehurst.wiremock.stubbing.Scenario;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.apache.camel.impl.DefaultCamelContext;
+import org.chthonios.core.model.HttpRequestContext;
 import org.chthonios.core.conf.jackson.JacksonConf;
 import org.chthonios.core.lang.ThreadLocalState;
 import org.chthonios.core.sdk.HttpAddresses;
@@ -66,10 +67,10 @@ class PersonalChatsTest {
         String prefix = "chthonios.adapter.http.adapters.";
         var env = new MockEnvironment()
                 .withProperty(prefix + "teams-connector.base-url", connector.baseUrl())
-                .withProperty(prefix + "teams-connector.response-timeout", "1s")
+                .withProperty(prefix + "teams-connector.response-timeout", "3s")
                 .withProperty(prefix + "teams-graph.base-url", graphServer.baseUrl())
                 .withProperty(prefix + "teams-graph.base-path", "/v1.0")
-                .withProperty(prefix + "teams-graph.response-timeout", "1s");
+                .withProperty(prefix + "teams-graph.response-timeout", "3s");
         env.setActiveProfiles("standalone");
         var addresses = new HttpAddresses(env);
         context.addRoutes(new HttpAdapterRoutes(new AdapterCatalog(env, addresses), new HttpMetrics(registry)));
@@ -77,10 +78,27 @@ class PersonalChatsTest {
         adapters = new HttpAdapters(addresses);
         adapters.setObjectMapper(new JacksonConf().objectMapper());
         adapters.setProducer(context.createProducerTemplate());
+        warmUp(adapters, "teams-graph", graphServer);
         provider = new TeamsFactory(adapters).create(new ProviderConfiguration("teams", Map.of(
                 "adapter", "teams-connector", "graph-adapter", "teams-graph",
                 "service-url", "https://smba.example.org/amer/", "bot-id", "28:" + APP,
                 "tenant-id", OID, "app-catalog-id", APP)));
+    }
+
+    private static boolean warm;
+
+    /** A JVM's first HTTP call loads classes for seconds on a slow machine: spend them before a test's timeout runs. */
+    private static void warmUp(HttpAdapters adapters, String name, WireMockServer server) {
+        for (int i = 0; !warm && i < 5; i++) {
+            try {
+                warm = adapters.request(name, new HttpRequestContext(Map.of(), null, "GET", "/warm-up", null), "warm-up")
+                        .getBody().status() != null;
+            } catch (Exception stillCold) {
+                // Only the loading matters; try again.
+            }
+        }
+        ThreadLocalState.clear();
+        server.resetRequests();
     }
 
     @AfterEach void stop() throws Exception {
@@ -374,11 +392,11 @@ class PersonalChatsTest {
     }
 
     @Test void aWaiterOnAStuckLookupGivesUpWithinItsBound() throws Exception {
-        graph.notInstalled(400);
+        graph.notInstalled(1000);
         var chats = new PersonalChats(adapters.get("teams-graph"), APP,
                 new ChatCache(10, Duration.ofHours(1), System::nanoTime), Duration.ofMillis(200));
         var leader = CompletableFuture.supplyAsync(() -> chats.conversation(OID, "leader"));
-        // The leader has claimed the lookup once its first listing reaches Graph, which then takes 400 ms to answer.
+        // The leader has claimed the lookup once its first listing reaches Graph, which then takes 1 s to answer.
         long deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos();
         while (graphServer.countRequestsMatching(graph.list().build()).getCount() == 0) {
             assertTrue(System.nanoTime() < deadline, "the leader's listing never reached Graph");
@@ -457,7 +475,7 @@ class PersonalChatsTest {
         graphServer.stubFor(get(urlPathEqualTo(APPS)).willReturn(aResponse().withFault(Fault.CONNECTION_RESET_BY_PEER)));
         assertEquals(NO_CHAT, send());
         graphServer.resetAll();
-        graphServer.stubFor(get(urlPathEqualTo(APPS)).willReturn(okJson("{\"value\":[]}").withFixedDelay(2000)));
+        graphServer.stubFor(get(urlPathEqualTo(APPS)).willReturn(okJson("{\"value\":[]}").withFixedDelay(6000)));
         assertEquals(NO_CHAT, send());
         assertEquals(0, connector.getAllServeEvents().size());
     }

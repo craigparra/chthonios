@@ -10,7 +10,7 @@ A reviewer reconciles the Orders plan against Ledger. A specialist adds a counte
 
 For each protected operation there must be a single point in the database transaction order at which the caller has authority, all mandatory requirements hold and every supplied observation is current, immediately before the operation's own effects. Either all its database effects commit together or none do. A successful operation can invalidate its own basis. A decision basis records observed collection state. It cannot prove that anyone read the evidence or reached a sound conclusion.
 
-The [server brief](../notes/2026-12-16-resource-scope.md) and the [agent-server decisions](../../../../chthonios-agent-server/docs/superpowers/notes/2026-12-16-bounded-retrieval.md#keeping-a-decision-current) set the boundary. IAC maintains collections for arbitrary resource kinds. RDF meaning, evidence adequacy, mandates, reviewer assurance, attention and workflow decisions stay with consumers. No dependency on a context pack, agent server, event delivery or active commissions. No historical browsing service or distributed transaction with an external system.
+The [server brief](../notes/2026-12-16-resource-scope.md) and the [agent-server decisions](../../../../chthonios-context-agents-server/docs/superpowers/notes/2026-12-16-bounded-retrieval.md#keeping-a-decision-current) set the boundary. IAC maintains collections for arbitrary resource kinds. RDF meaning, evidence adequacy, mandates, reviewer assurance, attention and workflow decisions stay with consumers. No dependency on a context pack, agent server, event delivery or active commissions. No historical browsing service or distributed transaction with an external system.
 
 ## Approaches
 

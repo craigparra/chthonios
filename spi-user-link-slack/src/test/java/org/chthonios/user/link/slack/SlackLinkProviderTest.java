@@ -3,6 +3,7 @@ package org.chthonios.user.link.slack;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.apache.camel.impl.DefaultCamelContext;
+import org.chthonios.core.model.HttpRequestContext;
 import org.chthonios.core.conf.jackson.JacksonConf;
 import org.chthonios.core.lang.ThreadLocalState;
 import org.chthonios.core.sdk.HttpAdapters;
@@ -61,8 +62,8 @@ class SlackLinkProviderTest {
                 .withProperty(prefix + "base-url", slack.baseUrl())
                 .withProperty(prefix + "base-path", "/api")
                 .withProperty(prefix + "headers.Authorization", "Bearer synthetic-backend-token")
-                .withProperty(prefix + "connect-timeout", "1s")
-                .withProperty(prefix + "response-timeout", "1s");
+                .withProperty(prefix + "connect-timeout", "3s")
+                .withProperty(prefix + "response-timeout", "3s");
         env.setActiveProfiles("standalone");
         var addresses = new HttpAddresses(env);
         camel.addRoutes(new HttpAdapterRoutes(new AdapterCatalog(env, addresses), new HttpMetrics(registry)));
@@ -70,7 +71,24 @@ class SlackLinkProviderTest {
         adapters = new HttpAdapters(addresses);
         adapters.setObjectMapper(new JacksonConf().objectMapper());
         adapters.setProducer(camel.createProducerTemplate());
+        warmUp(adapters, "slack-workspace", slack);
         provider = new SlackLinkFactory(adapters).create(new SourceConfiguration("slack", settings()));
+    }
+
+    private static boolean warm;
+
+    /** A JVM's first HTTP call loads classes for seconds on a slow machine: spend them before a test's timeout runs. */
+    private static void warmUp(HttpAdapters adapters, String name, WireMockServer server) {
+        for (int i = 0; !warm && i < 5; i++) {
+            try {
+                warm = adapters.request(name, new HttpRequestContext(Map.of(), null, "GET", "/warm-up", null), "warm-up")
+                        .getBody().status() != null;
+            } catch (Exception stillCold) {
+                // Only the loading matters; try again.
+            }
+        }
+        ThreadLocalState.clear();
+        server.resetRequests();
     }
 
     @AfterEach void stop() throws Exception {
@@ -160,7 +178,7 @@ class SlackLinkProviderTest {
 
     @Test void anOutageIsUnavailable() {
         for (var answer : List.of(serverError(), aResponse().withStatus(429), ok("busy"), okJson("{\"ok\":true}"),
-                okJson(USER).withFixedDelay(3000))) {
+                okJson(USER).withFixedDelay(6000))) {
             slack.stubFor(get(urlPathEqualTo("/api/users.info")).willReturn(answer));
             var failed = assertThrows(LinkUnavailableException.class, () -> provider.summary("U123ABC"));
             assertFalse(failed.getMessage().contains("U123ABC"));

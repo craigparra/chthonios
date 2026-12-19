@@ -104,7 +104,7 @@ For example, a Route consuming `review.completed` checks that the Statement is s
 
 > Read the approved design and the [downstream plan](../plans/2026-12-16-knative-restoration.md). Follow the session prompt at the end of the plan. Check the current checkout before editing. Trace one native change and one explicit workflow notification through a small annotation-driven example. Keep the agent server independently deployable. Treat the adjacent bus checkout as reference material.
 
-The local checkouts at inspection were `chthonios` at `5a20424`, `../bus` at `ab312a6` and `../chthonios-agent-server` at `77a212d`. The bus checkout has a single initial commit. The Chthonios checkout already held unrelated staged and unstaged work, including a staged README. Preserve it.
+The local checkouts at inspection were `chthonios` at `5a20424`, `../bus` at `ab312a6` and `../chthonios-context-agents-server` at `77a212d`. The bus checkout has a single initial commit. The Chthonios checkout already held unrelated staged and unstaged work, including a staged README. Preserve it.
 
 ## What the history establishes
 
@@ -148,7 +148,7 @@ Compare `../bus/projects/esb-api-iac/src/main/java/com/tlclimited/corp/esb/iac` 
 
 [ResourceService.publishEvent](../../../api-iac/src/main/java/org/chthonios/iac/service/ResourceService.java) announces after commit when transaction synchronisation is active and immediately otherwise. [ResourceEvent](../../../api-iac/src/main/java/org/chthonios/iac/sdk/ResourceEvent.java) already assigns a publication ID, resource ID, verb, timestamp and qualified resource headers. The existing topic is the source for native notifications. A workflow rule creates a distinct publication. A return delivery reaching the consumer topic must not automatically become another native change.
 
-The adjacent agent HTTP contract (`../chthonios-agent-server/docs/agent-dispatch.md`, “Send a publication”) requires a raw JSON resource, CloudEvents binary headers and locally verified sender credentials. Retain the native publication ID. Give an explicit workflow publication a new ID, preserve correlation and identify its cause separately. Omit empty namespaces for global kinds. Never forward caller credentials, IAM grants, groups, passphrases, execution context or results. Only send resources the destination is entitled to receive. Delivery is best effort.
+The adjacent agent HTTP contract (`../chthonios-context-agents-server/docs/agent-dispatch.md`, “Send a publication”) requires a raw JSON resource, CloudEvents binary headers and locally verified sender credentials. Retain the native publication ID. Give an explicit workflow publication a new ID, preserve correlation and identify its cause separately. Omit empty namespaces for global kinds. Never forward caller credentials, IAM grants, groups, passphrases, execution context or results. Only send resources the destination is entitled to receive. Delivery is best effort.
 
 Read “Known hazards” in the local draft `docs/iac/launch-v2.md` and compare `../bus/launch2_system_resources/rulesessions/LaunchResourceSetOperator.yaml` with `rulesets/LaunchResourceSetCreation.yaml` in that same tree. The original rule marks a step pending and sends the fact it matched. Chthonios now exposes `annotate` and `transform`. Verify which revision the write returns before publishing. A pre-write fact could describe the previous state.
 

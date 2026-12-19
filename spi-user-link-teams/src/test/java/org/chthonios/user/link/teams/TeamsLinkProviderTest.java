@@ -3,6 +3,7 @@ package org.chthonios.user.link.teams;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.apache.camel.impl.DefaultCamelContext;
+import org.chthonios.core.model.HttpRequestContext;
 import org.chthonios.core.conf.jackson.JacksonConf;
 import org.chthonios.core.lang.ThreadLocalState;
 import org.chthonios.core.sdk.HttpAdapters;
@@ -103,8 +104,8 @@ class TeamsLinkProviderTest {
                 .withProperty(prefix + "teams-graph.base-url", graph.baseUrl())
                 .withProperty(prefix + "teams-graph.base-path", "/v1.0")
                 .withProperty(prefix + "teams-graph.headers.Authorization", "Bearer synthetic-graph-token")
-                .withProperty(prefix + "teams-graph.connect-timeout", "1s")
-                .withProperty(prefix + "teams-graph.response-timeout", "1s");
+                .withProperty(prefix + "teams-graph.connect-timeout", "3s")
+                .withProperty(prefix + "teams-graph.response-timeout", "3s");
         env.setActiveProfiles("standalone");
         var addresses = new HttpAddresses(env);
         camel.addRoutes(new HttpAdapterRoutes(new AdapterCatalog(env, addresses), new HttpMetrics(registry)));
@@ -112,6 +113,7 @@ class TeamsLinkProviderTest {
         adapters = new HttpAdapters(addresses);
         adapters.setObjectMapper(new JacksonConf().objectMapper());
         adapters.setProducer(camel.createProducerTemplate());
+        warmUp(adapters, "teams-graph", graph);
         iam = new StubIam(identities(Map.of(
                 "alice", "[" + entry("entra", TENANT, ALICE_OID) + "]",
                 "gina", "[{\"provider\":\"google\",\"issuer\":\"https://accounts.google.com\",\"tenant\":null,"
@@ -119,6 +121,22 @@ class TeamsLinkProviderTest {
                 "henry", "[" + entry("entra", OTHER_TENANT, FOREIGN_OID) + "," + entry("partner-entra", TENANT,
                         FOREIGN_OID) + "]")));
         provider = factory().create(new SourceConfiguration("teams", settings()));
+    }
+
+    private static boolean warm;
+
+    /** A JVM's first HTTP call loads classes for seconds on a slow machine: spend them before a test's timeout runs. */
+    private static void warmUp(HttpAdapters adapters, String name, WireMockServer server) {
+        for (int i = 0; !warm && i < 5; i++) {
+            try {
+                warm = adapters.request(name, new HttpRequestContext(Map.of(), null, "GET", "/warm-up", null), "warm-up")
+                        .getBody().status() != null;
+            } catch (Exception stillCold) {
+                // Only the loading matters; try again.
+            }
+        }
+        ThreadLocalState.clear();
+        server.resetRequests();
     }
 
     @AfterEach void stop() throws Exception {

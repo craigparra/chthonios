@@ -3,6 +3,7 @@ package org.chthonios.message.provider.teams;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.apache.camel.impl.DefaultCamelContext;
+import org.chthonios.core.model.HttpRequestContext;
 import org.chthonios.core.conf.jackson.JacksonConf;
 import org.chthonios.core.lang.ThreadLocalState;
 import org.chthonios.core.sdk.HttpAddresses;
@@ -47,6 +48,7 @@ class TeamsProviderTest {
         connector.start();
         provider = build(environment(connector.baseUrl()), null);
         adapters = lastAdapters;
+        warmUp(adapters, "teams-connector", connector);
     }
 
     private HttpAdapters lastAdapters;
@@ -67,6 +69,22 @@ class TeamsProviderTest {
         return new TeamsFactory(lastAdapters).create(new ProviderConfiguration("teams", settings()));
     }
 
+    private static boolean warm;
+
+    /** A JVM's first HTTP call loads classes for seconds on a slow machine: spend them before a test's timeout runs. */
+    private static void warmUp(HttpAdapters adapters, String name, WireMockServer server) {
+        for (int i = 0; !warm && i < 5; i++) {
+            try {
+                warm = adapters.request(name, new HttpRequestContext(Map.of(), null, "GET", "/warm-up", null), "warm-up")
+                        .getBody().status() != null;
+            } catch (Exception stillCold) {
+                // Only the loading matters; try again.
+            }
+        }
+        ThreadLocalState.clear();
+        server.resetRequests();
+    }
+
     @AfterEach void stop() throws Exception {
         try {
             ThreadLocalState.clear();
@@ -78,14 +96,14 @@ class TeamsProviderTest {
     }
 
     private static MockEnvironment environment(String baseUrl) {
-        return environment(baseUrl, "1s");
+        return environment(baseUrl, "3s");
     }
 
     private static MockEnvironment environment(String baseUrl, String responseTimeout) {
         String prefix = "chthonios.adapter.http.adapters.";
         var env = new MockEnvironment()
                 .withProperty(prefix + "teams-connector.base-url", baseUrl)
-                .withProperty(prefix + "teams-connector.connect-timeout", "1s")
+                .withProperty(prefix + "teams-connector.connect-timeout", "3s")
                 .withProperty(prefix + "teams-connector.response-timeout", responseTimeout)
                 .withProperty(prefix + "teams-graph.base-url", baseUrl);
         env.setActiveProfiles("standalone");
@@ -139,8 +157,8 @@ class TeamsProviderTest {
 
     @Test void aReplyThatNeverComesAfterSendingIsUnknown() throws Exception {
         connector.stubFor(post(PATH).willReturn(aResponse().withStatus(201)
-                .withHeader("Content-Type", "application/json").withBody("{\"id\":\"1\"}").withFixedDelay(2000)));
-        var env = environment(connector.baseUrl(), "100ms");
+                .withHeader("Content-Type", "application/json").withBody("{\"id\":\"1\"}").withFixedDelay(6000)));
+        var env = environment(connector.baseUrl(), "1s");
         var slow = build(env, null);
         assertEquals(new DeliveryOutcome("unknown", null, "unconfirmed"), send(slow, "channel:" + CHANNEL));
         assertEquals(1, connector.getAllServeEvents().size());

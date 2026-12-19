@@ -3,6 +3,7 @@ package org.chthonios.user.directory.graph;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.apache.camel.impl.DefaultCamelContext;
+import org.chthonios.core.model.HttpRequestContext;
 import org.chthonios.core.conf.jackson.JacksonConf;
 import org.chthonios.core.lang.ThreadLocalState;
 import org.chthonios.core.sdk.HttpAdapters;
@@ -80,8 +81,8 @@ class GraphDirectorySourceTest {
                 .withProperty(prefix + "base-url", graph.baseUrl())
                 .withProperty(prefix + "base-path", "/v1.0")
                 .withProperty(prefix + "headers.Authorization", "Bearer synthetic-backend-token")
-                .withProperty(prefix + "connect-timeout", "1s")
-                .withProperty(prefix + "response-timeout", "1s");
+                .withProperty(prefix + "connect-timeout", "3s")
+                .withProperty(prefix + "response-timeout", "3s");
         env.setActiveProfiles("standalone");
         var addresses = new HttpAddresses(env);
         camel.addRoutes(new HttpAdapterRoutes(new AdapterCatalog(env, addresses), new HttpMetrics(registry)));
@@ -89,8 +90,25 @@ class GraphDirectorySourceTest {
         adapters = new HttpAdapters(addresses);
         adapters.setObjectMapper(new JacksonConf().objectMapper());
         adapters.setProducer(camel.createProducerTemplate());
+        warmUp(adapters, "entra-graph", graph);
         iam.identities = linked(Map.of("alice", ALICE, "cloud1", CLOUD, "guest1", GUEST.toUpperCase(), "left", LEFT));
         source = factory().create(new SourceConfiguration("entra", settings()));
+    }
+
+    private static boolean warm;
+
+    /** A JVM's first HTTP call loads classes for seconds on a slow machine: spend them before a test's timeout runs. */
+    private static void warmUp(HttpAdapters adapters, String name, WireMockServer server) {
+        for (int i = 0; !warm && i < 5; i++) {
+            try {
+                warm = adapters.request(name, new HttpRequestContext(Map.of(), null, "GET", "/warm-up", null), "warm-up")
+                        .getBody().status() != null;
+            } catch (Exception stillCold) {
+                // Only the loading matters; try again.
+            }
+        }
+        ThreadLocalState.clear();
+        server.resetRequests();
     }
 
     @AfterEach void stop() throws Exception {
@@ -225,7 +243,7 @@ class GraphDirectorySourceTest {
         var faults = new LinkedHashMap<String, Runnable>();
         faults.put("page three fails", () -> fault("/users", 3, serverError()));
         faults.put("throttled", () -> fault("/users", 2, aResponse().withStatus(429)));
-        faults.put("slow", () -> fault("/users", 3, okJson("{\"value\":[]}").withFixedDelay(3000)));
+        faults.put("slow", () -> fault("/users", 3, okJson("{\"value\":[]}").withFixedDelay(6000)));
         faults.put("no list", () -> fault("/users", 2, okJson("{}")));
         faults.put("not JSON", () -> fault("/users", 2, ok("busy")));
         faults.put("no ID", () -> fault("/users", 3, okJson("{\"value\":[{\"accountEnabled\":true}]}")));

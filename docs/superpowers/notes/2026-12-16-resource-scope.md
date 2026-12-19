@@ -1,6 +1,6 @@
 # ResourceScope in Chthonios IAC
 
-Server workstream brief · 16 December 2026 · [Agent-server working decisions](../../../../chthonios-agent-server/docs/superpowers/notes/2026-12-16-bounded-retrieval.md#keeping-a-decision-current)
+Server workstream brief · 16 December 2026 · [Agent-server working decisions](../../../../chthonios-context-agents-server/docs/superpowers/notes/2026-12-16-bounded-retrieval.md#keeping-a-decision-current)
 
 ## The race to prevent
 

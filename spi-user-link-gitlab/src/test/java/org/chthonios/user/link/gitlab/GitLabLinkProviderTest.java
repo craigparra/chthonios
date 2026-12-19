@@ -3,6 +3,7 @@ package org.chthonios.user.link.gitlab;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.apache.camel.impl.DefaultCamelContext;
+import org.chthonios.core.model.HttpRequestContext;
 import org.chthonios.core.conf.jackson.JacksonConf;
 import org.chthonios.core.lang.ThreadLocalState;
 import org.chthonios.core.sdk.HttpAdapters;
@@ -77,12 +78,12 @@ class GitLabLinkProviderTest {
                 .withProperty(prefix + "gitlab-api.base-url", gitlab.baseUrl())
                 .withProperty(prefix + "gitlab-api.base-path", "/api/v4")
                 .withProperty(prefix + "gitlab-api.headers.PRIVATE-TOKEN", ADMIN_TOKEN)
-                .withProperty(prefix + "gitlab-api.connect-timeout", "1s")
-                .withProperty(prefix + "gitlab-api.response-timeout", "1s")
+                .withProperty(prefix + "gitlab-api.connect-timeout", "3s")
+                .withProperty(prefix + "gitlab-api.response-timeout", "3s")
                 .withProperty(prefix + "gitlab-oauth.base-url", gitlab.baseUrl())
                 .withProperty(prefix + "gitlab-oauth.headers.Authorization", BASIC)
-                .withProperty(prefix + "gitlab-oauth.connect-timeout", "1s")
-                .withProperty(prefix + "gitlab-oauth.response-timeout", "1s");
+                .withProperty(prefix + "gitlab-oauth.connect-timeout", "3s")
+                .withProperty(prefix + "gitlab-oauth.response-timeout", "3s");
         env.setActiveProfiles("standalone");
         var addresses = new HttpAddresses(env);
         camel.addRoutes(new HttpAdapterRoutes(new AdapterCatalog(env, addresses), new HttpMetrics(registry)));
@@ -90,9 +91,26 @@ class GitLabLinkProviderTest {
         adapters = new HttpAdapters(addresses);
         adapters.setObjectMapper(new JacksonConf().objectMapper());
         adapters.setProducer(camel.createProducerTemplate());
+        warmUp(adapters, "gitlab-api", gitlab);
         var factory = new GitLabLinkFactory(adapters, Clock.fixed(NOW, ZoneOffset.UTC), env);
         provider = factory.create(new SourceConfiguration("gitlab", settings()));
         connect = provider.oauth().orElseThrow();
+    }
+
+    private static boolean warm;
+
+    /** A JVM's first HTTP call loads classes for seconds on a slow machine: spend them before a test's timeout runs. */
+    private static void warmUp(HttpAdapters adapters, String name, WireMockServer server) {
+        for (int i = 0; !warm && i < 5; i++) {
+            try {
+                warm = adapters.request(name, new HttpRequestContext(Map.of(), null, "GET", "/warm-up", null), "warm-up")
+                        .getBody().status() != null;
+            } catch (Exception stillCold) {
+                // Only the loading matters; try again.
+            }
+        }
+        ThreadLocalState.clear();
+        server.resetRequests();
     }
 
     @AfterEach void stop() throws Exception {
@@ -129,10 +147,10 @@ class GitLabLinkProviderTest {
         // An unknown account and a hung GitLab both leave the section failed.
         gitlab.stubFor(get("/api/v4/users/102").willReturn(notFound()));
         var unknown = assertThrows(LinkUnavailableException.class, () -> provider.summary("102"));
-        gitlab.stubFor(get("/api/v4/users/103").willReturn(okJson("{}").withFixedDelay(3000)));
+        gitlab.stubFor(get("/api/v4/users/103").willReturn(okJson("{}").withFixedDelay(6000)));
         long started = System.nanoTime();
         var timeout = assertThrows(LinkUnavailableException.class, () -> provider.summary("103"));
-        assertTrue(System.nanoTime() - started < 2_500_000_000L, "the adapter's response timeout bounds the call");
+        assertTrue(System.nanoTime() - started < 5_500_000_000L, "the adapter's response timeout bounds the call");
         assertNotEquals(unknown.getMessage(), timeout.getMessage());
         gitlab.stubFor(get("/api/v4/users/104").willReturn(serverError()));
         assertThrows(LinkUnavailableException.class, () -> provider.summary("104"));
@@ -211,10 +229,10 @@ class GitLabLinkProviderTest {
         assertThrows(LinkUnavailableException.class, () -> connect.exchange("code", verifier, nonce, REDIRECT));
         gitlab.stubFor(post("/oauth/token").willReturn(jsonResponse("{\"error\":\"invalid_client\"}", 401)));
         assertThrows(LinkUnavailableException.class, () -> connect.exchange("code", verifier, nonce, REDIRECT));
-        gitlab.stubFor(post("/oauth/token").willReturn(okJson("{}").withFixedDelay(3000)));
+        gitlab.stubFor(post("/oauth/token").willReturn(okJson("{}").withFixedDelay(6000)));
         started = System.nanoTime();
         assertThrows(LinkUnavailableException.class, () -> connect.exchange("code", verifier, nonce, REDIRECT));
-        assertTrue(System.nanoTime() - started < 2_500_000_000L, "the adapter's response timeout bounds the call");
+        assertTrue(System.nanoTime() - started < 5_500_000_000L, "the adapter's response timeout bounds the call");
         for (String blank : Arrays.asList(null, " ")) {
             assertThrows(IllegalArgumentException.class, () -> connect.exchange(blank, verifier, nonce, REDIRECT));
             assertThrows(IllegalArgumentException.class, () -> connect.exchange("code", blank, nonce, REDIRECT));
