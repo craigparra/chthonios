@@ -59,6 +59,8 @@ public class Properties {
     public static final String CACHE_NAMESPACE_RESERVED_IAM_PASSPHRASE = "${chthonios.service.cache.namespace.reserved.iam.passphrase:changeit}";
     public static final String CACHE_NAMESPACE_RESERVED_JWT = "${chthonios.service.cache.namespace.reserved.jwt:chthonios:jwt}";
     public static final String CACHE_NAMESPACE_RESERVED_JWT_PASSPHRASE = "${chthonios.service.cache.namespace.reserved.jwt.passphrase:changeit}";
+    public static final String CACHE_NAMESPACE_RESERVED_STASH = "${chthonios.service.cache.namespace.reserved.stash:chthonios:stash}";
+    public static final String CACHE_NAMESPACE_RESERVED_STASH_PASSPHRASE = "${chthonios.service.cache.namespace.reserved.stash.passphrase:changeit}";
     public static final String CACHE_NAMESPACE_TTL = "${chthonios.service.cache.namespace.ttl.seconds:1800}";
     public static final String CACHE_QUEUE_ID = "${chthonios.service.cache.queue.id:Cache - Service - Public (API)}";
     public static final String CACHE_QUEUE_ID_RECYCLE = "${chthonios.service.cache.recycle.id:Cache - Recycle}";

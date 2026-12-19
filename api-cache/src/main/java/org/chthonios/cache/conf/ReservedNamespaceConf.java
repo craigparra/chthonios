@@ -25,13 +25,15 @@ public class ReservedNamespaceConf {
     @Value(CACHE_NAMESPACE_RESERVED_JWT_PASSPHRASE) private String reservedNamespaceJWTPassphrase;
     @Value(CACHE_NAMESPACE_RESERVED_IAM) private String reservedNamespaceIAM;
     @Value(CACHE_NAMESPACE_RESERVED_IAM_PASSPHRASE) private String reservedNamespaceIAMPassphrase;
+    @Value(CACHE_NAMESPACE_RESERVED_STASH) private String reservedNamespaceStash;
+    @Value(CACHE_NAMESPACE_RESERVED_STASH_PASSPHRASE) private String reservedNamespaceStashPassphrase;
 
     /**
      * Produces a {@link Map} of reserved cache namespace names to their passphrases.
      *
      * <p>The map is populated in insertion order ({@link LinkedHashMap}) and covers
      * all platform-reserved namespaces: the default cache namespace, the admin store,
-     * and the JWT and IAM namespaces. The
+     * and the JWT, IAM and stash namespaces. The
      * {@link org.chthonios.cache.service.CacheService} uses this map to
      * enforce passphrase validation before granting access to any reserved
      * namespace.</p>
@@ -45,6 +47,7 @@ public class ReservedNamespaceConf {
         map.put(this.cacheNamespaceStore,this.cacheNamespacePassphrase);
         map.put(this.reservedNamespaceJWT,this.reservedNamespaceJWTPassphrase);
         map.put(this.reservedNamespaceIAM,this.reservedNamespaceIAMPassphrase);
+        map.put(this.reservedNamespaceStash,this.reservedNamespaceStashPassphrase);
         map.put(CACHE_IDEMPOTENT_REPOSITORY_DAY,this.cacheNamespacePassphrase);
         map.put(CACHE_IDEMPOTENT_REPOSITORY_HOUR,this.cacheNamespacePassphrase);
         map.put(CACHE_IDEMPOTENT_REPOSITORY_WEEK,this.cacheNamespacePassphrase);

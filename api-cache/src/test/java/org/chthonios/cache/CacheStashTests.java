@@ -1,0 +1,97 @@
+package org.chthonios.cache;
+
+import org.chthonios.cache.service.CacheService;
+import org.chthonios.core.lang.BadRequestException;
+import org.chthonios.core.lang.ResourceNotFoundException;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.test.context.ActiveProfiles;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+
+import static org.chthonios.core.conf.Properties.PROFILE_IN_MEMORY;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.boot.test.context.SpringBootTest.WebEnvironment.MOCK;
+
+@SpringBootTest(webEnvironment = MOCK, properties = "chthonios.service.cache.default.idle.seconds=1")
+@AutoConfigureMockMvc
+@ActiveProfiles(PROFILE_IN_MEMORY)
+public class CacheStashTests {
+
+    @Autowired private CacheService service;
+
+    @Test
+    void aKeyWorksOnce() throws Exception {
+        String value = "p\"a\\s  s\nwörd";
+        String key = service.stash(value, null);
+        assertTrue(key.matches("[A-Za-z0-9_-]{43}"));
+        assertNotEquals(key, service.stash(value, null));
+        assertEquals(value, service.unstash(key));
+        var used = assertThrows(ResourceNotFoundException.class, () -> service.unstash(key));
+        var unknown = assertThrows(ResourceNotFoundException.class, () -> service.unstash("unknown"));
+        assertEquals(unknown.getMessage(), used.getMessage());
+    }
+
+    @Test
+    void expiresByTtlAndNotByIdle() throws Exception {
+        String brief = service.stash("brief", "1");
+        String kept = service.stash("kept", "60");
+        Thread.sleep(2500);
+        assertThrows(ResourceNotFoundException.class, () -> service.unstash(brief));
+        assertEquals("kept", service.unstash(kept));
+    }
+
+    @Test
+    void oneWinnerUnderConcurrency() throws Exception {
+        int callers = 16;
+        String key = service.stash("secret", "60");
+        var start = new CountDownLatch(1);
+        List<Future<String>> replies = new ArrayList<>();
+        int winners = 0;
+        try (var pool = Executors.newFixedThreadPool(callers)) {
+            for (int i = 0; i < callers; i++) {
+                replies.add(pool.submit(() -> {
+                    start.await();
+                    return service.unstash(key);
+                }));
+            }
+            start.countDown();
+            for (var reply : replies) {
+                try {
+                    assertEquals("secret", reply.get());
+                    winners++;
+                } catch (ExecutionException e) {
+                    assertInstanceOf(ResourceNotFoundException.class, e.getCause());
+                }
+            }
+        }
+        assertEquals(1, winners);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"0", "-1", "soon"})
+    void refusesATtlThatIsNotPositive(String ttl) {
+        assertThrows(BadRequestException.class, () -> service.stash("value", ttl));
+    }
+
+    @Test
+    void refusesEmptyInput() {
+        assertThrows(BadRequestException.class, () -> service.stash("", null));
+        assertThrows(BadRequestException.class, () -> service.stash(null, null));
+        assertThrows(BadRequestException.class, () -> service.unstash(""));
+        assertThrows(BadRequestException.class, () -> service.unstash(null));
+    }
+}

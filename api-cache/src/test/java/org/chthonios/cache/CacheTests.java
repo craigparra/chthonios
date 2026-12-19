@@ -299,10 +299,11 @@ public class CacheTests {
 
     @Test
     public void removeByKey () throws Exception {
-        Cache.put("ns","ns","ns","1","key","value","60");
+        Cache.put("ns","ns","ns","1","key","one  two","60");
         mvc.perform(MockMvcRequestBuilders.get("/remove/ns/key")
                         .accept("text/plain"))
-                .andExpect(status().isOk());
+                .andExpect(status().isOk())
+                .andExpect(content().string("one  two"));
 
         mvc.perform(MockMvcRequestBuilders.get("/get/ns/key")
                         .accept("text/plain"))
