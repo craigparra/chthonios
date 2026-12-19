@@ -35,6 +35,10 @@ record TeamsProvider(Connector connector, PersonalChats chats) implements Messag
         var posted = connector.attempt(chat, text, correlation);
         if (!posted.missing()) return posted.outcome();
         var fresh = chats.refresh(oid, chat, correlation);
-        return fresh == null ? NO_CHAT : connector.post(fresh, text, correlation);
+        if (fresh == null) return NO_CHAT;
+        var retried = connector.attempt(fresh, text, correlation);
+        // Don't keep a conversation the connector refused twice; the next delivery looks it up again.
+        if (retried.missing()) chats.forget(oid, fresh);
+        return retried.outcome();
     }
 }

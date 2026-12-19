@@ -6,11 +6,14 @@ import org.chthonios.core.sdk.HttpAdapter;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.JsonNodeFactory;
 
+import java.time.Duration;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.regex.Pattern;
 
 /**
@@ -26,12 +29,14 @@ final class PersonalChats {
     private final HttpAdapter graph;
     private final String appCatalogId;
     private final ChatCache cache;
+    private final Duration wait;
     private final ConcurrentHashMap<String, CompletableFuture<String>> lookups = new ConcurrentHashMap<>();
 
-    PersonalChats(HttpAdapter graph, String appCatalogId, ChatCache cache) {
+    PersonalChats(HttpAdapter graph, String appCatalogId, ChatCache cache, Duration wait) {
         this.graph = graph;
         this.appCatalogId = appCatalogId;
         this.cache = cache;
+        this.wait = wait;
     }
 
     /** The conversation ID of the person's chat with the bot, or null when Graph could not supply one. */
@@ -51,27 +56,32 @@ final class PersonalChats {
             }
             mine.complete(found);
             return found;
-        } catch (RuntimeException unexpected) {
-            mine.complete(null);
-            throw unexpected;
         } finally {
+            // Whatever ended the lookup, even an Error, release the waiters; a no-op after the complete above.
+            mine.complete(null);
             lookups.remove(key, mine);
         }
     }
 
     /** Forget a conversation the connector no longer knows, and look it up again. */
     String refresh(String oid, String stale, String correlationId) {
-        cache.evict(oid.toLowerCase(Locale.ROOT), stale);
+        forget(oid, stale);
         return conversation(oid, correlationId);
     }
 
-    private static String await(CompletableFuture<String> running) {
+    /** Forget a conversation the connector no longer knows. */
+    void forget(String oid, String stale) {
+        cache.evict(oid.toLowerCase(Locale.ROOT), stale);
+    }
+
+    /** Another delivery's lookup result, or null (no chat) when it failed or took longer than the bound. */
+    private String await(CompletableFuture<String> running) {
         try {
-            return running.get();
+            return running.get(wait.toNanos(), TimeUnit.NANOSECONDS);
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             return null;
-        } catch (ExecutionException impossible) {
+        } catch (ExecutionException | TimeoutException failed) {
             return null;
         }
     }

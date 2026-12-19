@@ -21,6 +21,9 @@ record TeamsFactory(HttpAdapters adapters) implements MessageProviderFactory<Ins
     private static final Pattern IDENTIFIER = Pattern.compile("[A-Za-z0-9:._-]{1,128}");
     private static final int CACHED_CHATS = 10_000;
     private static final Duration CACHE_TTL = Duration.ofHours(24);
+    // A lookup makes at most four Graph calls; with bus-http's default 5 s admission and 10 s response timeouts
+    // that is 60 s. A delivery waiting on someone else's lookup gives up after that and fails without posting.
+    private static final Duration LOOKUP_WAIT = Duration.ofSeconds(60);
     private static final Pattern SERVICE_PATH = Pattern.compile("(/[A-Za-z0-9._~-]+)*/?");
 
     @Override public String type() { return "teams"; }
@@ -38,7 +41,7 @@ record TeamsFactory(HttpAdapters adapters) implements MessageProviderFactory<Ins
         require(IDENTIFIER.matcher(settings.get("app-catalog-id")).matches(), "app catalog ID");
         var path = servicePath(settings.get("service-url"));
         var chats = new PersonalChats(adapter(settings.get("graph-adapter")), settings.get("app-catalog-id"),
-                new ChatCache(CACHED_CHATS, CACHE_TTL, System::nanoTime));
+                new ChatCache(CACHED_CHATS, CACHE_TTL, System::nanoTime), LOOKUP_WAIT);
         return new TeamsProvider(new Connector(adapter(settings.get("adapter")), path), chats);
     }
 

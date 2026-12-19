@@ -53,6 +53,7 @@ class PersonalChatsTest {
     private final DefaultCamelContext context = new DefaultCamelContext();
     private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
     private MessageProvider<InstantMessage> provider;
+    private HttpAdapters adapters;
 
     @BeforeEach void start() throws Exception {
         connector.start();
@@ -68,7 +69,7 @@ class PersonalChatsTest {
         var addresses = new HttpAddresses(env);
         context.addRoutes(new HttpAdapterRoutes(new AdapterCatalog(env, addresses), new HttpMetrics(registry)));
         context.start();
-        var adapters = new HttpAdapters(addresses);
+        adapters = new HttpAdapters(addresses);
         adapters.setObjectMapper(new JacksonConf().objectMapper());
         adapters.setProducer(context.createProducerTemplate());
         provider = new TeamsFactory(adapters).create(new ProviderConfiguration("teams", Map.of(
@@ -262,6 +263,25 @@ class PersonalChatsTest {
         assertEquals(REJECTED, send());
         assertEquals(1, graph.chatRefetches());
         connector.verify(3, postRequestedFor(urlEqualTo(activities(CHAT))));
+
+        // The dead conversation isn't kept: the next delivery asks Graph again.
+        connectorReturns(CHAT, 201);
+        assertEquals("accepted", send().status());
+        assertEquals(2, graph.chatRefetches());
+    }
+
+    @Test void aWaiterOnAStuckLookupGivesUpWithinItsBound() throws Exception {
+        graph.notInstalled(800);
+        var chats = new PersonalChats(adapters.get("teams-graph"), APP,
+                new ChatCache(10, Duration.ofHours(1), System::nanoTime), Duration.ofMillis(200));
+        var leader = CompletableFuture.supplyAsync(() -> chats.conversation(OID, "leader"));
+        // The leader claims the lookup before its first Graph call, which takes 800 ms.
+        Thread.sleep(100);
+        long started = System.nanoTime();
+        assertNull(chats.conversation(OID, "waiter"));
+        long waited = Duration.ofNanos(System.nanoTime() - started).toMillis();
+        assertTrue(waited >= 150 && waited < 700, "waited " + waited + " ms");
+        assertEquals(CHAT, leader.get(10, TimeUnit.SECONDS));
     }
 
     @Test void otherConnectorRefusalsDoNotRefetch() {
