@@ -47,7 +47,8 @@ final class MessagingServices implements AutoCloseable {
             var name = names.get(i);
             var log = home.resolve(name).resolve("startup.log");
             while (!Files.readString(log).contains("Started Application in ")) {
-                if (!processes.get(i).isAlive() || System.nanoTime() >= deadline) {
+                if (!processes.get(i).isAlive() || System.nanoTime() >= deadline
+                        || Files.readString(log).contains("Application run failed")) {
                     throw new IOException(name + " process failed to start");
                 }
                 Thread.sleep(100);

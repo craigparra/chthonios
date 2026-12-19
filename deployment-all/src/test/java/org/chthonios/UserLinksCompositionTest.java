@@ -11,6 +11,7 @@ import org.chthonios.core.sdk.Iam;
 import org.chthonios.core.sdk.Users;
 import org.chthonios.iam.realm.user.PasswordHashes;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.support.BeanDefinitionRegistry;
@@ -64,6 +65,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * Linked accounts composed into the bundle with the embedded directory, IAM and a GitLab stand-in, and with api-user
  * as a separate process over JMS.
  */
+@Tag("system")
 class UserLinksCompositionTest {
     private static final JsonMapper JSON = JsonMapper.shared();
     private static final String IAM = "https://service-iam-v1.dev.chthonios.org";
@@ -512,14 +514,17 @@ class UserLinksCompositionTest {
             var builder = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
                     "-Duser.home=" + directory, "-Xmx256m", "-XX:ActiveProcessorCount=2", "-XX:TieredStopAtLevel=1",
                     "-cp", classpath(), "org.chthonios.user.Application",
-                    "--spring.config.additional-location=file:./fixture.properties",
+                    // The packaged jar leaves this file out, so name it: the service then starts the same from either.
+                    "--spring.config.additional-location=file:" + ROOT.resolve(
+                            "api-user/src/main/resources/application.properties") + ",file:./fixture.properties",
                     "--logging.level.org.chthonios.user.Application=INFO")
                     .directory(directory.toFile()).redirectErrorStream(true).redirectOutput(log.toFile());
             builder.environment().clear();
             process = builder.start();
             long deadline = System.nanoTime() + Duration.ofSeconds(90).toNanos();
             while (!Files.readString(log).contains("Started Application in ")) {
-                if (!process.isAlive() || System.nanoTime() >= deadline) {
+                if (!process.isAlive() || System.nanoTime() >= deadline
+                        || Files.readString(log).contains("Application run failed")) {
                     close();
                     throw new IOException("api-user failed to start:\n" + Files.readString(log));
                 }

@@ -9,6 +9,7 @@ import org.chthonios.message.conf.MessageCatalog;
 import org.chthonios.message.resolve.MessageResolver;
 import org.chthonios.message.service.DeliveryExecutor;
 import org.chthonios.message.service.DeliveryPlanner;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.builder.SpringApplicationBuilder;
@@ -28,6 +29,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.chthonios.core.bus.Headers.CORRELATION_ID;
 import static org.junit.jupiter.api.Assertions.*;
 
+@Tag("system")
 class SlackDeliveryTest {
     private static final JsonMapper JSON = JsonMapper.shared();
     private static final String REFUSAL = "{\"ok\":false,\"error\":\"private-error\"}";

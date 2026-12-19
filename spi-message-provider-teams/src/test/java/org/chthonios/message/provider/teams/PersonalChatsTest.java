@@ -374,11 +374,11 @@ class PersonalChatsTest {
     }
 
     @Test void aWaiterOnAStuckLookupGivesUpWithinItsBound() throws Exception {
-        graph.notInstalled(800);
+        graph.notInstalled(400);
         var chats = new PersonalChats(adapters.get("teams-graph"), APP,
                 new ChatCache(10, Duration.ofHours(1), System::nanoTime), Duration.ofMillis(200));
         var leader = CompletableFuture.supplyAsync(() -> chats.conversation(OID, "leader"));
-        // The leader has claimed the lookup once its first listing reaches Graph, which then takes 800 ms to answer.
+        // The leader has claimed the lookup once its first listing reaches Graph, which then takes 400 ms to answer.
         long deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos();
         while (graphServer.countRequestsMatching(graph.list().build()).getCount() == 0) {
             assertTrue(System.nanoTime() < deadline, "the leader's listing never reached Graph");

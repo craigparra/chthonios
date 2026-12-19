@@ -110,6 +110,11 @@
         <maven-dependency-plugin-version>3.8.1</maven-dependency-plugin-version>
         <maven-jar-plugin-version>3.4.2</maven-jar-plugin-version>
         <maven-surefire-plugin-version>3.2.5</maven-surefire-plugin-version>
+        <build-helper-maven-plugin-version>3.6.1</build-helper-maven-plugin-version>
+        <!-- `mvn test` leaves out tests tagged "system": whole deployments, several processes, long streams.
+             `mvn verify` and `mvn install` run them too. To run one by name: mvn test -Dtest=... -DexcludedGroups= -->
+        <excludedGroups>system</excludedGroups>
+        <test.forks>2</test.forks>
         <maven-javadoc-plugin-version>3.11.2</maven-javadoc-plugin-version>
         <git-commit-id-plugin-version>10.0.2</git-commit-id-plugin-version>
         <flatten-maven-plugin-version>1.10.1</flatten-maven-plugin-version>
@@ -173,16 +178,62 @@
                 <version>${spring.boot.version}</version>
             </plugin>
             <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>build-helper-maven-plugin</artifactId>
+                <version>${build-helper-maven-plugin-version}</version>
+                <executions>
+                    <execution>
+                        <id>test-ports</id>
+                        <phase>process-test-classes</phase>
+                        <goals>
+                            <goal>reserve-network-port</goal>
+                        </goals>
+                        <configuration>
+                            <!-- Surefire numbers test JVMs across the whole build: threads (-T) times test.forks, at most 32. -->
+                            <outputFile>${project.build.directory}/test-ports.properties</outputFile>
+                            <portNames>
+                                <portName>test.ldap.port.1</portName><portName>test.ldap.port.2</portName>
+                                <portName>test.ldap.port.3</portName><portName>test.ldap.port.4</portName>
+                                <portName>test.ldap.port.5</portName><portName>test.ldap.port.6</portName>
+                                <portName>test.ldap.port.7</portName><portName>test.ldap.port.8</portName>
+                                <portName>test.ldap.port.9</portName><portName>test.ldap.port.10</portName>
+                                <portName>test.ldap.port.11</portName><portName>test.ldap.port.12</portName>
+                                <portName>test.ldap.port.13</portName><portName>test.ldap.port.14</portName>
+                                <portName>test.ldap.port.15</portName><portName>test.ldap.port.16</portName>
+                                <portName>test.ldap.port.17</portName><portName>test.ldap.port.18</portName>
+                                <portName>test.ldap.port.19</portName><portName>test.ldap.port.20</portName>
+                                <portName>test.ldap.port.21</portName><portName>test.ldap.port.22</portName>
+                                <portName>test.ldap.port.23</portName><portName>test.ldap.port.24</portName>
+                                <portName>test.ldap.port.25</portName><portName>test.ldap.port.26</portName>
+                                <portName>test.ldap.port.27</portName><portName>test.ldap.port.28</portName>
+                                <portName>test.ldap.port.29</portName><portName>test.ldap.port.30</portName>
+                                <portName>test.ldap.port.31</portName><portName>test.ldap.port.32</portName>
+                            </portNames>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <version>${maven-surefire-plugin-version}</version>
                 <configuration>
+                    <!-- Test classes share a module's JVMs, never a JVM at the same time: named in-memory databases
+                         are per JVM. -->
+                    <forkCount>${test.forks}</forkCount>
+                    <systemPropertiesFile>${project.build.directory}/test-ports.properties</systemPropertiesFile>
                     <systemPropertyVariables>
                         <!-- No startup banners in test output: Spring Boot's, and Chthonios' ready banner (Ready). -->
                         <spring.main.banner-mode>off</spring.main.banner-mode>
                         <chthonios.main.banner-mode>off</chthonios.main.banner-mode>
                         <!-- Any free port, so tests don't collide with an app already running on 9091. -->
                         <management.server.port>0</management.server.port>
+                        <!-- macOS lets a server on loopback and one on all addresses share a port, and requests then reach
+                             the wrong app. Two on loopback can't: the second fails to start. -->
+                        <server.address>127.0.0.1</server.address>
+                        <!-- A free port per test JVM, so modules and other checkouts can test at the same time. Surefire fills
+                             in the fork number, then Spring looks up that fork's port. -->
+                        <spring.ldap.embedded.port>${test.ldap.port.${surefire.forkNumber}}</spring.ldap.embedded.port>
                         <!-- One INFO line per message correlated; noise in tests. -->
                         <logging.level.org.chthonios.core.bus.CorrelationProcessor>OFF</logging.level.org.chthonios.core.bus.CorrelationProcessor>
                         <!-- Correlation chatter at INFO; timeouts are still logged at ERROR. -->
@@ -194,6 +245,20 @@
                         <logging.level.com.hazelcast>OFF</logging.level.com.hazelcast>
                     </systemPropertyVariables>
                 </configuration>
+                <executions>
+                    <!-- In every module, so a newly tagged test can't be left out of `mvn verify` unnoticed. -->
+                    <execution>
+                        <id>system-test</id>
+                        <phase>integration-test</phase>
+                        <goals>
+                            <goal>test</goal>
+                        </goals>
+                        <configuration>
+                            <groups>system</groups>
+                            <excludedGroups>none</excludedGroups>
+                        </configuration>
+                    </execution>
+                </executions>
             </plugin>
             <plugin>
                 <groupId>org.jacoco</groupId>

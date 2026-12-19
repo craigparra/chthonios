@@ -11,6 +11,7 @@ import org.chthonios.message.conf.MessageCatalog;
 import org.chthonios.message.resolve.MessageResolver;
 import org.chthonios.message.service.DeliveryExecutor;
 import org.chthonios.message.service.DeliveryPlanner;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.Isolated;
@@ -36,6 +37,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.*;
 
+@Tag("system")
 @Isolated("Uses a disposable JSSE trust store for the two real HTTP clients")
 class TelstraDeliveryTest {
     private static final JsonMapper JSON = JsonMapper.shared();

@@ -15,7 +15,10 @@ import org.chthonios.iac.service.publication.ResourcePublications;
 import org.chthonios.knative.bus.BinaryCloudEvents;
 import org.chthonios.knative.model.Publication;
 import org.chthonios.knative.sdk.Knative;
+import org.junit.jupiter.api.MethodOrderer;
+import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestMethodOrder;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -61,6 +64,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @ActiveProfiles("in-memory")
 @DirtiesContext
+@TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 class ResourcePublicationOperatorTest {
     private static final String API = "iac.chthonios.org/v1";
 
@@ -279,6 +283,8 @@ class ResourcePublicationOperatorTest {
                 () -> service.get(API, "orders", "Event", "ambient"));
     }
 
+    // First, because it stubs the live transport: an earlier test's events, still being sent, would break the stubbing.
+    @Order(1)
     @Test
     void committedWriteSurvivesFailedHandoffAndRollbackSendsNothing() throws Exception {
         doThrow(new IllegalStateException("local queue full")).when(transport)
