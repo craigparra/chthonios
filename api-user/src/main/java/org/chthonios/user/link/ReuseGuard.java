@@ -16,7 +16,8 @@ import java.util.Optional;
  * Compares a verified link's stored anchor with its subject's current, source-qualified directory anchor, and an owner
  * link's owner anchor with the owner's. A mismatch means a username now belongs to someone else, or to no one: the
  * link is suspended, written once however many readers see the mismatch, until an administrator re-verifies or
- * revokes it, or its subject links again through OAuth or attribute linking. A subject or owner no longer in the snapshot counts as a mismatch.
+ * revokes it, or its subject links again through OAuth or attribute linking. A subject or owner no longer in the
+ * snapshot counts as a mismatch.
  */
 @Component
 public class ReuseGuard {

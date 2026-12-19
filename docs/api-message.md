@@ -132,7 +132,7 @@ instance configured.
 4. Build the Teams app manifest with a `bots` entry for the app ID and the scopes `personal` and `team`, and a
    `webApplicationInfo` with a `resource` URL. **`webApplicationInfo.id` must be the bot's app ID.** If it is missing
    or differs, Graph [lists no installation](https://learn.microsoft.com/graph/api/userteamwork-list-installedapps)
-   even for people who have the app, so every personal message fails with `rejected` (see [diagnosing](#the-first-message-to-a-person)).
+   even for people who have the app, so every personal message fails with `rejected` (see [diagnosing](#diagnosing-a-setup-mistake)).
 5. Publish the app to the organisation's app catalog and allow it for the people it should reach. Graph can install
    only a published app. Take `app-catalog-id` from the catalog: it is the `id` that
    `GET /appCatalogs/teamsApps?$filter=externalId eq '<manifest ID>'` returns, not the manifest's own ID. That lookup
