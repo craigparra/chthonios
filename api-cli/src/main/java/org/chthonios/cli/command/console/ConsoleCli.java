@@ -1,5 +1,6 @@
 package org.chthonios.cli.command.console;
 
+import org.chthonios.cli.command.Health;
 import org.chthonios.cli.command.Login;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.HelpCommand;
@@ -11,8 +12,13 @@ import picocli.CommandLine.HelpCommand;
         Encrypt.class,
         Decrypt.class,
         Digest.class,
+        Algorithms.class,
+        Cache.class,
+        Datastore.class,
+        Jwt.class,
+        Health.class,
+        Versions.class,
         Ctl.class
-//        Jwt.class
         },
  name = "ctl",
  footer = "\n@|bold,fg(0;3;5) Chthonios Limited|@",

@@ -223,15 +223,62 @@ class CliProcessorTest {
         assertThat(usage).containsIgnoringCase("ctl");
     }
 
-    // -----------------------------------------------------------------------
-    // JWT command → usage message (stub implementation)
-    // -----------------------------------------------------------------------
+    @Test
+    void encryptionTakesAnAlgorithmAndListsThem() throws Exception {
+        var algorithms = (java.util.Map<?, ?>) cliProcessor.execute(exchangeWithChannel("console"),
+                new String[]{"algorithms", "-o", "json"}, null);
+        assertThat(algorithms.toString()).contains("PBEWITHHMACSHA512ANDAES_256", "SHA-512");
+        String text = (String) cliProcessor.execute(exchangeWithChannel("console"), new String[]{"algorithms"}, null);
+        assertThat(text).contains("PBEWITHHMACSHA512ANDAES_256", "SHA-512");
+
+        String encrypted = (String) cliProcessor.execute(exchangeWithChannel("console"),
+                new String[]{"encrypt", "hello", "-p", "pass", "-a", "PBEWITHMD5ANDDES"}, null);
+        assertThat(cliProcessor.execute(exchangeWithChannel("console"),
+                new String[]{"decrypt", encrypted, "-p", "pass", "--algorithm", "PBEWITHMD5ANDDES"}, null)).isEqualTo("hello");
+        assertThat(cliProcessor.execute(exchangeWithChannel("console"), new String[]{"digest", "hello", "-a", "MD5"}, null))
+                .isNotEqualTo(cliProcessor.execute(exchangeWithChannel("console"), new String[]{"digest", "hello", "-a", "SHA-512"}, null));
+    }
 
     @Test
-    void jwt_command_isUnknown() throws Exception {
-        // Jwt is NOT in the picocli command tree (commented out), so it is an unknown command.
-        assertThatThrownBy(() -> cliProcessor.execute(exchangeWithChannel("console"), new String[]{"jwt"}, null))
-                .isInstanceOf(BadRequestException.class);
+    void aJsonFileIsEncryptedAsJson() throws Exception {
+        // The HTTP layer has already parsed a .json file.
+        String encrypted = (String) cliProcessor.execute(exchangeWithChannel("console"),
+                new String[]{"encrypt", "-f", "a.json"}, java.util.Map.of("a", 1));
+        assertThat(cliProcessor.execute(exchangeWithChannel("console"), new String[]{"decrypt", encrypted}, null))
+                .isEqualTo("{\"a\":1}");
+    }
+
+    @Test
+    void cacheWorksAgainstTheRealService() throws Exception {
+        assertThat(cache("put", "-k", "colour", "blue")).isEqualTo("Stored colour.");
+        assertThat(cache("get", "-k", "colour")).isEqualTo("blue");
+        assertThat(cache("put", "-k", "zip", "0800")).isEqualTo("Stored zip.");
+        assertThat(cache("get", "-k", "zip")).isEqualTo("0800");
+        assertThat(cache("remove", "-k", "colour")).isEqualTo("blue");
+        assertThat(cache("get", "-k", "colour")).isEqualTo("");
+        assertThat(cache("remove", "-k", "colour")).isEqualTo("");
+        cache("push", "one");
+        cache("push", "two");
+        cache("add", "-i", "1", "between");
+        assertThat(cache("size")).isEqualTo(3);
+        assertThat(cache("list")).isEqualTo(java.util.List.of("one", "between", "two"));
+        assertThat(cache("get", "-i", "1")).isEqualTo("between");
+        assertThat(cache("pop")).isEqualTo("two");
+        assertThat(cache("dequeue")).isEqualTo("one");
+        cache("clear");
+        assertThat(cache("size")).isEqualTo(0);
+
+        String key = (String) cliProcessor.execute(exchangeWithChannel("console"), new String[]{"cache", "stash", "hunter2"}, null);
+        assertThat(cliProcessor.execute(exchangeWithChannel("console"), new String[]{"cache", "unstash", "-k", key}, null))
+                .isEqualTo("hunter2");
+        assertThatThrownBy(() -> cliProcessor.execute(exchangeWithChannel("console"),
+                new String[]{"cache", "unstash", "-k", key}, null)).hasMessageContaining("already used");
+    }
+
+    private Object cache(String operation, String... rest) throws Exception {
+        var args = new java.util.ArrayList<>(java.util.List.of("cache", operation, "-n", "cli-test", "-p", "pass"));
+        args.addAll(java.util.List.of(rest));
+        return cliProcessor.execute(exchangeWithChannel("console"), args.toArray(String[]::new), null);
     }
 
     // -----------------------------------------------------------------------

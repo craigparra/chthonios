@@ -59,7 +59,7 @@ final class ResourceTable {
         return value.isBlank() ? "-" : value;
     }
 
-    private static String layout(List<String[]> rows) {
+    static String layout(List<String[]> rows) {
         var lines = new ArrayList<String>();
         for (var row : rows) {
             var line = new StringBuilder();

@@ -259,6 +259,22 @@ class StandaloneRealmsTest {
         assertTrue(ctl("ctl", "get", "Resource/one", "-n", "cli-lab", "-o", "json").contains("x=y"));
         String history = ctl("ctl", "history", "Resource/one", "-n", "cli-lab");
         assertTrue(history.startsWith("REVISION") && history.lines().count() >= 3, history);
+        assertEquals(2, ctl("ctl", "history", "Resource/one", "-n", "cli-lab", "--to-revision", "1").lines().count());
+        assertEquals(history, ctl("ctl", "history", "Resource/one", "-n", "cli-lab", "--since", "1h"));
+        assertTrue(ctl("ctl", "history", "Resource/one", "-n", "cli-lab", "--until", "1h").startsWith("No revisions"));
+
+        cli(200, "console", """
+                apiVersion: iac.chthonios.org/v1
+                kind: Resource
+                metadata: {namespace: cli-lab, name: adopted}
+                spec: {width: 3}
+                """, "ctl", "apply", "-f", "-", "-i", "yaml", "--parent", "Resource/one", "--parent-namespace", "cli-lab");
+        assertTrue(ctl("ctl", "parent", "Resource/adopted", "-n", "cli-lab").contains("/one"));
+        ctl("ctl", "transform", "Resource/adopted", "groovy(body.spec.width = 9; body)", "-n", "cli-lab", "--dry-run");
+        assertFalse(ctl("ctl", "get", "Resource/adopted", "-n", "cli-lab", "-o", "json").replace(" ", "").contains("\"width\":9"));
+        assertTrue(cli(200, "slack", "-", "ctl", "transform", "Resource/adopted", "groovy(body.spec.width = 9; body)", "-n", "cli-lab")
+                .contains("Transformed Resource/adopted"));
+        assertTrue(ctl("ctl", "get", "Resource/adopted", "-n", "cli-lab", "-o", "json").replace(" ", "").contains("\"width\":9"));
 
         ctl("ctl", "move", "Resource/one", "two", "-n", "cli-lab");
         cli(404, "console", "-", "ctl", "get", "Resource/one", "-n", "cli-lab");
@@ -269,6 +285,41 @@ class StandaloneRealmsTest {
         cli(404, "console", "-", "ctl", "get", "Resource/child", "-n", "cli-lab");
         assertTrue(ctl("ctl", "delete", "all", "-n", "cli-lab").contains("ResourceLogPolicy/keep"));
         assertTrue(ctl("ctl", "delete", "ResourceLogPolicyBinding/keep", "-n", "cli-lab").startsWith("Deleted"));
+    }
+
+    @Test
+    void theOtherCommandsWorkThroughTheirServices() {
+        assertEquals("Stored colour.", ctl("cache", "put", "-n", "cli-lab", "-k", "colour", "blue"));
+        assertEquals("blue", ctl("cache", "get", "-n", "cli-lab", "-k", "colour"));
+        assertEquals("blue", ctl("cache", "remove", "-n", "cli-lab", "-k", "colour"));
+        assertEquals("", ctl("cache", "get", "-n", "cli-lab", "-k", "colour"));
+        String key = cli(200, "console", "hunter2", "cache", "stash", "-f", "-");
+        assertTrue(cli(200, "slack", "-", "cache", "unstash", "-k", key).contains("hunter2"));
+        cli(404, "console", "-", "cache", "unstash", "-k", key);
+
+        ctl("datastore", "put", "-n", "cli-lab", "-p", "pass", "-k", "colour", "blue");
+        assertEquals("blue", ctl("datastore", "get", "-n", "cli-lab", "-p", "pass", "-k", "colour"));
+        assertFalse(ctl("datastore", "sequence", "-n", "cli-lab", "-p", "pass", "--mnemonic", "--random").isBlank());
+        assertFalse(ctl("datastore", "mnemonic").isBlank());
+        assertTrue(ctl("datastore", "clear", "-n", "cli-lab", "-p", "pass").contains("1 value "));
+        ctl("datastore", "clear", "-n", "cli-lab", "-p", "pass", "--yes");
+        assertEquals("{}", ctl("datastore", "map", "-n", "cli-lab", "-p", "pass").replaceAll("\\s", ""));
+
+        for (String algorithm : new String[]{"HS256", "RS256"}) {
+            String token = ctl("jwt", "issue", "-i", "cli-lab", "-p", "pass", "-a", algorithm, "-s", "ann",
+                    "--expiration", "5m", "--claim", "team=a");
+            String verified = ctl("jwt", "verify", "-i", "cli-lab", "-p", "pass", "-a", algorithm, token);
+            assertTrue(verified.contains("ann") && verified.contains("team"), verified);
+        }
+        String expired = ctl("jwt", "issue", "-i", "cli-lab", "-p", "pass", "--expiration", "2020-01-01T00:00:00Z");
+        cli(403, "console", "-", "jwt", "verify", "-i", "cli-lab", "-p", "pass", expired);
+        assertTrue(cli(200, "slack", "-", "jwt", "verify", "-i", "cli-lab", "-p", "pass", expired).contains("Not valid"));
+        String publicKey = ctl("jwt", "keys", "-i", "cli-lab", "-p", "pass", "-a", "RS256");
+        assertTrue(publicKey.contains("PUBLIC KEY") && !publicKey.contains("PRIVATE KEY"), publicKey);
+        assertTrue(ctl("jwt", "keys", "-i", "cli-lab", "-p", "pass", "-a", "RS256", "--private").contains("PRIVATE KEY"));
+
+        assertEquals("Ok", ctl("health"));
+        assertTrue(ctl("versions").startsWith("AUDIENCE"));
     }
 }
 

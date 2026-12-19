@@ -18,9 +18,11 @@ import static org.chthonios.core.conf.Components.*;
         PACKAGE_CORE_BUS,
         PACKAGE_CORE_CONF_JACKSON,
         PACKAGE_CORE_SDK,
+        PACKAGE_DATASTORE_SDK,
         PACKAGE_ENCRYPTION_SERVICE,
         PACKAGE_GITLAB_SDK,
         PACKAGE_IAC_SDK,
+        PACKAGE_JWT_SDK,
         PACKAGE_KUBERNETES_SDK
 })
 /**

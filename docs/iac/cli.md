@@ -1,7 +1,7 @@
 # The `ctl` commands
 
 `ctl` manages resources from Slack, the terminal (`chth`) and the web console. IAC checks the caller's permissions
-for every command.
+for every command. The CLI also has [commands for other services](../cli.md).
 
 | Command | Does | Slack | Terminal | Web |
 |---|---|---|---|---|
@@ -15,6 +15,7 @@ for every command.
 | `ctl move KIND/NAME [NS/]NAME` | Rename, or move to another namespace | yes | yes | no |
 | `ctl delete ...` | Delete resources, a kind or a namespace | yes | yes | no |
 | `ctl run KIND/NAME VERB` (or `execute`) | Run an action the kind defines | yes | yes | no |
+| `ctl transform KIND/NAME EXPRESSION` | Rewrite with an expression and save | yes | yes | no |
 | `ctl apply -f FILE` | Create or update resources | no | yes | no |
 
 The web console is read only because another site could submit its form with the browser's saved credentials.
@@ -24,7 +25,10 @@ The web console is read only because another site could submit its form with the
 - `-n NS` selects the namespace, and `--api-version GROUP/VERSION` a kind defined in several API groups.
 - `get` takes `-A` for every namespace, `-l` and `--field-selector` to filter, and `--sort FIELD[:desc]`.
 - `get`, `history` and `children` take `--limit` and `--offset`.
-- `apply`, `label`, `annotate` and `run` take `--dry-run`.
+- `history` takes `--from-revision`, `--to-revision`, `--since` and `--until`. Times are ISO 8601, a duration ago such as
+  `2h`, or epoch milliseconds.
+- `apply` takes `--parent KIND/NAME` and `--parent-namespace NS` to create resources under a parent.
+- `apply`, `label`, `annotate`, `transform` and `run` take `--dry-run`.
 - On the terminal, `-o json` or `-o yaml` returns the whole resource. `-f -` reads standard input, and `-i yaml` or
   `-i json` says how to read it.
 
@@ -51,6 +55,14 @@ ctl run CloudEventDestination/orders publish -n lab --type orders.ready --data '
 ```
 
 The terminal can read the input from a file with `-f` instead of `--data`.
+
+## Rewriting a resource
+
+The expression returns the new resource:
+
+```
+ctl transform Resource/one 'groovy(body.spec.width = 9; body)' -n lab --dry-run
+```
 
 ## Errors and version
 

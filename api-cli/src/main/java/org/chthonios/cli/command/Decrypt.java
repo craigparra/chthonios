@@ -27,4 +27,7 @@ public class Decrypt {
     @Option(names = {"-p","--passphrase"}, description = "passphrase", paramLabel = "passphrase", required = false, defaultValue = "default")
     public String passphrase;
 
+    @Option(names = {"-a","--algorithm"}, description = "encryption algorithm, see the algorithms command", paramLabel = "algorithm")
+    public String algorithm;
+
 }

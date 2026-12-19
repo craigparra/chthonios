@@ -28,6 +28,10 @@ and every push to `main` publishes an `unstable` Docker image.
 - `ctl` covers more of IAC. Every client gets `history`, `children`, `parent` and `get all`, and `get` takes `--limit`,
   `--offset`, `--sort` and `--api-version`. Slack and the terminal also get `delete`, `label`, `annotate`, `move` and
   `run`. The web console stays read only. See [the `ctl` commands](docs/iac/cli.md).
+- The CLI now covers the cache, datastore and JWT clients with `cache`, `datastore` and `jwt`, on every channel. It also
+  gets `health`, `versions` and `algorithms`, and `encrypt`, `decrypt` and `digest` take `--algorithm`. `ctl history`
+  takes revision and time ranges, `ctl apply` takes `--parent`, and `ctl transform` rewrites a resource. See
+  [the commands](docs/cli.md).
 
 - The JWT service can issue and verify unsigned tokens with the `none` algorithm, only when a request
   asks for it by name. IAM never issues an unsigned token or accepts one as a credential.
@@ -393,6 +397,10 @@ ends that branch because `boundedObject` is false.
 
 - `ctl get KIND NAME` no longer looks up NAME as a kind as well, and `ctl apply -i yaml` reads text as YAML.
 - Long Slack replies from `ctl` are split into sections Slack accepts, and resource text can no longer alter the message.
+- `chth encrypt`, `decrypt` and `digest` with a `.json` or `.yaml` file use its content as JSON. They used Java's own
+  text for it.
+- Removing or evicting a missing cache key over the bus or the SDK returns an empty value instead of an error.
+- The `Versions` SDK without an audience gets every replica's version. It used to get none.
 - Sorting a resource list by an unknown field returns 400 instead of a database error.
 - Removing a cache entry by key returns its value alone. It used to have the encoded key in front.
 - JWT algorithms now use the key and signature they name. RS256, RS384, RS512, PS256, PS384, PS512,

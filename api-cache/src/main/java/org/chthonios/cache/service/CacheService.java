@@ -433,8 +433,11 @@ public class CacheService {
             throw new BadRequestException("Stash time-to-live must be a positive number of seconds.");
         }
         byte[] bytes = new byte[STASH_KEY_BYTES];
-        random.nextBytes(bytes);
-        String key = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+        String key;
+        do {
+            random.nextBytes(bytes);
+            key = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+        } while (key.startsWith("-")); // A command line would read that as an option.
         // An empty idle would fall back to the default; zero means none.
         put(stashNamespace, stashPassphrase, null, null, key, value, effectiveTtl, "0");
         return key;

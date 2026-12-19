@@ -30,4 +30,7 @@ public class Digest {
     @Option(names = {"-i","--iterations"}, description = "iterations", paramLabel = "iterations", required = false, defaultValue = "1")
     public int iterations;
 
+    @Option(names = {"-a","--algorithm"}, description = "digest algorithm, see the algorithms command", paramLabel = "algorithm")
+    public String algorithm;
+
 }

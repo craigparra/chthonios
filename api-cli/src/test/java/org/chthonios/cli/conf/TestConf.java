@@ -22,6 +22,8 @@ import static org.chthonios.core.conf.Components.*;
         PACKAGE_CORE_CONF_JACKSON,
         PACKAGE_CORE_SDK,
         PACKAGE_CACHE,
+        PACKAGE_DATASTORE_SDK,
+        PACKAGE_JWT_SDK,
         PACKAGE_TEST_CONF_ZOOKEEPER,
         PACKAGE_IAC_SDK
 })

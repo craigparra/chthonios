@@ -191,4 +191,16 @@ public class CacheStashTests {
         assertEquals("value", service.unstash(" " + service.stash("value", null) + "\r\n"));
         assertThrows(BadRequestException.class, () -> service.unstash(" \n"));
     }
+
+    @Test
+    void aKeyNeverLooksLikeACommandLineOption() throws Exception {
+        for (int i = 0; i < 500; i++) assertFalse(service.stash("x", null).startsWith("-"));
+    }
+
+    @Test
+    void aMissingKeyIsEmptyToEveryClientOperation() throws Exception {
+        assertEquals("", sdk.<Object>get("missing-ns", "pass", null, null, "missing").getBody());
+        assertEquals("", sdk.<Object>remove("missing-ns", "pass", null, null, "missing").getBody());
+        assertEquals("", sdk.<Object>evict("missing-ns", "pass", null, null, "missing").getBody());
+    }
 }

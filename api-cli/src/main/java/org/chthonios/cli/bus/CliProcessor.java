@@ -13,6 +13,7 @@ import org.chthonios.cli.command.ctl.Label;
 import org.chthonios.cli.command.ctl.Move;
 import org.chthonios.cli.command.ctl.Parent;
 import org.chthonios.cli.command.ctl.Run;
+import org.chthonios.cli.command.ctl.Transform;
 import org.chthonios.cli.command.slack.SlackCli;
 import org.chthonios.cli.command.web.WebCli;
 import org.chthonios.cli.model.CliRequest;
@@ -65,14 +66,20 @@ public class CliProcessor extends AbstractCliProcessor implements Processor {
     private final BuildVersion version;
     private final Map<Class<?>, Handler<?>> handlers = new LinkedHashMap<>();
 
-    CliProcessor(HelpCliProcessor help, EncryptionCliProcessor encryption, JwtCliProcessor jwt, CtlCliProcessor ctl,
+    CliProcessor(HelpCliProcessor help, EncryptionCliProcessor encryption, CacheCliProcessor cache,
+                 DatastoreCliProcessor datastore, JwtCliProcessor jwt, StatusCliProcessor status, CtlCliProcessor ctl,
                  BuildVersion version) {
         this.helpCliProcessor = help;
         this.version = version;
-        on(Encrypt.class, (parsed, command, content, exchange, channel) -> encryption.execute(parsed, command, content, channel));
-        on(Decrypt.class, (parsed, command, content, exchange, channel) -> encryption.execute(parsed, command, content, channel));
-        on(Digest.class, (parsed, command, content, exchange, channel) -> encryption.execute(parsed, command, content, channel));
-        on(Jwt.class, (parsed, command, content, exchange, channel) -> jwt.execute(parsed, command, content, channel));
+        on(Encrypt.class, encryption::encrypt);
+        on(Decrypt.class, encryption::decrypt);
+        on(Digest.class, encryption::digest);
+        on(Algorithms.class, encryption::algorithms);
+        on(Cache.class, cache::execute);
+        on(Datastore.class, datastore::execute);
+        on(Jwt.class, jwt::execute);
+        on(Health.class, status::health);
+        on(Versions.class, status::versions);
         on(Apply.class, ctl::apply);
         on(Get.class, ctl::get);
         on(History.class, ctl::history);
@@ -83,6 +90,7 @@ public class CliProcessor extends AbstractCliProcessor implements Processor {
         on(Annotate.class, ctl::annotate);
         on(Move.class, ctl::move);
         on(Run.class, ctl::run);
+        on(Transform.class, ctl::transform);
     }
 
     /** Registers the handler for a shared command class and its channel variants. */

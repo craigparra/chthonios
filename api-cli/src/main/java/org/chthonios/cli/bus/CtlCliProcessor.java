@@ -14,6 +14,7 @@ import org.chthonios.cli.command.ctl.PagedCommand;
 import org.chthonios.cli.command.ctl.Parent;
 import org.chthonios.cli.command.ctl.ResourceCommand;
 import org.chthonios.cli.command.ctl.Run;
+import org.chthonios.cli.command.ctl.Transform;
 import org.chthonios.core.lang.BadRequestException;
 import org.chthonios.iac.model.core.CreateResourcesRequest;
 import org.chthonios.iac.model.core.ResourceSelectors;
@@ -27,7 +28,6 @@ import tools.jackson.dataformat.yaml.YAMLFactory;
 
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -66,13 +66,20 @@ public class CtlCliProcessor extends AbstractCliProcessor {
     protected Object apply(CommandLine.ParseResult parsed, Apply apply, Object content, Exchange exchange, String channel)
             throws Exception {
         var request = new CreateResourcesRequest(structured(content, apply.contentType));
-        return resources.insertOrUpdate(headers(exchange, apply.passphrase), request, apply.dryRun).getBody();
+        var headers = headers(exchange, apply.passphrase);
+        if (apply.parent == null) {
+            if (apply.parentNamespace != null) throw new BadRequestException("Use --parent-namespace with --parent.");
+            return resources.insertOrUpdate(headers, request, apply.dryRun).getBody();
+        }
+        var parent = ResourceTarget.named(apply.parent);
+        return resources.insertOrUpdate(headers, null, apply.parentNamespace, parent.kind(), parent.name(), "parent",
+                request, apply.dryRun).getBody();
     }
 
     /** Displays resources by kind, by kind and name, or everything in a namespace. */
     protected Object get(CommandLine.ParseResult parsed, Get get, Object content, Exchange exchange, String channel)
             throws Exception {
-        boolean table = table(get.format());
+        boolean table = isText(get.format());
         if (all(get.resources)) {
             if (get.allNamespaces) throw new BadRequestException("Use all with one namespace, not --all-namespaces.");
             var body = everything(get, get.selectors, get.fieldSelectors, get.sorts, offset(get), limit(get), exchange);
@@ -104,9 +111,10 @@ public class CtlCliProcessor extends AbstractCliProcessor {
             throws Exception {
         var target = ResourceTarget.named(history.resource);
         var body = resources.listResourceLogs(headers(exchange, history.passphrase), history.apiVersion, history.namespace,
-                target.kind(), target.name(), new ResourceSelectors(), null, null, null, null,
+                target.kind(), target.name(), new ResourceSelectors(), revision(history.fromRevision),
+                revision(history.toRevision), time("--since", history.since, true), time("--until", history.until, true),
                 offset(history), limit(history)).getBody();
-        if (!table(history.format())) return body;
+        if (!isText(history.format())) return body;
         var list = objectMapper.<JsonNode>valueToTree(body);
         if (ResourceTable.items(list).isEmpty()) {
             return formatData(channel, "No revisions of " + target
@@ -119,7 +127,7 @@ public class CtlCliProcessor extends AbstractCliProcessor {
     protected Object children(CommandLine.ParseResult parsed, Children children, Object content, Exchange exchange, String channel)
             throws Exception {
         var target = ResourceTarget.named(children.resource);
-        boolean table = table(children.format());
+        boolean table = isText(children.format());
         var body = resources.listResourceChildren(headers(exchange, children.passphrase), children.apiVersion,
                 children.namespace, target.kind(), children.kind, target.name(), selectors(null, null, table),
                 offset(children), limit(children)).getBody();
@@ -130,7 +138,7 @@ public class CtlCliProcessor extends AbstractCliProcessor {
     protected Object parent(CommandLine.ParseResult parsed, Parent parent, Object content, Exchange exchange, String channel)
             throws Exception {
         var target = ResourceTarget.named(parent.resource);
-        boolean table = table(parent.format());
+        boolean table = isText(parent.format());
         var body = resources.getResourceParent(headers(exchange, parent.passphrase), parent.apiVersion, parent.namespace,
                 target.kind(), target.name(), selectors(null, null, table)).getBody();
         return table ? formatData(channel, String.valueOf(body)) : body;
@@ -139,7 +147,7 @@ public class CtlCliProcessor extends AbstractCliProcessor {
     /** Deletes named resources at once, and a whole kind or namespace only when confirmed. */
     protected Object delete(CommandLine.ParseResult parsed, Delete delete, Object content, Exchange exchange, String channel)
             throws Exception {
-        boolean table = table(delete.format());
+        boolean table = isText(delete.format());
         if (all(delete.resources)) return deleteNamespace(delete, exchange, channel);
         // Read every target before deleting anything.
         var targets = ResourceTarget.parse(delete.resources);
@@ -186,7 +194,7 @@ public class CtlCliProcessor extends AbstractCliProcessor {
             body = resources.deleteNamespace(headers(exchange, delete.passphrase), delete.namespace,
                     new ResourceSelectors(), null, null).getBody();
         }
-        if (!table(delete.format())) return body;
+        if (!isText(delete.format())) return body;
         int count = ResourceTable.items(list).size();
         String resources = count + (count == 1 ? " resource" : " resources");
         return formatData(channel, delete.confirmed ? "Deleted namespace " + delete.namespace + " and " + resources + "."
@@ -226,6 +234,18 @@ public class CtlCliProcessor extends AbstractCliProcessor {
         return changed(channel, move, body, "Moved " + target + " to " + move.destination, false);
     }
 
+    /** Rewrites a resource with a transformer expression and saves it. */
+    protected Object transform(CommandLine.ParseResult parsed, Transform transform, Object content, Exchange exchange,
+                               String channel) throws Exception {
+        var target = ResourceTarget.named(transform.resource);
+        if (transform.expression.isBlank()) throw new BadRequestException("Empty expression.");
+        var selectors = new ResourceSelectors();
+        selectors.setOutputTransformers(List.of(transform.expression));
+        var body = resources.transform(headers(exchange, transform.passphrase), transform.apiVersion, transform.namespace,
+                target.kind(), target.name(), transform.dryRun, selectors).getBody();
+        return changed(channel, transform, body, "Transformed " + target, transform.dryRun);
+    }
+
     /** Runs an action that the resource's kind defines. */
     protected Object run(CommandLine.ParseResult parsed, Run run, Object content, Exchange exchange, String channel)
             throws Exception {
@@ -248,14 +268,14 @@ public class CtlCliProcessor extends AbstractCliProcessor {
         }
         var body = resources.execute(headers, apiVersion, run.namespace, target.kind(), target.name(), run.verb, input,
                 run.dryRun).getBody();
-        if (!table(run.format())) return body;
+        if (!isText(run.format())) return body;
         if (body == null) return changed(channel, run, null, "Ran " + run.verb + " on " + target, run.dryRun);
         return formatData(channel, body instanceof String text ? text
                 : objectMapper.writerWithDefaultPrettyPrinter().writeValueAsString(body));
     }
 
     private Object changed(String channel, ResourceCommand command, Object body, String text, boolean dryRun) throws Exception {
-        return table(command.format()) ? formatData(channel, text + (dryRun ? " (dry run, nothing changed)" : "")) : body;
+        return isText(command.format()) ? formatData(channel, text + (dryRun ? " (dry run, nothing changed)" : "")) : body;
     }
 
     private static boolean all(String[] arguments) throws BadRequestException {
@@ -315,16 +335,8 @@ public class CtlCliProcessor extends AbstractCliProcessor {
         return sorts;
     }
 
-    private static Map<String, String> pairs(List<String> given) throws BadRequestException {
-        var pairs = new LinkedHashMap<String, String>();
-        for (String pair : given) {
-            int equals = pair.indexOf('=');
-            if (equals < 1) throw new BadRequestException("Invalid pair: " + pair + ". Use KEY=VALUE.");
-            if (pairs.put(pair.substring(0, equals), pair.substring(equals + 1)) != null) {
-                throw new BadRequestException("Given twice: " + pair.substring(0, equals));
-            }
-        }
-        return pairs;
+    private static String revision(Long revision) {
+        return revision == null ? null : revision.toString();
     }
 
     private static String limit(PagedCommand command) throws BadRequestException {
@@ -335,10 +347,6 @@ public class CtlCliProcessor extends AbstractCliProcessor {
     private static String offset(PagedCommand command) throws BadRequestException {
         if (command.offset != null && command.offset < 0) throw new BadRequestException("--offset can't be negative.");
         return command.offset == null ? null : command.offset.toString();
-    }
-
-    private static boolean table(String format) {
-        return StringUtils.isEmpty(format) || "text".equals(format) || "text/plain".equals(format);
     }
 
     private Map<String, String> headers(Exchange exchange, String passphrase) throws Exception {

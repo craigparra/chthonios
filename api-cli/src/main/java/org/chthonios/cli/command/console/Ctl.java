@@ -10,6 +10,7 @@ import org.chthonios.cli.command.console.ctl.Label;
 import org.chthonios.cli.command.console.ctl.Move;
 import org.chthonios.cli.command.console.ctl.Parent;
 import org.chthonios.cli.command.console.ctl.Run;
+import org.chthonios.cli.command.console.ctl.Transform;
 import picocli.CommandLine;
 import picocli.CommandLine.Command;
 
@@ -26,6 +27,7 @@ import picocli.CommandLine.Command;
         Annotate.class,
         Move.class,
         Run.class,
+        Transform.class,
         },
         name = "control",
         aliases = {"ctl", "iac"},

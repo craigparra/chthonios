@@ -1,5 +1,6 @@
 package org.chthonios.cli.command.ctl;
 
+import org.chthonios.cli.command.Formatted;
 import picocli.CommandLine.Option;
 
 /**
@@ -7,7 +8,7 @@ import picocli.CommandLine.Option;
  *
  * @since 1.0.0
  */
-public abstract class ResourceCommand {
+public abstract class ResourceCommand implements Formatted {
 
     @Option(names = {"-p", "--passphrase"}, paramLabel = "passphrase", description = "passphrase", defaultValue = "default")
     public String passphrase;
@@ -17,9 +18,4 @@ public abstract class ResourceCommand {
 
     @Option(names = "--api-version", description = "specifies the API version, for a kind defined in several API groups", paramLabel = "group/version")
     public String apiVersion;
-
-    /** The format the caller asked for, or null for text. Only the terminal offers a choice. */
-    public String format() {
-        return null;
-    }
 }

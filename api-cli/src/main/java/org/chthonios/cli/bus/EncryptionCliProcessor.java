@@ -1,19 +1,17 @@
 package org.chthonios.cli.bus;
 
-import org.chthonios.cli.command.console.Decrypt;
-import org.chthonios.cli.command.console.Digest;
-import org.chthonios.cli.command.console.Encrypt;
+import org.apache.camel.Exchange;
+import org.chthonios.cli.command.Algorithms;
+import org.chthonios.cli.command.Decrypt;
+import org.chthonios.cli.command.Digest;
+import org.chthonios.cli.command.Encrypt;
 import org.chthonios.encryption.service.EncryptionService;
-import org.apache.commons.lang3.StringUtils;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import picocli.CommandLine;
 
 /**
- * CLI processor for the {@code encrypt}, {@code decrypt}, and {@code digest} commands.
- *
- * <p>Delegates symmetric encryption, decryption, and HMAC digest operations
- * to the {@link org.chthonios.encryption.service.EncryptionService}.
+ * Runs the {@code encrypt}, {@code decrypt}, {@code digest} and {@code algorithms} commands through the
+ * {@link EncryptionService}.
  *
  * @author Chthonios
  * @since 1.0.0
@@ -21,96 +19,58 @@ import picocli.CommandLine;
 @Component
 public class EncryptionCliProcessor extends AbstractCliProcessor {
 
-    @Autowired
-    EncryptionService encryptionService;
+    private final EncryptionService encryption;
 
-    /**
-     * Executes the {@code encrypt} command.
-     *
-     * @param sub     the parsed sub-command result
-     * @param encrypt the {@code encrypt} command object carrying the passphrase and value
-     * @param content optional file content to encrypt when using the {@code -f} option
-     * @param channel the target channel
-     * @return the encrypted value formatted for the channel
-     * @throws Exception if encryption fails
-     */
-    protected Object execute(CommandLine.ParseResult sub, org.chthonios.cli.command.Encrypt encrypt, Object content, String channel) throws Exception {
-        String result = "";
-        if (encrypt instanceof Encrypt) {
-            var cenc = (Encrypt) encrypt;
-            if (cenc.exclusive != null && StringUtils.isNotEmpty(cenc.exclusive.value)) {
-                result = encryptionService.encrypt(encrypt.passphrase, cenc.exclusive.value);
-            } else if (cenc.exclusive != null && StringUtils.isNotEmpty(cenc.exclusive.filepath)) {
-                result = encryptionService.encrypt(encrypt.passphrase, content != null ? content.toString() : "");
-            }
-        } else if (encrypt instanceof org.chthonios.cli.command.web.Encrypt) {
-            var wenc = (org.chthonios.cli.command.web.Encrypt) encrypt;
-            result = encryptionService.encrypt(encrypt.passphrase, wenc.value);
-
-        } else if (encrypt instanceof org.chthonios.cli.command.slack.Encrypt) {
-            var senc = (org.chthonios.cli.command.slack.Encrypt) encrypt;
-            result = encryptionService.encrypt(encrypt.passphrase, senc.value);
-        } else {
-            result = sub.commandSpec().commandLine().getUsageMessage();
-            return formatChannelResponse(channel, result, true);
-        }
-        return formatChannelResponse(channel, result);
+    EncryptionCliProcessor(EncryptionService encryption) {
+        this.encryption = encryption;
     }
 
-    /**
-     * Executes the {@code decrypt} command.
-     *
-     * @param sub     the parsed sub-command result
-     * @param decrypt the {@code decrypt} command object carrying the passphrase and value
-     * @param content optional file content to decrypt when using the {@code -f} option
-     * @param channel the target channel
-     * @return the decrypted value formatted for the channel
-     * @throws Exception if decryption fails
-     */
-    protected Object execute(CommandLine.ParseResult sub, org.chthonios.cli.command.Decrypt decrypt, Object content, String channel) throws Exception {
-        String result = "";
-        if (decrypt instanceof Decrypt) {
-            var cdec = (Decrypt) decrypt;
-            if (cdec.exclusive != null && StringUtils.isNotEmpty(cdec.exclusive.value)) {
-                result = encryptionService.decrypt(decrypt.passphrase, cdec.exclusive.value);
-            } else if (cdec.exclusive != null && StringUtils.isNotEmpty(cdec.exclusive.filepath)) {
-                result = encryptionService.decrypt(decrypt.passphrase, content != null ? content.toString() : "");
-            }
-        } else if (decrypt instanceof org.chthonios.cli.command.web.Decrypt) {
-            var wdec = (org.chthonios.cli.command.web.Decrypt) decrypt;
-            result = encryptionService.decrypt(decrypt.passphrase, wdec.value);
-
-        } else if (decrypt instanceof org.chthonios.cli.command.slack.Decrypt) {
-            var sdec = (org.chthonios.cli.command.slack.Decrypt) decrypt;
-            result = encryptionService.decrypt(decrypt.passphrase, sdec.value);
-        } else {
-            result = sub.commandSpec().commandLine().getUsageMessage();
-            return formatChannelResponse(channel, result, true);
-        }
-        return formatChannelResponse(channel, result);
+    /** Encrypts a value, or the content of a file on the terminal. */
+    protected Object encrypt(CommandLine.ParseResult parsed, Encrypt encrypt, Object content, Exchange exchange, String channel)
+            throws Exception {
+        String value = switch (encrypt) {
+            case org.chthonios.cli.command.console.Encrypt console ->
+                    input(console.exclusive.value, console.exclusive.filepath, content);
+            case org.chthonios.cli.command.slack.Encrypt slack -> slack.value;
+            case org.chthonios.cli.command.web.Encrypt web -> web.value;
+            default -> throw new IllegalStateException("Unknown channel");
+        };
+        return formatData(channel, encryption.encrypt(encrypt.passphrase, encrypt.algorithm, value));
     }
 
-    protected Object execute(CommandLine.ParseResult sub, org.chthonios.cli.command.Digest digest, Object content, String channel) throws Exception {
-        String result = "";
-        if (digest instanceof Digest) {
-            var cdig = (Digest) digest;
-            if (cdig.exclusive != null && StringUtils.isNotEmpty(cdig.exclusive.value)) {
-                result = encryptionService.digest(digest.salt, digest.iterations, cdig.exclusive.value);
-            } else if (cdig.exclusive != null && StringUtils.isNotEmpty(cdig.exclusive.filepath)) {
-                result = encryptionService.digest(digest.salt, digest.iterations, content != null ? content.toString() : "");
-            }
-        } else if (digest instanceof org.chthonios.cli.command.web.Digest) {
-            var wdig = (org.chthonios.cli.command.web.Digest) digest;
-            result = encryptionService.digest(digest.salt, digest.iterations, wdig.value);
-
-        } else if (digest instanceof org.chthonios.cli.command.slack.Digest) {
-            var sdig = (org.chthonios.cli.command.slack.Digest) digest;
-            result = encryptionService.digest(digest.salt, digest.iterations, sdig.value);
-        } else {
-            result = sub.commandSpec().commandLine().getUsageMessage();
-            return formatChannelResponse(channel, result, true);
-        }
-        return formatChannelResponse(channel, result);
+    /** Decrypts a value, or the content of a file on the terminal. */
+    protected Object decrypt(CommandLine.ParseResult parsed, Decrypt decrypt, Object content, Exchange exchange, String channel)
+            throws Exception {
+        String value = switch (decrypt) {
+            case org.chthonios.cli.command.console.Decrypt console ->
+                    input(console.exclusive.value, console.exclusive.filepath, content);
+            case org.chthonios.cli.command.slack.Decrypt slack -> slack.value;
+            case org.chthonios.cli.command.web.Decrypt web -> web.value;
+            default -> throw new IllegalStateException("Unknown channel");
+        };
+        return formatData(channel, encryption.decrypt(decrypt.passphrase, decrypt.algorithm, value));
     }
 
+    /** Digests a value, or the content of a file on the terminal. */
+    protected Object digest(CommandLine.ParseResult parsed, Digest digest, Object content, Exchange exchange, String channel)
+            throws Exception {
+        String value = switch (digest) {
+            case org.chthonios.cli.command.console.Digest console ->
+                    input(console.exclusive.value, console.exclusive.filepath, content);
+            case org.chthonios.cli.command.slack.Digest slack -> slack.value;
+            case org.chthonios.cli.command.web.Digest web -> web.value;
+            default -> throw new IllegalStateException("Unknown channel");
+        };
+        return formatData(channel, encryption.digest(digest.salt, digest.iterations, digest.algorithm, value));
+    }
+
+    /** Lists the algorithms that the other commands accept. */
+    protected Object algorithms(CommandLine.ParseResult parsed, Algorithms algorithms, Object content, Exchange exchange,
+                                String channel) throws Exception {
+        var all = encryption.listAlgorithms();
+        if (!isText(algorithms.format())) return all;
+        var text = new StringBuilder();
+        all.forEach((use, names) -> text.append(use).append(":\n  ").append(String.join("\n  ", names)).append('\n'));
+        return formatData(channel, text.toString().stripTrailing());
+    }
 }

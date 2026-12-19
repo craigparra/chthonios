@@ -331,4 +331,44 @@ class CtlCommandsTest {
         assertFalse(slack("ctl", "run", "--help").getFirst().contains("--file"));
         verifyNoInteractions(resources);
     }
+
+    @Test
+    void historyTakesRevisionAndTimeRanges() throws Exception {
+        when(resources.listResourceLogs(anyMap(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(list(false, resource("Twin", "one", "3")));
+        long now = System.currentTimeMillis();
+        console("ctl", "history", "Twin/one", "--from-revision", "2", "--to-revision", "5",
+                "--since", "2h", "--until", "2099-01-01T00:00:00Z");
+        var since = ArgumentCaptor.forClass(String.class);
+        verify(resources).listResourceLogs(anyMap(), isNull(), isNull(), eq("Twin"), eq("one"), any(), eq("2"), eq("5"),
+                since.capture(), eq("4070908800000"), isNull(), isNull());
+        assertTrue(Math.abs(now - 7_200_000 - Long.parseLong(since.getValue())) < 60_000, since.getValue());
+        refused("ctl", "history", "Twin/one", "--since", "yesterday");
+    }
+
+    @Test
+    void applyCanCreateResourcesUnderAParent() throws Exception {
+        when(resources.insertOrUpdate(anyMap(), any(), any(), any(), any(), any(), any(), anyBoolean()))
+                .thenReturn(new RemoteExchange<>());
+        run("console", Map.of("kind", "Twin"), "ctl", "apply", "-f", "a.json", "--parent", "Pair/two",
+                "--parent-namespace", "lab", "--dry-run");
+        verify(resources).insertOrUpdate(anyMap(), isNull(), eq("lab"), eq("Pair"), eq("two"), eq("parent"), any(), eq(true));
+        assertThrows(BadRequestException.class, () -> run("console", Map.of("kind", "Twin"),
+                "ctl", "apply", "-f", "a.json", "--parent-namespace", "lab"));
+        verifyNoMoreInteractions(resources);
+    }
+
+    @Test
+    void transformSavesTheResultOfOneExpression() throws Exception {
+        when(resources.transform(anyMap(), any(), any(), any(), any(), anyBoolean(), any())).thenReturn(reply(Map.of()));
+        assertEquals("Transformed Twin/one (dry run, nothing changed)",
+                console("ctl", "transform", "Twin/one", "groovy(body)", "-n", "lab", "--dry-run"));
+        var selectors = ArgumentCaptor.forClass(org.chthonios.iac.model.core.ResourceSelectors.class);
+        verify(resources).transform(anyMap(), isNull(), eq("lab"), eq("Twin"), eq("one"), eq(true), selectors.capture());
+        assertEquals(List.of("groovy(body)"), selectors.getValue().getOutputTransformers());
+        refused("ctl", "transform", "Twin/one", " ");
+        refused("ctl", "transform", "Twin/one", "groovy(body)", "groovy(body)");
+        assertTrue(((String) run("web", null, "ctl", "transform", "Twin/one", "groovy(body)")).contains("transform"));
+        verifyNoMoreInteractions(resources);
+    }
 }

@@ -1,54 +1,39 @@
 package org.chthonios.cli.command;
 
-import picocli.CommandLine;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
-import picocli.CommandLine.ScopeType;
-
-@Command (name = "cache",
-        description = "Distributed memory cache with map and list semantics.",
-        sortOptions = false,
-        mixinStandardHelpOptions = true,
-        usageHelpWidth = 256,
-        usageHelpAutoWidth = false,
-        scope = ScopeType.INHERIT)
+import picocli.CommandLine.Parameters;
 
 /**
- * Base picocli command for the {@code cache} command.
- *
- * <p>Provides options and parameters shared by all channel variants of the cache command,
- * including namespace, passphrase, TTL, idle timeout, operation, and key/index selectors.
+ * The {@code cache} command, with one operation for each in the cache client.
  *
  * @author Chthonios
  * @since 1.0.0
  */
-public class Cache {
+@Command(name = "cache",
+        description = "Distributed memory cache with map and list semantics, and one-time secrets.",
+        sortOptions = false,
+        mixinStandardHelpOptions = true,
+        usageHelpWidth = 256,
+        usageHelpAutoWidth = false)
+public class Cache extends NamespaceCommand {
 
-    public enum Operation { put, get, add, remove, push, pop, enqueue, dequeue, first, last, size, map, list }
+    public enum Operation {
+        put, get, remove, evict, clear, map, add, push, pop, enqueue, dequeue, first, last, size, list, stash, unstash
+    }
 
-    @Option(names = {"-n","--namespace"}, description = "namespace to reserve for the cache", required = false)
-    public String namespace;
-
-    @Option(names = {"-p","--passhrase"}, description = "passphrase for the reserved namespace", required = false)
-    public String passhrase;
-
-    @Option(names = {"--ttl"}, description = "the time-to-live (ttl) for the cached value (in seconds); 0 for never", required = false)
-    public long ttl;
-
-    @Option(names = {"--idle"}, description = "the idle timeout for the cached value (in seconds); 0 for never", required = false)
-    public long idle;
-
-    @CommandLine.Parameters(index = "0", arity = "1", paramLabel = "operation", description = "cache operation, valid vales: ${COMPLETION-CANDIDATES}")
+    @Parameters(index = "0", paramLabel = "OPERATION", description = "one of: ${COMPLETION-CANDIDATES}")
     public Operation operation;
 
-    @CommandLine.ArgGroup(exclusive = true, multiplicity = "0..1")
-    public Exclusive exclusiveKey;
-    public static class Exclusive {
+    @Parameters(index = "1", arity = "0..1", paramLabel = "VALUE", description = "the value for put, add, push, enqueue or stash")
+    public String value;
 
-        @Option(names = {"-k","--key"}, description = "key for map stored value", required = false)
-        public String key;
+    @Option(names = {"-i", "--index"}, description = "the position in the list, from 0, for add, get or remove", paramLabel = "index")
+    public Integer index;
 
-        @Option(names = {"-i","--index"}, description = "index for list stored value", required = false)
-        public int index;
-    }
+    @Option(names = "--ttl", description = "how long to keep the value, in seconds. 0 keeps a put value for ever", paramLabel = "seconds")
+    public Long ttl;
+
+    @Option(names = "--idle", description = "how long to keep an unused value, in seconds. 0 for ever", paramLabel = "seconds")
+    public Long idle;
 }

@@ -19,6 +19,7 @@ import org.springframework.stereotype.Component;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 import static org.chthonios.core.bus.Headers.*;
 import static org.chthonios.core.conf.Components.*;
@@ -177,7 +178,8 @@ public class CacheRoutes extends AbstractProcessor {
                             (String)exchange.getMessage().getHeader(ENCRYPTION_ITERATIONS),
                             (String)exchange.getMessage().getHeader(CACHE_KEY)
                             );
-                    marshallBodyFromPlainString(exchange,result);
+                    // A missing key is empty, as it is for a get.
+                    marshallBodyFromPlainString(exchange, Objects.toString(result, ""));
                     break ;
                 case CACHE_OPERATION_REMOVE:
                     if (StringUtils.isNotEmpty((String)exchange.getMessage().getHeader(CACHE_KEY))){
@@ -197,7 +199,8 @@ public class CacheRoutes extends AbstractProcessor {
                                 Integer.parseInt((String)exchange.getMessage().getHeader(CACHE_INDEX))
                                 );
                     }
-                    marshallBodyFromPlainString(exchange,result);
+                    // A missing key is empty, as it is for a get.
+                    marshallBodyFromPlainString(exchange, Objects.toString(result, ""));
                     break ;
                 case CACHE_OPERATION_CLEAR:
                     cacheService.clear(

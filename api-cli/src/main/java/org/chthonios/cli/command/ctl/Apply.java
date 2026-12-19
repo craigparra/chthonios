@@ -48,4 +48,9 @@ public class Apply {
     @CommandLine.Option(names = {"--dry-run"}, description = "check the request without changing anything")
     public boolean dryRun;
 
+    @CommandLine.Option(names = "--parent", description = "make the resources children of this one", paramLabel = "KIND/NAME")
+    public String parent;
+
+    @CommandLine.Option(names = "--parent-namespace", description = "the parent's namespace", paramLabel = "namespace")
+    public String parentNamespace;
 }

@@ -216,7 +216,8 @@ public class VersionsRoutes extends RouteBuilder implements InitializingBean {
         from(this.topicUri)
                 .id(this.topicId)
                 .description("Versions Topic")
-                .filter().groovy("!body || body == '\""+this.versionsAudience+"\"' || body == '\""+this.audience+"\"'")
+                // The client sends JSON, so no audience arrives as the text null.
+                .filter().groovy("!body || body == 'null' || body == '\""+this.versionsAudience+"\"' || body == '\""+this.audience+"\"'")
                 .process(CORRELATION_PROCESSOR)
                 .setHeader(CACHE_OPERATION).constant(CACHE_OPERATION_PUSH)
                 .setBody().constant(this.versionString)
