@@ -8,6 +8,7 @@ import org.chthonios.user.spi.PrincipalKind;
 import org.chthonios.user.spi.SourcePrincipal;
 import org.chthonios.user.spi.link.LinkMethod;
 import org.chthonios.user.spi.link.LinkProvider;
+import org.chthonios.user.spi.link.LinkUnavailableException;
 import org.chthonios.user.store.LinkConflictException;
 import org.chthonios.user.store.LinkRecord;
 import org.chthonios.user.store.LinkStore;
@@ -26,7 +27,8 @@ import java.util.NoSuchElementException;
  * <p>Errors: a subject or instance the realm does not know, or a link that is not stored, is
  * {@link NoSuchElementException}; a request the rules
  * refuse is {@link IllegalArgumentException}; an external ID held by another subject is {@link LinkConflictException};
- * a realm with no snapshot yet is {@link ServiceUnavailableException}.</p>
+ * a realm with no snapshot yet, or an identity provider that could not be asked, is
+ * {@link ServiceUnavailableException}.</p>
  */
 @Service
 public class LinkService {
@@ -136,6 +138,31 @@ public class LinkService {
         if (!current.equals(anchor)) throw new IllegalArgumentException("The subject changed during the connect");
         return store.put(new LinkRecord(realm, principal.subject(), current, instance, external, "oauth", VERIFIED,
                 clock.instant(), null, null), principal.subject());
+    }
+
+    /**
+     * The subject links their own account that the identity provider vouches for at the instance. {@code subject} is
+     * spelt as the caller's token names it.
+     *
+     * @throws NoVouchedIdentityException the identity provider vouches for no account there
+     */
+    public LinkRecord linkAttribute(String realm, String subject, String instance) throws ServiceUnavailableException {
+        var provider = provider(realm, instance);
+        if (!provider.methods().contains(LinkMethod.ATTRIBUTE)) {
+            throw new IllegalArgumentException("Link instance does not accept attribute links");
+        }
+        var snapshot = snapshot(realm);
+        var principal = principal(snapshot, subject);
+        String external;
+        try {
+            external = provider.canonical(provider.attribute(realm, subject)
+                    .orElseThrow(NoVouchedIdentityException::new));
+        } catch (LinkUnavailableException | IllegalArgumentException unusable) {
+            // An ID the instance refuses came from the identity provider, not from the caller.
+            throw new ServiceUnavailableException();
+        }
+        return store.put(new LinkRecord(realm, principal.subject(), anchor(snapshot, principal), instance, external,
+                "attribute", VERIFIED, clock.instant(), principal.subject(), null), principal.subject());
     }
 
     private LinkRecord stored(String realm, String subject, String instance, String actor)

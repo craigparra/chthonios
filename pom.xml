@@ -43,6 +43,7 @@
         <module>spi-user</module>
         <module>spi-user-directory-ldap</module>
         <module>spi-user-link-gitlab</module>
+        <module>spi-user-link-teams</module>
         <module>spi-user-directory-iam</module>
         <module>spi-message-transport-mail</module>
         <module>spi-message-provider-smtp</module>
