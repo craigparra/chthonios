@@ -19,18 +19,26 @@ record Connector(HttpAdapter adapter, String basePath) {
     private static final DeliveryOutcome FAILED = new DeliveryOutcome("failed", null, "rejected");
     private static final DeliveryOutcome UNKNOWN = new DeliveryOutcome("unknown", null, "unconfirmed");
 
+    /** An outcome, and whether the connector answered 404 (the conversation it was given doesn't exist). */
+    record Posted(DeliveryOutcome outcome, boolean missing) {}
+
     DeliveryOutcome post(String conversationId, String text, String correlationId) {
+        return attempt(conversationId, text, correlationId).outcome();
+    }
+
+    Posted attempt(String conversationId, String text, String correlationId) {
         // The Bot Framework fills the sender from the bearer token, so only type and text are sent.
         var body = JsonNodeFactory.instance.objectNode().put("type", "message").put("text", text);
         var request = new HttpRequestContext(Map.of("Content-Type", "application/json"), null, "POST",
                 basePath + "/v3/conversations/" + conversationId + "/activities", null).withJson(body);
         try {
-            return outcome(adapter.request(request, correlationId).getBody());
+            var reply = adapter.request(request, correlationId).getBody();
+            return new Posted(outcome(reply), Integer.valueOf(404).equals(reply.status()));
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
-            return UNKNOWN;
+            return new Posted(UNKNOWN, false);
         } catch (Exception lost) {
-            return UNKNOWN;
+            return new Posted(UNKNOWN, false);
         }
     }
 

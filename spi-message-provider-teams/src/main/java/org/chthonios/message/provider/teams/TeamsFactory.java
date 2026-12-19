@@ -9,6 +9,7 @@ import org.chthonios.message.spi.ProviderConfiguration;
 import org.chthonios.message.transport.im.InstantMessage;
 
 import java.net.URI;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -18,6 +19,8 @@ record TeamsFactory(HttpAdapters adapters) implements MessageProviderFactory<Ins
     private static final Set<String> SETTINGS = Set.of(
             "adapter", "graph-adapter", "service-url", "bot-id", "tenant-id", "app-catalog-id");
     private static final Pattern IDENTIFIER = Pattern.compile("[A-Za-z0-9:._-]{1,128}");
+    private static final int CACHED_CHATS = 10_000;
+    private static final Duration CACHE_TTL = Duration.ofHours(24);
     private static final Pattern SERVICE_PATH = Pattern.compile("(/[A-Za-z0-9._~-]+)*/?");
 
     @Override public String type() { return "teams"; }
@@ -34,9 +37,9 @@ record TeamsFactory(HttpAdapters adapters) implements MessageProviderFactory<Ins
         require(TeamsTarget.GUID.matcher(settings.get("tenant-id")).matches(), "tenant ID");
         require(IDENTIFIER.matcher(settings.get("app-catalog-id")).matches(), "app catalog ID");
         var path = servicePath(settings.get("service-url"));
-        // Task 3 calls Graph through this adapter. Resolving it here only checks that the name is logical.
-        adapter(settings.get("graph-adapter"));
-        return new TeamsProvider(new Connector(adapter(settings.get("adapter")), path));
+        var chats = new PersonalChats(adapter(settings.get("graph-adapter")), settings.get("app-catalog-id"),
+                new ChatCache(CACHED_CHATS, CACHE_TTL, System::nanoTime));
+        return new TeamsProvider(new Connector(adapter(settings.get("adapter")), path), chats);
     }
 
     /** The tenant's connector base URL: https, no credentials, query or fragment. Returns its path prefix. */

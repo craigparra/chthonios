@@ -1,0 +1,142 @@
+package org.chthonios.message.provider.teams;
+
+import org.chthonios.core.model.HttpRequestContext;
+import org.chthonios.core.model.HttpResponseContext;
+import org.chthonios.core.sdk.HttpAdapter;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.JsonNodeFactory;
+
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
+import java.util.regex.Pattern;
+
+/**
+ * A person's personal chat with the bot, through Microsoft Graph: find the app's installation for the user, install it
+ * when absent, and read the installation's chat, whose ID is the Bot Framework conversation ID. Conversation IDs are
+ * cached; concurrent lookups for one person share a single Graph exchange. Nothing here logs: oids, installation and
+ * chat IDs are personal identifiers.
+ */
+final class PersonalChats {
+    // Graph installation IDs are standard base64.
+    private static final Pattern INSTALLATION_ID = Pattern.compile("[A-Za-z0-9+/=_-]{1,1024}");
+
+    private final HttpAdapter graph;
+    private final String appCatalogId;
+    private final ChatCache cache;
+    private final ConcurrentHashMap<String, CompletableFuture<String>> lookups = new ConcurrentHashMap<>();
+
+    PersonalChats(HttpAdapter graph, String appCatalogId, ChatCache cache) {
+        this.graph = graph;
+        this.appCatalogId = appCatalogId;
+        this.cache = cache;
+    }
+
+    /** The conversation ID of the person's chat with the bot, or null when Graph could not supply one. */
+    String conversation(String oid, String correlationId) {
+        var key = oid.toLowerCase(Locale.ROOT);
+        var cached = cache.get(key);
+        if (cached != null) return cached;
+        var mine = new CompletableFuture<String>();
+        var running = lookups.putIfAbsent(key, mine);
+        if (running != null) return await(running);
+        try {
+            // Another lookup may have finished between the cache miss and claiming this one.
+            var found = cache.get(key);
+            if (found == null) {
+                found = lookup(key, correlationId);
+                if (found != null) cache.put(key, found);
+            }
+            mine.complete(found);
+            return found;
+        } catch (RuntimeException unexpected) {
+            mine.complete(null);
+            throw unexpected;
+        } finally {
+            lookups.remove(key, mine);
+        }
+    }
+
+    /** Forget a conversation the connector no longer knows, and look it up again. */
+    String refresh(String oid, String stale, String correlationId) {
+        cache.evict(oid.toLowerCase(Locale.ROOT), stale);
+        return conversation(oid, correlationId);
+    }
+
+    private static String await(CompletableFuture<String> running) {
+        try {
+            return running.get();
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            return null;
+        } catch (ExecutionException impossible) {
+            return null;
+        }
+    }
+
+    private String lookup(String oid, String correlationId) {
+        var apps = "/users/" + oid + "/teamwork/installedApps";
+        var listed = installation(apps, correlationId);
+        if (listed == null) return null;
+        var installation = listed.id();
+        if (installation == null) {
+            var bind = JsonNodeFactory.instance.objectNode().put("teamsApp@odata.bind",
+                    "https://graph.microsoft.com/v1.0/appCatalogs/teamsApps/" + appCatalogId);
+            var installed = call(new HttpRequestContext(Map.of("Content-Type", "application/json"), null, "POST",
+                    apps, null).withJson(bind), correlationId);
+            // 409: someone else installed it first, which is what we wanted.
+            if (installed == null || !(success(installed) || Integer.valueOf(409).equals(installed.status()))) {
+                return null;
+            }
+            // The install replies with no body; the listing now carries the installation ID.
+            listed = installation(apps, correlationId);
+            installation = listed == null ? null : listed.id();
+            if (installation == null) return null;
+        }
+        var chat = call(new HttpRequestContext(Map.of(), null, "GET",
+                apps + "/" + installation.replace("+", "%2B").replace("/", "%2F") + "/chat", null), correlationId);
+        var id = chat == null || !success(chat) ? null : text(chat.body(), "id");
+        return id != null && TeamsTarget.CHANNEL_ID.matcher(id).matches() ? id : null;
+    }
+
+    /** A listing Graph answered: the installation ID, or a null ID when the app isn't installed. */
+    private record Listing(String id) {}
+
+    private static final Listing NOT_INSTALLED = new Listing(null);
+
+    /** The app's installation for the user, or null when Graph didn't answer the listing usably. */
+    private Listing installation(String apps, String correlationId) {
+        var listed = call(new HttpRequestContext(Map.of(), Map.of("$expand", "teamsApp",
+                "$filter", "teamsApp/id eq '" + appCatalogId + "'"), "GET", apps, null), correlationId);
+        // An error doesn't mean the app is absent, so only an answered, empty listing leads to an install.
+        if (listed == null || !success(listed) || listed.body() == null) return null;
+        var value = listed.body().path("value");
+        if (!value.isArray()) return null;
+        if (value.isEmpty()) return NOT_INSTALLED;
+        var id = text(value.get(0), "id");
+        return id != null && INSTALLATION_ID.matcher(id).matches() ? new Listing(id) : null;
+    }
+
+    private HttpResponseContext call(HttpRequestContext request, String correlationId) {
+        try {
+            return graph.request(request, correlationId).getBody();
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            return null;
+        } catch (Exception failed) {
+            return null;
+        }
+    }
+
+    private static boolean success(HttpResponseContext reply) {
+        var status = reply.status();
+        return status != null && status >= 200 && status < 300 && reply.failure() == null;
+    }
+
+    private static String text(JsonNode node, String field) {
+        var value = node == null ? null : node.path(field);
+        return value != null && value.isString() ? value.stringValue() : null;
+    }
+}

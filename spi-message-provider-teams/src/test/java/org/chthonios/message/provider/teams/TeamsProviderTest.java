@@ -221,9 +221,10 @@ class TeamsProviderTest {
         assertEquals(new TeamsTarget.User(OID), TeamsTarget.parse("user:" + OID));
     }
 
-    @Test void userTargetsAreNotDeliveredYet() {
-        assertEquals(new DeliveryOutcome("failed", null, "unsupported"), send("user:" + OID));
-        assertEquals(0, connector.getAllServeEvents().size());
+    @Test void aUserWithoutAChatIsNotPostedTo() {
+        // Graph (served here by the same unstubbed WireMock) has no installation, so nothing is posted.
+        assertEquals(new DeliveryOutcome("failed", null, "no-chat"), send("user:" + OID));
+        connector.verify(0, postRequestedFor(urlPathMatching("/amer/v3/.*")));
     }
 
     @Test void malformedAdapterNamesFailCreationWithoutEchoingTheName() {
