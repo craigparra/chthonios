@@ -56,12 +56,27 @@
         </dependency>
         <dependency>
             <groupId>org.chthonios</groupId>
+            <artifactId>spi-user-directory-graph</artifactId>
+            <version>${revision}${changelist}${sha1}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.chthonios</groupId>
             <artifactId>spi-user-link-gitlab</artifactId>
             <version>${revision}${changelist}${sha1}</version>
         </dependency>
         <dependency>
             <groupId>org.chthonios</groupId>
             <artifactId>spi-user-link-teams</artifactId>
+            <version>${revision}${changelist}${sha1}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.chthonios</groupId>
+            <artifactId>spi-user-link-slack</artifactId>
+            <version>${revision}${changelist}${sha1}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.chthonios</groupId>
+            <artifactId>spi-user-link-jira</artifactId>
             <version>${revision}${changelist}${sha1}</version>
         </dependency>
         <dependency>

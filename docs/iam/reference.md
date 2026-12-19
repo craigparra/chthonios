@@ -63,7 +63,7 @@ These are under `{base-url}/realms/{realm}`. The operation is the name to use [o
 | `GET /userinfo` | `userinfo` | Realm credentials. Interactive access tokens require `openid`. External sign-ins return only `sub` |
 | `GET /groups` | `groups` | Any valid token, for its own subject. Another `subject` needs IAM's audience and `iam:groups` |
 | `GET /directory` | `directory` | A token with IAM's audience and `iam:directory`. Lists the realm's own `file` and `db` users that sign-in reaches, not directory users |
-| `GET /identities` | `identities` | A token with IAM's audience and `iam:identities`. Lists the [Entra object IDs](identity-providers.md#entra-object-ids) of the user named once in `subject` |
+| `GET /identities` | `identities` | A token with IAM's audience and `iam:identities`. Lists the [Entra object IDs](identity-providers.md#entra-object-ids) of the user named once in `subject`. With `provider` instead, lists everyone linked through that Entra provider, which also needs `iam:directory` |
 | `GET /oauth2/jwks` | `jwks` | Everyone |
 | `GET /.well-known/openid-configuration` | `discovery` | Everyone |
 | `GET /tokens`, `POST /tokens`, `DELETE /tokens/{id}` | `tokens.list`, `tokens.issue`, `tokens.revoke` | A user's token with IAM's audience and `iam:tokens` |

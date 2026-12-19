@@ -230,7 +230,7 @@ All properties in this table are relative to `chthonios.service.user`.
 | --- | --- |
 | `audience` | `https://service-user-v1.dev.chthonios.org`. IAM reads the same property for its shipped `user:self` grant. |
 | `realms.<realm>.directory` | Ordered list of source instance names. Only listed realms are trusted. |
-| `directory.<instance>.type` | The source type, `ldap` or `iam`. An instance named after its type may leave it out. Other keys are the source's settings. |
+| `directory.<instance>.type` | The source type, `ldap`, `iam` or `graph`. An instance named after its type may leave it out. Other keys are the source's settings. |
 | `cache.secret`, `cache.salt`, `cache.iterations` | Required, no defaults. Encrypt snapshots in `api-cache`. Supply them through protected settings, identical on every replica. |
 | `cache.ttl` | `PT15M`. Snapshot lifetime before it reports stale. |
 | `directory-retry` | `PT30S`. How often due refreshes are checked, and the shortest gap between attempts for a realm with no snapshot. |
@@ -293,8 +293,82 @@ chthonios.service.user:
     iterations: ${USER_CACHE_ITERATIONS}
 ```
 
-Link settings are with their providers: [GitLab](gitlab-links.md) and
-[Teams](teams.md#5-link-people-to-their-teams-accounts).
+Link settings are with their providers: [GitLab](gitlab-links.md),
+[Teams](teams.md#5-link-people-to-their-teams-accounts), [Slack](slack.md#link-people-to-their-slack-accounts) and
+[Jira](jira-links.md).
+
+### Microsoft Graph source
+
+Type `graph` (module `spi-user-directory-graph`) adds the cloud-only and guest accounts of one Microsoft Entra tenant,
+and its cloud groups. List it last: a hybrid realm reads `[iam, ldap, graph]`, so that Active Directory stays the
+authority for everyone it holds.
+
+It lists an enabled account only once the person has signed in to IAM through the tenant's
+[Entra provider](../iam/identity-providers.md#entra-object-ids), because that sign-in is what gives them a realm
+subject. Nothing is matched by email address. Accounts and groups synchronised from Active Directory are left to the
+`ldap` source.
+
+| Setting | Meaning |
+| --- | --- |
+| `adapter` | Required. A [`bus-http` adapter](../platform/http-adapters.md) for Microsoft Graph with base path `/v1.0`. |
+| `tenant-id` | Required. The Entra tenant's GUID. A scan fails if `iam-provider` signs in to another tenant. |
+| `iam-provider` | Required. The name of the realm's Entra provider in IAM. |
+| `client-id`, `client-secret` | Required. A confidential client registered in each realm the source serves, with IAM's audience and both scopes `iam:identities` and `iam:directory`. Supply the secret through protected settings. |
+
+Register an Entra application with the application permissions `User.Read.All` and `GroupMember.Read.All`, and grant
+admin consent. Then configure the hybrid realm:
+
+```yaml
+chthonios.adapter.http.adapters.entra-graph:
+  base-url: https://graph.microsoft.com
+  base-path: /v1.0
+  response-timeout: PT30S
+  authentication:
+    type: oauth2-client-credentials
+    token-url: https://login.microsoftonline.com/${ENTRA_TENANT_ID}/oauth2/v2.0/token
+    client-id: ${GRAPH_CLIENT_ID}
+    client-secret: ${GRAPH_CLIENT_SECRET}
+    scope: https://graph.microsoft.com/.default
+
+chthonios.service.iam.realms.default.providers.entra:
+  issuer-uri: https://login.microsoftonline.com/${ENTRA_TENANT_ID}/v2.0
+  client-id: ${ENTRA_CLIENT_ID}
+  client-secret: ${ENTRA_CLIENT_SECRET}
+  groups-from: claim
+  admission:
+    allowed-groups: ${ADMITTED_GROUP_OBJECT_ID}
+
+chthonios.service.user:
+  realms:
+    default:
+      directory: [iam, ldap, graph]
+  directory:
+    graph:
+      adapter: entra-graph
+      tenant-id: ${ENTRA_TENANT_ID}
+      iam-provider: entra
+      client-id: user-graph
+      client-secret: ${USER_GRAPH_SECRET}
+```
+
+**The Entra provider must have no `ldap` mapping.** A mapped provider refuses everyone the directory does not hold,
+which is every person this source adds, and a realm can register a tenant only once. So in a hybrid realm:
+
+* Cloud-only people and guests sign in through Entra. Their subject is the `external-<UUID>` IAM gives them.
+* People in Active Directory sign in with their directory account. If one signs in through Entra instead, IAM gives
+  them a separate `external-…` subject, which has none of their directory groups and which no directory lists.
+* For the same reason an Active Directory person is not shown as a member of a cloud group or as a cloud person's
+  manager, and cannot [link Teams](teams.md#5-link-people-to-their-teams-accounts) for themselves. Cloud people can.
+
+How it reads the tenant:
+
+* **A failed page fails the scan**, as does throttling, a malformed reply or an IAM outage. The last good snapshot
+  stays, so an outage never looks like people leaving.
+* **Cloud groups** go by display name, and nested members count. Entra does not keep display names unique and people
+  can often create groups, so **a name that several groups share is left out**, as is a group that hides its
+  membership. A directory group with the same name wins.
+* A disabled or deleted account leaves the directory at the next scan. One account linked to two subjects is left out.
+* Each scan reads every user and group in the tenant, and then the members of each cloud group.
 
 ## In deployment-all
 
@@ -328,6 +402,8 @@ The bundle runs the user directory with realm `default` reading `[iam, ldap]`, a
 * The development profiles also register the client `user-notify` with the published secret `user-notify-dev-secret`,
   the user audience and `user:resolve`, for a notification service to [resolve recipients](#resolving-recipients).
   Because it reads people's addresses, keep these profiles private. Every other profile registers no such client.
-* Preferences and group channels share the `user` datasource with linked accounts. Only the `teams` link type offers
-  addresses, for people and not for groups, so recipients get IM addresses once a Teams instance is configured, and
-  groups get chat channels only from a link type added to the bundle.
+* The bundle includes the `graph` directory source and the `slack` and `jira` link types. No profile configures them;
+  see [Microsoft Graph](#microsoft-graph-source), [Slack](slack.md#link-people-to-their-slack-accounts) and
+  [Jira](jira-links.md).
+* Preferences and group channels share the `user` datasource with linked accounts. The `teams` and `slack` link types
+  give people IM addresses once an instance is configured, and `slack` gives groups channels.

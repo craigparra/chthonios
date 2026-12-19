@@ -83,8 +83,9 @@ chthonios.adapter.http.adapters.slack:
     Authorization: "Bearer ${SLACK_TOKEN}"
 ```
 
-The adapters for [GitLab links](../messaging/gitlab-links.md) and
-[Teams](../messaging/teams.md#2-configure-the-adapters) are with their setup.
+The adapters for [GitLab links](../messaging/gitlab-links.md), [Jira links](../messaging/jira-links.md),
+[Teams](../messaging/teams.md#2-configure-the-adapters) and the [Microsoft Graph
+directory](../messaging/users.md#microsoft-graph-source) are with their setup.
 
 ### Equivalent Spring properties
 

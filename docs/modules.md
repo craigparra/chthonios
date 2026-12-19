@@ -71,8 +71,11 @@ A transport defines a kind of message. A provider delivers it.
 | `spi-user` | Holds the contracts for directory sources and account links |
 | `spi-user-directory-iam` | Reads users from the file and database users of an IAM realm |
 | `spi-user-directory-ldap` | Reads users from LDAP or Active Directory |
+| `spi-user-directory-graph` | Reads the cloud-only and guest accounts of a Microsoft Entra tenant |
 | `spi-user-link-gitlab` | Links users to GitLab accounts, by administrator assertion or OAuth sign-in |
 | `spi-user-link-teams` | Links users to Microsoft Teams by the Entra object ID that IAM vouches for |
+| `spi-user-link-slack` | Links users to Slack accounts by administrator assertion, and groups to Slack channels |
+| `spi-user-link-jira` | Links users to Jira Cloud accounts by administrator assertion |
 
 ## Deployment
 

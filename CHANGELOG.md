@@ -209,8 +209,19 @@ ends that branch because `boundedObject` is false.
   commented out. See [Microsoft Teams](docs/messaging/teams.md) and
   [Teams links](docs/messaging/teams.md#5-link-people-to-their-teams-accounts).
 - IAM records the Microsoft Entra object ID (`oid`) of people who sign in through an Entra provider. Services read it
-  with `GET /realms/{realm}/identities`, which needs IAM's audience and the new scope `iam:identities`. See
+  with `GET /realms/{realm}/identities`, which needs IAM's audience and the new scope `iam:identities`. With
+  `?provider=` it lists everyone linked through one Entra provider, which also needs `iam:directory`. See
   [Entra object IDs](docs/iam/identity-providers.md#entra-object-ids).
+- A Microsoft Graph directory source, type `graph` (`spi-user-directory-graph`), adds the cloud-only and guest accounts
+  of an Entra tenant, and its cloud groups, to the user directory once each person has signed in to IAM. List it after
+  `ldap`. Its Entra provider must have no `ldap` mapping, so people in Active Directory sign in with their directory
+  account. `deployment-all` includes it, with no instance configured. See
+  [Microsoft Graph source](docs/messaging/users.md#microsoft-graph-source).
+- Slack and Jira links. The `slack` link type (`spi-user-link-slack`) delivers notifications to people as direct
+  messages and to groups in channels, and suggests accounts by email to administrators without ever using them. The
+  `jira` link type (`spi-user-link-jira`) shows a person's Jira Cloud account on their profile. An administrator asserts
+  both. `deployment-all` includes them, with no instance configured. See
+  [Slack](docs/messaging/slack.md#link-people-to-their-slack-accounts) and [Jira](docs/messaging/jira-links.md).
 
 ### Changed
 

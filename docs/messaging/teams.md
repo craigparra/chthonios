@@ -172,10 +172,12 @@ chthonios.service.user:
 `ldap.claim=employee_number`. Configure the Entra application registration to send `employee_number` in its ID
 token, or every sign-in through the provider is denied.
 
-**Only people the realm's directory lists can link.** Map the Entra provider to the directory with
+**Only people the realm's directory lists can link.** In a realm with the
+[Microsoft Graph source](users.md#microsoft-graph-source), those are its cloud-only people and guests, and the
+provider must stay unmapped. Otherwise map the Entra provider to the directory with
 [`ldap.link=true`](../iam/identity-providers.md#configure-a-provider), so that an Entra sign-in has the person's
-directory username as its subject. Without it IAM gives them an `external-…` subject, which no directory lists, and
-linking replies 404.
+directory username as its subject. Without it IAM gives them an `external-…` subject, which only the Graph source
+lists, and linking replies 404.
 
 * **No object ID yet.** Someone who last signed in through Entra before IAM recorded object IDs gets 409 until they
   sign in through it again.

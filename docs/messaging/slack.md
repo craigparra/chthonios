@@ -1,6 +1,7 @@
 # Slack
 
-How to send to Slack channels, in one workspace or several. It needs two HTTP adapters and two provider instances for
+How to send to Slack channels, in one workspace or several, and [link people to their Slack
+accounts](#link-people-to-their-slack-accounts). Sending needs two HTTP adapters and two provider instances for
 two workspaces. For one workspace, leave out the second of each.
 
 ## Configure two workspaces
@@ -65,3 +66,37 @@ response and Boolean `ok: true`. A safe Slack timestamp becomes the delivery
 reference. An explicit `ok: false` fails even on HTTP 200. A lost reply or
 malformed success gives `unknown`. Direct HTTP SDK calls still return the
 underlying HTTP result.
+
+## Link people to their Slack accounts
+
+Type `slack` (module `spi-user-link-slack`) links people to their accounts in one workspace, so that notifications
+reach them as direct messages. Configure one instance for each workspace. An administrator
+[asserts each link](linked-accounts.md#links) with the Slack user ID, such as `U012A3CDE`.
+
+| Setting | Meaning |
+| --- | --- |
+| `adapter` | Required. The [adapter](#configure-two-workspaces) for the workspace's Web API, with base path `/api`. Its bot token needs `users:read` and `users:read.email`, and `chat:write` if it also sends. |
+| `message-provider` | Required. The api-message `slack` instance that sends to the same workspace. Nothing checks that the two agree: with another workspace, linked people get no messages. |
+
+```yaml
+chthonios.adapter.http.adapters.slack-engineering:
+  # A profile section has PT5S: keep admission and the call inside it.
+  capacity-timeout: PT1S
+  response-timeout: PT4S
+
+chthonios.service.user:
+  realms:
+    default:
+      links: [slack]
+  links:
+    slack:
+      type: slack
+      adapter: slack-engineering
+      message-provider: engineering
+```
+
+* **Suggestions.** A profile read with `user:profile` shows the account that has the person's email address, labelled
+  `unverified`. It is never stored and never used as an address: an administrator has to assert it.
+* **Profiles** show the account's `name`, `realName`, `displayName` and whether it is `active`.
+* **Groups.** The instance also gives a group a [channel](linked-accounts.md#group-channels). The target is a channel
+  ID that starts with `C` or `G`, not a `#name`. Invite the bot to the channel.

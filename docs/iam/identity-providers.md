@@ -102,7 +102,8 @@ bearer "$SERVICE" "$REALM/identities?subject=alice"
 
 `subject` is the realm subject exactly as tokens name it. With [`ldap.link=true`](#configure-a-provider) that is the
 directory username, as here. Without it IAM gives the person a separate subject, `external-<UUID>`, which this
-endpoint also answers for but which no [user directory](../messaging/users.md) lists, so that person cannot [link
+endpoint also answers for but which the [user directory](../messaging/users.md) lists only through its [Microsoft
+Graph source](../messaging/users.md#microsoft-graph-source). Without that source the person cannot [link
 Teams](../messaging/teams.md#5-link-people-to-their-teams-accounts). The list has one entry for each link through an
 enabled Entra provider that has an object ID. It is empty for a user with none, and for a name the realm does not
 know. A link made through an `ldap` mapping is listed only while that mapping is unchanged and the directory still
@@ -110,3 +111,18 @@ gives the same account for it, so a reused username never shows its previous hol
 503 while the directory cannot answer. Admission is not checked again: someone whom `admission.allowed-groups` has
 since shut out is still listed, because the entry still names their own Entra account. The tenant is in lower case. A
 missing, empty or repeated `subject` is a 400 `invalid_request`. IAM never logs object IDs.
+
+To list everyone linked through one provider, name the `provider` instead of a `subject`. **This needs
+`iam:directory` as well as `iam:identities`**, so a client that may look up one person cannot list them all.
+
+```sh
+bearer "$SERVICE" "$REALM/identities?provider=entra"
+```
+
+```json
+[{"subject": "alice", "tenant": "<tenant ID>", "oid": "<object ID>"}]
+```
+
+The same rules decide which links are listed. A provider that is unknown, disabled or not Entra is a 400
+`invalid_request`, never an empty list, and so is a request with both parameters. Through a provider with an `ldap`
+mapping, each call looks up every linked person in the directory.

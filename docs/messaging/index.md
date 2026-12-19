@@ -17,7 +17,7 @@ your service ──> api-notify ──> api-user      who they are, and their ad
 | Send to an address | [Message gateway](message.md) |
 | Notify people and groups | [Notifications](notify.md) |
 | Look up people, or turn them into addresses | [User directory](users.md) |
-| Tie people to their chat or GitLab accounts | [Linked accounts](linked-accounts.md), [GitLab](gitlab-links.md), [Teams](teams.md#5-link-people-to-their-teams-accounts) |
+| Tie people to their chat, GitLab or Jira accounts | [Linked accounts](linked-accounts.md), [GitLab](gitlab-links.md), [Teams](teams.md#5-link-people-to-their-teams-accounts), [Slack](slack.md#link-people-to-their-slack-accounts), [Jira](jira-links.md) |
 | Use every channel at once, or run each service alone | [Run the messaging services](deploy.md) |
 | Add a channel of your own | [Write a provider](write-a-provider.md) |
 

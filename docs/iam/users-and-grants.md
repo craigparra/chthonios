@@ -49,7 +49,7 @@ realms. Group names in grants must match exactly, capitals included.
 | `iam:admin` | Administration. **It can act as any user of the realm and grant anything to anyone** | No |
 | `iam:groups` | Looking up another user's groups | No. Meant for services |
 | `iam:directory` | Listing the realm's own file and database users with `GET /directory`. The [user directory](../messaging/users.md) uses it | No. Meant for services |
-| `iam:identities` | Reading the Microsoft Entra object IDs a user signed in with, with `GET /identities` | No. Meant for services |
+| `iam:identities` | Reading the Microsoft Entra object IDs a user signed in with, with `GET /identities`. Together with `iam:directory`, reading those of everyone who signed in through a provider | No. Meant for services |
 | `iac:read`, `iac:write` | IAC `get` and `list` accept either scope. Other verbs require `iac:write`. RoleBindings still apply | Yes |
 | `user:self` | Reading your own profile and links in the [user directory](../messaging/users.md#identity-and-scopes), and connecting your own accounts | Yes |
 | `user:directory` | Searching people and reading their cards and the organisation tree in the user directory | No |

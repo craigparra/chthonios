@@ -1,7 +1,8 @@
 # Linked accounts
 
-How `api-user` ties people and groups to accounts in other systems. [GitLab](gitlab-links.md) and
-[Teams](teams.md#5-link-people-to-their-teams-accounts) have their own setup pages.
+How `api-user` ties people and groups to accounts in other systems. [GitLab](gitlab-links.md),
+[Teams](teams.md#5-link-people-to-their-teams-accounts), [Slack](slack.md#link-people-to-their-slack-accounts) and
+[Jira](jira-links.md) have their own setup sections.
 
 - [Links](#links)
 - [Group channels](#group-channels)
