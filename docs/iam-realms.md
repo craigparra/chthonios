@@ -304,7 +304,7 @@ bearer "$SERVICE" "$REALM/identities?subject=external-0f8fad5b-d9cb-469f-a165-70
 [{"provider": "entra", "issuer": "https://login.microsoftonline.com/<tenant ID>/v2.0", "tenant": "<tenant ID>", "oid": "<object ID>"}]
 ```
 
-`subject` is the realm subject exactly as tokens name it. The list has one entry for each link through an enabled Entra provider that has an object ID. It is empty for a user with none, and for a name the realm does not know. The tenant is in lower case. A missing, empty or repeated `subject` is a 400 `invalid_request`. IAM never logs object IDs.
+`subject` is the realm subject exactly as tokens name it. The list has one entry for each link through an enabled Entra provider that has an object ID. It is empty for a user with none, and for a name the realm does not know. A link made through an `ldap` mapping is listed only while that mapping is unchanged and the directory still gives the same account for it, so a reused username never shows its previous holder's object ID, and the reply is a 503 while the directory cannot answer. The tenant is in lower case. A missing, empty or repeated `subject` is a 400 `invalid_request`. IAM never logs object IDs.
 
 ### Errors
 

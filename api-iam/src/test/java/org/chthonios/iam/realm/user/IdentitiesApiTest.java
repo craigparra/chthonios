@@ -1,6 +1,10 @@
 package org.chthonios.iam.realm.user;
 
+import com.unboundid.ldap.listener.InMemoryDirectoryServer;
+import com.unboundid.ldap.sdk.Modification;
+import com.unboundid.ldap.sdk.ModificationType;
 import org.chthonios.core.sdk.Iam;
+import org.chthonios.iam.realm.oauth.CapturedLog;
 import org.chthonios.iam.realm.oauth.OAuthCalls;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -12,6 +16,9 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.util.TestSocketUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import tools.jackson.databind.JsonNode;
@@ -54,6 +61,18 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
         "chthonios.service.iam.realms.people.clients[1].secret=" + DirectoryApiTest.HASH,
         "chthonios.service.iam.realms.people.clients[1].audiences=${chthonios.service.iam.audience}",
         "chthonios.service.iam.realms.people.clients[1].scopes=iam:groups",
+        "chthonios.service.iam.realms.mapped.sources=ldap",
+        "chthonios.service.iam.realms.mapped.providers.entra.issuer-uri=" + IdentitiesApiTest.ENTRA,
+        "chthonios.service.iam.realms.mapped.providers.entra.client-id=iam",
+        "chthonios.service.iam.realms.mapped.providers.entra.groups-from=claim",
+        "chthonios.service.iam.realms.mapped.providers.entra.admission.allow-all=true",
+        "chthonios.service.iam.realms.mapped.providers.entra.ldap.claim=employee_number",
+        "chthonios.service.iam.realms.mapped.providers.entra.ldap.attribute=employeeNumber",
+        "chthonios.service.iam.realms.mapped.providers.entra.ldap.link=true",
+        "chthonios.service.iam.realms.mapped.clients[0].id=identities",
+        "chthonios.service.iam.realms.mapped.clients[0].secret=" + DirectoryApiTest.HASH,
+        "chthonios.service.iam.realms.mapped.clients[0].audiences=${chthonios.service.iam.audience}",
+        "chthonios.service.iam.realms.mapped.clients[0].scopes=iam:identities",
         "chthonios.service.iam.realms.others.sources=file",
         "chthonios.service.iam.realms.others.clients[0].id=identities",
         "chthonios.service.iam.realms.others.clients[0].secret=" + DirectoryApiTest.HASH,
@@ -70,6 +89,16 @@ class IdentitiesApiTest {
     private static final String ALICE_OID = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
     private static final String SECRET = "viewer-secret";
 
+    // A fixed port, so the directory comes back where IAM looks for it.
+    private static final int LDAP_PORT = TestSocketUtils.findAvailableTcpPort();
+
+    @DynamicPropertySource
+    static void ldap(DynamicPropertyRegistry properties) {
+        properties.add("spring.ldap.embedded.port", () -> LDAP_PORT);
+    }
+
+    @Autowired
+    private InMemoryDirectoryServer directory;
     @Autowired
     private MockMvc mvc;
     @Autowired
@@ -87,7 +116,7 @@ class IdentitiesApiTest {
 
     @AfterEach
     void forget() {
-        jdbc.update("delete from external_identities where realm = 'people'");
+        jdbc.update("delete from external_identities where realm in ('people', 'mapped')");
     }
 
     @Test
@@ -141,6 +170,26 @@ class IdentitiesApiTest {
         MvcResult unscoped = mvc.perform(get("/realms/people/identities").header(HttpHeaders.AUTHORIZATION,
                 "Bearer " + calls.token("people", "groups", SECRET).token())).andReturn();
         assertEquals(403, unscoped.getResponse().getStatus());
+    }
+
+    /** Without the directory IAM cannot tell whose name it is, so it gives no list rather than a short one. */
+    @Test
+    void aDirectoryOutageIsA503() throws Exception {
+        directory.modify("uid=bob,ou=people,dc=dev,dc=chthonios,dc=org",
+                new Modification(ModificationType.REPLACE, "employeeNumber", "42"));
+        String bob = identities.resolve("mapped", URI.create(ENTRA), "bob-upstream", Map.of("groups", List.of(),
+                "oid", ALICE_OID, "employee_number", "42")).subject();
+        assertEquals("bob", bob);
+        String token = new OAuthCalls(mvc, json).token("mapped", "identities", SECRET).token();
+        assertEquals(ALICE_OID, only(fetch("mapped", bob, token)).get("oid").asString());
+        directory.shutDown(true);
+        try (CapturedLog ignored = CapturedLog.ofFailures()) {
+            Reply down = fetch("mapped", bob, token);
+            assertEquals(503, down.status());
+            assertEquals("temporarily_unavailable", down.body().get("error").asString());
+        } finally {
+            directory.startListening();
+        }
     }
 
     private String signIn(String issuer, String upstream, Map<String, Object> claims) {

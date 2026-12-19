@@ -200,19 +200,23 @@ public final class ExternalIdentities implements ExternalGroups {
     /**
      * The Entra object IDs a subject signed in with, for services that address people in Microsoft 365. A link
      * gains its object ID at its first sign-in after it is recorded, so an older link has none until then.
+     * A link made through a directory mapping is listed only while that mapping is configured and still leads to
+     * the same account, because a username can pass to another person.
      *
      * @param realm the realm
      * @param subject the realm subject exactly as tokens name it
      * @return one entry per link through an enabled Entra provider that has an object ID, in provider order
-     * @throws SourceUnavailableException when the database or the protection of stored links fails
+     * @throws SourceUnavailableException when the database, the directory of a mapped link or the protection of
+     *         stored links fails
      */
     public List<EntraIdentity> entra(String realm, String subject) {
         var settings = properties.realms().get(realm);
         if (settings == null || subject == null) {
             return List.of();
         }
+        List<Listed> links;
         try {
-            return jdbc.query("""
+            links = jdbc.query("""
                     select id, provider, issuer, upstream_digest, binding from external_identities
                     where realm = ? and subject = ?
                     """, (rs, n) -> {
@@ -223,13 +227,42 @@ public final class ExternalIdentities implements ExternalGroups {
                 }
                 var binding = read("link/" + rs.getString("id") + "/" + rs.getString("upstream_digest"),
                         rs.getString("binding"), Binding.class);
-                return binding.oid() == null ? null
-                        : new EntraIdentity(rs.getString("provider"), rs.getString("issuer"), tenant, binding.oid());
-            }, realm, subject).stream().filter(Objects::nonNull)
-                    .sorted(Comparator.comparing(EntraIdentity::provider).thenComparing(EntraIdentity::oid)).toList();
+                return binding.oid() == null || !Objects.equals(binding.mapping(), provider.ldap()) ? null
+                        : new Listed(new EntraIdentity(rs.getString("provider"), rs.getString("issuer"), tenant,
+                        binding.oid()), binding);
+            }, realm, subject);
         } catch (DataAccessException failure) {
             throw unavailable();
         }
+        // The directory is asked only now, when no database connection is held.
+        return links.stream().filter(Objects::nonNull).filter(link -> current(realm, link.binding()))
+                .map(Listed::identity)
+                .sorted(Comparator.comparing(EntraIdentity::provider).thenComparing(EntraIdentity::oid)).toList();
+    }
+
+    private boolean current(String realm, Binding binding) {
+        try {
+            verify(realm, binding);
+            return true;
+        } catch (Denied stale) {
+            return false;
+        }
+    }
+
+    /**
+     * @return the directory's entry for a mapped link, or null when the link has no mapping
+     * @throws Denied when the stable identifier no longer leads to the account the link was made with
+     * @throws SourceUnavailableException when the directory cannot answer
+     */
+    private LdapLink.Match verify(String realm, Binding binding) {
+        if (binding.mapping() == null) {
+            return null;
+        }
+        var match = match(realm, binding.mapping(), binding.stable());
+        if (!binding.account().equals(match.user().username())) {
+            throw new Denied();
+        }
+        return match;
     }
 
     private static boolean validSubject(Link link, Binding binding) {
@@ -278,14 +311,7 @@ public final class ExternalIdentities implements ExternalGroups {
 
     @Override
     public Set<String> load(LinkedUser user) {
-        var binding = user.binding;
-        LdapLink.Match match = null;
-        if (binding.mapping() != null) {
-            match = match(user.realm(), binding.mapping(), binding.stable());
-            if (!binding.account().equals(match.user().username())) {
-                throw new Denied();
-            }
-        }
+        var match = verify(user.realm(), user.binding);
         return switch (user.settings.groupsFrom()) {
             case CLAIM -> user.snapshot;
             case LDAP -> match.groups().get();
@@ -385,6 +411,8 @@ public final class ExternalIdentities implements ExternalGroups {
     }
 
     private record Link(String id, String provider, String subject, Binding binding, String stored) {}
+
+    private record Listed(EntraIdentity identity, Binding binding) {}
 
     record Binding(DirectoryMapping mapping, String stable, String account, String oid) {
         Binding withoutOid() {

@@ -241,6 +241,90 @@ class ExternalIdentitiesTest extends ExternalFixture {
         }
     }
 
+    private static final String[] MAPPED = {"groups-from=claim", "ldap.claim=employee_number",
+            "ldap.attribute=employeeNumber", "ldap.link=true"};
+
+    private InMemoryDirectoryServer directoryWithAlice() throws Exception {
+        var config = new InMemoryDirectoryServerConfig("dc=test");
+        config.setSchema(null);
+        config.setListenerConfigs(InMemoryListenerConfig.createLDAPConfig("ldap", InetAddress.getLoopbackAddress(), 0, null));
+        var server = new InMemoryDirectoryServer(config);
+        server.startListening();
+        server.add("dn: dc=test", "objectClass: domain");
+        server.add("dn: uid=alice,dc=test", "objectClass: person", "uid: alice", "employeeNumber: 42");
+        var context = new LdapContextSource();
+        context.setUrl("ldap://localhost:" + server.getListenPort());
+        context.afterPropertiesSet();
+        ldap = new LdapSource(context, new LdapSource.Settings(List.of("dc=test"), null, "uid", "dc=test", "member", false));
+        realm = new Realm("corp", null, null, null, new UserChain(List.of(ldap)), List.of());
+        return server;
+    }
+
+    /** A username given to another person must never bring the previous holder's object ID with it. */
+    @Test void aReusedUsernameNeverListsItsPreviousHolder() throws Exception {
+        var server = directoryWithAlice();
+        try {
+            var ids = entra(MAPPED);
+            assertEquals("alice", ids.resolve("corp", ENTRA, "first", claims("oid", OID, "employee_number", "42")).subject());
+            assertEquals(OID, ids.entra("corp", "alice").getFirst().oid());
+
+            // The first holder has left, and the name belongs to someone with another number.
+            server.delete("uid=alice,dc=test");
+            server.add("dn: uid=alice,dc=test", "objectClass: person", "uid: alice", "employeeNumber: 77");
+            assertEquals(List.of(), ids.entra("corp", "alice"));
+
+            // The first holder was renamed, so the number maps to another account.
+            server.add("dn: uid=alicia,dc=test", "objectClass: person", "uid: alicia", "employeeNumber: 42");
+            assertEquals(List.of(), ids.entra("corp", "alice"));
+
+            // The new holder's own link is listed without the first holder's.
+            ids.resolve("corp", ENTRA, "second", claims("oid", OTHER_OID, "employee_number", "77"));
+            assertEquals(List.of(OTHER_OID), ids.entra("corp", "alice").stream()
+                    .map(ExternalIdentities.EntraIdentity::oid).toList());
+        } finally {
+            server.shutDown(true);
+        }
+    }
+
+    @Test void aChangedMappingListsNothing() throws Exception {
+        var server = directoryWithAlice();
+        try {
+            entra(MAPPED).resolve("corp", ENTRA, "first", claims("oid", OID, "employee_number", "42"));
+            assertEquals(1, entra(MAPPED).entra("corp", "alice").size());
+            assertEquals(List.of(), entra().entra("corp", "alice"));
+            assertEquals(List.of(), entra("ldap.claim=employee_number", "ldap.attribute=employeeNumber")
+                    .entra("corp", "alice"));
+            var unmapped = entra().resolve("corp", ENTRA, "unmapped", claims("oid", OTHER_OID));
+            assertEquals(List.of(), entra(MAPPED).entra("corp", unmapped.subject()));
+        } finally {
+            server.shutDown(true);
+        }
+    }
+
+    @Test void onlyMappedLinksAskTheDirectoryAndNoConnectionIsHeldMeanwhile() throws Exception {
+        var server = directoryWithAlice();
+        try {
+            var calls = new java.util.concurrent.atomic.AtomicInteger();
+            entra(MAPPED).resolve("corp", ENTRA, "first", claims("oid", OID, "employee_number", "42"));
+            var mapped = new ExternalIdentities(jdbc, properties, new Realms(List.of(realm)), SECRETS, NOW, name -> {
+                calls.incrementAndGet();
+                assertEquals(0, database.getHikariPoolMXBean().getActiveConnections());
+                return ldap;
+            });
+            assertEquals(1, mapped.entra("corp", "alice").size());
+            assertEquals(1, calls.get());
+
+            var user = entra().resolve("corp", ENTRA, "unmapped", claims("oid", OTHER_OID));
+            var unmapped = new ExternalIdentities(jdbc, properties, new Realms(List.of(realm)), SECRETS, NOW, name -> {
+                throw new AssertionError("An unmapped link needs no directory");
+            });
+            assertEquals(1, unmapped.entra("corp", user.subject()).size());
+        } finally {
+            server.shutDown(true);
+        }
+        assertThrows(SourceUnavailableException.class, () -> entra(MAPPED).entra("corp", "alice"));
+    }
+
     @Test void emailCannotLinkOrAdmit() throws Exception {
         var config = new InMemoryDirectoryServerConfig("dc=test");
         config.setSchema(null);
