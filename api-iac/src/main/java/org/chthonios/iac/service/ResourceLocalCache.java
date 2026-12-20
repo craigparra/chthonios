@@ -63,7 +63,7 @@ public class ResourceLocalCache {
     }
 
     private final Snapshot<Map<String, ApiGroup>> apiGroups = new Snapshot<>(ConcurrentHashMap::new, groups -> true);
-    private final Snapshot<Map<String, String>> aliases = new Snapshot<>(this::loadAliases, ObjectUtils::isNotEmpty);
+    private final Snapshot<Map<String, String>> aliases = new Snapshot<>(this::loadAliases, ObjectUtils::isNotEmpty, this::reusable);
     private final Snapshot<Map<String, Namespace>> namespaces = new Snapshot<>(this::loadNamespaces, ObjectUtils::isNotEmpty);
     private final Snapshot<CustomResourceDefinitions> customResourceDefinitions = new Snapshot<>(this::loadCustomResourceDefinitions, crds -> true, this::reusable);
     private final Snapshot<ResourceSchemas> resourceSchemas = new Snapshot<>(() -> new ResourceSchemas(query(ResourceSchema.class)), schemas -> !schemas.items.isEmpty(), this::reusable);
@@ -168,6 +168,7 @@ public class ResourceLocalCache {
         if (!"iac.chthonios.org/v1".equalsIgnoreCase(apiVersion)) return;
         if ("CustomResourceDefinition".equalsIgnoreCase(kind)) customResourceDefinitions.forget();
         if ("ResourceSchema".equalsIgnoreCase(kind)) resourceSchemas.forget();
+        if ("Aliases".equalsIgnoreCase(kind)) aliases.forget();
     }
 
     /** An authority view isn't told about changes, so an operation must not reuse what one loads. */

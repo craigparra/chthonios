@@ -47,6 +47,12 @@ class OperationReuseTest {
                 CustomResourceDefinition.class);
     }
 
+    private Resource aliases(String name, String alias, String kind) {
+        return w.f.mapper.convertValue(Map.of("apiVersion", ScopeWriterTest.API, "kind", "Aliases",
+                "metadata", Map.of("name", name),
+                "spec", Map.of("apiVersion", "reuse.test/v1", "kind", kind, "names", List.of(alias))), Aliases.class);
+    }
+
     private List<String> schemas() throws Exception {
         return cache.getResourceSchemas().stream().map(s -> s.getMetadata().getName()).sorted().toList();
     }
@@ -87,6 +93,24 @@ class OperationReuseTest {
             clearInvocations(reads);
             w.f.run(() -> { assertEquals(List.of("second"), schemas()); return null; });
             loads(1, ResourceSchema.class);
+        }
+    }
+
+    @ParameterizedTest @MethodSource("engines")
+    void anOperationLoadsAliasesOnceUntilItChangesOne(String engine) throws Exception {
+        try (var db = setup(engine)) {
+            w.repository.storeResource(aliases("widgets", "wd", "Widget"));
+            clearInvocations(reads);
+            assertThrows(Exception.class, () -> w.f.run(() -> {
+                for (int i = 0; i < 5; i++) assertEquals("reuse.test/v1/Widget", cache.getAliases().get("wd"));
+                loads(1, Aliases.class);
+                w.repository.storeResource(aliases("gadgets", "gd", "Gadget"));
+                assertEquals("reuse.test/v1/Gadget", cache.getAliases().get("gd"));
+                loads(2, Aliases.class);
+                throw new Exception("abort");
+            }));
+            assertNull(cache.getAliases().get("gd"));
+            assertEquals("reuse.test/v1/Widget", cache.getAliases().get("wd"));
         }
     }
 
