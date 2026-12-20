@@ -12,6 +12,7 @@ import org.chthonios.iac.model.core.*;
 import org.chthonios.datastore.sdk.Datastore;
 import org.chthonios.iac.sdk.ResourceEvent;
 import org.chthonios.iac.service.controller.CloudEventDestinationController;
+import org.chthonios.iac.service.controller.CustomResourceAdviceController;
 import org.chthonios.iac.service.controller.ResourceController;
 import org.chthonios.iac.service.scope.EffectContract;
 import org.chthonios.iac.service.publication.ExplicitPublisher;
@@ -513,8 +514,20 @@ public class ResourceService {
     }
 
     public Object execute(String apiVersion, String namespace, String kind, String name, String verb, Object context, boolean dryRun) throws Exception {
+        if (callsOut(apiVersion, kind, verb)) return doExecute(apiVersion, namespace, kind, name, verb, context, dryRun);
         return write(verb, apiVersion, kind, namespace, name, dryRun,
                 () -> doExecute(apiVersion, namespace, kind, name, verb, context, dryRun));
+    }
+
+    /**
+     * Returns whether a verb must run without a transaction around it, because it calls another service. Every write
+     * takes the same lock, so a service that wrote here before it replied would wait for the call that is waiting for
+     * it. A verb inside another operation stays in that operation.
+     */
+    private boolean callsOut(String apiVersion, String kind, String verb) throws Exception {
+        if (participation == null || participation.active() || TransactionSynchronizationManager.isActualTransactionActive()) return false;
+        return CustomResourceAdviceController.callsOut(
+                resourceRegistry.getController(apiVersion, resourceRegistry.getCanonicalKind(kind)), verb);
     }
 
     private Object doExecute(String apiVersion, String namespace, String kind, String name, String verb, Object context, boolean dryRun) throws Exception {

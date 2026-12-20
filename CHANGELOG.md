@@ -409,6 +409,9 @@ ends that branch because `boundedObject` is false.
 
 ### Fixed
 
+- A verb whose advice calls a URI or a Route no longer fails with a 500 when the service it calls uses the server before
+  it replies. Chthonios held a database lock during the call, so both sides waited until the lock timed out. It now makes
+  the call with no transaction open. Nothing rolls back the changes such a service makes if the verb then fails.
 - Creating, updating and deleting resources is fast again on a server with many `ResourceSchema`s, custom kinds and
   `Aliases`. Each write used to load all of them from the database several times, and to compile the schema it checked.
   Requests now share what one of them loaded until a schema, kind or alias changes. Each of the three lists has a

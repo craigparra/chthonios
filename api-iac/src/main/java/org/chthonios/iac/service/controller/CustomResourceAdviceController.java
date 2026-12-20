@@ -65,6 +65,26 @@ public class CustomResourceAdviceController extends DelegatingController {
         this.applicationContext = applicationContext;
     }
 
+    /**
+     * Returns whether a verb's advice sends a request to a URI or a Route. The receiver may use this server before it
+     * replies, so no transaction can be open while the request is made.
+     */
+    public static boolean callsOut(ResourceController controller, String verb) throws Exception {
+        for (var current = controller; current instanceof DelegatingController decorator; current = decorator.getDelegate()) {
+            if (current instanceof CustomResourceAdviceController advised) return advised.callsOut(verb);
+        }
+        return false;
+    }
+
+    private boolean callsOut(String verb) throws Exception {
+        var crd = resourceLocalCache.getCustomResourceDefinition(getApiVersion(), getKind());
+        if (crd == null || ObjectUtils.isEmpty(crd.getSpec().getAdvice())) return false;
+        return crd.getSpec().getAdvice().stream()
+                .filter(advice -> advice.getVerbs().stream().anyMatch(verb::equalsIgnoreCase))
+                .flatMap(advice -> advice.getActions().stream())
+                .anyMatch(action -> StringUtils.isNotEmpty(action.getUri()) || StringUtils.isNotEmpty(action.getRouteRef()));
+    }
+
     protected Resource beforeCreate(Resource resource) throws Exception {
         return (Resource) advice(resource, "before", "create");
     }
