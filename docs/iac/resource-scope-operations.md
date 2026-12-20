@@ -21,7 +21,7 @@ How to activate [resource scopes](resource-scope.md), control access to them, an
    projections and partition keys from development builds are incompatible.
    Do not use `replace-writer-config` to carry those projections forward.
    Run the normal IAC Flyway migrations through
-   `1.0.0.012` on H2 or PostgreSQL. Check migration success and resolve any
+   `1.0.0.013` on H2 or PostgreSQL. Check migration success and resolve any
    pre-existing conflicting resources. Verify registration of `ResourceScope`,
    `ResourceScopeBinding`, `ResourceScopePolicy` and
    `ResourceScopePolicyBinding` at `iac.chthonios.org/v1` on every replica.

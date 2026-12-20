@@ -34,6 +34,12 @@ public final class OperationValues {
         return loaded;
     }
 
+    /** Returns whether the active operation has changed a list, so that what it loads must not be shared. */
+    public static boolean changed(TypeRevision list) {
+        var operation = ScopeOperation.active();
+        return operation != null && operation.changes(list);
+    }
+
     /** Drops what the active operation holds for a key. Does nothing when no operation is active. */
     public static void forget(Object key) {
         var operation = ScopeOperation.active();

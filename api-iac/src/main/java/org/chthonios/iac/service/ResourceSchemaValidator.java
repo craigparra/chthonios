@@ -5,6 +5,8 @@ import tools.jackson.databind.ObjectMapper;
 import com.networknt.schema.InputFormat;
 import com.networknt.schema.JsonSchema;
 import com.networknt.schema.JsonSchemaFactory;
+import com.networknt.schema.PathType;
+import com.networknt.schema.SchemaValidatorsConfig;
 import com.networknt.schema.SpecVersion;
 import com.networknt.schema.ValidationMessage;
 import org.chthonios.core.lang.BadRequestException;
@@ -19,6 +21,16 @@ import java.util.stream.Collectors;
 
 @Component
 public class ResourceSchemaValidator {
+
+    // A compiled schema is kept, and would otherwise keep a copy of each schema it refers to for every path that leads
+    // there. Schemas that refer to each other then fill the heap.
+    private static final SchemaValidatorsConfig CONFIG = SchemaValidatorsConfig.builder()
+            .cacheRefs(false)
+            // The builder has other defaults for these than a schema without a config.
+            .pathType(PathType.LEGACY)
+            .nullableKeywordEnabled(true)
+            .errorMessageKeyword("message")
+            .build();
 
     private final ObjectMapper objectMapper;
     private final ResourceLocalCache resourceLocalCache;
@@ -40,7 +52,7 @@ public class ResourceSchemaValidator {
                 SpecVersion.VersionFlag.V202012,
                 builder -> builder.schemaLoaders(schemaLoaders -> schemaLoaders.schemas(schemas::get, objectMapper::writeValueAsString))
         );
-        return factory::getSchema;
+        return schema -> factory.getSchema(schema, CONFIG);
     }
 
     @SuppressWarnings("unchecked")

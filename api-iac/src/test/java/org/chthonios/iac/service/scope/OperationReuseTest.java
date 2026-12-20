@@ -76,7 +76,7 @@ class OperationReuseTest {
     }
 
     @ParameterizedTest @MethodSource("engines")
-    void anOperationSeesItsOwnChangesAndTheNextOneLoadsAgain(String engine) throws Exception {
+    void anOperationSeesItsOwnChangesAndTheNextOneLoadsThem(String engine) throws Exception {
         try (var db = setup(engine)) {
             w.repository.storeResource(schema("first", "string"));
             w.f.run(() -> {
@@ -158,5 +158,119 @@ class OperationReuseTest {
             validator.validate("2", reference);
             assertThrows(Exception.class, () -> validator.validate("\"text\"", reference));
         }
+    }
+
+    private void readAll() throws Exception {
+        w.f.run(() -> {
+            schemas();
+            cache.getCustomResourceDefinitions();
+            cache.getAliases();
+            return null;
+        });
+    }
+
+    private void seed() throws Exception {
+        w.repository.storeResource(schema("first", "string"));
+        w.repository.storeResource(kind("Widget"));
+        w.repository.storeResource(aliases("widgets", "wd", "Widget"));
+        clearInvocations(reads);
+    }
+
+    @ParameterizedTest @MethodSource("engines")
+    void operationsShareListsThatHaveNotChanged(String engine) throws Exception {
+        try (var db = setup(engine)) {
+            seed();
+            for (int i = 0; i < 4; i++) {
+                readAll();
+                w.repository.storeResource(w.item("item-" + i));
+            }
+            loads(1, ResourceSchema.class);
+            loads(1, CustomResourceDefinition.class);
+            loads(1, Aliases.class);
+        }
+    }
+
+    @ParameterizedTest @MethodSource("engines")
+    void aChangeLoadsOnlyTheListItChanged(String engine) throws Exception {
+        try (var db = setup(engine)) {
+            seed();
+            readAll();
+            w.repository.storeResource(schema("second", "string"));
+            readAll();
+            loads(2, ResourceSchema.class);
+            loads(1, CustomResourceDefinition.class);
+            loads(1, Aliases.class);
+            w.repository.storeResource(kind("Gadget"));
+            readAll();
+            loads(2, ResourceSchema.class);
+            loads(2, CustomResourceDefinition.class);
+            loads(1, Aliases.class);
+            w.repository.storeResource(aliases("gadgets", "gd", "Gadget"));
+            readAll();
+            loads(2, Aliases.class);
+            assertEquals(List.of("first", "second"), schemas());
+        }
+    }
+
+    @ParameterizedTest @MethodSource("engines")
+    void aRolledBackChangeIsNeverShared(String engine) throws Exception {
+        try (var db = setup(engine)) {
+            seed();
+            assertThrows(Exception.class, () -> w.f.run(() -> {
+                w.repository.storeResource(schema("undone", "string"));
+                assertEquals(List.of("first", "undone"), schemas());
+                throw new Exception("abort");
+            }));
+            w.f.run(() -> { assertEquals(List.of("first"), schemas()); return null; });
+            // The next change takes the revision that the rolled-back one had.
+            w.repository.storeResource(schema("second", "string"));
+            w.f.run(() -> { assertEquals(List.of("first", "second"), schemas()); return null; });
+        }
+    }
+
+    @ParameterizedTest @MethodSource("engines")
+    void anotherServersChangeIsSeenWithoutItsEvent(String engine) throws Exception {
+        try (var db = setup(engine)) {
+            seed();
+            var other = new ResourceLocalCache(reads);
+            w.f.run(() -> { assertEquals(1, other.getResourceSchemas().size()); return null; });
+            w.repository.storeResource(schema("second", "string"));
+            w.f.run(() -> { assertEquals(2, other.getResourceSchemas().size()); return null; });
+        }
+    }
+
+    @ParameterizedTest @MethodSource("engines")
+    void aChangeThatDoesNotRaiseTheRevisionIsSeenAfterItsEvent(String engine) throws Exception {
+        try (var db = setup(engine)) {
+            seed();
+            readAll();
+            // As a server from before the revisions would leave it.
+            db.jdbc.update("delete from resources where kind='resourceschema'");
+            w.f.run(() -> { assertEquals(List.of("first"), schemas()); return null; });
+            cache.onChange(schema("first", "string"), "delete");
+            w.f.run(() -> { assertEquals(List.of(), schemas()); return null; });
+        }
+    }
+
+    @ParameterizedTest @MethodSource("engines")
+    void anOperationRaisesARevisionOnceAndOnlyForAChange(String engine) throws Exception {
+        try (var db = setup(engine)) {
+            seed();
+            var before = revisions(db);
+            w.f.run(() -> {
+                w.repository.storeResource(schema("second", "string"));
+                w.repository.storeResource(schema("third", "string"));
+                w.repository.storeResource(w.item("item"));
+                return null;
+            });
+            before.merge("schemas", 1L, Long::sum);
+            assertEquals(before, revisions(db));
+        }
+    }
+
+    private static Map<String, Long> revisions(ScopeDatabase db) {
+        var revisions = new TreeMap<String, Long>();
+        db.jdbc.query("select list, revision from type_revision", row -> { revisions.put(row.getString(1), row.getLong(2)); });
+        return revisions;
     }
 }

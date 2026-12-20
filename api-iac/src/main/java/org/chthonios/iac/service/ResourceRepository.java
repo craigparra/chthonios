@@ -3,6 +3,7 @@ package org.chthonios.iac.service;
 
 import org.chthonios.iac.model.core.*;
 import org.chthonios.iac.service.repository.DatabaseResourceRepository;
+import org.chthonios.iac.service.scope.TypeRevision;
 
 import java.util.List;
 
@@ -165,6 +166,14 @@ public interface ResourceRepository {
 
     default <T extends Resource> List<T> queryKindredResources(Class<T> clazz) throws Exception {
         throw new UnsupportedOperationException("queryKindredResources by class is not supported by this implementation");
+    }
+
+    /**
+     * Returns the revision of a list that the current transaction sees, or {@code null} if this repository doesn't keep
+     * one, so that each operation must load the list for itself.
+     */
+    default Long typeRevision(TypeRevision list) {
+        return null;
     }
 
     /** Reads a qualified authority kind in key order. Fail closed on overflow without counting all rows. */

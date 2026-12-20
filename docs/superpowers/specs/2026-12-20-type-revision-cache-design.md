@@ -1,6 +1,6 @@
 # Reuse schemas and kinds between writes: design
 
-Status: proposed 2026-12-20
+Status: approved 2026-12-20
 
 ## Problem
 
@@ -57,7 +57,18 @@ operation reads the number and uses the list that this server already holds for 
 
 ### Store the revisions
 
-A migration adds three rows to `scope_fence`, for H2 and PostgreSQL: `type:schemas`, `type:kinds` and `type:aliases`.
+A migration adds one table, the same for H2 and PostgreSQL.
+
+```sql
+CREATE TABLE type_revision (list VARCHAR(32) PRIMARY KEY, revision BIGINT NOT NULL);
+INSERT INTO type_revision VALUES ('schemas', 0);
+INSERT INTO type_revision VALUES ('kinds', 0);
+INSERT INTO type_revision VALUES ('aliases', 0);
+```
+
+`scope_fence` could hold these rows, as it already has counters. It exists to keep scopes correct, and this does not
+depend on scopes, so it has its own table. The counters already there cannot be used: a partition's is raised only when a
+write affects more scopes than the server can work out.
 
 `RepositoryParticipation.capture` already sees every change to a resource, and already tells the operation to forget a
 list that it changes. It raises the list's number at the same point, once for each list in an operation.
@@ -74,14 +85,17 @@ revision it was loaded at. When an operation first needs a list, it:
 After an operation changes a list, it stops using the holder for that list. It loads its own copy, as it does now, and
 never puts that copy in the holder. The next operation sees the new revision and loads the committed list.
 
-Compiled JSON schemas stay with the list they came from, so they are reused too.
+Compiled JSON schemas stay with the list they came from, so they are reused too. The validator's `cacheRefs` option is
+off. With it on, a compiled schema keeps a copy of each schema it refers to for every path that leads there. The pack's
+schemas then filled a 2 GB heap during an install. When a request discarded its compiled schemas, this did not show.
 
 ### Why this is safe
 
 - **A matching number means matching rows.** The number and the rows change in one transaction, and the operation reads
   both from one serializable snapshot.
-- **Operations already run one at a time.** Each starts by updating the `configuration` row of `scope_fence`. On
-  PostgreSQL, one that waited for another is rolled back and retried, so it sees what the other committed.
+- **It does not depend on operations running one at a time.** They do, because each starts by updating the
+  `configuration` row of `scope_fence`. That also stops a schema changing while a write is checked against it. Without
+  that lock the number and the list would still match, but this case would need a decision.
 - **Nothing uncommitted is shared.** An operation fills the holder only with a list that it has not changed.
 - **A rollback restores the number** with the rows.
 
@@ -113,14 +127,16 @@ needs its own, and add a check to every write. It can be added later without cha
 ## Cost
 
 - One indexed read for each list that a write uses, and one update for each list that it changes.
-- A second copy of the three lists in memory, beside the one that reads use. Measure it before merging. If it is large,
-  let reads use the same holder.
+- A second copy of the three lists in memory, beside the one that reads use, and the compiled schemas. With the pack
+  installed, the heap after a collection is 524 MB, and was 364 MB.
+- A reference in a schema is resolved again for each document. A document of the pack takes about 0.06 ms to validate.
 
 ## What this does not improve
 
 - **Installing or deleting kinds.** Each change to a kind makes the next request load the kinds again. `uninstall` deletes
   388 kinds in 388 requests, which takes about 21 of its 70 seconds. Deleting several in one request would fix that.
-- **Writes that wait for each other.** Operations still run one at a time.
+- **Writes that wait for each other.** Operations still run one at a time, across every server on the database. Each
+  holds the lock for less time, so more fit in a second.
 
 ## Tests
 
@@ -133,8 +149,21 @@ On H2 and PostgreSQL, with the counting approach of `OperationReuseTest`:
    other.
 5. A change that does not raise the number is picked up when its event arrives.
 6. Roles are still loaded on every read.
+7. A schema with many paths to another compiles and validates without keeping a copy for each path.
 
 Then, on an image with the pack installed: time 40 single writes, a full install and an uninstall, and compare the heap.
+
+## Result
+
+On the machine that gave the figures above:
+
+| | Aliases fix | This design |
+|---|---|---|
+| One write, median | 233 ms | 4 ms |
+| Install | 165 s | 89 s |
+| Uninstall | 70 s | 44 s |
+
+A server from before the migration starts on a database that has it, and can write to it.
 
 ## Done when
 

@@ -3,6 +3,7 @@ package org.chthonios.iac.service;
 import com.networknt.schema.JsonSchema;
 import org.chthonios.iac.model.core.*;
 import org.chthonios.iac.service.publication.PublicationDirectory;
+import org.chthonios.iac.service.scope.TypeRevision;
 import org.chthonios.iac.model.rbac.Role;
 import org.chthonios.iac.model.rbac.RoleBinding;
 import org.apache.commons.lang3.StringUtils;
@@ -63,10 +64,10 @@ public class ResourceLocalCache {
     }
 
     private final Snapshot<Map<String, ApiGroup>> apiGroups = new Snapshot<>(ConcurrentHashMap::new, groups -> true);
-    private final Snapshot<Map<String, String>> aliases = new Snapshot<>(this::loadAliases, ObjectUtils::isNotEmpty, this::reusable);
+    private final Snapshot<Map<String, String>> aliases = new Snapshot<>(this::loadAliases, ObjectUtils::isNotEmpty, TypeRevision.ALIASES, this::revision);
     private final Snapshot<Map<String, Namespace>> namespaces = new Snapshot<>(this::loadNamespaces, ObjectUtils::isNotEmpty);
-    private final Snapshot<CustomResourceDefinitions> customResourceDefinitions = new Snapshot<>(this::loadCustomResourceDefinitions, crds -> true, this::reusable);
-    private final Snapshot<ResourceSchemas> resourceSchemas = new Snapshot<>(() -> new ResourceSchemas(query(ResourceSchema.class)), schemas -> !schemas.items.isEmpty(), this::reusable);
+    private final Snapshot<CustomResourceDefinitions> customResourceDefinitions = new Snapshot<>(this::loadCustomResourceDefinitions, crds -> true, TypeRevision.KINDS, this::revision);
+    private final Snapshot<ResourceSchemas> resourceSchemas = new Snapshot<>(() -> new ResourceSchemas(query(ResourceSchema.class)), schemas -> !schemas.items.isEmpty(), TypeRevision.SCHEMAS, this::revision);
     private final Snapshot<Map<String, Cryptograph>> cryptographs = new Snapshot<>(() -> byName(Cryptograph.class), ObjectUtils::isNotEmpty);
     private final Snapshot<Map<String, Role>> roles = new Snapshot<>(() -> byName(Role.class), ObjectUtils::isNotEmpty);
     private final Snapshot<Map<String, List<RoleBinding>>> roleBindings = new Snapshot<>(this::loadRoleBindings, bindings -> true);
@@ -122,6 +123,7 @@ public class ResourceLocalCache {
      */
     public void onChange(Resource resource, String verb) {
         if (!isChange(verb)) return;
+        TypeRevision.of(resource.getApiVersion(), resource.getKind()).ifPresent(list -> snapshot(list).release());
         switch (String.format("%s/%s", resource.getApiVersion(), resource.getKind()).toLowerCase(Locale.ROOT)) {
             case "iac.chthonios.org/v1/cloudeventdestination",
                  "iac.chthonios.org/v1/resourcepublicationpolicy",
@@ -158,22 +160,24 @@ public class ResourceLocalCache {
     }
 
     /**
-     * Drops what the scope operation on this thread holds for reuse and its own change makes out of date. Other
-     * callers see the change through {@link #onChange} once it's committed.
-     *
-     * @param apiVersion the API version of the changed resource
-     * @param kind       the kind of the changed resource
+     * Drops what the scope operation on this thread holds for a list that it has just changed. Other callers see the
+     * change through {@link #onChange} once it's committed.
      */
-    public void onUncommittedChange(String apiVersion, String kind) {
-        if (!"iac.chthonios.org/v1".equalsIgnoreCase(apiVersion)) return;
-        if ("CustomResourceDefinition".equalsIgnoreCase(kind)) customResourceDefinitions.forget();
-        if ("ResourceSchema".equalsIgnoreCase(kind)) resourceSchemas.forget();
-        if ("Aliases".equalsIgnoreCase(kind)) aliases.forget();
+    public void onUncommittedChange(TypeRevision list) {
+        snapshot(list).forget();
     }
 
-    /** An authority view isn't told about changes, so an operation must not reuse what one loads. */
-    private boolean reusable() {
-        return authorityLimit == 0;
+    private Snapshot<?> snapshot(TypeRevision list) {
+        return switch (list) {
+            case SCHEMAS -> resourceSchemas;
+            case KINDS -> customResourceDefinitions;
+            case ALIASES -> aliases;
+        };
+    }
+
+    /** An authority view reads a limited number of rows, so it has no revision to share a list by. */
+    private Long revision(TypeRevision list) {
+        return authorityLimit == 0 ? resourceRepository.typeRevision(list) : null;
     }
 
     /**
@@ -317,6 +321,7 @@ public class ResourceLocalCache {
      */
     public void refreshCustomResourceDefinitions() {
         customResourceDefinitions.clear();
+        customResourceDefinitions.release();
     }
 
     public CustomResourceDefinition getCustomResourceDefinition(Resource resource) throws Exception {
@@ -603,6 +608,7 @@ public class ResourceLocalCache {
         roleBindings.clear();
         clearResourceLogPolicyCaches();
         resourceIndexPolicies.clear();
+        for (var list : TypeRevision.values()) snapshot(list).release();
     }
 
     public void clearResourceLogPolicyCaches() {

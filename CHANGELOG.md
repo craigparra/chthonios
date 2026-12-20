@@ -410,8 +410,9 @@ ends that branch because `boundedObject` is false.
 ### Fixed
 
 - Creating, updating and deleting resources is fast again on a server with many `ResourceSchema`s, custom kinds and
-  `Aliases`. Each write used to load all of them from the database several times, and to compile the schema it checked. A
-  request now loads them once, again only after it changes one, and compiles each schema once.
+  `Aliases`. Each write used to load all of them from the database several times, and to compile the schema it checked.
+  Requests now share what one of them loaded until a schema, kind or alias changes. Each of the three lists has a
+  revision in the new `type_revision` table, which a change raises in its own transaction.
 - A cache list index outside the list, and an attachment or document upload without its file, now return 400 instead
   of 500.
 - `api-encryption` encrypts and decrypts with the AES algorithms it lists (`PBEWITHHMACSHA…ANDAES_…`). Every call that
@@ -555,6 +556,8 @@ Follow these steps in order for IAM and IAC.
    groups, update RoleBindings and grants, and replace PATs limited to the old names.
 8. **Upgrade IAC instances together.** An old instance refuses group-based access for an event written by a new
    one. New realm tokens fail on old instances and old sessions fail on new ones. IAM creates its schema at startup.
+   An old instance also changes schemas, kinds and aliases without raising their revision, so a new one can check a
+   write against the old list until the event arrives. Restart every IAC instance if you edit these rows with SQL.
 9. **Sign in again.** Old sessions end at the upgrade. Issue new PATs after resetting IAM.
    The top-level `./chth login` still uses the removed UUID endpoint. Use the
    [credential file](docs/iam/operations.md#upgrade) with a realm token or PAT until stage 4.

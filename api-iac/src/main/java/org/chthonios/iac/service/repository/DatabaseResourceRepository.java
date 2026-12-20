@@ -16,6 +16,7 @@ import org.chthonios.iac.bus.ResourceOutputTransformerRoutes;
 import org.chthonios.iac.service.ResourceRegistry;
 import org.chthonios.iac.service.scope.IndexTrust;
 import org.chthonios.iac.service.scope.RepositoryParticipation;
+import org.chthonios.iac.service.scope.TypeRevision;
 import org.springframework.beans.factory.ObjectProvider;
 import java.util.concurrent.Callable;
 import com.zaxxer.hikari.HikariDataSource;
@@ -341,6 +342,11 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
                 """, resourceRegistry.apiVersionForType(type), type.getSimpleName().toLowerCase(Locale.ROOT), limit + 1L);
         if (rows.size() > limit) throw new IllegalStateException("Authority snapshot exceeds configured budget");
         return mapResources(rows).stream().map(type::cast).toList();
+    }
+
+    @Override
+    public Long typeRevision(TypeRevision list) {
+        return list.read(jdbcTemplate);
     }
 
     @Override

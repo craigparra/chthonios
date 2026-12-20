@@ -286,7 +286,10 @@ public final class RepositoryParticipation {
 
     private void forget(Image image) {
         var type = image.address().type();
-        cache.onUncommittedChange(type.apiVersion(), type.kind());
+        TypeRevision.of(type.apiVersion(), type.kind()).ifPresent(list -> {
+            if (coordinator.current().changeList(list)) list.raise(jdbc);
+            cache.onUncommittedChange(list);
+        });
     }
 
     private void invalidate(Image image, String verb) {

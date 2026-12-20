@@ -54,6 +54,7 @@ final class ScopeOperation implements TransactionSynchronization {
     private final List<Runnable> invalidations = new ArrayList<>();
     private final List<RepositoryParticipation.AfterCommit> effects = new ArrayList<>();
     private final Map<Object, Object> values = new IdentityHashMap<>();
+    private final Set<TypeRevision> changedLists = EnumSet.noneOf(TypeRevision.class);
     private TransactionStatus status;
     private ConditionalCommit.Attempt condition;
     /** A change to scope configuration that waits until the operation has been checked. */
@@ -164,6 +165,11 @@ final class ScopeOperation implements TransactionSynchronization {
 
     /** Returns the values held for reuse by {@link OperationValues}. */
     Map<Object, Object> values() { return values; }
+
+    /** Records that the operation changes a list. Returns false if it was already recorded. */
+    boolean changeList(TypeRevision list) { return changedLists.add(list); }
+    /** Returns whether the operation has changed a list. */
+    boolean changes(TypeRevision list) { return changedLists.contains(list); }
 
     /** Adds a cache invalidation to run after the commit. */
     void invalidate(Runnable callback) { invalidations.add(Objects.requireNonNull(callback)); }
