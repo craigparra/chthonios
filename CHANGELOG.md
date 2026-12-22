@@ -409,6 +409,8 @@ ends that branch because `boundedObject` is false.
 
 ### Fixed
 
+- A server with more than 1,000 `ResourceSchema`s, or any other list it reads in full, no longer hangs or fails with a 500.
+  It read such a list in pages of `query.limit.default` but never recognised the last page.
 - A verb whose advice calls a URI or a Route no longer fails with a 500 when the service it calls uses the server before
   it replies. Chthonios held a database lock during the call, so both sides waited until the lock timed out. It now makes
   the call with no transaction open. Nothing rolls back the changes such a service makes if the verb then fails.

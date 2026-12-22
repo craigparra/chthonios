@@ -83,14 +83,15 @@ public class ResourceList extends Resource {
     }
 
     /**
-     * Appends all resources from another {@code ResourceList} into this list and adds the
-     * other list's size to this list's size counter.
+     * Appends the next page of a result to this list. The size grows by the page's size, and this list
+     * continues only if that page does.
      *
      * @param resources the {@link ResourceList} whose items are to be appended
      */
     public void add(ResourceList resources) {
         this.spec.items.addAll(resources.spec.items);
         this.metadata.size += resources.metadata.size;
+        this.metadata.cont = resources.metadata.cont;
     }
 
     @Override
