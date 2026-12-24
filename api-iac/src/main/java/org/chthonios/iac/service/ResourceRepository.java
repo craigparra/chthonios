@@ -5,6 +5,7 @@ import org.chthonios.iac.model.core.*;
 import org.chthonios.iac.service.repository.DatabaseResourceRepository;
 import org.chthonios.iac.service.scope.TypeRevision;
 
+import java.util.Collection;
 import java.util.List;
 
 /**
@@ -64,6 +65,19 @@ public interface ResourceRepository {
      * @throws Exception if the query fails
      */
     ResourceList queryNamespaceResources(String namespace, int offset, int limit) throws Exception;
+
+    /** Names a kind in one API version. */
+    record KindReference(String apiVersion, String kind) {}
+
+    /** Lists the kinds that a namespace holds. */
+    default List<KindReference> queryNamespaceKinds(String namespace) throws Exception {
+        throw new UnsupportedOperationException("queryNamespaceKinds is not supported by this implementation");
+    }
+
+    /** Lists one page of a namespace's resources, as if it held none of the hidden kinds. */
+    default ResourceList queryNamespaceResources(String namespace, Collection<KindReference> hidden, ResourceSelectors selectors, int offset, int limit) throws Exception {
+        throw new UnsupportedOperationException("queryNamespaceResources is not supported by this implementation");
+    }
 
     default ResourceList queryNamespaceSubResources(String namespace, ResourceSelectors selectors, int offset, int limit) throws Exception{
         throw new UnsupportedOperationException("queryNamespaceSubResources is not supported by this implementation");

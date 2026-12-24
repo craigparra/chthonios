@@ -511,6 +511,11 @@ ends that branch because `boundedObject` is false.
 
 - A dry run that would create a resource now needs a role that allows `create`, as dry-run updates already did. Before,
   it stored nothing, but told a caller without access which names exist. Servers without roles behave as before.
+- Roles now hide what a caller may not list. A list's `count` and `continue` no longer include kinds hidden from the
+  caller, and a namespace's list of a hidden kind is refused even when it is empty. Creating a child needs a role that
+  allows `get` on its parent. A refusal says `create or update` instead of which one applied.
+- `POST /namespaces/{namespace}/{kind}/{name}/get` and `/list` answer `400`. They published an event for anyone who may
+  read. Use a `GET` request.
 - The JWT key export labelled `PUBLIC KEY` contained the private key. If an RS, PS or ES export was
   given to anyone, treat that issuer's keys as exposed and change its passphrase.
 

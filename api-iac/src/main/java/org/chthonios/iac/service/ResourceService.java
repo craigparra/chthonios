@@ -235,6 +235,9 @@ public class ResourceService {
 
                 //if the parent, has a parent, add the grandparent as an ancestor as well
                 String ckind = resourceRegistry.getCanonicalKind(kind);
+                // Checked first, so that a missing parent and a hidden one get the same answer.
+                authorize(StringUtils.isNotEmpty(apiVersion) ? apiVersion : resourceRegistry.getApiVersion(ckind),
+                        namespace, ckind, name, "get");
                 var relationResource = resourceRepository.queryResource(StringUtils.isNotEmpty(apiVersion) ? apiVersion : resourceRegistry.getApiVersion(ckind),
                         ckind, Namespace.normalise(namespace), name);
                 if (StringUtils.isNotEmpty(Resource.Annotations.getParent(relationResource))) {
@@ -539,6 +542,10 @@ public class ResourceService {
     }
 
     private Object doExecute(String apiVersion, String namespace, String kind, String name, String verb, Object context, boolean dryRun) throws Exception {
+        // A role that lets a caller read must not let it run something, which publishes an event.
+        if ("get".equalsIgnoreCase(verb) || "list".equalsIgnoreCase(verb)) {
+            throw new BadRequestException("Read a resource with a GET request.");
+        }
         String ckind = resourceRegistry.getCanonicalKind(kind);
         resourceRegistry.confirmVerbSupported(apiVersion, ckind, verb);
         var controller = controller(apiVersion, ckind, verb, true);
@@ -693,7 +700,7 @@ public class ResourceService {
     public Object listNamespaceChildren(String namespace, ResourceSelectors selectors, int offset, int limit) throws Exception {
         return transform(selectors,
                         list(
-                                resourceRepository.queryNamespaceSubResources(Namespace.sqlise(namespace), selectors, offset, limit), null,false),"list");
+                                resourceRepository.queryNamespaceResources(Namespace.sqlise(namespace), hiddenKinds(namespace), selectors, offset, limit), null,false),"list");
     }
 
     /** Lists one page of a kind across namespaces. */
@@ -710,6 +717,9 @@ public class ResourceService {
     public Object listKindred(String apiVersion, String kind, ResourceSelectors selectors, int offset, int limit) throws Exception {
         String ckind = resourceRegistry.getCanonicalKind(kind);
         resourceRegistry.confirmVerbSupported(apiVersion, ckind, "list");
+        if (!mayListAnywhere(apiVersion, ckind)) {
+            return transform(selectors, resourceRepository.toResourceList(List.of(), 0, offset, 0), "list", ckind);
+        }
         return transform(selectors,
                         list(
                                 resourceRepository.queryKindredResources(apiVersion, ckind, selectors, offset, limit), ckind, false),"list", ckind);
@@ -723,7 +733,7 @@ public class ResourceService {
     public Object listNamespace(String namespace, ResourceSelectors selectors, int offset, int limit) throws Exception {
         return transform(selectors,
                         list(
-                                resourceRepository.queryNamespaceResources(Namespace.sqlise(namespace), offset, limit), null,false),"list");
+                                resourceRepository.queryNamespaceResources(Namespace.sqlise(namespace), hiddenKinds(namespace), ResourceSelectors.emptySet(), offset, limit), null,false),"list");
     }
 
     public Object listKindredResourcesWithName(String kind, String name, ResourceSelectors selectors, int offset, int limit) throws Exception {
@@ -740,6 +750,9 @@ public class ResourceService {
     public Object listKindredResourcesWithName(String apiVersion, String kind, String name, ResourceSelectors selectors, int offset, int limit) throws Exception {
         String ckind = resourceRegistry.getCanonicalKind(kind);
         resourceRegistry.confirmVerbSupported(apiVersion, ckind, "list");
+        if (!mayListAnywhere(apiVersion, ckind)) {
+            return transform(selectors, resourceRepository.toResourceList(List.of(), 0, offset, 0), "list", ckind);
+        }
         return transform(selectors,
                         list(
                                 resourceRepository.queryKindredResourcesWithName(apiVersion, ckind, name, selectors, offset, limit), ckind, false),"list", ckind);
@@ -808,11 +821,32 @@ public class ResourceService {
         String ckind = resourceRegistry.getCanonicalKind(kind);
         resourceRegistry.confirmVerbSupported(apiVersion, ckind, "list");
         resourceRegistry.getController(apiVersion, ckind); // will err if unsupported
+        String version = StringUtils.isNotEmpty(apiVersion) ? apiVersion : resourceRegistry.getApiVersion(ckind);
+        // Refuse a hidden kind even when it is empty, so that the answer does not say whether it is.
+        if (!resourceAuthenticator.mayList(version, ckind, Namespace.sqlise(namespace))) {
+            authorize(version, namespace, ckind, "*", "list");
+        }
         return transform(selectors.getOutputTransformers(),
                         list(
                                 resourceRepository.queryNamespaceResources(StringUtils.isNotEmpty(apiVersion) ? apiVersion : resourceRegistry.getApiVersion(kind), ckind,
                                         Namespace.sqlise(namespace), selectors, offset, limit), ckind,true),"list", ckind);
     }
+    // A missing scope refuses the entire request, before the kinds are looked at.
+    private boolean mayListAnywhere(String apiVersion, String kind) throws Exception {
+        resourceAuthenticator.requireScope("list");
+        return resourceAuthenticator.mayList(
+                StringUtils.isNotEmpty(apiVersion) ? apiVersion : resourceRegistry.getApiVersion(kind), kind, null);
+    }
+
+    private List<ResourceRepository.KindReference> hiddenKinds(String namespace) throws Exception {
+        resourceAuthenticator.requireScope("list");
+        var hidden = new ArrayList<ResourceRepository.KindReference>();
+        for (var kind : resourceRepository.queryNamespaceKinds(namespace)) {
+            if (!resourceAuthenticator.mayList(kind.apiVersion(), kind.kind(), Namespace.sqlise(namespace))) hidden.add(kind);
+        }
+        return hidden;
+    }
+
     private ResourceList list(ResourceList resources, String canonicalKind, boolean strict) throws Exception {
         // A missing scope refuses the entire request, including empty and cross-namespace lists.
         resourceAuthenticator.requireScope("list");

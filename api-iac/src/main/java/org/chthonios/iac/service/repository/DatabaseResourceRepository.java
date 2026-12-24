@@ -300,14 +300,27 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
     }
 
     public ResourceList queryNamespaceResources(String namespace, ResourceSelectors selectors, int offset, int limit) throws Exception {
+        return queryNamespaceResources(namespace, List.of(), selectors, offset, limit);
+    }
+
+    @Override
+    public List<KindReference> queryNamespaceKinds(String namespace) {
+        return jdbcTemplate.query("select distinct api_version, kind from resources where namespace = ?",
+                (row, i) -> new KindReference(row.getString("api_version"), row.getString("kind")),
+                Namespace.sqlise(namespace).toLowerCase(Locale.ROOT));
+    }
+
+    @Override
+    public ResourceList queryNamespaceResources(String namespace, Collection<KindReference> hidden, ResourceSelectors selectors, int offset, int limit) throws Exception {
+        var visible = " and not (api_version = ? and kind = ?)".repeat(hidden.size());
         List<Map<String, Object>> rows = new ArrayList<>();
         var count = 0;
         if (namespace != null && !namespace.isEmpty()) {
             var cid = ThreadLocalState.headers.get().get(CORRELATION_ID);
             var start = System.currentTimeMillis();
-            rows = jdbcTemplate.queryForList("select count(*) as count from resources r  where namespace = ?"
+            rows = jdbcTemplate.queryForList("select count(*) as count from resources r  where namespace = ?" + visible
                             + getWhereClauseConditions(selectors),
-                    ArrayUtils.addAll(new Object[]{namespace.toLowerCase(Locale.ROOT)}, getWhereClauseVariables(selectors)));
+                    ArrayUtils.addAll(namespaceVariables(namespace, hidden), getWhereClauseVariables(selectors)));
 
             count = Integer.parseInt(rows.getFirst().get("count").toString());
 
@@ -315,11 +328,9 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
                             select r.id,  api_version, kind, kind_val, namespace, namespace_val, name, name_val, labels, annotations, spec
                             from resources r 
                             where namespace = ?
-                            """ + getWhereClauseConditions(selectors)
+                            """ + visible + getWhereClauseConditions(selectors)
                             + getOrderByClause(selectors) + " LIMIT ? OFFSET ?",
-                    ArrayUtils.addAll(new Object[]{
-                                    namespace.toLowerCase(Locale.ROOT)
-                            },
+                    ArrayUtils.addAll(namespaceVariables(namespace, hidden),
                             ArrayUtils.addAll(getWhereClauseVariables(selectors),
                                     new Object[]{ceiling(limit), offset})
                     )
@@ -328,6 +339,15 @@ public class DatabaseResourceRepository extends AbstractResourceRepository {
         }
 
         return matchSelectors(mapResources(rows), selectors, rows.size(), offset, count);
+    }
+
+    private static Object[] namespaceVariables(String namespace, Collection<KindReference> hidden) {
+        var variables = new ArrayList<Object>(List.of(namespace.toLowerCase(Locale.ROOT)));
+        for (var kind : hidden) {
+            variables.add(kind.apiVersion());
+            variables.add(kind.kind());
+        }
+        return variables.toArray();
     }
 
     @Override

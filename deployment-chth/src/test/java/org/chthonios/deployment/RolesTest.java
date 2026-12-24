@@ -90,6 +90,63 @@ class RolesTest {
         assertEquals(200, send("GET", "/iac/namespaces/default/Resource/kept", null).statusCode());
     }
 
+    @Test
+    void hiddenKindsLookTheSameWhetherOrNotTheyHoldAnything() throws Exception {
+        assertEquals(200, create(ROUTE, "hidden-route", "x-chth-iam-passphrase", PASSPHRASE).statusCode());
+
+        for (var path : new String[]{"Cryptograph?limit=0", "Role?limit=0", "Route?limit=0", "Route/hidden-route?limit=0",
+                "Route?limit=0&where=name%20like%20hidden%25"}) {
+            var metadata = json.readTree(send("GET", "/iac/kinds/" + path, null).body()).path("metadata");
+            assertEquals(0, metadata.path("count").asInt(-1), path);
+            assertFalse(metadata.path("continue").asBoolean(true), path);
+        }
+        for (var kind : new String[]{"Route", "RuleSet"}) { // one holds something, the other nothing
+            assertEquals(401, send("GET", "/iac/namespaces/default/" + kind, null).statusCode(), kind);
+        }
+        for (var name : new String[]{"hidden-route", "no-such-route"}) {
+            assertEquals(401, send("POST", "/iac/namespaces/default/Route/" + name + "/-/resources",
+                    RESOURCE.formatted("child")).statusCode(), name);
+        }
+    }
+
+    @Test
+    void aMixedListingCountsOnlyWhatTheCallerMaySee() throws Exception {
+        for (var body : new String[]{ROUTE, RESOURCE}) {
+            assertEquals(200, create(body.replace("\"metadata\":{", "\"metadata\":{\"namespace\":\"mixed\","), "in-mixed",
+                    "x-chth-iam-passphrase", PASSPHRASE).statusCode());
+        }
+        for (var limit : new int[]{0, 1, 10}) {
+            var list = json.readTree(send("GET", "/iac/namespaces/mixed/-/resources?limit=" + limit, null).body());
+            assertEquals(1, list.path("metadata").path("count").asInt(-1), list.toString());
+            assertEquals(Math.min(limit, 1), list.path("spec").path("items").size(), list.toString());
+        }
+        var all = json.readTree(send("GET", "/iac/namespaces/mixed/-/resources?limit=10", null,
+                "x-chth-iam-passphrase", PASSPHRASE).body());
+        assertEquals(2, all.path("metadata").path("count").asInt(-1), all.toString());
+    }
+
+    @Test
+    void aRefusalDoesNotSayWhetherTheNameExists() throws Exception {
+        assertEquals(200, create(ROUTE, "taken", "x-chth-iam-passphrase", PASSPHRASE).statusCode());
+        assertEquals(create(ROUTE, "taken", "x-chth-iam-passphrase", "wrong").body(),
+                create(ROUTE, "free", "x-chth-iam-passphrase", "wrong").body().replace("free", "taken"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Resource/kept/get", "Resource/kept/list", "ResourceSchema/resource/get"})
+    void readingIsNotAVerbToRun(String path) throws Exception {
+        assertEquals(200, create(RESOURCE, "kept", "x-chth-iam-passphrase", PASSPHRASE).statusCode());
+        assertEquals(400, send("POST", "/iac/namespaces/default/" + path, "{}").statusCode());
+    }
+
+    @Test
+    void aWritersTokenStandsOnItsOwn() throws Exception {
+        // A wrong passphrase adds nothing and takes nothing away.
+        var token = "Bearer " + token("svc-writer", "writer-test-password");
+        assertEquals(200, create(RESOURCE, "both", "Authorization", token, "x-chth-iam-passphrase", "wrong").statusCode());
+        assertEquals(403, create(ROUTE, "both", "Authorization", token, "x-chth-iam-passphrase", "wrong").statusCode());
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"o", "output", "outputTransformer", "f", "fieldSelector"})
     void nobodyRunsCodeByReading(String parameter) throws Exception {

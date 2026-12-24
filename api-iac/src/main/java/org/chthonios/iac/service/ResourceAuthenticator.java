@@ -15,6 +15,7 @@ import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
 
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -225,13 +226,48 @@ public class ResourceAuthenticator {
             throw new InvalidCredentialException("No credentials provided.");
         }
         throw new UnauthorisedAccessException("Unauthorised operation (%s) on %s/%s %s in namespace %s."
-                .formatted(verb, apiVersion, kind, name, namespace));
+                .formatted(operation(verb), apiVersion, kind, name, namespace));
+    }
+
+    /**
+     * Returns whether the caller may list anything of a kind, so that a list the caller may see nothing of can be
+     * refused before its query. A page's count and continue flag would otherwise say what it holds.
+     *
+     * @param namespace the namespace to list, or null for all of them
+     */
+    public boolean mayList(String apiVersion, String kind, String namespace) throws Exception {
+        var bindings = resourceLocalCache.getRoleBindingsForKind(apiVersion, kinds.canonical(kind));
+        // Any other namespace has only the bindings of these, which cover it from above.
+        var namespaces = new LinkedHashSet<String>();
+        namespaces.add(StringUtils.defaultIfEmpty(namespace, "default"));
+        for (var binding : bindings) {
+            String owner = StringUtils.defaultIfEmpty(binding.getMetadata().getNamespace(), "default");
+            if (namespace == null) namespaces.add(owner);
+            // A rule for named resources depends on each name, so leave it to the check on each resource.
+            for (var rule : resourceLocalCache.getRole(owner, binding.getSpec().getRoleRef().getName()).getSpec().getRules()) {
+                if (ObjectUtils.isNotEmpty(rule.getResourceNames()) && !rule.getResourceNames().contains("*")) return true;
+            }
+        }
+        for (var candidate : namespaces) {
+            try {
+                authenticateResource(apiVersion, kind, candidate, "*", "list");
+                return true;
+            } catch (UnauthorisedAccessException | InvalidCredentialException e) {
+                // try the next namespace
+            }
+        }
+        return false;
     }
 
     private static boolean matchesUser(String candidate, AuthenticationDetails caller) {
         return caller.subject().startsWith("client:")
                 ? candidate.equals(caller.name())
                 : lower(candidate).equals(lower(caller.name()));
+    }
+
+    // One request creates or updates. Saying which would tell a caller without access whether the name is taken.
+    private static String operation(String verb) {
+        return "create".equals(verb) || "update".equals(verb) ? "create or update" : verb;
     }
 
     private static String lower(String name) {
