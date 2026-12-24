@@ -162,6 +162,10 @@ List requests accept these query parameters. Each can be repeated, and all of th
 | `sort`, `sortBy` | `s` | Sorts by indexed columns |
 | `outputTransformer`, `output` | `o` | Passes the result through a transformer |
 
+`fieldSelector` and `outputTransformer` **run code in the server**, for anyone who may read a resource. Turn them off with
+`chthonios.service.iac.request-expressions=false` wherever callers aren't trusted. The server then answers `400`. The
+`ctl(...)` table still works.
+
 Label selectors take `=`, `==`, `!=`, `<>`, `in (a,b)`, `notin (a,b)`, `key` and `!key`.
 
 `where` and `sort` need a [`ResourceIndexPolicy`](resource-reference.md#resourceindexpolicy) for the kind. Field

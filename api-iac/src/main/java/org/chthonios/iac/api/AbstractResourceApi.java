@@ -46,6 +46,9 @@ public class AbstractResourceApi extends AbstractApi {
     @Autowired
     private BrowserNavigation navigation;
 
+    @Autowired
+    private RequestExpressions requestExpressions;
+
     // Both resource and document reads share this single decision point, before any Basic challenge.
     @Override
     protected String getExceptionResponse(HttpServletRequest request, HttpServletResponse response,
@@ -505,7 +508,7 @@ public class AbstractResourceApi extends AbstractApi {
         return headers;
     }
 
-    protected ResourceSelectors getSelectors(HttpServletRequest request) {
+    protected ResourceSelectors getSelectors(HttpServletRequest request) throws BadRequestException {
         var labels = new ArrayList<String>();
         var fields = new ArrayList<String>();
         var output = new ArrayList<String>();
@@ -525,14 +528,18 @@ public class AbstractResourceApi extends AbstractApi {
             }
             if (ObjectUtils.isNotEmpty(tuple.getValue()) && ("f".equals(key) || "fieldSelector".equals(key))) {
                 for (var value : tuple.getValue()) {
-                    if (StringUtils.isNotEmpty(value))
+                    if (StringUtils.isNotEmpty(value)) {
+                        requestExpressions.check(key, value);
                         fields.add(value);
+                    }
                 }
             }
             if (ObjectUtils.isNotEmpty(tuple.getValue()) && ("o".equals(key) || "output".equals(key) || "outputTransformer".equals(key))) {
                 for (var value : tuple.getValue()) {
-                    if (StringUtils.isNotEmpty(value))
+                    if (StringUtils.isNotEmpty(value)) {
+                        requestExpressions.check(key, value);
                         output.add(value);
+                    }
                 }
             }
             if (ObjectUtils.isNotEmpty(tuple.getValue()) && ("w".equals(key) || "where".equals(key))) {
