@@ -103,6 +103,49 @@ In your IDE, run `org.chthonios.Application` from `deployment-all` with
 `SPRING_PROFILES_ACTIVE=ide-to-compose`. The `compose` profile is for running
 Chthonios itself inside the Compose network.
 
+### Public canary
+
+`deployment-chth-canary` serves only IAC and IAM, and is safe for others to reach. Anyone may read. Writing needs the
+passphrase, or an account in `CHTHONIOS_WRITERS`. The image already holds its IAC database, so it starts quickly.
+**Replacing the container loses everything written to it**, including IAM's signing keys.
+
+Build the image. This needs Docker, `htpasswd` and `openssl`.
+
+```bash
+mvn package -DskipTests -pl deployment-chth-canary -am
+deployment-chth-canary/build-primed.sh chthonios/chthonios-canary:local
+```
+
+Choose the secrets, then run it. The server stops at once if one is missing.
+
+```bash
+export CHTHONIOS_BASE_URL=http://localhost:8090
+export CHTHONIOS_PASSPHRASE=$(openssl rand -hex 24)
+export CHTHONIOS_IAM_KEYS_PASSPHRASE=$(openssl rand -hex 24)
+export CHTHONIOS_IAC_CLIENT_SECRET=$(openssl rand -hex 24)
+export CHTHONIOS_IAC_CLIENT_SECRET_HASH="{bcrypt}$(htpasswd -niB x <<<"$CHTHONIOS_IAC_CLIENT_SECRET" | cut -d: -f2)"
+
+docker run -d --name chth-canary --cpus 1 -m 1g -p 127.0.0.1:8090:8080 \
+  -e CHTHONIOS_BASE_URL -e CHTHONIOS_PASSPHRASE -e CHTHONIOS_IAM_KEYS_PASSPHRASE \
+  -e CHTHONIOS_IAC_CLIENT_SECRET -e CHTHONIOS_IAC_CLIENT_SECRET_HASH chthonios/chthonios-canary:local
+```
+
+| Variable | Holds |
+| --- | --- |
+| `CHTHONIOS_BASE_URL` | The public address |
+| `CHTHONIOS_PASSPHRASE` | The passphrase that may do anything, sent as `x-chth-iam-passphrase` |
+| `CHTHONIOS_IAM_KEYS_PASSPHRASE` | What encrypts IAM's signing keys |
+| `CHTHONIOS_IAC_CLIENT_SECRET`, `CHTHONIOS_IAC_CLIENT_SECRET_HASH` | The secret IAC signs in to IAM with, and its hash |
+| `CHTHONIOS_WRITERS` | Optional. The usernames that may write documents, namespaces and resources, separated by commas |
+
+Once it is ready, check what it shows to the public:
+
+```bash
+deployment-chth-canary/smoke.sh http://localhost:8090
+```
+
+Setting `JAVA_OPTS` replaces the image's own, which hold its startup cache. Repeat them, or it starts more slowly.
+
 ## Run tests
 
 Tests use JUnit Jupiter 6.1.3 and embedded infrastructure, so you can run them without Docker.

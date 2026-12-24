@@ -83,6 +83,8 @@ A transport defines a kind of message. A provider delivers it.
 | --- | --- |
 | `deployment` | Is the Maven parent of deployable applications |
 | `deployment-all` | Runs every service in one JVM. Its default profile is `standalone`. |
+| `deployment-chth` | Composes IAC and IAM in one JVM, without the internal services' controllers, and starts with roles that let the public only read |
+| `deployment-chth-canary` | Packages `deployment-chth` with H2 files, and [builds the public canary's image](build-and-run.md#public-canary) |
 | `db-schemas` | Creates the `datastore`, `iac`, `iam`, `inbox`, `notify` and `user` PostgreSQL databases and their roles |
 
 ## Command line

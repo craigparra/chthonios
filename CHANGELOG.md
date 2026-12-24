@@ -13,6 +13,13 @@ and every push to `main` publishes an `unstable` Docker image.
 
 ### Added
 
+- A public canary. `deployment-chth` composes IAC and IAM without the internal services' controllers and starts with
+  roles that let the public only read. `deployment-chth-canary` builds its image. See
+  [public canary](docs/build-and-run.md#public-canary).
+- `chthonios.service.iac.request-expressions=false` refuses expressions in `fieldSelector` and `outputTransformer`. They
+  run code in the server for anyone who may read, so set it wherever callers aren't trusted. It is `true` by default. See
+  [selectors](docs/iac/declarative-model.md#selectors).
+- `chthonios.service.iac.primed=true` starts IAC on a database that already holds its core resources and roles.
 - IAM realms. Each realm is an OAuth provider under `/realms/{realm}`, with its own issuer, signing keys, users, groups,
   grants and clients. It issues, checks and describes tokens, looks up groups, manages personal access tokens (PATs) and
   has an administration API. The same operations work over the bus, with the `org.chthonios.core.sdk.Iam` client. See
@@ -502,6 +509,8 @@ ends that branch because `boundedObject` is false.
 
 ### Security
 
+- A dry run that would create a resource now needs a role that allows `create`, as dry-run updates already did. Before,
+  it stored nothing, but told a caller without access which names exist. Servers without roles behave as before.
 - The JWT key export labelled `PUBLIC KEY` contained the private key. If an RS, PS or ES export was
   given to anyone, treat that issuer's keys as exposed and change its passphrase.
 

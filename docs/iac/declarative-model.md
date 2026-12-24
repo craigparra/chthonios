@@ -126,7 +126,7 @@ stream or a JSON array.
 - All the resources in a request are stored, or none are.
 - An update replaces the whole `spec`.
 - An update that changes nothing leaves the revision alone and sends no event.
-- `?dryRun=true` checks the request and returns the result without storing it.
+- `?dryRun=true` checks the request and returns the result without storing it. It needs the same role as the real request.
 
 ## Parents and relations
 
