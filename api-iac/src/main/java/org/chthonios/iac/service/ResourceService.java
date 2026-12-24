@@ -321,11 +321,7 @@ public class ResourceService {
             var current = resourceRepository.queryResource(resource.getApiVersion(), resource.getKind(), resource.getMetadata().getNamespace(), resource.getMetadata().getName());
 
             if (skipPreviewWrite(dryRun)) {
-                // Previews skip the update controller and its persistence, but still need its RoleBinding check.
-                var metadata = resource.getMetadata();
-                String target = metadata instanceof GlobalMetadata ? "default" : metadata.getNamespace();
-                resourceAuthenticator.authenticateResource(controller.getApiVersion(), controller.getKind(),
-                        target, metadata.getName(), "update");
+                authorizePreview(controller, resource, "update");
                 return resource;
             }
             ResourceControllerFactory.checked(controller, participation, resource.getApiVersion(), resource.getKind(),
@@ -336,10 +332,22 @@ public class ResourceService {
             if (!Objects.equals(preRevision, postRevision)) publishEvent(result, "update");
             return result;
         } catch (ResourceNotFoundException e) {
-            var result = skipPreviewWrite(dryRun) ? resource : controller.createResource(annnotateResourceRelationship(apiVersion, namespace, kind, name, relationship,resource));
+            if (skipPreviewWrite(dryRun)) {
+                authorizePreview(controller, resource, "create");
+                return resource;
+            }
+            var result = controller.createResource(annnotateResourceRelationship(apiVersion, namespace, kind, name, relationship,resource));
             if (!dryRun) publishEvent(result, "create");
             return result;
         }
+    }
+
+    // Previews skip the controller and its persistence, but still need its RoleBinding check.
+    private void authorizePreview(ResourceController controller, Resource resource, String verb) throws Exception {
+        var metadata = resource.getMetadata();
+        String target = metadata instanceof GlobalMetadata ? "default" : metadata.getNamespace();
+        resourceAuthenticator.authenticateResource(controller.getApiVersion(), controller.getKind(),
+                target, metadata.getName(), verb);
     }
 
     /** Creates or updates resources that have no parent. */
