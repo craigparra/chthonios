@@ -1,0 +1,14 @@
+# The members of writers come from CHTHONIOS_WRITERS.
+apiVersion: rbac.chthonios.org/v1
+kind: RoleBinding
+metadata:
+  name: writer
+spec:
+  roleRef:
+    apiGroup: rbac.chthonios.org
+    kind: Role
+    name: writer
+  subjects:
+    - apiGroup: rbac.chthonios.org
+      kind: Group
+      name: writers

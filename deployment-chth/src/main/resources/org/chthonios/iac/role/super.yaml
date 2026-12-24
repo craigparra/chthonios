@@ -1,0 +1,10 @@
+# May do anything. Only the holder of the chthonios passphrase has it.
+apiVersion: rbac.chthonios.org/v1
+kind: Role
+metadata:
+  name: super
+spec:
+  rules:
+    - apiGroups: ["*"]
+      resources: ["*"]
+      verbs: ["*"]

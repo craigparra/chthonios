@@ -1,0 +1,16 @@
+apiVersion: rbac.chthonios.org/v1
+kind: RoleBinding
+metadata:
+  name: public-reader
+spec:
+  roleRef:
+    apiGroup: rbac.chthonios.org
+    kind: Role
+    name: public-reader
+  subjects:
+    - apiGroup: rbac.chthonios.org
+      kind: Group
+      name: system:unauthenticated
+    - apiGroup: rbac.chthonios.org
+      kind: Group
+      name: system:authenticated

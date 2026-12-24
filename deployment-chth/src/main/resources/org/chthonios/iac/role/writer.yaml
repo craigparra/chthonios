@@ -1,0 +1,11 @@
+# What a signed-in writer may change: data only. Don't add a kind that can hold an expression, a template or a route,
+# because the server runs those.
+apiVersion: rbac.chthonios.org/v1
+kind: Role
+metadata:
+  name: writer
+spec:
+  rules:
+    - apiGroups: [iac.chthonios.org]
+      resources: [Document, Namespace, Resource]
+      verbs: [get, list, create, update, delete]

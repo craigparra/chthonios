@@ -1,0 +1,19 @@
+# What anyone may read. A role only adds, so every kind left out here is hidden from the public.
+apiVersion: rbac.chthonios.org/v1
+kind: Role
+metadata:
+  name: public-reader
+spec:
+  rules:
+    - apiGroups: [iac.chthonios.org]
+      resources:
+        - Aliases
+        - ApiGroup
+        - CustomResourceDefinition
+        - Document
+        - Namespace
+        - Resource
+        - ResourceIndexPolicy
+        - ResourceLogPolicy
+        - ResourceSchema
+      verbs: [get, list]

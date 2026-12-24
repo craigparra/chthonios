@@ -1,0 +1,13 @@
+apiVersion: rbac.chthonios.org/v1
+kind: RoleBinding
+metadata:
+  name: super
+spec:
+  roleRef:
+    apiGroup: rbac.chthonios.org
+    kind: Role
+    name: super
+  subjects:
+    - apiGroup: iac.chthonios.org
+      kind: Cryptograph
+      name: chthonios
