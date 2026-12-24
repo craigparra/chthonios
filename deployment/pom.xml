@@ -20,6 +20,7 @@
     <modules>
         <module>../deployment-all</module>
         <module>../deployment-chth</module>
+        <module>../deployment-chth-canary</module>
     </modules>
 
     <properties>

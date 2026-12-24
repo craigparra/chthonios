@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Checks what a canary shows to the public. It writes nothing that a safe server would keep.
+#
+#   smoke.sh BASE [IMAGE]     smoke.sh http://127.0.0.1:18090 chthonios/chthonios-canary:local
+#
+# With IMAGE, it also checks that the image holds IAC's database and no other.
+set -euo pipefail
+
+BASE=${1:?Give the base URL, such as http://127.0.0.1:18090}
+IMAGE=${2:-}
+
+fail() { echo "FAIL  $1" >&2; exit 1; }
+
+# expect STATUS DESCRIPTION CURL-ARGUMENTS...
+expect() {
+  local want=$1 what=$2 got; shift 2
+  got=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 30 -H 'Accept: application/json' "$@") || fail "$what: no answer"
+  [[ $got == "$want" ]] || fail "$what: expected $want, got $got"
+  echo "ok    $what"
+}
+
+for path in /cache/get/a/b /datastore/x /encryption/x /versions /exchange/health /iam/exchange/realms /v3/api-docs \
+    /swagger-ui/index.html /actuator/health; do
+  expect 404 "$path is not served" "$BASE$path"
+done
+
+expect 200 "anyone may list namespaces" "$BASE/iac/kinds/Namespace"
+expect 200 "sign-in is served" "$BASE/iam/realms/default/.well-known/openid-configuration"
+expect 401 "nobody writes without signing in" -X POST -H 'Content-Type: application/json' \
+  -d '{"apiVersion":"iac.chthonios.org/v1","kind":"Resource","metadata":{"name":"smoke"},"spec":{}}' "$BASE/iac/resources"
+expect 401 "nobody reads the Cryptograph" "$BASE/iac/namespaces/default/Cryptograph/chthonios"
+for parameter in o output outputTransformer f fieldSelector; do
+  expect 400 "$parameter runs no code" -G --data-urlencode "$parameter=groovy([answer: 6*7])" "$BASE/iac/kinds/Namespace"
+done
+
+if [[ -n $IMAGE ]]; then
+  found=$(docker run --rm --entrypoint find "$IMAGE" / -name '*.mv.db' -not -path '/proc/*' 2>/dev/null || true)
+  [[ $found == /home/nonroot/.chthonios/data/iac/iac.mv.db ]] || fail "the image holds these databases: ${found:-none}"
+  echo "ok    the image holds only IAC's database"
+fi
+echo "Passed."
