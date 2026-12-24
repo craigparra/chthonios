@@ -8,6 +8,7 @@ import org.chthonios.iac.model.core.Cryptograph;
 import org.chthonios.iac.model.core.CryptographSpec;
 import org.chthonios.iac.model.core.ResourceMetadata;
 import org.chthonios.iac.model.core.ResultList;
+import org.chthonios.iac.model.rbac.RoleBinding;
 import org.chthonios.iac.sdk.Resources;
 import org.chthonios.iac.service.ResourceLocalCache;
 import org.junit.jupiter.api.Test;
@@ -32,10 +33,15 @@ class ResourceInitialiserTests {
     private final StubCache cache = new StubCache();
     private final StubResources resources = new StubResources();
     private final StubDatastore datastore = new StubDatastore();
+    private final StubRoot root = new StubRoot();
 
     private ResourceInitialiser primer(String passphrase) {
+        return primer(passphrase, false);
+    }
+
+    private ResourceInitialiser primer(String passphrase, boolean primed) {
         var primer = new ResourceInitialiser(cache, resources, new ObjectMapper(), new YAMLFactory(),
-                new StubReady(), datastore);
+                new StubReady(), datastore, root, primed);
         ReflectionTestUtils.setField(primer, "passphrase", passphrase);
         return primer;
     }
@@ -92,6 +98,54 @@ class ResourceInitialiserTests {
         assertEquals(0, datastore.calls);
     }
 
+    @Test
+    void aPrimedDatabaseGetsOnlyItsCryptograph() throws Exception {
+        cache.bindings = Map.of("*/*", List.of(new RoleBinding()));
+
+        primer("my-passphrase", true).run();
+
+        assertEquals(List.of("my-passphrase"), root.keys);
+        assertTrue(resources.requests.isEmpty());
+        assertTrue(cache.cleared);
+    }
+
+    @Test
+    void aPrimedDatabaseWithACryptographIsLeftAlone() throws Exception {
+        cache.bindings = Map.of("*/*", List.of(new RoleBinding()));
+        cache.cryptograph = cryptograph("my-passphrase");
+
+        primer("my-passphrase", true).run();
+
+        assertTrue(root.keys.isEmpty());
+        assertTrue(resources.requests.isEmpty());
+    }
+
+    @Test
+    void aPrimedDatabaseWithoutRoleBindingsStopsTheServer() {
+        var e = assertThrows(IllegalStateException.class, () -> primer("my-passphrase", true).run());
+
+        assertEquals("chthonios.service.iac.primed is set, but the database has no role bindings.", e.getMessage());
+        assertTrue(root.keys.isEmpty());
+    }
+
+    @Test
+    void aPrimedDatabaseNeedsAPassphrase() {
+        cache.bindings = Map.of("*/*", List.of(new RoleBinding()));
+
+        var e = assertThrows(IllegalStateException.class, () -> primer("", true).run());
+
+        assertEquals("chthonios.service.iac.primed is set, but chthonios.passphrase is empty.", e.getMessage());
+        assertTrue(root.keys.isEmpty());
+        assertEquals(0, datastore.calls, "no passphrase is generated");
+    }
+
+    @Test
+    void rolesLoadLastSoTheirKindsExist() {
+        assertEquals(List.of("role", "role-binding"),
+                ResourceInitialiser.PRIMER_KINDS.subList(ResourceInitialiser.PRIMER_KINDS.size() - 2,
+                        ResourceInitialiser.PRIMER_KINDS.size()));
+    }
+
     /** The cryptograph, then one request per primer kind, in order, carrying every file of that kind. */
     private void assertPrimerKindsLoaded() throws Exception {
         var kinds = resources.requests.stream().skip(1)
@@ -129,6 +183,7 @@ class ResourceInitialiserTests {
     static class StubCache extends ResourceLocalCache {
         Cryptograph cryptograph;
         boolean cleared;
+        Map<String, List<RoleBinding>> bindings = Map.of();
 
         StubCache() {
             super(null);
@@ -137,6 +192,11 @@ class ResourceInitialiserTests {
         @Override
         public Cryptograph getCryptograph(String name) {
             return cryptograph;
+        }
+
+        @Override
+        public Map<String, List<RoleBinding>> getRoleBindingsKindXRefMap() {
+            return bindings;
         }
 
         @Override
@@ -163,6 +223,19 @@ class ResourceInitialiserTests {
         @Override
         public RemoteExchange<String> mnemonic(String salt) {
             return new RemoteExchange<>("word-pair-" + (++calls));
+        }
+    }
+
+    static class StubRoot extends RootCryptograph {
+        final List<String> keys = new ArrayList<>();
+
+        StubRoot() {
+            super(null, null, null);
+        }
+
+        @Override
+        public void create(String key) {
+            keys.add(key);
         }
     }
 

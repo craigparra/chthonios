@@ -151,6 +151,8 @@ public class Properties {
     public static final String IAC_BASE_URL = "${chthonios.service.iac.base-url:}";
 
     public static final String IAC_BASIC_AUTH = "${chthonios.service.iac.basic-auth:false}";
+    /** Whether the database was built with its core resources and roles, and needs only the {@code chthonios} Cryptograph. */
+    public static final String IAC_PRIMED = "${chthonios.service.iac.primed:false}";
     /** Whether requests may carry field selectors and output transformers, which run code in the server. */
     public static final String IAC_REQUEST_EXPRESSIONS = "${chthonios.service.iac.request-expressions:true}";
     public static final String IAC_INTERACTIVE_AUTH = "${chthonios.service.iac.interactive-auth:true}";

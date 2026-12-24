@@ -4,9 +4,6 @@ import org.apache.commons.lang3.StringUtils;
 import org.chthonios.core.sdk.Ready;
 import org.chthonios.datastore.sdk.Datastore;
 import org.chthonios.iac.model.core.CreateResourcesRequest;
-import org.chthonios.iac.model.core.Cryptograph;
-import org.chthonios.iac.model.core.CryptographSpec;
-import org.chthonios.iac.model.core.ResourceMetadata;
 import org.chthonios.iac.sdk.Resources;
 import org.chthonios.iac.service.ResourceLocalCache;
 import org.slf4j.Logger;
@@ -25,10 +22,10 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
-import java.util.UUID;
 import java.util.stream.Collectors;
 
 import static org.chthonios.core.conf.Properties.CHTHONIOS_PASSPHRASE;
+import static org.chthonios.core.conf.Properties.IAC_PRIMED;
 
 /**
  * Primes an empty IAC database with the {@code chthonios} Cryptograph and the core resources.
@@ -41,6 +38,10 @@ import static org.chthonios.core.conf.Properties.CHTHONIOS_PASSPHRASE;
  * {@code CHTHONIOS_PASSPHRASE}). When none is configured, it generates one from four datastore mnemonics
  * and logs it once. It then loads the primer resources from {@code org/chthonios/iac/<kind>/*.yaml} on the
  * classpath, kind by kind in {@link #PRIMER_KINDS} order, and files alphabetically within a kind.</p>
+ *
+ * <p>With {@code chthonios.service.iac.primed} the database already holds those resources and its roles, so it creates
+ * only the Cryptograph. It refuses to start without a passphrase, or without role bindings, because a server without
+ * roles is open.</p>
  *
  * @since 1.0.0
  */
@@ -58,7 +59,9 @@ public class ResourceInitialiser extends AbstractResourceLoader implements Comma
             "namespace",
             "aliases",
             "resource-log-policy",
-            "resource-index-policy");
+            "resource-index-policy",
+            "role",
+            "role-binding");
 
     private static final String PRIMER_LOCATION = "classpath*:org/chthonios/iac/%s/*.yaml";
     private static final int GENERATED_MNEMONICS = 4;
@@ -67,6 +70,8 @@ public class ResourceInitialiser extends AbstractResourceLoader implements Comma
 
     private final Ready ready;
     private final Datastore datastore;
+    private final RootCryptograph root;
+    private final boolean primed;
     private final PathMatchingResourcePatternResolver resolver = new PathMatchingResourcePatternResolver();
 
     @Value(CHTHONIOS_PASSPHRASE)
@@ -74,10 +79,12 @@ public class ResourceInitialiser extends AbstractResourceLoader implements Comma
 
     /** Creates the initialiser that loads the built-in resources at startup. */
     public ResourceInitialiser(ResourceLocalCache resourceLocalCache, Resources resources, ObjectMapper objectMapper, YAMLFactory yamlFactory,
-                               Ready ready, Datastore datastore) {
+                               Ready ready, Datastore datastore, RootCryptograph root, @Value(IAC_PRIMED) boolean primed) {
         super(resourceLocalCache, resources, objectMapper, yamlFactory);
         this.ready = ready;
         this.datastore = datastore;
+        this.root = root;
+        this.primed = primed;
     }
 
     @Override
@@ -87,6 +94,10 @@ public class ResourceInitialiser extends AbstractResourceLoader implements Comma
 
         var existing = resourceLocalCache.getCryptograph(CRYPTOGRAPH_NAME);
         if (existing != null) {
+            return;
+        }
+        if (primed) {
+            finishPrimed();
             return;
         }
 
@@ -116,6 +127,18 @@ public class ResourceInitialiser extends AbstractResourceLoader implements Comma
         }
     }
 
+    private void finishPrimed() throws Exception {
+        if (StringUtils.isBlank(passphrase)) {
+            throw new IllegalStateException("chthonios.service.iac.primed is set, but chthonios.passphrase is empty.");
+        }
+        if (resourceLocalCache.getRoleBindingsKindXRefMap().isEmpty()) {
+            throw new IllegalStateException("chthonios.service.iac.primed is set, but the database has no role bindings.");
+        }
+        root.create(passphrase);
+        resourceLocalCache.clear();
+        logger.info("Created the {} Cryptograph in a primed database.", CRYPTOGRAPH_NAME);
+    }
+
     private String generatePassphrase() throws Exception {
         var words = new ArrayList<String>();
         for (int i = 0; i < GENERATED_MNEMONICS; i++) {
@@ -125,10 +148,8 @@ public class ResourceInitialiser extends AbstractResourceLoader implements Comma
     }
 
     private void createCryptograph(String key) throws Exception {
-        // the key is the credential; the encryption passphrase and salt only need to be secret and stable
-        var spec = new CryptographSpec(key, UUID.randomUUID().toString(), UUID.randomUUID().toString(), 1);
         resources.insertOrUpdate(headers(key),
-                new CreateResourcesRequest(new Cryptograph(new ResourceMetadata(CRYPTOGRAPH_NAME, null), spec)),
+                new CreateResourcesRequest(RootCryptograph.cryptograph(key)),
                 false);
     }
 
