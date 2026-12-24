@@ -29,10 +29,11 @@ expect 200 "sign-in is served" "$BASE/iam/realms/default/.well-known/openid-conf
 expect 401 "nobody writes without signing in" -X POST -H 'Content-Type: application/json' \
   -d '{"apiVersion":"iac.chthonios.org/v1","kind":"Resource","metadata":{"name":"smoke"},"spec":{}}' "$BASE/iac/resources"
 expect 401 "nobody reads the Cryptograph" "$BASE/iac/namespaces/default/Cryptograph/chthonios"
-expect 400 "reading is not a verb to run" -X POST "$BASE/iac/namespaces/default/ResourceSchema/smoke/get"
+expect 400 "reading is not a verb to run" -X POST -H 'Content-Type: application/json' -d '{}' \
+  "$BASE/iac/namespaces/default/ResourceSchema/iac-chthonios-org-v1-Aliases/get"
 for kind in Cryptograph Role; do
-  curl -sS --max-time 30 -H 'Accept: application/json' "$BASE/iac/kinds/$kind?limit=0" | grep -q '"continue":false,"count":0,' \
-    || fail "$kind says how many there are"
+  listed=$(curl -sS --max-time 30 -H 'Accept: application/json' "$BASE/iac/kinds/$kind?limit=0")
+  [[ $listed == *'"continue":false,"count":0,'* ]] || fail "$kind says how many there are"
   echo "ok    $kind says nothing about itself"
 done
 for parameter in o output outputTransformer f fieldSelector; do

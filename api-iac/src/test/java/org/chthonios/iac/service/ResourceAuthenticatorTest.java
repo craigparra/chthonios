@@ -40,6 +40,7 @@ import java.util.Set;
 import static org.chthonios.core.bus.Headers.*;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -47,6 +48,7 @@ import static org.junit.jupiter.api.Assertions.assertThrowsExactly;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -276,12 +278,38 @@ class ResourceAuthenticatorTest {
     void aNamespaceListFiltersOrdinaryDenialsButPropagatesAnOutage() throws Exception {
         var alice = signIn("default", "alice", "iac:read");
         bind("Group", "Editors");
-        when(repository.queryNamespaceResources("topic", 0, 10)).thenAnswer(call -> statements());
+        var statement = new ResourceRepository.KindReference("context.chthonios.org/v1", "Statement");
+        when(repository.queryNamespaceKinds("topic")).thenReturn(List.of(statement));
+        when(repository.queryNamespaceResources(eq("topic"), eq(List.of(statement)), any(), eq(0), eq(10)))
+                .thenReturn(new ResourceList(null, new ResourceListSpec(List.of())));
         when(groups.groups(alice)).thenReturn(Set.of()).thenThrow(new ServiceUnavailableException());
         var reply = (ResourceList) service.listNamespace("topic", ResourceSelectors.emptySet(), 0, 10);
         assertTrue(reply.getSpec().getItems().isEmpty());
         assertThrows(ServiceUnavailableException.class,
                 () -> service.listNamespace("topic", ResourceSelectors.emptySet(), 0, 10));
+    }
+
+    @Test
+    void mayListLooksForAGrantInEveryNamespaceThatHasOne() throws Exception {
+        var globalRole = yaml.convertValue(role, Role.class);
+        globalRole.getMetadata().setNamespace("");
+        var globalReader = yaml.convertValue(reader, RoleBinding.class);
+        globalReader.getMetadata().setNamespace("");
+        globalReader.getSpec().setSubjects(List.of(new ResourceRef("User", "admin", "rbac.chthonios.org")));
+        when(repository.queryKindredResources(Role.class)).thenReturn(List.of(globalRole, role));
+        when(repository.queryKindredResources(RoleBinding.class)).thenReturn(List.of(globalReader, reader));
+        String version = "context.chthonios.org/v1";
+
+        signIn("default", "bob", "iac:read");
+        assertTrue(authenticator.mayList(version, "Statement", null));
+        assertTrue(authenticator.mayList(version, "Statement", "topic"));
+        assertFalse(authenticator.mayList(version, "Statement", "other"));
+        signIn("default", "alice", "iac:read");
+        assertFalse(authenticator.mayList(version, "Statement", null));
+        assertFalse(authenticator.mayList(version, "Statement", "topic"));
+        // A rule for named resources is left to the check on each one.
+        role.getSpec().getRules().getFirst().setResourceNames(List.of("x"));
+        assertTrue(authenticator.mayList(version, "Statement", "topic"));
     }
 
     @Test
