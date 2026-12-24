@@ -19,6 +19,7 @@
 
     <modules>
         <module>../deployment-all</module>
+        <module>../deployment-chth</module>
     </modules>
 
     <properties>
