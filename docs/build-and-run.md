@@ -116,6 +116,8 @@ mvn package -DskipTests -pl deployment-chth-canary -am
 deployment-chth-canary/build-primed.sh chthonios/chthonios-canary:local
 ```
 
+Add `--platform linux/amd64` before the name to build for another kind of machine.
+
 Choose the secrets, then run it. The server stops at once if one is missing.
 
 ```bash
@@ -143,6 +145,9 @@ Once it is ready, check what it shows to the public:
 ```bash
 deployment-chth-canary/smoke.sh http://localhost:8090
 ```
+
+A body may be 2 MB and an uploaded document 20 MB. An internal error gives only an ID, and the log holds the rest. A browser
+runs no script in a served document.
 
 Setting `JAVA_OPTS` replaces the image's own, which hold its startup cache. Repeat them, or it starts more slowly.
 

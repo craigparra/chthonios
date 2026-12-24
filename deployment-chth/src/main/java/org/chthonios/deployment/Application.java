@@ -5,6 +5,7 @@ import org.chthonios.iac.service.publication.ExplicitPublisher;
 import org.chthonios.iac.service.publication.PublicationDirectory;
 import org.chthonios.iac.service.publication.PublicationSettings;
 import org.chthonios.knative.conf.KnativeProperties;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.context.annotation.Bean;
@@ -65,6 +66,12 @@ public class Application {
     @Bean
     static RequiredSettings requiredSettings(Environment environment) {
         return new RequiredSettings(environment);
+    }
+
+    /** Limits what a caller can make this server hold in memory. */
+    @Bean
+    BodyLimit bodyLimit(@Value("${chthonios.deployment.max-body:2000000}") int max) {
+        return new BodyLimit(max);
     }
 
     /** Provides the publisher that routes and rules use to send CloudEvents, as IAC's own application does. */

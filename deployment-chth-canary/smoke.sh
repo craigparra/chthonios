@@ -19,6 +19,9 @@ expect() {
   echo "ok    $what"
 }
 
+# A canary may be asleep, and its first answer then takes a while.
+curl -sS -o /dev/null --max-time 120 "$BASE/iac/kinds/Namespace" || fail "the server doesn't answer"
+
 for path in /cache/get/a/b /datastore/x /encryption/x /versions /exchange/health /iam/exchange/realms /v3/api-docs \
     /swagger-ui/index.html /actuator/health; do
   expect 404 "$path is not served" "$BASE$path"
@@ -31,6 +34,8 @@ expect 401 "nobody writes without signing in" -X POST -H 'Content-Type: applicat
 expect 401 "nobody reads the Cryptograph" "$BASE/iac/namespaces/default/Cryptograph/chthonios"
 expect 400 "reading is not a verb to run" -X POST -H 'Content-Type: application/json' -d '{}' \
   "$BASE/iac/namespaces/default/ResourceSchema/iac-chthonios-org-v1-Aliases/get"
+head -c 3000000 /dev/zero | tr '\0' 'x' | expect 413 "a long body is refused" -X POST \
+  -H 'Content-Type: application/json' --data-binary @- "$BASE/iac/resources"
 for kind in Cryptograph Role; do
   listed=$(curl -sS --max-time 30 -H 'Accept: application/json' "$BASE/iac/kinds/$kind?limit=0")
   [[ $listed == *'"continue":false,"count":0,'* ]] || fail "$kind says how many there are"

@@ -1,16 +1,24 @@
 #!/usr/bin/env bash
 # Builds a canary image whose IAC database is already filled, so that it starts quickly and needs no setup.
 #
-#   build-primed.sh [--hook COMMAND] IMAGE
+#   build-primed.sh [--hook COMMAND] [--platform PLATFORM] IMAGE
 #
 # Build the jar first: mvn package -DskipTests -pl deployment-chth-canary -am
 #
 # COMMAND runs while the server is up, with BASE and CHTHONIOS_PASSPHRASE set, to load anything else the image should
-# hold. The secrets used here are random, and none stays in the image.
+# hold. PLATFORM, such as linux/amd64, is Docker's own unless given. Another one is emulated here, and slow. The secrets used here are random, and none stays in the image.
 set -euo pipefail
 
 HOOK=
-if [[ ${1:-} == --hook ]]; then HOOK=${2:?Give a command after --hook}; shift 2; fi
+while [[ ${1:-} == --* ]]; do
+  case $1 in
+    --hook) HOOK=${2:?Give a command after --hook} ;;
+    # Every docker build and docker run below reads this variable.
+    --platform) export DOCKER_DEFAULT_PLATFORM=${2:?Give a platform after --platform, such as linux/amd64} ;;
+    *) echo "Unknown option $1" >&2; exit 2 ;;
+  esac
+  shift 2
+done
 IMAGE=${1:?Give the image to build, such as chthonios/chthonios-canary:local}
 
 HERE=$(cd "$(dirname "$0")" && pwd)

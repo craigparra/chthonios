@@ -20,6 +20,8 @@ and every push to `main` publishes an `unstable` Docker image.
   or the bus. They run code in the server for anyone who may read. `ctl transform` and `--field-selector` are refused too.
   Where you trust every caller, set `chthonios.service.iac.request-expressions=true`. See
   [selectors](docs/iac/declarative-model.md#selectors).
+- Settings for public servers, off by default and on in `deployment-chth`. `chthonios.service.api.hide-errors=true` keeps the
+  text of internal errors in the log. `chthonios.service.iac.document.sandbox=true` stops served documents running scripts.
 - `chthonios.service.iac.primed=true` starts IAC on a database that already holds its core resources and roles.
 - IAM realms. Each realm is an OAuth provider under `/realms/{realm}`, with its own issuer, signing keys, users, groups,
   grants and clients. It issues, checks and describes tokens, looks up groups, manages personal access tokens (PATs) and

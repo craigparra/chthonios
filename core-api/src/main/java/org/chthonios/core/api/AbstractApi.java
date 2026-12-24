@@ -34,6 +34,7 @@ import java.util.UUID;
 import java.util.concurrent.Callable;
 
 import static org.chthonios.core.bus.Headers.*;
+import static org.chthonios.core.conf.Properties.API_HIDE_ERRORS;
 import static org.chthonios.core.conf.Properties.IAM_API_AUTH_REALM;
 import static org.chthonios.core.lang.ExceptionUtils.loggingIsNotSuppressedFor;
 import static java.lang.String.format;
@@ -58,6 +59,7 @@ public abstract class AbstractApi {
     Logger logger = LoggerFactory.getLogger(AbstractApi.class);
 
     @Value(IAM_API_AUTH_REALM) protected String realm;
+    @Value(API_HIDE_ERRORS) private boolean hideErrors;
 
     protected ObjectMapper objectMapper;
     protected YAMLFactory yamlFactory;
@@ -152,6 +154,16 @@ public abstract class AbstractApi {
                     message,
                     exception.getClass()+(StringUtils.isNotEmpty(ExceptionUtils.getStackTrace(exception)) ? "\n" + ExceptionUtils.getStackTrace(exception) : ""));
 
+        }
+
+        if (hideErrors && response.getStatus() == HttpStatus.INTERNAL_SERVER_ERROR.value()) {
+            String id = response.getHeader(CORRELATION_ID);
+            if (StringUtils.isEmpty(id)) {
+                id = UUID.randomUUID().toString();
+                response.setHeader(CORRELATION_ID, id);
+            }
+            logger.error("Hid the error above from the caller as {}", id);
+            message = "Internal error. Quote this ID when you report it: " + id;
         }
 
         if (message != null && ((message.trim().startsWith("{") && message.trim().endsWith("}")) || (message.trim().startsWith("[") && message.trim().endsWith("]")))) {

@@ -186,7 +186,7 @@ A file. The resource describes it, and the content goes to a document store.
 | --- | --- |
 | `POST /documents/{namespace}` | Uploads a file as the form field `document` |
 | `POST /documents/{namespace}/{kind}/{name}` | Uploads a file as a child of a resource |
-| `GET /documents/{namespace}/{name}` | Downloads it |
+| `GET /documents/{namespace}/{name}` | Downloads it. With `chthonios.service.iac.document.sandbox=true`, a browser runs no script in it |
 
 ## Event
 

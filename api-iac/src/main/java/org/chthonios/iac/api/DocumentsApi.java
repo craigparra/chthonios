@@ -19,6 +19,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.InputStreamResource;
 import org.springframework.http.*;
 import org.springframework.web.bind.annotation.*;
@@ -29,6 +30,7 @@ import java.util.*;
 
 import static org.chthonios.core.bus.Headers.*;
 import static org.chthonios.core.conf.Properties.IAC_API_PATH;
+import static org.chthonios.core.conf.Properties.IAC_DOCUMENT_SANDBOX;
 
 /**
  * This API manages document resources, handling content encoding and rendering
@@ -46,6 +48,7 @@ import static org.chthonios.core.conf.Properties.IAC_API_PATH;
 @CrossOrigin
 public class DocumentsApi extends AbstractResourceApi {
 
+    @Value(IAC_DOCUMENT_SANDBOX) private boolean sandbox;
     private DocumentStore documentStore;
     private DocumentWriter documentWriter;
 
@@ -293,6 +296,11 @@ public class DocumentsApi extends AbstractResourceApi {
                     .filename(metadata.getName().toString())
                     .build();
             headers.setContentDisposition(contentDisposition);
+        }
+
+        if (sandbox) {
+            headers.set("Content-Security-Policy", "sandbox");
+            headers.set("X-Content-Type-Options", "nosniff");
         }
 
         return new ResponseEntity<>(new InputStreamResource(documentStore.get(content)), headers, HttpStatus.OK);

@@ -155,6 +155,10 @@ public class Properties {
     public static final String IAC_PRIMED = "${chthonios.service.iac.primed:false}";
     /** Whether requests may carry field selectors and output transformers, which run code in the server. */
     public static final String IAC_REQUEST_EXPRESSIONS = "${chthonios.service.iac.request-expressions:false}";
+    /** Whether served documents may not run scripts, for a server whose writers aren't all trusted. */
+    public static final String IAC_DOCUMENT_SANDBOX = "${chthonios.service.iac.document.sandbox:false}";
+    /** Whether the text of an internal error stays in the log, for a public server. */
+    public static final String API_HIDE_ERRORS = "${chthonios.service.api.hide-errors:false}";
     public static final String IAC_INTERACTIVE_AUTH = "${chthonios.service.iac.interactive-auth:true}";
     public static final String IAC_CLIENT_ID = "${chthonios.service.iac.client.id:}";
     public static final String IAC_CLIENT_SECRET = "${chthonios.service.iac.client.secret:}";
