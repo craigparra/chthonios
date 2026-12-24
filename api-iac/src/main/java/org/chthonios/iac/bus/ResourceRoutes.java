@@ -7,7 +7,9 @@ import org.chthonios.core.bus.AuthenticationDetailsProcessor;
 import org.chthonios.core.bus.CorrelationProcessor;
 import org.chthonios.core.lang.InvalidCredentialException;
 import org.chthonios.core.lang.ThreadLocalState;
+import org.chthonios.iac.api.RequestExpressions;
 import org.chthonios.iac.model.core.CreateResourcesRequest;
+import org.chthonios.iac.model.core.ResourceSelectors;
 import org.chthonios.iac.service.ResourceService;
 import org.chthonios.iac.service.ResourceRegistry;
 import org.chthonios.iac.service.publication.PublishRequest;
@@ -71,6 +73,7 @@ public class ResourceRoutes extends AbstractProcessor {
 
     @Autowired private ResourceRegistry registry;
     @Autowired private ScopeTransport scopes;
+    @Autowired private RequestExpressions expressions;
 
     /**
      * Checks tokens on the internal route. Only the privileged route trusts identity headers.
@@ -105,6 +108,15 @@ public class ResourceRoutes extends AbstractProcessor {
                 .description("Chthonios Resource Service")
                 .process(isolated(correlation, identities, this))
                 .process(this::cleanReply);
+    }
+
+    /** Reads a request's body, and refuses expressions in it when this server doesn't accept them. */
+    @Override
+    protected <T> T getBody(Exchange exchange, TypeReference<T> type) throws Exception {
+        T body = super.getBody(exchange, type);
+        if (body instanceof ResourceSelectors selectors) expressions.check(selectors);
+        if (body instanceof CreateResourcesRequest request) expressions.check(request.getSelectors());
+        return body;
     }
 
     private void checkToken(Exchange exchange) throws Exception {

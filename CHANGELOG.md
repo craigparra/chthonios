@@ -16,8 +16,9 @@ and every push to `main` publishes an `unstable` Docker image.
 - A public canary. `deployment-chth` composes IAC and IAM without the internal services' controllers and starts with
   roles that let the public only read. `deployment-chth-canary` builds its image. See
   [public canary](docs/build-and-run.md#public-canary).
-- `chthonios.service.iac.request-expressions=false` refuses expressions in `fieldSelector` and `outputTransformer`. They
-  run code in the server for anyone who may read, so set it wherever callers aren't trusted. It is `true` by default. See
+- **Breaking, security:** requests may no longer carry expressions in `fieldSelector` and `outputTransformer`, over HTTP
+  or the bus. They run code in the server for anyone who may read. `ctl transform` and `--field-selector` are refused too.
+  Where you trust every caller, set `chthonios.service.iac.request-expressions=true`. See
   [selectors](docs/iac/declarative-model.md#selectors).
 - `chthonios.service.iac.primed=true` starts IAC on a database that already holds its core resources and roles.
 - IAM realms. Each realm is an OAuth provider under `/realms/{realm}`, with its own issuer, signing keys, users, groups,

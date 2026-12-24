@@ -11,6 +11,7 @@ import org.apache.camel.ProducerTemplate;
 import org.apache.camel.spi.CamelEvent;
 import org.apache.camel.support.EventNotifierSupport;
 import org.chthonios.core.api.AbstractApi;
+import org.chthonios.core.lang.BadRequestException;
 import org.chthonios.core.lang.InteractiveLoginRequiredException;
 import org.chthonios.core.lang.InvalidCredentialException;
 import org.chthonios.core.lang.RemoteException;
@@ -19,7 +20,9 @@ import org.chthonios.core.lang.ThreadLocalState;
 import org.chthonios.core.lang.UnauthorisedAccessException;
 import org.chthonios.core.sdk.Iam;
 import org.chthonios.iac.AbstractIacServiceTest;
+import org.chthonios.iac.api.RequestExpressions;
 import org.chthonios.iac.model.core.CreateResourcesRequest;
+import org.chthonios.iac.model.core.ResourceSelectors;
 import org.chthonios.iam.realm.Realms;
 import org.chthonios.iam.realm.key.RealmKeys;
 import org.junit.jupiter.api.AfterEach;
@@ -237,6 +240,48 @@ class IacBusTokenTest extends AbstractIacServiceTest {
                 camel.removeRoute(id);
             }
         }
+    }
+
+    /** The CLI and every other bus client send expressions this way, so HTTP's check alone isn't enough. */
+    @Test
+    void aBusRequestCarriesNoExpressionWhenTheyAreOff(@Autowired AutowireCapableBeanFactory factory) throws Exception {
+        var routes = new ResourceRoutes();
+        factory.autowireBean(routes);
+        ReflectionTestUtils.setField(routes, "expressions", new RequestExpressions(false));
+        ReflectionTestUtils.setField(routes, "internalId", "direct-guarded");
+        ReflectionTestUtils.setField(routes, "internalUri", "direct:guarded");
+        ReflectionTestUtils.setField(routes, "privilegedId", "direct-guarded-trusted");
+        ReflectionTestUtils.setField(routes, "privilegedConsumerUri", "direct:guarded-trusted");
+        ReflectionTestUtils.setField(routes, "privilegedProducerUriFwd", "direct:guarded-trusted");
+        camel.addRoutes(routes);
+        try {
+            var code = new ResourceSelectors(null, null, List.of("groovy(body)"), null, null);
+            var filter = new ResourceSelectors(null, List.of("groovy(true)"), null, null, null);
+            var table = new ResourceSelectors(null, null, List.of("ctl(get)"), null, null);
+            String refused = BadRequestException.class.getName();
+            assertEquals(refused, ask("transform", code));
+            assertEquals(refused, ask("get", code));
+            assertEquals(refused, ask("list", filter));
+            var create = new CreateResourcesRequest(fromJson(resource("bus")));
+            create.setSelectors(code);
+            assertEquals(refused, ask("insert-or-update", create));
+            assertNull(ask("list", table));
+        } finally {
+            for (String id : List.of("direct-guarded", "direct-guarded-trusted")) {
+                camel.getRouteController().stopRoute(id);
+                camel.removeRoute(id);
+            }
+        }
+    }
+
+    /** Asks with the passphrase, which RBAC never refuses, and returns the error's class if there is one. */
+    private Object ask(String verb, Object body) {
+        return producer.request("direct:guarded", request -> {
+            var message = request.getMessage();
+            Map.of(IAM_PASSPHRASE, passphrase, IAC_VERB, verb, IAC_DRY_RUN, "true", IAC_NAMESPACE, "default",
+                    IAC_KIND, "ResourceSchema", IAC_NAME, "iac-chthonios-org-v1-Aliases").forEach(message::setHeader);
+            message.setBody(objectMapper.writeValueAsString(body));
+        }).getMessage().getHeader(EXCEPTION);
     }
 
     private Exchange send(Map<String, String> headers) {

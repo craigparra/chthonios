@@ -116,6 +116,11 @@ Filter with [selectors](declarative-model.md#selectors). `--data-urlencode` take
 
 ```bash
 curl -sS -G -H "$AUTH" --data-urlencode 'l=tier in (backend,worker)' "$IAC/namespaces/my-team/resources"
+```
+
+A server that [accepts expressions](declarative-model.md#selectors) also filters by any field. They are off by default.
+
+```bash
 curl -sS -G -H "$AUTH" --data-urlencode 'f=groovy(body.spec.retries > 2)' "$IAC/namespaces/my-team/resources"
 ```
 

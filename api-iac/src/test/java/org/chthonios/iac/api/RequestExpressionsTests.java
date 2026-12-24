@@ -4,7 +4,9 @@ import org.chthonios.core.lang.BadRequestException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.core.env.StandardEnvironment;
 
+import static org.chthonios.core.conf.Properties.IAC_REQUEST_EXPRESSIONS;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -19,6 +21,11 @@ class RequestExpressionsTests {
     void refusesEveryExpressionWhenOff(String value) {
         var e = assertThrows(BadRequestException.class, () -> new RequestExpressions(false).check("output", value));
         assertEquals("output: this server does not accept expressions in requests.", e.getMessage());
+    }
+
+    @Test
+    void isOffUnlessAServerTurnsItOn() {
+        assertEquals("false", new StandardEnvironment().resolvePlaceholders(IAC_REQUEST_EXPRESSIONS));
     }
 
     @Test

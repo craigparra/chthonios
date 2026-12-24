@@ -270,11 +270,13 @@ class StandaloneRealmsTest {
                 spec: {width: 3}
                 """, "ctl", "apply", "-f", "-", "-i", "yaml", "--parent", "Resource/one", "--parent-namespace", "cli-lab");
         assertTrue(ctl("ctl", "parent", "Resource/adopted", "-n", "cli-lab").contains("/one"));
-        ctl("ctl", "transform", "Resource/adopted", "groovy(body.spec.width = 9; body)", "-n", "cli-lab", "--dry-run");
+        // Requests carry no code unless a server allows it, over the bus as well as HTTP.
+        for (String[] code : List.of(
+                new String[]{"ctl", "transform", "Resource/adopted", "groovy(body.spec.width = 9; body)", "-n", "cli-lab"},
+                new String[]{"ctl", "get", "Resource", "--field-selector", "groovy(true)", "-n", "cli-lab"})) {
+            assertTrue(cli(400, "console", "-", code).contains("does not accept expressions"));
+        }
         assertFalse(ctl("ctl", "get", "Resource/adopted", "-n", "cli-lab", "-o", "json").replace(" ", "").contains("\"width\":9"));
-        assertTrue(cli(200, "slack", "-", "ctl", "transform", "Resource/adopted", "groovy(body.spec.width = 9; body)", "-n", "cli-lab")
-                .contains("Transformed Resource/adopted"));
-        assertTrue(ctl("ctl", "get", "Resource/adopted", "-n", "cli-lab", "-o", "json").replace(" ", "").contains("\"width\":9"));
 
         ctl("ctl", "move", "Resource/one", "two", "-n", "cli-lab");
         cli(404, "console", "-", "ctl", "get", "Resource/one", "-n", "cli-lab");

@@ -23,6 +23,8 @@ The web console is read only because another site could submit its form with the
 ## Options
 
 - `-n NS` selects the namespace, and `--api-version GROUP/VERSION` a kind defined in several API groups.
+- `--field-selector` and `ctl transform` need a server that
+  [accepts expressions](declarative-model.md#selectors). They are off by default.
 - `get` takes `-A` for every namespace, `-l` and `--field-selector` to filter, and `--sort FIELD[:desc]`.
 - `get`, `history` and `children` take `--limit` and `--offset`.
 - `history` takes `--from-revision`, `--to-revision`, `--since` and `--until`. Times are ISO 8601, a duration ago such as
@@ -58,7 +60,8 @@ The terminal can read the input from a file with `-f` instead of `--data`.
 
 ## Rewriting a resource
 
-The expression returns the new resource:
+The expression returns the new resource. The server refuses it unless it
+[accepts expressions](declarative-model.md#selectors):
 
 ```
 ctl transform Resource/one 'groovy(body.spec.width = 9; body)' -n lab --dry-run
